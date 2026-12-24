@@ -1,4 +1,10 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package com.heika.nativeapp.feature.apps
+
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
+import com.heika.nativeapp.ui.heikaSharedAppIcon
+import com.heika.nativeapp.ui.heikaSharedAppText
 
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Intent
@@ -62,6 +68,9 @@ fun AppsAcquisitionsScreen(
     onOpenAppDetail: (String) -> Unit,
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
+    sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
+    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = false,
     viewModel: AppsAcquisitionsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -410,14 +419,44 @@ fun AppsAcquisitionsScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { onOpenAppDetail(fav.appSlug) }
+                                                        .clickable {
+                                                            HeikaSharedSourceTracker.selectApp(fav.appSlug, "apps-acq-fav")
+                                                            onOpenAppDetail(fav.appSlug)
+                                                        }
                                                         .padding(14.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    AppSquircleIcon(fav.appIconUrl, fav.appName, size = 44.dp)
+                                                    Box(
+                                                        Modifier.heikaSharedAppIcon(
+                                                            sharedTransitionScope = sharedTransitionScope,
+                                                            animatedVisibilityScope = animatedVisibilityScope,
+                                                            slug = fav.appSlug,
+                                                            isDetail = false,
+                                                            enabled = sharedElementsEnabled,
+                                                            sourceCornerRadius = 12.dp,
+                                                            targetCornerRadius = 16.dp,
+                                                            sourceTag = "apps-acq-fav",
+                                                        ),
+                                                    ) {
+                                                        AppSquircleIcon(fav.appIconUrl, fav.appName, size = 44.dp)
+                                                    }
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        Text(fav.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(
+                                                            fav.appName,
+                                                            modifier = Modifier.heikaSharedAppText(
+                                                                sharedTransitionScope = sharedTransitionScope,
+                                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                                slug = fav.appSlug,
+                                                                part = "title",
+                                                                isDetail = false,
+                                                                enabled = sharedElementsEnabled,
+                                                                sourceTag = "apps-acq-fav",
+                                                            ),
+                                                            color = p.ink,
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        )
                                                         Text(fav.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
                                                     Text(
@@ -447,14 +486,44 @@ fun AppsAcquisitionsScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { onOpenAppDetail(item.slug) }
+                                                        .clickable {
+                                                            HeikaSharedSourceTracker.selectApp(item.slug, "apps-acq-later")
+                                                            onOpenAppDetail(item.slug)
+                                                        }
                                                         .padding(14.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    AppSquircleIcon(item.iconUrl, item.name, size = 44.dp)
+                                                    Box(
+                                                        Modifier.heikaSharedAppIcon(
+                                                            sharedTransitionScope = sharedTransitionScope,
+                                                            animatedVisibilityScope = animatedVisibilityScope,
+                                                            slug = item.slug,
+                                                            isDetail = false,
+                                                            enabled = sharedElementsEnabled,
+                                                            sourceCornerRadius = 12.dp,
+                                                            targetCornerRadius = 16.dp,
+                                                            sourceTag = "apps-acq-later",
+                                                        ),
+                                                    ) {
+                                                        AppSquircleIcon(item.iconUrl, item.name, size = 44.dp)
+                                                    }
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        Text(item.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(
+                                                            item.name,
+                                                            modifier = Modifier.heikaSharedAppText(
+                                                                sharedTransitionScope = sharedTransitionScope,
+                                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                                slug = item.slug,
+                                                                part = "title",
+                                                                isDetail = false,
+                                                                enabled = sharedElementsEnabled,
+                                                                sourceTag = "apps-acq-later",
+                                                            ),
+                                                            color = p.ink,
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        )
                                                         Text(item.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
                                                     Row(
@@ -507,14 +576,46 @@ fun AppsAcquisitionsScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { onOpenAppDetail(rec.appSlug) }
+                                                        .clickable {
+                                                            HeikaSharedSourceTracker.selectApp(rec.appSlug, "apps-acq-rec")
+                                                            onOpenAppDetail(rec.appSlug)
+                                                        }
                                                         .padding(14.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    AppSquircleIcon(rec.appIconUrl, rec.appName, size = 44.dp)
+                                                    Box(
+                                                        Modifier.heikaSharedAppIcon(
+                                                            sharedTransitionScope = sharedTransitionScope,
+                                                            animatedVisibilityScope = animatedVisibilityScope,
+                                                            slug = rec.appSlug,
+                                                            isDetail = false,
+                                                            enabled = sharedElementsEnabled,
+                                                            sourceCornerRadius = 12.dp,
+                                                            targetCornerRadius = 16.dp,
+                                                            sourceTag = "apps-acq-rec",
+                                                        ),
+                                                    ) {
+                                                        AppSquircleIcon(rec.appIconUrl, rec.appName, size = 44.dp)
+                                                    }
                                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(rec.appName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(
+                                                            rec.appName,
+                                                            modifier = Modifier.heikaSharedAppText(
+                                                                sharedTransitionScope = sharedTransitionScope,
+                                                                animatedVisibilityScope = animatedVisibilityScope,
+                                                                slug = rec.appSlug,
+                                                                part = "title",
+                                                                isDetail = false,
+                                                                enabled = sharedElementsEnabled,
+                                                                sourceTag = "apps-acq-rec",
+                                                            ),
+                                                            color = p.ink,
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
                                                         val chLabel = if (rec.channelType == "heika_hosted") "托管下载" else "外链访问"
                                                         Text("$chLabel · ${rec.createdAt.take(10)}", color = p.ink3, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }

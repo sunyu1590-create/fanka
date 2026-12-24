@@ -5,6 +5,8 @@ package com.heika.nativeapp.feature.search
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.heikaElasticPress
+import com.heika.nativeapp.ui.heikaSharedAppIcon
+import com.heika.nativeapp.ui.heikaSharedAppText
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -243,6 +245,7 @@ fun SearchScreen(
                             "series" -> state.counts["series"]
                             "people" -> state.counts["people"]
                             "topics" -> state.counts["topics"]
+                            "apps" -> state.counts["apps"]
                             else -> null
                         }
                         val selected = state.kind == key
@@ -434,9 +437,30 @@ fun SearchScreen(
         } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
             HeikaPulsePage(cards = 3, cardHeight = 88.dp)
         } else if (state.kind == "apps") {
-            SearchAppsTabContent(query = state.submittedQuery, apps = state.apps, onOpenApps = onOpenApps, onOpenAppDetail = onOpenAppDetail)
+            SearchAppsTabContent(
+                query = state.submittedQuery,
+                apps = state.apps,
+                onOpenApps = onOpenApps,
+                onOpenAppDetail = onOpenAppDetail,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+            )
         } else {
-            SearchResults(state, gridMode, onPost, onProfile, onSeries, viewModel::setKind, onOpenTopic, viewModel::loadMore, sharedTransitionScope, animatedVisibilityScope, sharedElementsEnabled)
+            SearchResults(
+                state = state,
+                gridMode = gridMode,
+                onPost = onPost,
+                onProfile = onProfile,
+                onSeries = onSeries,
+                onKind = viewModel::setKind,
+                onTopicSearch = onOpenTopic,
+                onOpenAppDetail = onOpenAppDetail,
+                onLoadMore = viewModel::loadMore,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+            )
         }
     }
 }
@@ -810,6 +834,7 @@ private fun SearchResults(
     onSeries: (String) -> Unit,
     onKind: (String) -> Unit,
     onTopicSearch: (String) -> Unit,
+    onOpenAppDetail: (String) -> Unit,
     onLoadMore: () -> Unit,
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope?,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope?,
@@ -900,6 +925,22 @@ private fun SearchResults(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (state.apps.isNotEmpty()) {
+                    item(key = "apps-heading") { ResultSectionHeader("应用", state.apps.size) { onKind("apps") } }
+                    items(state.apps.take(4), key = { "all-app-${it.id}" }) { app ->
+                        SearchAppCompactRow(
+                            app = app,
+                            sourceTag = "search-all",
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            sharedElementsEnabled = sharedElementsEnabled,
+                            onClick = {
+                                com.heika.nativeapp.ui.HeikaSharedSourceTracker.selectApp(app.slug, "search-all")
+                                onOpenAppDetail(app.slug)
+                            },
+                        )
+                    }
+                }
                 if (state.topics.isNotEmpty()) {
                     item(key = "topics-heading") { ResultSectionHeader("话题", state.topics.size) { onKind("topics") } }
                     itemsIndexed(state.topics.take(3), key = { _, topic -> "all-topic-${topic.id}" }) { index, topic -> HotTopicRow(index + 1, topic) { onTopicSearch(topic.name) } }
@@ -942,7 +983,7 @@ private fun SearchResults(
                     item(key = "people-heading") { ResultSectionHeader("用户", state.people.size) { onKind("people") } }
                     items(state.people.take(4), key = { "all-user-${it.id}" }) { person -> PersonResultRow(person) { onProfile(person.id) } }
                 }
-                if (state.posts.isEmpty() && state.aiPosts.isEmpty() && state.series.isEmpty() && state.people.isEmpty() && state.topics.isEmpty()) {
+                if (state.apps.isEmpty() && state.posts.isEmpty() && state.aiPosts.isEmpty() && state.series.isEmpty() && state.people.isEmpty() && state.topics.isEmpty()) {
                     item {
                         Column(
                             Modifier.fillMaxWidth().padding(vertical = 35.dp),
@@ -1264,11 +1305,90 @@ private val HeikaAppCatalog = listOf(
 )
 
 @Composable
+private fun SearchAppCompactRow(
+    app: com.heika.nativeapp.data.HeikaAppItem,
+    sourceTag: String,
+    sharedTransitionScope: androidx.compose.animation.SharedTransitionScope?,
+    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope?,
+    sharedElementsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Box(
+            modifier = Modifier.heikaSharedAppIcon(
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                slug = app.slug,
+                isDetail = false,
+                enabled = sharedElementsEnabled,
+                sourceCornerRadius = 10.dp,
+                targetCornerRadius = 22.dp,
+                sourceTag = sourceTag,
+            ),
+        ) {
+            com.heika.nativeapp.feature.apps.AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    app.name,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heikaSharedAppText(
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            slug = app.slug,
+                            part = "name",
+                            isDetail = false,
+                            enabled = sharedElementsEnabled,
+                            sourceTag = sourceTag,
+                        ),
+                )
+                app.category?.name?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp) }
+            }
+            Text(
+                app.tagline.ifBlank { "独立应用" },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heikaSharedAppText(
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    slug = app.slug,
+                    part = "tagline",
+                    isDetail = false,
+                    enabled = sharedElementsEnabled,
+                    sourceTag = sourceTag,
+                ),
+            )
+        }
+        Icon(HeikaIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun SearchAppsTabContent(
     query: String,
     apps: List<com.heika.nativeapp.data.HeikaAppItem>,
     onOpenApps: () -> Unit,
     onOpenAppDetail: (String) -> Unit,
+    sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
+    animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = true,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -1308,25 +1428,17 @@ private fun SearchAppsTabContent(
             )
         }
         items(apps, key = { it.id }) { app ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                    .clickable { onOpenAppDetail(app.slug) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                com.heika.nativeapp.feature.apps.AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        app.category?.name?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp) }
-                    }
-                    Text(app.tagline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(HeikaIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            SearchAppCompactRow(
+                app = app,
+                sourceTag = "search-apps",
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                sharedElementsEnabled = sharedElementsEnabled,
+                onClick = {
+                    com.heika.nativeapp.ui.HeikaSharedSourceTracker.selectApp(app.slug, "search-apps")
+                    onOpenAppDetail(app.slug)
+                },
+            )
         }
     }
 }

@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
 
     // 统一搜索：综合 / 精选 / AI / 合集 / 用户 / 话题 + 排序。旧版 kind 参数继续兼容原生端。
     if (params.get("mode") === "unified") {
-      const tab = (["all", "featured", "ai", "series", "people", "topics"].includes(params.get("tab") || "") ? params.get("tab") : "all") as SearchTab;
+      const tab = (["all", "apps", "featured", "ai", "series", "people", "topics"].includes(params.get("tab") || "") ? params.get("tab") : "all") as SearchTab;
       const sort = (["relevance", "hot", "latest", "updated", "bookmarks", "likes"].includes(params.get("sort") || "") ? params.get("sort") : "relevance") as SearchSort;
       const payload = await searchAll(db, {
         query,

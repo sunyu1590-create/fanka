@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import coil3.request.crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -627,7 +628,7 @@ fun AppsGlassBottomBar(
     }
 }
 
-/** 网页端 Squircle 应用图标。 */
+/** 网页端 Squircle 应用图标（网络首次下载带平滑渐显，缓存命中零延迟直出）。 */
 @Composable
 fun AppSquircleIcon(
     iconUrl: String?,
@@ -639,6 +640,7 @@ fun AppSquircleIcon(
     val p = rememberAppsPalette()
     val shape = RoundedCornerShape(cornerRadius)
     val imageLoader = LocalHeikaImageLoader.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     Box(
         modifier = modifier
             .size(size)
@@ -648,8 +650,14 @@ fun AppSquircleIcon(
         contentAlignment = Alignment.Center,
     ) {
         if (!iconUrl.isNullOrBlank()) {
+            val request = remember(iconUrl, context) {
+                coil3.request.ImageRequest.Builder(context)
+                    .data(iconUrl)
+                    .crossfade(220)
+                    .build()
+            }
             AsyncImage(
-                model = iconUrl,
+                model = request,
                 imageLoader = imageLoader,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,

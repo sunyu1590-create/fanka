@@ -201,8 +201,6 @@ export default function AppsDiscoverClient() {
       if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 8));
       const savedPresets = JSON.parse(localStorage.getItem(PRESETS_KEY) || "[]");
       if (Array.isArray(savedPresets)) setPresets(savedPresets.slice(0, 4));
-      const savedView = localStorage.getItem("heika-apps-discover-view-v1");
-      if (savedView === "card" || savedView === "list") setViewMode(savedView);
     } catch {
       /* ignore */
     }
@@ -1590,6 +1588,23 @@ function WebHoneycombView({
         : null
     : null;
 
+  const MIN_ZOOM = 0.72;
+  const MAX_ZOOM = 1.38;
+  const iosRubberBand = useCallback((over: number, dim: number) => {
+    if (over === 0 || dim <= 0) return 0;
+    const a = Math.abs(over);
+    const damped = (1 - 1 / ((a * 0.55) / dim + 1)) * dim;
+    return over > 0 ? damped : -damped;
+  }, []);
+  const applyIosBound = useCallback(
+    (raw: number, minVal: number, maxVal: number, dim: number) => {
+      if (raw < minVal) return minVal + iosRubberBand(raw - minVal, dim);
+      if (raw > maxVal) return maxVal + iosRubberBand(raw - maxVal, dim);
+      return raw;
+    },
+    [iosRubberBand],
+  );
+
   const clampPan = useCallback(
     (nx: number, ny: number, z: number) => {
       const limit = maxWorldRadius * z;
@@ -1601,10 +1616,91 @@ function WebHoneycombView({
     [maxWorldRadius],
   );
 
+  const springTo = useCallback(
+    (targetX: number, targetY: number, targetZ: number) => {
+      stopInertia();
+      let curX = panRef.current.x;
+      let curY = panRef.current.y;
+      let curZ = zoomRef.current;
+      let vx = 0;
+      let vy = 0;
+      let vz = 0;
+      const stiffness = 0.16;
+      const damping = 0.72;
+      const tick = () => {
+        vx = (vx + (targetX - curX) * stiffness) * damping;
+        vy = (vy + (targetY - curY) * stiffness) * damping;
+        vz = (vz + (targetZ - curZ) * stiffness) * damping;
+        curX += vx;
+        curY += vy;
+        curZ += vz;
+        setPan({ x: curX, y: curY });
+        setZoom(curZ);
+        if (
+          Math.abs(targetX - curX) > 0.35 ||
+          Math.abs(targetY - curY) > 0.35 ||
+          Math.abs(targetZ - curZ) > 0.002 ||
+          Math.hypot(vx, vy) > 0.25 ||
+          Math.abs(vz) > 0.001
+        ) {
+          inertiaRafRef.current = requestAnimationFrame(tick);
+        } else {
+          setPan({ x: targetX, y: targetY });
+          setZoom(targetZ);
+          inertiaRafRef.current = null;
+        }
+      };
+      inertiaRafRef.current = requestAnimationFrame(tick);
+    },
+    [stopInertia],
+  );
+
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    startPanX: number;
+    startPanY: number;
+  }>({
+    active: false,
+    startDist: 1,
+    startZoom: 1,
+    startMidX: 0,
+    startMidY: 0,
+    startPanX: 0,
+    startPanY: 0,
+  });
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest(".apc-hc-focus-bar, .apc-hc-top-ctrl")) return;
     stopInertia();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pts = [...pointersRef.current.values()];
+    if (pts.length >= 2) {
+      const [p1, p2] = pts;
+      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      pinchRef.current = {
+        active: true,
+        startDist: dist,
+        startZoom: zoomRef.current,
+        startMidX: (p1.x + p2.x) / 2,
+        startMidY: (p1.y + p2.y) / 2,
+        startPanX: panRef.current.x,
+        startPanY: panRef.current.y,
+      };
+      dragRef.current.active = false;
+      dragRef.current.moved = true;
+      setDragging(true);
+      return;
+    }
     const now = performance.now();
     dragRef.current = {
       active: true,
@@ -1623,6 +1719,34 @@ function WebHoneycombView({
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    const pts = [...pointersRef.current.values()];
+    if (pinchRef.current.active && pts.length >= 2) {
+      const [p1, p2] = pts;
+      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const rawZ = Math.max(0.45, Math.min(1.9, pinchRef.current.startZoom * (dist / pinchRef.current.startDist)));
+      const dampedZ = applyIosBound(rawZ, MIN_ZOOM, MAX_ZOOM, 0.35);
+      const rect = stageRef.current?.getBoundingClientRect();
+      const stageCx = rect ? rect.left + centerX : centerX;
+      const stageCy = rect ? rect.top + centerY : centerY;
+      const scaleRatio = dampedZ / Math.max(0.1, pinchRef.current.startZoom);
+      const anchorDx = pinchRef.current.startMidX - stageCx;
+      const anchorDy = pinchRef.current.startMidY - stageCy;
+      const rawX = (pinchRef.current.startPanX - anchorDx) * scaleRatio + anchorDx + (midX - pinchRef.current.startMidX);
+      const rawY = (pinchRef.current.startPanY - anchorDy) * scaleRatio + anchorDy + (midY - pinchRef.current.startMidY);
+      const limit = maxWorldRadius * dampedZ;
+      const rubberDim = Math.max(stageSize.w, stageSize.h) * 0.35;
+      setZoom(dampedZ);
+      setPan({
+        x: applyIosBound(rawX, -limit, limit, rubberDim),
+        y: applyIosBound(rawY, -limit, limit, rubberDim),
+      });
+      return;
+    }
     if (!dragRef.current.active) return;
     const now = performance.now();
     const dt = Math.max(4, now - dragRef.current.lastTime);
@@ -1637,17 +1761,50 @@ function WebHoneycombView({
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
     if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
-    setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoomRef.current));
+    const limit = maxWorldRadius * zoomRef.current;
+    const rubberDim = Math.max(stageSize.w, stageSize.h) * 0.35;
+    setPan({
+      x: applyIosBound(dragRef.current.origX + dx, -limit, limit, rubberDim),
+      y: applyIosBound(dragRef.current.origY + dy, -limit, limit, rubberDim),
+    });
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    setDragging(false);
+    pointersRef.current.delete(e.pointerId);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
+    }
+    if (pinchRef.current.active) {
+      if (pointersRef.current.size < 2) {
+        pinchRef.current.active = false;
+        setDragging(false);
+        const targetZ = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomRef.current));
+        const clamped = clampPan(panRef.current.x, panRef.current.y, targetZ);
+        if (
+          Math.abs(zoomRef.current - targetZ) > 0.002 ||
+          Math.abs(panRef.current.x - clamped.x) > 1 ||
+          Math.abs(panRef.current.y - clamped.y) > 1
+        ) {
+          springTo(clamped.x, clamped.y, targetZ);
+        }
+      }
+      return;
+    }
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setDragging(false);
+    const limit = maxWorldRadius * zoomRef.current;
+    const outOfBounds =
+      panRef.current.x < -limit ||
+      panRef.current.x > limit ||
+      panRef.current.y < -limit ||
+      panRef.current.y > limit;
+    if (outOfBounds) {
+      const clamped = clampPan(panRef.current.x, panRef.current.y, zoomRef.current);
+      springTo(clamped.x, clamped.y, zoomRef.current);
+      return;
     }
     let vx = dragRef.current.vx;
     let vy = dragRef.current.vy;
@@ -1677,14 +1834,14 @@ function WebHoneycombView({
       stopInertia();
       const factor = e.deltaY > 0 ? 0.93 : 1.07;
       setZoom((z) => {
-        const nz = Math.max(0.75, Math.min(1.25, z * factor));
+        const nz = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z * factor));
         setPan((p) => clampPan(p.x, p.y, nz));
         return nz;
       });
     }
   };
 
-  const showRecenter = Math.hypot(pan.x, pan.y) > 24 || Math.abs(zoom - 1) > 0.06;
+  const showRecenter = Math.hypot(pan.x, pan.y) > 24 || Math.abs(zoom - 1) > 0.04;
 
   return (
     <div
@@ -1702,11 +1859,7 @@ function WebHoneycombView({
           <button
             type="button"
             className="apc-hc-pill is-gold"
-            onClick={() => {
-              stopInertia();
-              setZoom(1);
-              setPan({ x: 0, y: 0 });
-            }}
+            onClick={() => springTo(0, 0, 1)}
           >
             回中
           </button>
@@ -1748,8 +1901,8 @@ function WebHoneycombView({
               }
               if (!isFocused) {
                 e.preventDefault();
-                stopInertia();
-                setPan(clampPan(-pos.wx * zoom, -pos.wy * zoom, zoom));
+                const target = clampPan(-pos.wx * zoom, -pos.wy * zoom, zoom);
+                springTo(target.x, target.y, zoom);
               }
             }}
             title={app.name}

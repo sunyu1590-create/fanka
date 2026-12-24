@@ -240,13 +240,27 @@ class SearchViewModel @Inject constructor(
                 if (current.kind == "apps") {
                     val appRes = appsRepository.searchUnified(query)
                     if (ticket != generation) return@launch
-                    mutableState.update { it.copy(apps = appRes.apps, loading = false, hasMore = false) }
+                    mutableState.update { st ->
+                        st.copy(
+                            apps = appRes.apps,
+                            counts = st.counts + ("apps" to appRes.apps.size),
+                            loading = false,
+                            hasMore = false,
+                        )
+                    }
                 } else {
                     val payload = repository.searchUnified(query, tab, sort, 1, 12)
                     if (ticket != generation) return@launch
                     apply(payload, append = false)
                     runCatching { appsRepository.searchUnified(query) }.onSuccess { appRes ->
-                        if (ticket == generation) mutableState.update { it.copy(apps = appRes.apps) }
+                        if (ticket == generation) {
+                            mutableState.update { st ->
+                                st.copy(
+                                    apps = appRes.apps,
+                                    counts = st.counts + ("apps" to appRes.apps.size),
+                                )
+                            }
+                        }
                     }
                 }
             } catch (error: CancellationException) {

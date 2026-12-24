@@ -486,14 +486,10 @@ fun HeikaNativeApp(
                     enterTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
-                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
-                        } else if (to == appDetailRoute && useDepthPush) {
-                            // iOS Cupertino Push：新页面自右侧 100% 平滑推进
-                            slideInHorizontally(tween(320, easing = cupertinoEasing)) { it }
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
@@ -508,15 +504,10 @@ fun HeikaNativeApp(
                     exitTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
-                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
-                        } else if (to == appDetailRoute && useDepthPush) {
-                            // iOS Cupertino Push 底页：-26% 视差左退 + 28% 压暗
-                            slideOutHorizontally(tween(320, easing = cupertinoEasing)) { -(it * 0.26f).toInt() } +
-                                fadeOut(tween(320, easing = cupertinoEasing), targetAlpha = 0.72f)
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
                             fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
@@ -532,15 +523,10 @@ fun HeikaNativeApp(
                     popEnterTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
-                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
-                        } else if (from == appDetailRoute && useDepthPush) {
-                            // iOS Cupertino Pop 底页：从 -26% 视差平滑归位 + 提亮恢复
-                            slideInHorizontally(tween(300, easing = cupertinoEasing)) { -(it * 0.26f).toInt() } +
-                                fadeIn(tween(300, easing = cupertinoEasing), initialAlpha = 0.72f)
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
@@ -555,14 +541,10 @@ fun HeikaNativeApp(
                     popExitTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
-                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
-                        } else if (from == appDetailRoute && useDepthPush) {
-                            // iOS Cupertino Pop 顶页：向右 100% 滑出
-                            slideOutHorizontally(tween(300, easing = cupertinoEasing)) { it }
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (useDepthPush) {
@@ -751,6 +733,9 @@ fun HeikaNativeApp(
                         onOpenPublish = { nav.navigate("apps-publish") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 heikaDepthRoute(
@@ -779,6 +764,9 @@ fun HeikaNativeApp(
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = this,
+                        sharedElementsEnabled = sharedEnabled,
                     )
                 }
                 heikaDepthRoute("apps-developer") {
@@ -1926,10 +1914,12 @@ private fun isSharedAppSourceRoute(route: String): Boolean =
     route.startsWith("apps?") || route == "apps-home" || route.startsWith("apps-discover") || route == "apps-acquisitions" || route == "apps-developer" || route == "search"
 private fun isSharedForwardTransition(from: String, to: String): Boolean =
     (to == postDetailRoute && from in sharedCardSourceRoutes) ||
-        (to == collectionDetailRoute && from in sharedSeriesSourceRoutes)
+        (to == collectionDetailRoute && from in sharedSeriesSourceRoutes) ||
+        (to == appDetailRoute && isSharedAppSourceRoute(from))
 private fun isSharedPopTransition(from: String, to: String): Boolean =
     (from == postDetailRoute && to in sharedCardSourceRoutes) ||
-        (from == collectionDetailRoute && to in sharedSeriesSourceRoutes)
+        (from == collectionDetailRoute && to in sharedSeriesSourceRoutes) ||
+        (from == appDetailRoute && isSharedAppSourceRoute(to))
 
 private fun HeikaPost.destination(): HeikaDestination =
     if (channel == "ai") HeikaDestination.AiResource(id, cloudId)
@@ -2007,6 +1997,9 @@ private fun AppsNativePathHost(
             onOpenPublish = { onOpenPublish(null) },
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            sharedElementsEnabled = sharedElementsEnabled,
         )
         sub[0] == "acquisitions" -> AppsAcquisitionsScreen(
             onOpenHome = onOpenHome,
@@ -2016,6 +2009,9 @@ private fun AppsNativePathHost(
             onOpenAppDetail = onOpenAppDetail,
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            sharedElementsEnabled = sharedElementsEnabled,
         )
         sub[0] == "developer" && sub.getOrNull(1) == "publish" -> AppsPublishScreen(
             editAppId = parsed?.getQueryParameter("edit") ?: parsed?.getQueryParameter("appId"),

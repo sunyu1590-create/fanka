@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "./admin-client";
 import { getHotMap, loadConfig } from "./distribution";
+import { queryAppsCatalog } from "./apps-search";
 import { plainText } from "@/lib/text";
 
-export type SearchTab = "all" | "featured" | "ai" | "series" | "people" | "topics";
+export type SearchTab = "all" | "apps" | "featured" | "ai" | "series" | "people" | "topics";
 export type SearchSort = "relevance" | "hot" | "latest" | "updated" | "bookmarks" | "likes";
 
 type PostRow = {
@@ -99,19 +100,37 @@ type SeriesResult = {
   score: number;
 };
 
+export type AppResult = {
+  type: "app";
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  iconUrl: string | null;
+  categoryName: string | null;
+  license: string | null;
+  isOpenSource: boolean;
+  isFeatured: boolean;
+  pricingType: string;
+  priceCoins: number;
+  acquisitionCount: number;
+};
+
 export type SearchPayload = {
   query: string;
   tab: SearchTab;
   sort: SearchSort;
   items: (PostResult | SeriesResult)[];
   sections: {
+    apps: AppResult[];
     featured: PostResult[];
     ai: PostResult[];
     series: SeriesResult[];
     people: { type: "people"; id: string; nickname: string; bio: string; avatar: string | null; score: number }[];
     topics: { type: "topic"; id: number; name: string; count: number; score: number }[];
   };
-  counts: { featured: number; ai: number; series: number; people: number; topics: number; all: number };
+  counts: { apps: number; featured: number; ai: number; series: number; people: number; topics: number; all: number };
+  apps: AppResult[];
   people: { type: "people"; id: string; nickname: string; bio: string; avatar: string | null; score: number }[];
   topics: { type: "topic"; id: number; name: string; count: number; score: number }[];
   hasMore: boolean;
@@ -175,15 +194,33 @@ export async function searchAll(db: SupabaseClient, options: {
 }): Promise<SearchPayload> {
   const query = sanitizeQuery(options.query);
   const limit = Math.max(4, Math.min(24, options.limit));
-  const emptyCounts = { featured: 0, ai: 0, series: 0, people: 0, topics: 0, all: 0 };
-  if (!query) return { query, tab: options.tab, sort: options.sort, items: [], sections: { featured: [], ai: [], series: [], people: [], topics: [] }, counts: emptyCounts, people: [], topics: [], hasMore: false, mode: "empty" };
+  const emptyCounts = { apps: 0, featured: 0, ai: 0, series: 0, people: 0, topics: 0, all: 0 };
+  if (!query) return { query, tab: options.tab, sort: options.sort, items: [], sections: { apps: [], featured: [], ai: [], series: [], people: [], topics: [] }, counts: emptyCounts, apps: [], people: [], topics: [], hasMore: false, mode: "empty" };
 
-  const [posts, seriesRows, peopleRes, topicRes] = await Promise.all([
+  const [posts, seriesRows, peopleRes, topicRes, appsRes] = await Promise.all([
     loadPosts(db, query, 240),
     loadSeries(db, query, 120),
     db.from("profiles").select("id,nickname,bio,avatar_url").or(`nickname.ilike.%${query}%,bio.ilike.%${query}%`).order("nickname", { ascending: true }).limit(40),
     db.from("interest_tags").select("id,name,description").ilike("name", `%${query}%`).limit(40),
+    queryAppsCatalog({ q: query, sort: "relevance" }).catch(() => ({ items: [], unfilteredQueryTotal: 0 })),
   ]);
+
+  const apps: AppResult[] = (appsRes.items || []).slice(0, 24).map((a) => ({
+    type: "app" as const,
+    id: String(a.id || ""),
+    slug: String(a.slug || ""),
+    name: String(a.name || a.slug || ""),
+    tagline: String(a.tagline || ""),
+    iconUrl: a.iconUrl ? String(a.iconUrl) : null,
+    categoryName: a.category?.name ? String(a.category.name) : null,
+    license: a.license ? String(a.license) : null,
+    isOpenSource: Boolean(a.isOpenSource),
+    isFeatured: Boolean(a.featured),
+    pricingType: String(a.pricingType || "free"),
+    priceCoins: Number(a.priceCoins || 0),
+    acquisitionCount: Number(a.acquisitionCount || 0),
+  }));
+  const appsTotal = Math.max(apps.length, Number(appsRes.items?.length || 0));
 
   const [postHeat, seriesHeat, chapterCounts, followCounts] = await Promise.all([
     getHotMap(db, "post", posts.map((row) => row.id)),
@@ -295,8 +332,9 @@ export async function searchAll(db: SupabaseClient, options: {
     query,
     tab: options.tab,
     sort: options.sort,
-    items: options.tab === "people" || options.tab === "topics" ? [] : slice,
+    items: options.tab === "people" || options.tab === "topics" || options.tab === "apps" ? [] : slice,
     sections: {
+      apps: apps.slice(0, 6),
       featured: featured.slice(0, 6),
       ai: ai.slice(0, 6),
       series: seriesResults.slice(0, 6),
@@ -304,17 +342,19 @@ export async function searchAll(db: SupabaseClient, options: {
       topics: topicRows.slice(0, 8),
     },
     counts: {
+      apps: appsTotal,
       featured: featured.length,
       ai: ai.length,
       series: seriesResults.length,
       people: people.length,
       topics: topicRows.length,
-      all: all.length,
+      all: all.length + appsTotal,
     },
+    apps,
     people,
     topics: topicRows,
-    hasMore: items.length > page * limit,
-    mode: items.length || people.length || topicRows.length ? "results" : "empty",
+    hasMore: options.tab === "apps" ? false : items.length > page * limit,
+    mode: items.length || people.length || topicRows.length || apps.length ? "results" : "empty",
   };
 }
 

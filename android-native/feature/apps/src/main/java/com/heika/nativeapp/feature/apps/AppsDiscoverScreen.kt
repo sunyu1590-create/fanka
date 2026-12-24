@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+
 package com.heika.nativeapp.feature.apps
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.exponentialDecay
@@ -10,6 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +27,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
+import com.heika.nativeapp.ui.heikaSharedAppIcon
+import com.heika.nativeapp.ui.heikaSharedAppText
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.PlatformTextStyle
@@ -152,6 +165,9 @@ fun AppsDiscoverScreen(
     onOpenPublish: () -> Unit,
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = true,
     viewModel: AppsDiscoverViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -766,6 +782,9 @@ fun AppsDiscoverScreen(
                         onLoadMore = { viewModel.loadMore() },
                         onOpenAppDetail = onOpenAppDetail,
                         onBookmark = { viewModel.openCollections(it) },
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        sharedElementsEnabled = sharedElementsEnabled,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -890,9 +909,15 @@ fun AppsDiscoverScreen(
                                             acquired = app.slug in state.acquiredSlugs,
                                             comparing = state.compareItems.any { it.id == app.id },
                                             compareModeActive = state.compareItems.isNotEmpty(),
-                                            onClick = { onOpenAppDetail(app.slug) },
+                                            onClick = {
+                                                HeikaSharedSourceTracker.selectApp(app.slug, "discover-list")
+                                                onOpenAppDetail(app.slug)
+                                            },
                                             onBookmark = { viewModel.openCollections(app) },
                                             onCompare = { viewModel.toggleCompare(app) },
+                                            sharedTransitionScope = sharedTransitionScope,
+                                            animatedVisibilityScope = animatedVisibilityScope,
+                                            sharedElementsEnabled = sharedElementsEnabled,
                                         )
                                     }
                                 }
@@ -1198,6 +1223,9 @@ private fun DiscoverListRow(
     onClick: () -> Unit,
     onBookmark: () -> Unit,
     onCompare: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = true,
 ) {
     val p = rememberAppsPalette()
     val haptics = LocalHapticFeedback.current
@@ -1257,7 +1285,20 @@ private fun DiscoverListRow(
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             Box {
-                AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 11.dp)
+                Box(
+                    modifier = Modifier.heikaSharedAppIcon(
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        slug = app.slug,
+                        isDetail = false,
+                        enabled = sharedElementsEnabled,
+                        sourceCornerRadius = 11.dp,
+                        targetCornerRadius = 22.dp,
+                        sourceTag = "discover-list",
+                    ),
+                ) {
+                    AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 11.dp)
+                }
                 if (comparing) {
                     Box(
                         modifier = Modifier
@@ -1282,7 +1323,17 @@ private fun DiscoverListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .heikaSharedAppText(
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                slug = app.slug,
+                                part = "name",
+                                isDetail = false,
+                                enabled = sharedElementsEnabled,
+                                sourceTag = "discover-list",
+                            ),
                     )
                     if (app.featured || app.developer?.verified == true) {
                         AppCertifiedSealBadge(
@@ -1304,6 +1355,19 @@ private fun DiscoverListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                        modifier = if (snippet == null) {
+                            Modifier.heikaSharedAppText(
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                slug = app.slug,
+                                part = "tagline",
+                                isDetail = false,
+                                enabled = sharedElementsEnabled,
+                                sourceTag = "discover-list",
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
                 }
                 Row(
@@ -1490,6 +1554,20 @@ private fun solveReactBubbleTransform(
     )
 }
 
+private fun iosRubberBand(over: Float, dimension: Float): Float {
+    if (over == 0f || dimension <= 0f) return 0f
+    val a = abs(over)
+    val c = 0.55f
+    val damped = (1f - 1f / (a * c / dimension + 1f)) * dimension
+    return if (over > 0f) damped else -damped
+}
+
+private fun applyIosBound(raw: Float, minVal: Float, maxVal: Float, dimension: Float): Float = when {
+    raw < minVal -> minVal + iosRubberBand(raw - minVal, dimension)
+    raw > maxVal -> maxVal + iosRubberBand(raw - maxVal, dimension)
+    else -> raw
+}
+
 @Composable
 private fun HoneycombAppsView(
     items: List<HeikaAppItem>,
@@ -1500,6 +1578,9 @@ private fun HoneycombAppsView(
     onLoadMore: () -> Unit,
     onOpenAppDetail: (slug: String) -> Unit,
     onBookmark: (HeikaAppItem) -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    sharedElementsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val p = rememberAppsPalette()
@@ -1517,6 +1598,9 @@ private fun HoneycombAppsView(
 
     val panX = remember { Animatable(0f) }
     val panY = remember { Animatable(0f) }
+    val zoom = remember { Animatable(1f) }
+    val minZoom = 0.72f
+    val maxZoom = 1.38f
     var lastFocusedId by remember { mutableStateOf<String?>(null) }
 
     val worldPositions = remember(coords, hexSpacingPx) {
@@ -1530,13 +1614,15 @@ private fun HoneycombAppsView(
         (worldPositions.maxOfOrNull { (wx, wy) -> hypot(wx, wy) } ?: hexSpacingPx) + hexSpacingPx * 0.6f
     }
 
-    val focusedIndex = remember(items, worldPositions, panX.value, panY.value) {
+    val z = zoom.value
+    val focusedIndex = remember(items, worldPositions, panX.value, panY.value, z) {
         if (items.isEmpty()) -1
         else {
             var bestIdx = 0
             var bestDist = Float.MAX_VALUE
-            val cx = -panX.value
-            val cy = -panY.value
+            val safeZ = z.coerceAtLeast(0.4f)
+            val cx = -panX.value / safeZ
+            val cy = -panY.value / safeZ
             for (i in worldPositions.indices) {
                 val (wx, wy) = worldPositions[i]
                 val d = hypot(wx - cx, wy - cy)
@@ -1559,9 +1645,9 @@ private fun HoneycombAppsView(
     }
 
     // 拖拽接近外圈边缘时自动加载更多应用
-    LaunchedEffect(panX.value, panY.value, hasMore, loadingMore, maxWorldRadius) {
+    LaunchedEffect(panX.value, panY.value, z, hasMore, loadingMore, maxWorldRadius) {
         if (!hasMore || loadingMore) return@LaunchedEffect
-        val panDist = hypot(panX.value, panY.value)
+        val panDist = hypot(panX.value, panY.value) / z.coerceAtLeast(0.4f)
         if (panDist > maxWorldRadius * 0.52f) {
             onLoadMore()
         }
@@ -1572,37 +1658,124 @@ private fun HoneycombAppsView(
             .clipToBounds()
             .pointerInput(maxWorldRadius) {
                 val tracker = VelocityTracker()
-                detectDragGestures(
-                    onDragStart = {
-                        tracker.resetTracking()
-                        scope.launch {
-                            panX.stop()
-                            panY.stop()
+                val rubberDim = max(size.width, size.height).toFloat().coerceAtLeast(320f) * 0.36f
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    tracker.resetTracking()
+                    scope.launch {
+                        panX.stop()
+                        panY.stop()
+                        zoom.stop()
+                    }
+                    var didMultiTouch = false
+                    var movedEnough = false
+                    var rawPanX = panX.value
+                    var rawPanY = panY.value
+                    var rawZoom = zoom.value
+                    val cx = size.width / 2f
+                    val cy = (size.height - with(density) { 156.dp.toPx() }).coerceAtLeast(size.height * 0.5f) / 2f
+                    val touchSlop = viewConfiguration.touchSlop
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+
+                        val zoomChange = event.calculateZoom()
+                        val panChange = event.calculatePan()
+                        val centroid = event.calculateCentroid(useCurrent = true)
+                        val isMulti = pressed.size >= 2
+
+                        if (!movedEnough) {
+                            val dist = hypot(panChange.x, panChange.y)
+                            if (isMulti || dist > touchSlop * 0.45f || abs(zoomChange - 1f) > 0.01f) {
+                                movedEnough = true
+                            }
                         }
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        val nx = (panX.value + dragAmount.x).coerceIn(-maxWorldRadius, maxWorldRadius)
-                        val ny = (panY.value + dragAmount.y).coerceIn(-maxWorldRadius, maxWorldRadius)
-                        scope.launch {
-                            panX.snapTo(nx)
-                            panY.snapTo(ny)
+
+                        if (movedEnough) {
+                            if (isMulti) {
+                                didMultiTouch = true
+                                val prevZoom = zoom.value
+                                rawZoom = (rawZoom * zoomChange).coerceIn(0.45f, 1.9f)
+                                val dampedZoom = applyIosBound(rawZoom, minZoom, maxZoom, 0.35f)
+                                val scaleRatio = if (prevZoom > 0.01f) dampedZoom / prevZoom else 1f
+                                // 以双指中心为锚点缩放 + 跟手平移
+                                val anchorDx = centroid.x - cx
+                                val anchorDy = centroid.y - cy
+                                rawPanX = (rawPanX - anchorDx) * scaleRatio + anchorDx + panChange.x
+                                rawPanY = (rawPanY - anchorDy) * scaleRatio + anchorDy + panChange.y
+                                val limit = maxWorldRadius * dampedZoom
+                                val dampedX = applyIosBound(rawPanX, -limit, limit, rubberDim)
+                                val dampedY = applyIosBound(rawPanY, -limit, limit, rubberDim)
+                                scope.launch {
+                                    zoom.snapTo(dampedZoom)
+                                    panX.snapTo(dampedX)
+                                    panY.snapTo(dampedY)
+                                }
+                            } else if (!didMultiTouch) {
+                                val ch = pressed.first()
+                                tracker.addPosition(ch.uptimeMillis, ch.position)
+                                rawPanX += panChange.x
+                                rawPanY += panChange.y
+                                val limit = maxWorldRadius * zoom.value
+                                val dampedX = applyIosBound(rawPanX, -limit, limit, rubberDim)
+                                val dampedY = applyIosBound(rawPanY, -limit, limit, rubberDim)
+                                scope.launch {
+                                    panX.snapTo(dampedX)
+                                    panY.snapTo(dampedY)
+                                }
+                            }
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
-                    },
-                    onDragEnd = {
-                        val vel = tracker.calculateVelocity()
-                        val decay = exponentialDecay<Float>(frictionMultiplier = 1.65f)
-                        scope.launch {
-                            panX.updateBounds(lowerBound = -maxWorldRadius, upperBound = maxWorldRadius)
-                            panX.animateDecay(vel.x, decay)
+                    }
+
+                    if (movedEnough) {
+                        val targetZoom = zoom.value.coerceIn(minZoom, maxZoom)
+                        val limit = maxWorldRadius * targetZoom
+                        val bounceSpring = spring<Float>(
+                            dampingRatio = 0.80f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                        if (abs(zoom.value - targetZoom) > 0.002f) {
+                            scope.launch { zoom.animateTo(targetZoom, bounceSpring) }
                         }
-                        scope.launch {
-                            panY.updateBounds(lowerBound = -maxWorldRadius, upperBound = maxWorldRadius)
-                            panY.animateDecay(vel.y, decay)
+                        if (didMultiTouch) {
+                            val clampedX = panX.value.coerceIn(-limit, limit)
+                            val clampedY = panY.value.coerceIn(-limit, limit)
+                            if (abs(panX.value - clampedX) > 1f) {
+                                scope.launch { panX.animateTo(clampedX, bounceSpring) }
+                            }
+                            if (abs(panY.value - clampedY) > 1f) {
+                                scope.launch { panY.animateTo(clampedY, bounceSpring) }
+                            }
+                        } else {
+                            val vel = tracker.calculateVelocity()
+                            val decay = exponentialDecay<Float>(frictionMultiplier = 1.65f)
+                            scope.launch {
+                                val outOfBoundX = panX.value < -limit || panX.value > limit
+                                if (outOfBoundX) {
+                                    panX.animateTo(panX.value.coerceIn(-limit, limit), bounceSpring)
+                                } else {
+                                    panX.updateBounds(lowerBound = -limit, upperBound = limit)
+                                    panX.animateDecay(vel.x, decay)
+                                    panX.updateBounds(lowerBound = null, upperBound = null)
+                                }
+                            }
+                            scope.launch {
+                                val outOfBoundY = panY.value < -limit || panY.value > limit
+                                if (outOfBoundY) {
+                                    panY.animateTo(panY.value.coerceIn(-limit, limit), bounceSpring)
+                                } else {
+                                    panY.updateBounds(lowerBound = -limit, upperBound = limit)
+                                    panY.animateDecay(vel.y, decay)
+                                    panY.updateBounds(lowerBound = null, upperBound = null)
+                                }
+                            }
                         }
-                    },
-                )
+                    }
+                    firstDown.uptimeMillis
+                }
             },
     ) {
         val viewportW = constraints.maxWidth.toFloat()
@@ -1617,11 +1790,12 @@ private fun HoneycombAppsView(
         val yRadius = activeH * 0.24f
         val cornerRadius = min(xRadius, yRadius) * 0.72f
         val fringeWidth = with(density) { 112.dp.toPx() }
+        val curZoom = zoom.value
 
         items.forEachIndexed { idx, app ->
             val (wx, wy) = worldPositions[idx]
-            val rawX = centerX + wx + panX.value
-            val rawY = centerY + wy + panY.value
+            val rawX = centerX + wx * curZoom + panX.value
+            val rawY = centerY + wy * curZoom + panY.value
             // 快速剔除视口外节点
             if (rawX < -baseIconPx * 1.6f || rawX > viewportW + baseIconPx * 1.6f || rawY < -baseIconPx * 1.6f || rawY > viewportH + baseIconPx) {
                 return@forEachIndexed
@@ -1637,6 +1811,7 @@ private fun HoneycombAppsView(
                 fringeWidth = fringeWidth,
             )
             val isFocused = idx == focusedIndex
+            val visualScale = (tf.scale * curZoom).coerceIn(0.32f, 1.48f)
 
             Box(
                 modifier = Modifier
@@ -1648,8 +1823,8 @@ private fun HoneycombAppsView(
                     }
                     .size(baseIconDp)
                     .graphicsLayer {
-                        scaleX = tf.scale
-                        scaleY = tf.scale
+                        scaleX = visualScale
+                        scaleY = visualScale
                         alpha = tf.alpha
                     }
                     .clip(CircleShape)
@@ -1661,11 +1836,12 @@ private fun HoneycombAppsView(
                     )
                     .clickable {
                         if (isFocused) {
+                            HeikaSharedSourceTracker.selectApp(app.slug, "discover-honeycomb")
                             onOpenAppDetail(app.slug)
                         } else {
                             scope.launch {
-                                launch { panX.animateTo(-wx, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f)) }
-                                launch { panY.animateTo(-wy, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.84f)) }
+                                launch { panX.animateTo(-wx * curZoom, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f)) }
+                                launch { panY.animateTo(-wy * curZoom, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f)) }
                             }
                         }
                     },
@@ -1700,7 +1876,7 @@ private fun HoneycombAppsView(
                 ),
         )
 
-        // 右上角轻量控制：加载中 / 一键回中
+        // 右上角轻量控制：加载中 / 一键回中（同时重置缩放与位移）
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1722,15 +1898,17 @@ private fun HoneycombAppsView(
                     )
                 }
             }
-            if (hypot(panX.value, panY.value) > 24f) {
+            if (hypot(panX.value, panY.value) > 24f || abs(curZoom - 1f) > 0.04f) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = p.surface.copy(alpha = 0.92f),
                     border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.4f)),
                     modifier = Modifier.clickable {
+                        val sp = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
                         scope.launch {
-                            launch { panX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
-                            launch { panY.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                            launch { panX.animateTo(0f, sp) }
+                            launch { panY.animateTo(0f, sp) }
+                            launch { zoom.animateTo(1f, sp) }
                         }
                     },
                 ) {
@@ -1745,7 +1923,7 @@ private fun HoneycombAppsView(
             }
         }
 
-        // 底部高可读性液态玻璃中心焦点信息栏（深色磨砂底隔绝透字）
+        // 底部高可读性液态玻璃中心焦点信息栏（深色磨砂底隔绝透字，接入连贯共享元素转场）
         if (focusedApp != null) {
             val isAcquired = focusedApp.slug in acquiredSlugs
             val licText = focusedApp.license?.trim()?.takeIf { it.isNotEmpty() }?.take(12)
@@ -1759,7 +1937,10 @@ private fun HoneycombAppsView(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(p.surface.copy(alpha = 0.88f))
-                    .clickable { onOpenAppDetail(focusedApp.slug) },
+                    .clickable {
+                        HeikaSharedSourceTracker.selectApp(focusedApp.slug, "discover-honeycomb")
+                        onOpenAppDetail(focusedApp.slug)
+                    },
                 tier = LiquidGlassTier.Navigation,
                 shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -1769,7 +1950,20 @@ private fun HoneycombAppsView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    AppSquircleIcon(focusedApp.iconUrl, focusedApp.name, size = 40.dp, cornerRadius = 10.dp)
+                    Box(
+                        modifier = Modifier.heikaSharedAppIcon(
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            slug = focusedApp.slug,
+                            isDetail = false,
+                            enabled = sharedElementsEnabled,
+                            sourceCornerRadius = 10.dp,
+                            targetCornerRadius = 22.dp,
+                            sourceTag = "discover-honeycomb",
+                        ),
+                    ) {
+                        AppSquircleIcon(focusedApp.iconUrl, focusedApp.name, size = 40.dp, cornerRadius = 10.dp)
+                    }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
@@ -1779,7 +1973,17 @@ private fun HoneycombAppsView(
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .heikaSharedAppText(
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                        slug = focusedApp.slug,
+                                        part = "name",
+                                        isDetail = false,
+                                        enabled = sharedElementsEnabled,
+                                        sourceTag = "discover-honeycomb",
+                                    ),
                             )
                             if (focusedApp.featured || focusedApp.developer?.verified == true) {
                                 AppCertifiedSealBadge(
@@ -1806,6 +2010,15 @@ private fun HoneycombAppsView(
                             fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.heikaSharedAppText(
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                slug = focusedApp.slug,
+                                part = "tagline",
+                                isDetail = false,
+                                enabled = sharedElementsEnabled,
+                                sourceTag = "discover-honeycomb",
+                            ),
                         )
                     }
                     Box(
@@ -1824,7 +2037,10 @@ private fun HoneycombAppsView(
                             .height(28.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (isAcquired) p.surface3 else p.gold)
-                            .clickable { onOpenAppDetail(focusedApp.slug) }
+                            .clickable {
+                                HeikaSharedSourceTracker.selectApp(focusedApp.slug, "discover-honeycomb")
+                                onOpenAppDetail(focusedApp.slug)
+                            }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

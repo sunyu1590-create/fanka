@@ -166,19 +166,31 @@ async function buildCatalogSnapshot(): Promise<CatalogSnapshot> {
   let prodData: Record<string, unknown>[] = [];
 
   if (rows.length > 0) {
-    const [revRes, devRes, chRes, prodLinksRes] = await Promise.all([
-      admin.from("app_revisions").select("*").in("id", revIds),
-      admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", devIds).eq("status", "active"),
-      admin.from("app_channels").select("*").in("app_id", appIds).eq("is_available", true).neq("safety_status", "blocked").order("priority"),
-      admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", appIds).eq("active", true),
+    const chunkIds = <T,>(arr: T[], size = 100): T[][] => {
+      const out: T[][] = [];
+      for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+      return out;
+    };
+    const fetchChunks = async (
+      ids: unknown[],
+      run: (batch: unknown[]) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+    ): Promise<Record<string, unknown>[]> => {
+      if (!ids.length) return [];
+      const results = await Promise.all(chunkIds(ids, 100).map((batch) => run(batch)));
+      const merged: Record<string, unknown>[] = [];
+      for (const r of results) {
+        if (r.error) throw r.error;
+        if (Array.isArray(r.data)) merged.push(...(r.data as Record<string, unknown>[]));
+      }
+      return merged;
+    };
+
+    [revData, devData, chData, prodData] = await Promise.all([
+      fetchChunks(revIds, (b) => admin.from("app_revisions").select("*").in("id", b)),
+      fetchChunks(devIds, (b) => admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", b).eq("status", "active")),
+      fetchChunks(appIds, (b) => admin.from("app_channels").select("*").in("app_id", b).eq("is_available", true).neq("safety_status", "blocked").order("priority")),
+      fetchChunks(appIds, (b) => admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", b).eq("active", true)),
     ]);
-    if (revRes.error) throw revRes.error;
-    if (devRes.error) throw devRes.error;
-    if (chRes.error) throw chRes.error;
-    revData = (revRes.data || []) as Record<string, unknown>[];
-    devData = (devRes.data || []) as Record<string, unknown>[];
-    chData = (chRes.data || []) as Record<string, unknown>[];
-    prodData = (prodLinksRes.data || []) as Record<string, unknown>[];
   }
 
   const revMap = new Map(revData.map((r) => [String(r.id), r]));

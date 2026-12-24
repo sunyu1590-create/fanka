@@ -19,11 +19,17 @@ type SeriesHit = {
 };
 type PersonHit = { type: "people"; id: string; nickname: string; bio: string; avatar: string | null; score: number };
 type TopicHit = { type: "topic"; id: number; name: string; count: number; score: number };
+type AppHit = {
+  type: "app"; id: string; slug: string; name: string; tagline: string; iconUrl: string | null;
+  categoryName: string | null; license: string | null; isOpenSource: boolean; isFeatured: boolean;
+  pricingType: string; priceCoins: number; acquisitionCount: number;
+};
 type Payload = {
   query: string; tab: string; sort: string;
   items: (PostHit | SeriesHit)[];
-  sections: { featured: PostHit[]; ai: PostHit[]; series: SeriesHit[]; people: PersonHit[]; topics: TopicHit[] };
-  counts: { featured: number; ai: number; series: number; people: number; topics: number; all: number };
+  sections: { apps?: AppHit[]; featured: PostHit[]; ai: PostHit[]; series: SeriesHit[]; people: PersonHit[]; topics: TopicHit[] };
+  counts: { apps?: number; featured: number; ai: number; series: number; people: number; topics: number; all: number };
+  apps?: AppHit[];
   people: PersonHit[]; topics: TopicHit[];
   hasMore: boolean;
   mode: "results" | "empty";
@@ -47,6 +53,7 @@ type Props = {
 const KIND: Record<string, string> = { serial: "连载", tutorial: "教程", resource: "资源" };
 const TABS = [
   ["all", "综合"],
+  ["apps", "应用"],
   ["featured", "精选"],
   ["ai", "AI"],
   ["series", "合集"],
@@ -358,7 +365,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
             </button>
           ))}
         </div>
-        {tab !== "people" && tab !== "topics" && (
+        {tab !== "people" && tab !== "topics" && tab !== "apps" && (
           <div className="search-v3-view-toggle" role="group" aria-label="视图切换">
             <button
               type="button"
@@ -386,6 +393,44 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
 
       {loading && !payload && <div className="search-skeleton-list"><i /><i /><i /><i /></div>}
 
+      {payload && tab === "all" && (payload.apps?.length ?? 0) > 0 && (
+        <div className="search-v3-section">
+          <div className="search-v3-section-head">
+            <strong>应用</strong>
+            <button type="button" onClick={() => rerun("apps", sort)}>
+              {payload.counts.apps ?? payload.apps?.length ?? 0} 款 · 查看全部
+            </button>
+          </div>
+          <div className="search-v3-list">
+            {(payload.apps || []).slice(0, 4).map((app) => (
+              <a
+                key={`all-app-${app.id}`}
+                href={`/apps/${encodeURIComponent(app.slug)}`}
+                className="search-v3-row"
+                style={{ textDecoration: "none", color: "inherit" }}
+                onClick={() => { void trackSearchClick(query, "app", app.id); }}
+              >
+                <span className="search-v3-thumb" style={{ borderRadius: 11, overflow: "hidden" }}>
+                  {app.iconUrl ? (
+                    <img src={app.iconUrl} alt="" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  ) : (
+                    <Sparkles size={16} />
+                  )}
+                </span>
+                <span className="search-v3-row-copy">
+                  <strong>{app.name}</strong>
+                  <small>
+                    {app.tagline || app.categoryName || "独立应用"}
+                    {app.license ? ` · ${app.license}` : app.isOpenSource ? " · 开源" : ""}
+                  </small>
+                </span>
+                <span className="search-v3-badge">{app.categoryName || "应用"}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
       {payload && tab === "all" && payload.topics.length > 0 && (
         <div className="search-v3-section">
           <div className="search-v3-section-head">
@@ -407,7 +452,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
         </div>
       )}
 
-      {payload && tab !== "people" && tab !== "topics" && <>
+      {payload && tab !== "people" && tab !== "topics" && tab !== "apps" && <>
         {viewMode === "list" ? (
           <div className="search-v3-list">
             {resultItems.map((item) => item.type === "series"
@@ -453,12 +498,55 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
               </button>)}
           </div>
         )}
-        {!loading && !resultItems.length && <div className="search-state">
+        {!loading && !resultItems.length && !(tab === "all" && ((payload.apps?.length ?? 0) > 0 || payload.topics.length > 0)) && <div className="search-state">
           <span>没有找到「{query}」相关内容。</span>
-          <small>试试更短的关键词，或切换到合集 / 用户。</small>
+          <small>试试更短的关键词，或切换到应用 / 合集 / 用户。</small>
         </div>}
         {payload.hasMore && <button type="button" className="search-more-button" disabled={loading} onClick={() => { const next = page + 1; setPage(next); void load({ page: next, append: true, tab, sort, term: query }); }}>{loading ? "正在加载…" : "加载更多结果"}</button>}
       </>}
+
+      {payload && tab === "apps" && (
+        <div className="search-v3-list">
+          <a
+            href={`/apps/discover?q=${encodeURIComponent(query)}`}
+            className="search-v3-row"
+            style={{ textDecoration: "none", color: "inherit", borderColor: "rgba(244,211,94,0.38)" }}
+          >
+            <span className="search-v3-thumb" style={{ borderRadius: 11 }}><Sparkles size={16} /></span>
+            <span className="search-v3-row-copy">
+              <strong>在 HEIKA APPS 应用中心查看更多</strong>
+              <small>按平台、开源协议、分类筛选「{query}」相关应用</small>
+            </span>
+            <ChevronRight size={15} />
+          </a>
+          {(payload.apps || []).map((app) => (
+            <a
+              key={`tab-app-${app.id}`}
+              href={`/apps/${encodeURIComponent(app.slug)}`}
+              className="search-v3-row"
+              style={{ textDecoration: "none", color: "inherit" }}
+              onClick={() => { void trackSearchClick(query, "app", app.id); }}
+            >
+              <span className="search-v3-thumb" style={{ borderRadius: 11, overflow: "hidden" }}>
+                {app.iconUrl ? (
+                  <img src={app.iconUrl} alt="" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                ) : (
+                  <Sparkles size={16} />
+                )}
+              </span>
+              <span className="search-v3-row-copy">
+                <strong>{app.name}</strong>
+                <small>
+                  {app.tagline || app.categoryName || "独立应用"}
+                  {app.license ? ` · ${app.license}` : app.isOpenSource ? " · 开源" : ""}
+                </small>
+              </span>
+              <span className="search-v3-badge">{app.categoryName || "应用"}</span>
+            </a>
+          ))}
+          {!(payload.apps?.length) && <div className="search-state">没有找到相关应用。</div>}
+        </div>
+      )}
 
       {payload && tab === "people" && <div className="search-people-results">
         {payload.people.map((person) => <button type="button" className="search-person-result" key={person.id} onClick={() => { void trackSearchClick(query, "people", person.id); onOpenPerson(person.id); }}>
