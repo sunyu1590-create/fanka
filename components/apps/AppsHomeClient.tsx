@@ -33,6 +33,7 @@ export type AppCardItem = {
   coverUrl: string | null;
   screenshots?: string[];
   isOpenSource: boolean;
+  license?: string | null;
   pricingType: string;
   priceCoins: number;
   featured: boolean;
@@ -41,7 +42,7 @@ export type AppCardItem = {
   ratingCount: number;
   developer: { slug?: string; displayName: string; verified: boolean } | null;
   category: { slug: string; name: string } | null;
-  channels: { channelType: string; label: string }[];
+  channels: { channelType: string; label: string; targetPlatforms?: string[] }[];
 };
 
 type HomeSection = {

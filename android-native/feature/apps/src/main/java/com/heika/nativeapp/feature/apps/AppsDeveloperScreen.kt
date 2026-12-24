@@ -537,9 +537,9 @@ fun AppsDeveloperScreen(
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("数据趋势与版本洞察", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("● 浏览", color = p.gold, fontSize = 11.sp)
-                                            Text("● 获取", color = p.jade, fontSize = 11.sp)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("┄ 浏览", color = p.ink3, fontSize = 11.sp)
+                                            Text("━ 获取", color = p.ink, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                     HeikaLiquidSegmentedBar(
@@ -551,7 +551,7 @@ fun AppsDeveloperScreen(
                                         height = 34.dp,
                                         fontSize = 11.sp,
                                     )
-                                    if (points.isEmpty() || points.all { it.views == 0 && it.acquisitions == 0 }) {
+                                    if (points.isEmpty()) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -577,6 +577,7 @@ fun AppsDeveloperScreen(
                             var statusFilter by remember { mutableStateOf("all") }
                             var expandedMoreAppId by remember { mutableStateOf<String?>(null) }
                             var expandedReviewAppId by remember { mutableStateOf<String?>(null) }
+                            var visibleAppsLimit by remember(statusFilter, appSearchQuery) { mutableStateOf(10) }
 
                             val filteredApps = remember(ws.apps, statusFilter, appSearchQuery) {
                                 val q = appSearchQuery.trim().lowercase()
@@ -698,7 +699,11 @@ fun AppsDeveloperScreen(
                                             modifier = Modifier.padding(vertical = 8.dp),
                                         )
                                     } else {
-                                        filteredApps.forEach { item ->
+                                        val shownApps = remember(filteredApps, visibleAppsLimit) {
+                                            filteredApps.take(visibleAppsLimit)
+                                        }
+                                        val remainingAppsCount = (filteredApps.size - shownApps.size).coerceAtLeast(0)
+                                        shownApps.forEach { item ->
                                             val rev = item.latestRevision
                                             val appTitle = rev?.name ?: item.slug
                                             val latestVer = item.versions.firstOrNull { it.latest }?.name ?: item.versions.firstOrNull()?.name
@@ -976,6 +981,28 @@ fun AppsDeveloperScreen(
                                                 }
                                             }
                                         }
+                                        if (remainingAppsCount > 0) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { visibleAppsLimit += 12 },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = p.surface2.copy(alpha = 0.72f),
+                                                border = BorderStroke(0.5.dp, p.lineStrong),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        "加载更多应用（剩余 $remainingAppsCount 款）",
+                                                        color = p.ink2,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     }
                                 }
@@ -1209,8 +1236,16 @@ private fun DevTrendChart(
                     acqPath.lineTo(x, ay)
                 }
             }
-            drawPath(viewPath, color = gold, style = Stroke(width = 4f, cap = StrokeCap.Round))
-            drawPath(acqPath, color = jade, style = Stroke(width = 4f, cap = StrokeCap.Round))
+            drawPath(
+                viewPath,
+                color = p.ink3.copy(alpha = 0.72f),
+                style = Stroke(
+                    width = 3f,
+                    cap = StrokeCap.Round,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f),
+                ),
+            )
+            drawPath(acqPath, color = p.ink, style = Stroke(width = 4f, cap = StrokeCap.Round))
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(points.first().date.takeLast(5), color = p.ink3, fontSize = 10.sp)

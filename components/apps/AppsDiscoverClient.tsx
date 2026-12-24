@@ -956,29 +956,75 @@ export default function AppsDiscoverClient() {
             {items.map((item) => {
               const isAcquired = Boolean(acquiredMap[item.slug]);
               const isComparing = compareItems.some((c) => c.id === item.id);
-              const meta = [
-                item.isOpenSource ? "开源" : null,
-                item.category?.name || null,
-                item.ratingCount > 0 ? `${item.ratingAverage.toFixed(1)}分` : null,
-                item.acquisitionCount > 0 ? `${item.acquisitionCount} 获取` : "新作",
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const rawPlatforms = Array.from(
+                new Set(
+                  item.channels.flatMap((ch) =>
+                    Array.isArray(ch.targetPlatforms) && ch.targetPlatforms.length > 0
+                      ? ch.targetPlatforms.map((p) => String(p).toLowerCase())
+                      : ch.channelType === "web_app"
+                        ? ["web"]
+                        : ch.channelType === "wechat_miniprogram"
+                          ? ["web"]
+                          : [],
+                  ),
+                ),
+              );
+              const shortPlat = (k: string) => {
+                if (k === "windows") return "Win";
+                if (k === "macos") return "Mac";
+                if (k === "linux") return "Lin";
+                if (k === "android") return "And";
+                if (k === "ios") return "iOS";
+                if (k === "web") return "Web";
+                return k.slice(0, 3);
+              };
+              const visiblePlats = rawPlatforms.slice(0, 3);
+              const extraPlats = Math.max(0, rawPlatforms.length - 3);
+              const licText = item.license?.trim()
+                ? item.license.trim().slice(0, 12)
+                : item.isOpenSource
+                  ? "开源"
+                  : null;
+              const statParts = [
+                item.ratingCount > 0 ? `★ ${item.ratingAverage.toFixed(1)}` : null,
+                item.acquisitionCount > 0 ? `${item.acquisitionCount >= 1000 ? `${(item.acquisitionCount / 1000).toFixed(1)}k` : item.acquisitionCount} 获取` : null,
+              ].filter(Boolean);
+              const statText = statParts.length > 0 ? statParts.join(" · ") : item.category?.name || "独立软件";
               const showSnippet = Boolean(appliedQuery && item.matchMeta?.snippet && item.matchMeta.field !== "name");
+              const subText = showSnippet ? item.matchMeta!.snippet! : (item.tagline || item.category?.name || "");
               return (
                 <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-flat-row">
-                  <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={19} style={{ width: 44, height: 44, objectFit: "cover", flexShrink: 0 }} />
+                  <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={19} style={{ width: 46, height: 46, objectFit: "cover", borderRadius: 11, flexShrink: 0 }} />
                   <div className="apc-row-main">
                     <strong>
-                      <HighlightText text={item.name} term={appliedQuery} />
-                      {item.developer?.verified && <IpCertified size={13} color="#D4AF37" />}
+                      <span className="apc-row-title-txt">
+                        <HighlightText text={item.name} term={appliedQuery} />
+                      </span>
+                      {(item.featured || item.developer?.verified) && (
+                        <IpCertified size={13} color={item.featured ? "#D4AF37" : "#A8ADB8"} />
+                      )}
                     </strong>
-                    <span>{meta}</span>
-                    {showSnippet && (
-                      <span className="apc-match-snippet">
-                        <HighlightText text={item.matchMeta!.snippet!} term={item.matchMeta?.highlightTerm || appliedQuery} />
+                    {subText && (
+                      <span className={showSnippet ? "apc-match-snippet" : "apc-row-tagline"}>
+                        {showSnippet ? (
+                          <HighlightText text={subText} term={item.matchMeta?.highlightTerm || appliedQuery} />
+                        ) : (
+                          subText
+                        )}
                       </span>
                     )}
+                    <div className="apc-meta-band">
+                      {licText && <span className="apc-lic-pill">{licText}</span>}
+                      {visiblePlats.length > 0 && (
+                        <span className="apc-plat-icons">
+                          {visiblePlats.map((pk) => (
+                            <em key={pk}>{shortPlat(pk)}</em>
+                          ))}
+                          {extraPlats > 0 && <em>+{extraPlats}</em>}
+                        </span>
+                      )}
+                      <span className="apc-meta-stat">{statText}</span>
+                    </div>
                   </div>
                   <div className="apc-row-actions">
                     <button

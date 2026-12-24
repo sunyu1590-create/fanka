@@ -671,19 +671,47 @@ fun AppFilterPill(
     }
 }
 
-/** 同窗口二级液态玻璃弹窗容器。 */
+/** 同窗口二级液态玻璃弹窗容器（Android 12+ 启用原生窗口级实时高斯模糊 + 液态玻璃描边）。 */
 @Composable
 fun AppsGlassModal(
     onDismissRequest: () -> Unit,
     hazeState: HazeState?,
     content: @Composable () -> Unit,
 ) {
+    val dark = LocalHeikaDark.current
+    val shape = RoundedCornerShape(20.dp)
+    val tint = if (dark) Color(0xFF14161B).copy(alpha = 0.78f) else Color(0xFFF8F9FC).copy(alpha = 0.84f)
+    val rimBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (dark) 0.22f else 0.72f),
+            Color.White.copy(alpha = if (dark) 0.06f else 0.22f),
+            Color.White.copy(alpha = if (dark) 0.12f else 0.36f),
+        ),
+    )
     Dialog(onDismissRequest = onDismissRequest) {
-        HeikaGlassSurface(
-            hazeState = null,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(0.dp),
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(view) {
+            val win = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (win != null) {
+                win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                win.setDimAmount(if (dark) 0.34f else 0.22f)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    win.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply {
+                        blurBehindRadius = 56
+                    }
+                }
+            }
+            onDispose { }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(24.dp, shape, ambientColor = Color.Black.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.45f))
+                .clip(shape)
+                .background(tint)
+                .border(0.8.dp, rimBrush, shape),
         ) {
             content()
         }

@@ -29,8 +29,8 @@
   --apps-line: var(--color-line, rgba(255, 255, 255, 0.08));
   --apps-line-strong: rgba(255, 255, 255, 0.16);
   --apps-active-surface: rgba(255, 255, 255, 0.09);
-  --apps-header-bg: rgba(11, 12, 15, 0.84);
-  --apps-nav-bg: rgba(10, 11, 14, 0.88);
+  --apps-header-bg: rgba(11, 12, 15, 0.72);
+  --apps-nav-bg: rgba(14, 16, 20, 0.62);
   --apps-panel-bg: rgba(22, 23, 27, 0.62);
   --apps-overlay: rgba(0, 0, 0, 0.55);
   --apps-line-weak: rgba(255, 255, 255, 0.04);
@@ -75,8 +75,8 @@
   --apps-line: rgba(0, 0, 0, 0.08);
   --apps-line-strong: rgba(0, 0, 0, 0.16);
   --apps-active-surface: rgba(0, 0, 0, 0.06);
-  --apps-header-bg: rgba(247, 248, 250, 0.88);
-  --apps-nav-bg: rgba(255, 255, 255, 0.92);
+  --apps-header-bg: rgba(247, 248, 250, 0.76);
+  --apps-nav-bg: rgba(255, 255, 255, 0.68);
   --apps-panel-bg: rgba(240, 242, 245, 0.82);
   --apps-overlay: rgba(15, 18, 24, 0.42);
   --apps-line-weak: rgba(0, 0, 0, 0.04);
@@ -1402,12 +1402,18 @@
 
 .apps-gallery-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
 }
 
 .apps-gallery-track {
   display: flex;
+  align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -1420,8 +1426,10 @@
 
 .apps-gallery-slide {
   position: relative;
-  flex: 0 0 84%;
-  height: 172px;
+  flex: 0 0 min(88%, 480px);
+  aspect-ratio: var(--slide-ratio, 16 / 10);
+  height: auto;
+  max-height: 360px;
   padding: 0;
   border-radius: var(--apps-r-card);
   border: 1px solid var(--apps-line);
@@ -1433,10 +1441,31 @@
   color: inherit;
 }
 
+.apps-gallery-slide.is-portrait {
+  flex: 0 0 auto;
+  height: clamp(260px, 46vh, 360px);
+  width: auto;
+  max-width: 82%;
+  aspect-ratio: var(--slide-ratio, 9 / 16);
+}
+
+.apps-gallery-slide.is-square {
+  flex: 0 0 auto;
+  height: clamp(210px, 36vh, 290px);
+  width: auto;
+  max-width: 86%;
+  aspect-ratio: var(--slide-ratio, 1 / 1);
+}
+
 @media (min-width: 720px) {
   .apps-gallery-slide {
-    flex: 0 0 48%;
-    height: 196px;
+    flex: 0 0 min(52%, 460px);
+    max-height: 340px;
+  }
+  .apps-gallery-slide.is-portrait {
+    flex: 0 0 auto;
+    height: 340px;
+    max-width: 48%;
   }
 }
 
@@ -1468,14 +1497,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .apps-gallery-thumbs {
   display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   gap: 5px;
 }
 
+.apps-gallery-thumbs::-webkit-scrollbar {
+  display: none;
+}
+
 .apps-gallery-thumb-pill {
+  flex: 0 0 auto;
   min-width: 24px;
   height: 22px;
   padding: 0 7px;

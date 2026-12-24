@@ -4,7 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -860,39 +866,62 @@ fun AppsDiscoverScreen(
                     }
                 }
 
-                // 悬浮应用对比栏（选中 ≥ 1 款时出现）
+                // 可拖拽液态玻璃多选 / 对比栏（选中 ≥ 1 款时出现，支持自由拖动防遮挡）
                 if (state.compareItems.isNotEmpty()) {
+                    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+                    var dragOffsetY by remember { mutableFloatStateOf(0f) }
                     HeikaLiquidGlassBox(
                         hazeState = hazeState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                            .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(-220f, 220f)
+                                    dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(-1200f, 180f)
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 78.dp)
                             .fillMaxWidth(),
                         tier = LiquidGlassTier.Navigation,
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "已选对比 (${state.compareItems.size}/3)",
+                                text = "⋮⋮",
+                                color = p.ink3,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
+                            Text(
+                                text = "已选 ${state.compareItems.size}/3 款",
                                 color = p.ink,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "清空",
                                     color = p.ink2,
                                     fontSize = 12.sp,
-                                    modifier = Modifier.clickable { viewModel.clearCompare() },
+                                    modifier = Modifier.clickable {
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                        viewModel.clearCompare()
+                                    },
                                 )
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     color = p.gold,
                                     modifier = Modifier.clickable(enabled = state.compareItems.size >= 2) {
                                         viewModel.setCompareOpen(true)
@@ -1112,75 +1141,163 @@ private fun DiscoverListRow(
 ) {
     val p = rememberAppsPalette()
     val snippet = app.matchMeta?.snippet?.takeIf { highlightQuery.isNotBlank() && app.matchMeta?.field != "name" }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        AppSquircleIcon(app.iconUrl, app.name, size = 44.dp, cornerRadius = 10.dp)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = buildHighlightedAnnotated(app.name, highlightQuery, p.gold),
-                    color = p.ink,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (app.developer?.verified == true) {
-                    Icon(HeikaIcons.Check, contentDescription = null, tint = p.gold, modifier = Modifier.size(13.dp))
+    val rawPlatforms = remember(app.channels) {
+        app.channels.flatMap { ch ->
+            when {
+                ch.platforms.isNotEmpty() -> ch.platforms.map { it.lowercase() }
+                ch.type == "web_app" || ch.type == "wechat_miniprogram" -> listOf("web")
+                else -> emptyList()
+            }
+        }.distinct()
+    }
+    val shortPlat: (String) -> String = { k ->
+        when (k) {
+            "windows" -> "Win"
+            "macos" -> "Mac"
+            "linux" -> "Lin"
+            "android" -> "And"
+            "ios" -> "iOS"
+            "web" -> "Web"
+            else -> k.take(3)
+        }
+    }
+    val licText = remember(app.license, app.openSource) {
+        val clean = app.license?.trim().orEmpty()
+        when {
+            clean.isNotEmpty() -> clean.take(12)
+            app.openSource -> "开源"
+            else -> null
+        }
+    }
+    val statText = remember(app.ratingCount, app.rating, app.acquisitions, app.category) {
+        val parts = buildList {
+            if (app.ratingCount > 0) add("★ ${String.format("%.1f", app.rating)}")
+            if (app.acquisitions > 0) {
+                add(if (app.acquisitions >= 1000) "${String.format("%.1f", app.acquisitions / 1000.0)}k 获取" else "${app.acquisitions} 获取")
+            }
+        }
+        if (parts.isNotEmpty()) parts.joinToString(" · ") else app.category?.name ?: "独立软件"
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AppSquircleIcon(app.iconUrl, app.name, size = 46.dp, cornerRadius = 11.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = buildHighlightedAnnotated(app.name, highlightQuery, p.gold),
+                        color = p.ink,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (app.featured || app.developer?.verified == true) {
+                        Icon(
+                            HeikaIcons.Check,
+                            contentDescription = null,
+                            tint = if (app.featured) p.gold else p.ink2,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                val subText = snippet ?: app.tagline.ifBlank { app.category?.name.orEmpty() }
+                if (subText.isNotBlank()) {
+                    Text(
+                        text = if (snippet != null) {
+                            buildHighlightedAnnotated(snippet, app.matchMeta?.highlightTerm ?: highlightQuery, p.gold)
+                        } else {
+                            androidx.compose.ui.text.AnnotatedString(subText)
+                        },
+                        color = p.ink2,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (licText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = p.ink.copy(alpha = 0.06f),
+                            border = BorderStroke(0.5.dp, p.ink.copy(alpha = 0.12f)),
+                        ) {
+                            Text(
+                                text = licText,
+                                color = p.ink2,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    rawPlatforms.take(3).forEach { pk ->
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = p.ink.copy(alpha = 0.045f),
+                        ) {
+                            Text(
+                                text = shortPlat(pk),
+                                color = p.ink3,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (rawPlatforms.size > 3) {
+                        Text("+${rawPlatforms.size - 3}", color = p.ink3, fontSize = 9.sp)
+                    }
+                    Text(
+                        text = statText,
+                        color = p.ink3,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            val meta = buildList {
-                if (app.openSource) add("开源")
-                app.category?.name?.let(::add)
-                if (app.ratingCount > 0) add(String.format("%.1f", app.rating) + "分")
-                add(if (app.acquisitions > 0) "${app.acquisitions} 获取" else "新作")
-            }.joinToString(" · ")
-            Text(meta, color = p.ink3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (snippet != null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (comparing) p.gold.copy(alpha = 0.16f) else p.surface,
+                border = BorderStroke(0.5.dp, if (comparing) p.gold.copy(alpha = 0.55f) else p.line),
+                modifier = Modifier.clickable(onClick = onCompare),
+            ) {
                 Text(
-                    text = buildHighlightedAnnotated(snippet, app.matchMeta?.highlightTerm ?: highlightQuery, p.gold),
-                    color = p.ink2,
+                    text = if (comparing) "已比" else "对比",
+                    color = if (comparing) p.gold else p.ink3,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (acquired) p.surface3 else p.gold)
+                    .clickable(onClick = onBookmark)
+                    .padding(horizontal = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                    color = if (acquired) p.gold else p.primaryInk,
                     fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = if (comparing) p.gold.copy(alpha = 0.16f) else p.surface,
-            border = BorderStroke(0.5.dp, if (comparing) p.gold.copy(alpha = 0.55f) else p.line),
-            modifier = Modifier.clickable(onClick = onCompare),
-        ) {
-            Text(
-                text = if (comparing) "已比" else "对比",
-                color = if (comparing) p.gold else p.ink3,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .height(28.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (acquired) p.surface3 else p.gold)
-                .clickable(onClick = onBookmark)
-                .padding(horizontal = 11.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
-                color = if (acquired) p.gold else p.primaryInk,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        HorizontalDivider(color = p.line, thickness = 0.5.dp)
     }
 }
 
