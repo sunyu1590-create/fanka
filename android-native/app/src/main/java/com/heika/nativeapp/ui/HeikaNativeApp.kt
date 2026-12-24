@@ -293,7 +293,7 @@ fun HeikaNativeApp(
             }
         }
     }
-    fun navigateToAppsWithTransition(path: String = "/apps?app=1") {
+    fun navigateToAppsWithTransition(path: String = "/apps?app=1&from=app") {
         if (platformTransition != PlatformTransitionDirection.NONE) return
         pendingPlatformAction = { nav.navigate("apps?path=${Uri.encode(path)}") }
         platformTransition = PlatformTransitionDirection.TO_APPS
@@ -486,10 +486,14 @@ fun HeikaNativeApp(
                     enterTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
+                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navTransitionMs, easing = HeikaMotion.openEasing))
+                        } else if (to == appDetailRoute && useDepthPush) {
+                            // iOS Cupertino Push：新页面自右侧 100% 平滑推进
+                            slideInHorizontally(tween(320, easing = cupertinoEasing)) { it }
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 目标页背景先落位，剩下的连续感交给共享元素；快速淡入避免和飞行抢注意力。
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
@@ -504,10 +508,15 @@ fun HeikaNativeApp(
                     exitTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
+                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navControlMs, easing = HeikaMotion.closeEasing))
+                        } else if (to == appDetailRoute && useDepthPush) {
+                            // iOS Cupertino Push 底页：-26% 视差左退 + 28% 压暗
+                            slideOutHorizontally(tween(320, easing = cupertinoEasing)) { -(it * 0.26f).toInt() } +
+                                fadeOut(tween(320, easing = cupertinoEasing), targetAlpha = 0.72f)
                         } else if (sharedEnabled && isSharedForwardTransition(from, to)) {
                             // 源页只做柔和淡出且时长覆盖弹簧飞行，避免提前消失或位移和飞行的元素打架。
                             fadeOut(tween(navSpatialMs, easing = HeikaMotion.spatialEasing))
@@ -523,10 +532,15 @@ fun HeikaNativeApp(
                     popEnterTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
+                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeIn(tween(navQuickMs, easing = HeikaMotion.openEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
+                        } else if (from == appDetailRoute && useDepthPush) {
+                            // iOS Cupertino Pop 底页：从 -26% 视差平滑归位 + 提亮恢复
+                            slideInHorizontally(tween(300, easing = cupertinoEasing)) { -(it * 0.26f).toInt() } +
+                                fadeIn(tween(300, easing = cupertinoEasing), initialAlpha = 0.72f)
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeIn(tween(navControlMs, easing = HeikaMotion.openEasing))
                         } else if (useDepthPush) {
@@ -541,10 +555,14 @@ fun HeikaNativeApp(
                     popExitTransition = {
                         val from = initialState.destination.route.orEmpty()
                         val to = targetState.destination.route.orEmpty()
+                        val cupertinoEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                         if (isAppsTabRoute(from) && isAppsTabRoute(to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (from in mainTabRoutes && to in mainTabRoutes) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
+                        } else if (from == appDetailRoute && useDepthPush) {
+                            // iOS Cupertino Pop 顶页：向右 100% 滑出
+                            slideOutHorizontally(tween(300, easing = cupertinoEasing)) { it }
                         } else if (sharedEnabled && isSharedPopTransition(from, to)) {
                             fadeOut(tween(navQuickMs, easing = HeikaMotion.closeEasing))
                         } else if (useDepthPush) {
@@ -657,10 +675,10 @@ fun HeikaNativeApp(
                 heikaDepthRoute(
                     route = "apps?path={path}",
                     arguments = listOf(
-                        navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1" },
+                        navArgument("path") { type = NavType.StringType; defaultValue = "/apps?app=1&from=app" },
                     ),
                 ) { entry ->
-                    val rawPath = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1" }
+                    val rawPath = entry.arguments?.getString("path").orEmpty().ifBlank { "/apps?app=1&from=app" }
                     AppsNativePathHost(
                         rawPath = rawPath,
                         onOpenHome = { navigateAppsTab("apps-home") },
@@ -1908,12 +1926,10 @@ private fun isSharedAppSourceRoute(route: String): Boolean =
     route.startsWith("apps?") || route == "apps-home" || route.startsWith("apps-discover") || route == "apps-acquisitions" || route == "apps-developer" || route == "search"
 private fun isSharedForwardTransition(from: String, to: String): Boolean =
     (to == postDetailRoute && from in sharedCardSourceRoutes) ||
-        (to == collectionDetailRoute && from in sharedSeriesSourceRoutes) ||
-        (to == appDetailRoute && isSharedAppSourceRoute(from))
+        (to == collectionDetailRoute && from in sharedSeriesSourceRoutes)
 private fun isSharedPopTransition(from: String, to: String): Boolean =
     (from == postDetailRoute && to in sharedCardSourceRoutes) ||
-        (from == collectionDetailRoute && to in sharedSeriesSourceRoutes) ||
-        (from == appDetailRoute && isSharedAppSourceRoute(to))
+        (from == collectionDetailRoute && to in sharedSeriesSourceRoutes)
 
 private fun HeikaPost.destination(): HeikaDestination =
     if (channel == "ai") HeikaDestination.AiResource(id, cloudId)
@@ -2147,7 +2163,7 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
     val host = uri.host
     if (uri.scheme?.lowercase() == "heika" && host?.lowercase() == "apps") {
         val segs = uri.pathSegments.orEmpty().filter { it.isNotBlank() }
-        val p = if (segs.isEmpty()) "/apps?app=1" else "/apps/" + segs.joinToString("/") { Uri.encode(it) } + "?app=1"
+        val p = if (segs.isEmpty()) "/apps?app=1&from=app" else "/apps/" + segs.joinToString("/") { Uri.encode(it) } + "?app=1&from=app"
         return SharedContentTarget.Apps(p)
     }
     if (host != null) {
@@ -2184,7 +2200,7 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
     fun appTarget(token: String): SharedContentTarget? {
         val clean = token.trim()
         if (!clean.matches(Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))) return null
-        return SharedContentTarget.Apps("/apps/$clean?app=1")
+        return SharedContentTarget.Apps("/apps/$clean?app=1&from=app")
     }
 
     if (segments.size >= 2) {
@@ -2195,7 +2211,13 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
             "store" -> return productTarget(id)
             "apps", "app" -> {
                 val tail = segments.drop(1).joinToString("/") { Uri.encode(it) }
-                val q = uri.encodedQuery?.takeIf { it.isNotBlank() }?.let { "?$it" } ?: "?app=1"
+                val rawQ = uri.encodedQuery?.takeIf { it.isNotBlank() }
+                val q = when {
+                    rawQ == null -> "?app=1&from=app"
+                    rawQ.contains("from=app") -> "?$rawQ"
+                    rawQ.contains("app=1") -> "?$rawQ&from=app"
+                    else -> "?$rawQ&app=1&from=app"
+                }
                 return SharedContentTarget.Apps("/apps/$tail$q")
             }
             "u", "user", "users", "profile" -> return profileTarget(id)
@@ -2203,7 +2225,7 @@ private fun parseSharedContentLink(raw: String): SharedContentTarget? {
         return null
     }
     if (segments.size == 1 && segments[0].equals("apps", ignoreCase = true)) {
-        return SharedContentTarget.Apps("/apps?app=1")
+        return SharedContentTarget.Apps("/apps?app=1&from=app")
     }
     if (segments.size == 1 && segments[0].equals("videos", ignoreCase = true)) {
         val start = query["start"].orEmpty().trim()

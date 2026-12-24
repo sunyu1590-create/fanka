@@ -142,13 +142,13 @@ fun rememberAppsPalette(): AppsPalette {
                 ink = Color(0xFFFFFFFF),
                 ink2 = Color(0xFFA1A1AA),
                 ink3 = Color(0xFF71717A),
-                primaryBg = Color(0xFFD4AF37),
-                primaryInk = Color(0xFF000000),
-                gold = Color(0xFFD4AF37),
-                goldLine = Color(0x38D4AF37),
+                primaryBg = Color(0xFFC5A665),
+                primaryInk = Color(0xFF0B0C0F),
+                gold = Color(0xFFC5A665),
+                goldLine = Color(0x38C5A665),
                 jade = Color(0xFFA1A1AA),
                 danger = Color(0xFFE5484D),
-                success = Color(0xFFD4AF37),
+                success = Color(0xFFC5A665),
                 line = Color(0x0FFFFFFF),
                 lineStrong = Color(0x14FFFFFF),
             )
@@ -288,7 +288,95 @@ fun AppsShellHeader(
                         Text("发布", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+                val bookmarkInteraction = remember { MutableInteractionSource() }
+                val bookmarkPressed by bookmarkInteraction.collectIsPressedAsState()
+                HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .heikaElasticPress(bookmarkPressed, pressedScale = 0.90f, glowShape = CircleShape)
+                        .clip(CircleShape)
+                        .clickable(interactionSource = bookmarkInteraction, indication = null) {
+                            if (motion.haptics) performHeikaHaptic(haptics, false)
+                            onOpenCollections()
+                        },
+                    tier = LiquidGlassTier.Navigation,
+                    shape = CircleShape,
+                    contentAlignment = Alignment.Center,
+                    shadowElevation = 0.dp,
+                    rimWidth = 0.75.dp,
+                ) {
+                    Icon(HeikaIcons.SaveOutline, contentDescription = "装机清单", tint = p.ink, modifier = Modifier.size(16.dp))
+                }
             }
+        }
+    }
+}
+
+/** 12 齿锯齿认证徽章（对齐网页端 IpCertified，替代单薄细勾）。 */
+@Composable
+fun AppCertifiedSealBadge(
+    tint: Color,
+    modifier: Modifier = Modifier.size(14.dp),
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val outerR = size.minDimension * 0.47f
+        val innerR = size.minDimension * 0.37f
+        val teeth = 10
+        val sealPath = androidx.compose.ui.graphics.Path()
+        for (i in 0 until teeth * 2) {
+            val angle = Math.toRadians((i * 360.0 / (teeth * 2)) - 90.0)
+            val r = if (i % 2 == 0) outerR else innerR
+            val x = cx + (kotlin.math.cos(angle) * r).toFloat()
+            val y = cy + (kotlin.math.sin(angle) * r).toFloat()
+            if (i == 0) sealPath.moveTo(x, y) else sealPath.lineTo(x, y)
+        }
+        sealPath.close()
+        drawPath(
+            path = sealPath,
+            color = tint,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = size.minDimension * 0.095f,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            ),
+        )
+        val checkPath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - size.minDimension * 0.16f, cy + size.minDimension * 0.01f)
+            lineTo(cx - size.minDimension * 0.04f, cy + size.minDimension * 0.13f)
+            lineTo(cx + size.minDimension * 0.18f, cy - size.minDimension * 0.12f)
+        }
+        drawPath(
+            path = checkPath,
+            color = tint,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = size.minDimension * 0.105f,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            ),
+        )
+    }
+}
+
+/** 7 点六边形蜂窝视图矢量图标（Apple Watch 流体蜂窝视图切换键）。 */
+@Composable
+fun AppHoneycombViewIcon(
+    tint: Color,
+    modifier: Modifier = Modifier.size(15.dp),
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val orbit = size.minDimension * 0.33f
+        val centerR = size.minDimension * 0.125f
+        val outerR = size.minDimension * 0.095f
+        drawCircle(color = tint, radius = centerR, center = androidx.compose.ui.geometry.Offset(cx, cy))
+        for (i in 0 until 6) {
+            val a = Math.toRadians(i * 60.0 - 30.0)
+            val x = cx + (kotlin.math.cos(a) * orbit).toFloat()
+            val y = cy + (kotlin.math.sin(a) * orbit).toFloat()
+            drawCircle(color = tint.copy(alpha = 0.88f), radius = outerR, center = androidx.compose.ui.geometry.Offset(x, y))
         }
     }
 }

@@ -3210,3 +3210,149 @@
     display: none;
   }
 }
+
+/* ===== v2.90.23：自动无限滚动哨兵 + Apple Watch 蜂窝流体网格 + 底部液态玻璃焦点信息栏 ===== */
+.apc-sort-tabs {
+  mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  padding-right: 10px;
+}
+.apc-infinite-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0 calc(28px + env(safe-area-inset-bottom));
+  font-size: 12px;
+  color: var(--apps-ink-3);
+}
+.apc-honeycomb-stage {
+  position: relative;
+  width: 100%;
+  height: calc(100dvh - 265px);
+  min-height: 410px;
+  max-height: 760px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  border-radius: 18px;
+}
+.apc-honeycomb-stage.is-dragging {
+  cursor: grabbing;
+}
+.apc-hc-top-ctrl {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.apc-hc-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0.5px solid var(--apps-line-strong);
+  background: rgba(20, 20, 22, 0.82);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--apps-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.apc-hc-pill.is-gold {
+  color: #C5A665;
+  border-color: rgba(197, 166, 101, 0.42);
+}
+.apc-hc-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 58px;
+  height: 58px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, box-shadow 0.18s ease;
+  text-decoration: none;
+}
+.apc-honeycomb-stage.is-dragging .apc-hc-node {
+  transition: none;
+}
+.apc-hc-node.is-focused {
+  z-index: 4;
+  box-shadow: 0 0 0 1.6px rgba(197, 166, 101, 0.85), 0 10px 26px rgba(0, 0, 0, 0.48);
+}
+.apc-hc-focus-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 20px;
+  background: rgba(20, 20, 24, 0.78);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="light"] .apc-hc-focus-bar {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+}
+.apc-hc-focus-main {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+}
+.apc-hc-focus-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.apc-hc-focus-text strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--apps-ink);
+}
+.apc-hc-focus-text strong > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.apc-hc-focus-text p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--apps-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.apc-hc-focus-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

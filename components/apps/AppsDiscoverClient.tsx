@@ -93,10 +93,10 @@ const CHANNEL_OPTIONS = [
 ];
 
 const BASE_SORT_OPTIONS = [
-  { value: "latest", label: "最新发布" },
+  { value: "latest", label: "最新" },
   { value: "popular", label: "最多获取" },
   { value: "rating", label: "最高评分" },
-  { value: "featured", label: "编辑精选" },
+  { value: "featured", label: "精选" },
 ];
 
 const EMPTY_FACETS: FacetsState = {
@@ -167,6 +167,10 @@ export default function AppsDiscoverClient() {
   const [facets, setFacets] = useState<FacetsState>(EMPTY_FACETS);
   const [didYouMean, setDidYouMean] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
+  const hasMore = items.length < total;
   const [compareItems, setCompareItems] = useState<CompareAppItem[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"list" | "card">("list");
@@ -306,10 +310,16 @@ export default function AppsDiscoverClient() {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setLoading(true);
+    const isAppend = page > 1;
+    if (isAppend) {
+      setLoadingMore(true);
+      loadingMoreRef.current = true;
+    } else {
+      setLoading(true);
+    }
     setError("");
     try {
-      const qs = new URLSearchParams({ view: "discover", page: String(page), limit: "16", sort });
+      const qs = new URLSearchParams({ view: "discover", page: String(page), limit: "24", sort });
       if (appliedQuery) qs.set("q", appliedQuery);
       if (category !== "all") qs.set("category", category);
       if (platforms.length) qs.set("platform", platforms.join(","));
@@ -320,19 +330,58 @@ export default function AppsDiscoverClient() {
       const res = await cloudFetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store", signal: ctrl.signal });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "搜索失败");
+      const nextBatch: DiscoverAppItem[] = json.data?.items || [];
       setCategories(json.data?.categories || []);
-      setItems(json.data?.items || []);
+      setItems((prev) => {
+        if (!isAppend) return nextBatch;
+        const seen = new Set(prev.map((x) => x.id));
+        return [...prev, ...nextBatch.filter((x) => !seen.has(x.id))];
+      });
       setTotal(json.data?.total || 0);
       setUnfilteredQueryTotal(json.data?.unfilteredQueryTotal ?? json.data?.total ?? 0);
       setFacets(json.data?.facets || EMPTY_FACETS);
       setDidYouMean(json.data?.didYouMean || null);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return;
-      setError(e instanceof Error ? e.message : "加载失败");
+      if (!isAppend) setError(e instanceof Error ? e.message : "加载失败");
     } finally {
-      if (!ctrl.signal.aborted) setLoading(false);
+      if (!ctrl.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+        loadingMoreRef.current = false;
+      }
     }
   }, [page, sort, appliedQuery, category, platforms, pricing, channels, openSourceOnly]);
+
+  const triggerLoadMore = useCallback(() => {
+    if (loading || loadingMoreRef.current || !hasMore) return;
+    loadingMoreRef.current = true;
+    setPage((p) => p + 1);
+  }, [loading, hasMore]);
+
+  // 列表模式底部自动无限加载（无需手动点下一页）
+  useEffect(() => {
+    if (viewMode !== "list" || loading || !hasMore) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          triggerLoadMore();
+        }
+      },
+      { rootMargin: "260px 0px" },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [viewMode, loading, hasMore, items.length, triggerLoadMore]);
+
+  // 蜂窝模式自动预加载至至少 48 款，让蜂窝足够丰满
+  useEffect(() => {
+    if (viewMode === "card" && !loading && !loadingMore && hasMore && items.length > 0 && items.length < 48) {
+      triggerLoadMore();
+    }
+  }, [viewMode, loading, loadingMore, hasMore, items.length, triggerLoadMore]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -878,9 +927,17 @@ export default function AppsDiscoverClient() {
                     }
                   }}
                   aria-pressed={viewMode === "card"}
-                  aria-label="宫格视图"
+                  aria-label="蜂窝流体视图"
                 >
-                  <IpApplication size={15} />
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.1" />
+                    <circle cx="8" cy="3" r="1.5" opacity="0.88" />
+                    <circle cx="12.3" cy="5.5" r="1.5" opacity="0.88" />
+                    <circle cx="12.3" cy="10.5" r="1.5" opacity="0.88" />
+                    <circle cx="8" cy="13" r="1.5" opacity="0.88" />
+                    <circle cx="3.7" cy="10.5" r="1.5" opacity="0.88" />
+                    <circle cx="3.7" cy="5.5" r="1.5" opacity="0.88" />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -1070,43 +1127,27 @@ export default function AppsDiscoverClient() {
             })}
           </div>
         ) : (
-          <div className="apc-icon-grid">
-            {items.map((item) => (
-              <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apc-icon-cell">
-                <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={22} style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 10 }} />
-                <span>
-                  <HighlightText text={item.name} term={appliedQuery} />
-                </span>
-              </Link>
-            ))}
-          </div>
+          <WebHoneycombView
+            items={items}
+            acquiredMap={acquiredMap}
+            suffix={suffix}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={triggerLoadMore}
+            onBookmark={(slug) => setBookmarkSlug(slug)}
+            onAcquire={(app) => setQuickAcquireApp(app)}
+          />
         )}
 
-        {!loading && !error && items.length > 0 && total > 16 && (
-          <div className="apc-pager">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => {
-                setPage((p) => Math.max(1, p - 1));
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-            >
-              上一页
-            </button>
-            <span>
-              {page} / {Math.ceil(total / 16)}
-            </span>
-            <button
-              type="button"
-              disabled={page * 16 >= total}
-              onClick={() => {
-                setPage((p) => p + 1);
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-            >
-              下一页
-            </button>
+        {!loading && !error && viewMode === "list" && items.length > 0 && (
+          <div ref={loadMoreRef} className="apc-infinite-sentinel">
+            {loadingMore ? (
+              <span>正在加载更多应用…</span>
+            ) : hasMore ? (
+              <span>继续下滑自动加载</span>
+            ) : items.length >= 24 ? (
+              <span>已展示全部 {items.length} 款应用</span>
+            ) : null}
           </div>
         )}
       </div>
@@ -1329,5 +1370,307 @@ export default function AppsDiscoverClient() {
         onAcquired={(slug) => setAcquiredMap((prev) => ({ ...prev, [slug]: { acquiredAt: new Date().toISOString() } }))}
       />
     </AppsShell>
+  );
+}
+
+/** 方向 A：Apple Watch 蜂窝流体网格 + 底部液态玻璃中心焦点信息栏（与 Android 端 1:1 对齐）。 */
+function buildWebHexSpiral(count: number): Array<[number, number]> {
+  if (count <= 0) return [];
+  const res: Array<[number, number]> = [[0, 0]];
+  const dirs: Array<[number, number]> = [
+    [1, 0],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [0, -1],
+    [1, -1],
+  ];
+  let ring = 1;
+  while (res.length < count) {
+    let q = ring;
+    let r = -ring;
+    for (let side = 0; side < 6; side++) {
+      const [dq, dr] = dirs[(side + 1) % 6];
+      for (let step = 0; step < ring; step++) {
+        if (res.length >= count) break;
+        res.push([q, r]);
+        q += dq;
+        r += dr;
+      }
+    }
+    ring++;
+  }
+  return res;
+}
+
+function WebHoneycombView({
+  items,
+  acquiredMap,
+  suffix,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  onBookmark,
+  onAcquire,
+}: {
+  items: DiscoverAppItem[];
+  acquiredMap: Record<string, { acquiredAt?: string }>;
+  suffix: string;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  onBookmark: (slug: string) => void;
+  onAcquire: (app: AppCardItem) => void;
+}) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState({ w: 360, h: 480 });
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [dragging, setDragging] = useState(false);
+
+  const dragRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const sync = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    sync();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", sync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  const hexSpacing = 74;
+  const sqrt3 = Math.sqrt(3);
+  const worldPositions = useMemo(() => {
+    const coords = buildWebHexSpiral(items.length);
+    return coords.map(([q, r]) => ({
+      wx: hexSpacing * (q + r * 0.5),
+      wy: hexSpacing * (r * sqrt3 * 0.5),
+    }));
+  }, [items.length, sqrt3]);
+
+  const maxWorldRadius = useMemo(() => {
+    let m = hexSpacing;
+    for (const pos of worldPositions) {
+      const d = Math.hypot(pos.wx, pos.wy);
+      if (d > m) m = d;
+    }
+    return m + hexSpacing * 0.8;
+  }, [worldPositions]);
+
+  // 拖拽接近边缘时自动加载更多
+  useEffect(() => {
+    if (!hasMore || loadingMore) return;
+    const panDist = Math.hypot(pan.x / zoom, pan.y / zoom);
+    if (panDist > maxWorldRadius * 0.55) {
+      onLoadMore();
+    }
+  }, [pan.x, pan.y, zoom, hasMore, loadingMore, maxWorldRadius, onLoadMore]);
+
+  const centerX = stageSize.w / 2;
+  const centerY = Math.max(stageSize.h * 0.37, (stageSize.h - 110) / 2);
+  const maxVisibleRadius = Math.hypot(stageSize.w * 0.56, stageSize.h * 0.5);
+
+  const focusedIndex = useMemo(() => {
+    if (!items.length) return -1;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    const cx = -pan.x / zoom;
+    const cy = -pan.y / zoom;
+    for (let i = 0; i < worldPositions.length; i++) {
+      const pos = worldPositions[i];
+      const d = Math.hypot(pos.wx - cx, pos.wy - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }, [items.length, worldPositions, pan.x, pan.y, zoom]);
+
+  const focusedApp = focusedIndex >= 0 ? items[focusedIndex] : null;
+  const focusedAcquired = focusedApp ? Boolean(acquiredMap[focusedApp.slug]) : false;
+  const focusedLic = focusedApp
+    ? focusedApp.license?.trim()
+      ? focusedApp.license.trim().slice(0, 12)
+      : focusedApp.isOpenSource
+        ? "开源"
+        : null
+    : null;
+
+  const clampPan = (nx: number, ny: number, z: number) => {
+    const limit = maxWorldRadius * z;
+    return {
+      x: Math.max(-limit, Math.min(limit, nx)),
+      y: Math.max(-limit, Math.min(limit, ny)),
+    };
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(".apc-hc-focus-bar, .apc-hc-top-ctrl")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pan.x,
+      origY: pan.y,
+    };
+    setDragging(true);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = e.clientX - dragRef.current.startX;
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
+    setPan(clampPan(dragRef.current.origX + dx, dragRef.current.origY + dy, zoom));
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 0.92 : 1.08;
+      setZoom((z) => {
+        const nz = Math.max(0.65, Math.min(1.45, z * factor));
+        setPan((p) => clampPan(p.x, p.y, nz));
+        return nz;
+      });
+    }
+  };
+
+  const showRecenter = Math.hypot(pan.x, pan.y) > 24 || Math.abs(zoom - 1) > 0.06;
+
+  return (
+    <div
+      ref={stageRef}
+      className={`apc-honeycomb-stage${dragging ? " is-dragging" : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onWheel={onWheel}
+    >
+      <div className="apc-hc-top-ctrl">
+        {loadingMore && <span className="apc-hc-pill">加载中…</span>}
+        {showRecenter && (
+          <button
+            type="button"
+            className="apc-hc-pill is-gold"
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+          >
+            回中
+          </button>
+        )}
+      </div>
+
+      {items.map((app, idx) => {
+        const pos = worldPositions[idx];
+        if (!pos) return null;
+        const sx = centerX + pos.wx * zoom + pan.x;
+        const sy = centerY + pos.wy * zoom + pan.y;
+        if (sx < -84 || sx > stageSize.w + 84 || sy < -84 || sy > stageSize.h + 44) {
+          return null;
+        }
+        const dist = Math.hypot(sx - centerX, sy - centerY);
+        const norm = Math.max(0, Math.min(1, dist / maxVisibleRadius));
+        const radialScale = Math.max(0.56, Math.min(1.28, 1.28 - 0.7 * norm * norm)) * Math.max(0.8, Math.min(1.2, zoom));
+        const itemAlpha = Math.max(0.5, Math.min(1, 1 - 0.45 * norm * norm));
+        const isFocused = idx === focusedIndex;
+
+        return (
+          <Link
+            key={app.id}
+            href={`/apps/${encodeURIComponent(app.slug)}${suffix}`}
+            className={`apc-hc-node${isFocused ? " is-focused" : ""}`}
+            style={{
+              transform: `translate3d(${sx - 29}px, ${sy - 29}px, 0) scale(${radialScale.toFixed(3)})`,
+              opacity: Number(itemAlpha.toFixed(3)),
+            }}
+            onClick={(e) => {
+              if (dragRef.current.moved) {
+                e.preventDefault();
+                return;
+              }
+              if (!isFocused) {
+                e.preventDefault();
+                setPan(clampPan(-pos.wx * zoom, -pos.wy * zoom, zoom));
+              }
+            }}
+            title={app.name}
+          >
+            <AppImage src={app.iconUrl} alt={app.name} squircle fallbackSize={22} style={{ width: 58, height: 58, objectFit: "cover", borderRadius: 15 }} />
+          </Link>
+        );
+      })}
+
+      {focusedApp && (
+        <div className="apc-hc-focus-bar">
+          <Link href={`/apps/${encodeURIComponent(focusedApp.slug)}${suffix}`} className="apc-hc-focus-main">
+            <AppImage src={focusedApp.iconUrl} alt={focusedApp.name} squircle fallbackSize={18} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 10, flexShrink: 0 }} />
+            <div className="apc-hc-focus-text">
+              <strong>
+                <span>{focusedApp.name}</span>
+                {(focusedApp.featured || focusedApp.developer?.verified) && (
+                  <IpCertified size={13} color={focusedApp.featured ? "#C5A665" : "#A8ADB8"} />
+                )}
+                {focusedLic && <em className="apc-lic-pill">{focusedLic}</em>}
+              </strong>
+              <p>{focusedApp.tagline || focusedApp.category?.name || "点击查看应用详情"}</p>
+            </div>
+          </Link>
+          <div className="apc-hc-focus-actions">
+            <button
+              type="button"
+              className="apc-mini-icon-act"
+              title="加入装机清单"
+              aria-label="加入装机清单"
+              onClick={() => onBookmark(focusedApp.slug)}
+            >
+              <IpBookmark size={14} />
+            </button>
+            <button
+              type="button"
+              className={`apc-cta-btn${focusedAcquired ? " is-open" : ""}`}
+              onClick={() => onAcquire(focusedApp)}
+            >
+              {focusedAcquired ? "打开" : focusedApp.priceCoins > 0 ? `${focusedApp.priceCoins} 币` : "获取"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

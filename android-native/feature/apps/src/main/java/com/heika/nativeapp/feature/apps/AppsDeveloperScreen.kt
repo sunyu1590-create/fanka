@@ -106,6 +106,7 @@ fun AppsDeveloperScreen(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
         )
+        val devListState = androidx.compose.foundation.lazy.rememberLazyListState()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,6 +114,7 @@ fun AppsDeveloperScreen(
                 .hazeSource(hazeState),
         ) {
             LazyColumn(
+                state = devListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = 8.dp,
@@ -982,25 +984,31 @@ fun AppsDeveloperScreen(
                                             }
                                         }
                                         if (remainingAppsCount > 0) {
-                                            Surface(
+                                            LaunchedEffect(devListState, appsListOpen, remainingAppsCount, visibleAppsLimit) {
+                                                if (!appsListOpen) return@LaunchedEffect
+                                                androidx.compose.runtime.snapshotFlow {
+                                                    val info = devListState.layoutInfo
+                                                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                                    val atEnd = !devListState.canScrollForward || (info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 2)
+                                                    atEnd to devListState.firstVisibleItemScrollOffset
+                                                }.collect { (atEnd, _) ->
+                                                    if (atEnd && visibleAppsLimit < filteredApps.size) {
+                                                        visibleAppsLimit = (visibleAppsLimit + 12).coerceAtMost(filteredApps.size)
+                                                    }
+                                                }
+                                            }
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clickable { visibleAppsLimit += 12 },
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = p.surface2.copy(alpha = 0.72f),
-                                                border = BorderStroke(0.5.dp, p.lineStrong),
+                                                    .clickable { visibleAppsLimit = (visibleAppsLimit + 12).coerceAtMost(filteredApps.size) }
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center,
                                             ) {
-                                                Box(
-                                                    modifier = Modifier.padding(vertical = 10.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        "加载更多应用（剩余 $remainingAppsCount 款）",
-                                                        color = p.ink2,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                    )
-                                                }
+                                                Text(
+                                                    "继续下滑自动加载（剩余 $remainingAppsCount 款）",
+                                                    color = p.ink3,
+                                                    fontSize = 11.5.sp,
+                                                )
                                             }
                                         }
                                     }

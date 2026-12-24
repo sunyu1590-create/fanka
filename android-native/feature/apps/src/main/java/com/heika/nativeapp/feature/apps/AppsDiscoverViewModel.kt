@@ -21,6 +21,8 @@ import kotlinx.coroutines.launch
 
 data class AppsDiscoverState(
     val loading: Boolean = true,
+    val loadingMore: Boolean = false,
+    val page: Int = 1,
     val query: String = "",
     val appliedQuery: String = "",
     val searchFocused: Boolean = false,
@@ -59,6 +61,9 @@ data class AppsDiscoverState(
             channels.size +
             (if (pricing != "all") 1 else 0) +
             (if (openSource) 1 else 0)
+
+    val hasMore: Boolean
+        get() = items.size < total
 }
 
 @HiltViewModel
@@ -316,11 +321,14 @@ class AppsDiscoverViewModel @Inject constructor(
         }
     }
 
+    private var loadMoreJob: Job? = null
+
     fun load() {
         val snap = _state.value
         loadJob?.cancel()
+        loadMoreJob?.cancel()
         loadJob = viewModelScope.launch(HeikaCoroutineGuard) {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, loadingMore = false, page = 1, error = null) }
             runCatching {
                 repo.list(
                     view = "discover",
@@ -331,11 +339,14 @@ class AppsDiscoverViewModel @Inject constructor(
                     platforms = snap.platforms.toList(),
                     channels = snap.channels.toList(),
                     sort = snap.sort,
+                    page = 1,
                 )
             }.onSuccess { res ->
                 _state.update {
                     it.copy(
                         loading = false,
+                        loadingMore = false,
+                        page = 1,
                         categories = if (res.categories.isNotEmpty()) res.categories else it.categories,
                         items = res.items,
                         total = res.total,
@@ -345,7 +356,44 @@ class AppsDiscoverViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(loading = false, error = err.message ?: "加载失败") }
+                _state.update { it.copy(loading = false, loadingMore = false, error = err.message ?: "加载失败") }
+            }
+        }
+    }
+
+    /** 滑动触底 / 蜂窝拖拽自动加载下一页，无需手动点击。 */
+    fun loadMore() {
+        val snap = _state.value
+        if (snap.loading || snap.loadingMore || !snap.hasMore) return
+        val nextPage = snap.page + 1
+        loadMoreJob?.cancel()
+        loadMoreJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(loadingMore = true) }
+            runCatching {
+                repo.list(
+                    view = "discover",
+                    query = snap.appliedQuery.trim(),
+                    category = if (snap.category == "all") "" else snap.category,
+                    pricing = if (snap.pricing == "all") "" else snap.pricing,
+                    openSource = snap.openSource,
+                    platforms = snap.platforms.toList(),
+                    channels = snap.channels.toList(),
+                    sort = snap.sort,
+                    page = nextPage,
+                )
+            }.onSuccess { res ->
+                _state.update { cur ->
+                    val existingIds = cur.items.asSequence().map { it.id }.toHashSet()
+                    val merged = cur.items + res.items.filter { it.id !in existingIds }
+                    cur.copy(
+                        loadingMore = false,
+                        page = nextPage,
+                        items = merged,
+                        total = if (res.total > 0) res.total else cur.total,
+                    )
+                }
+            }.onFailure {
+                _state.update { it.copy(loadingMore = false) }
             }
         }
     }
