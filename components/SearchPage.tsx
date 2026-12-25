@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, LayoutGrid, List, Loader2, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, LayoutGrid, List, Loader2, Play, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
 import { cloudFetch, publicRequest } from "@/lib/cloud";
+import { splitHighlightSegments, type SearchIntent } from "@/lib/search-core";
 import { trackSearchClick } from "@/lib/track";
 import { TopicIcon } from "./TopicIcon";
 import "./search-v3.css";
 
 type PostHit = {
   type: "post"; id: string; clientId: number; title: string; excerpt: string; cover: string | null;
-  channel: string; contentType: string; tag: string | null; author: { name: string; avatar: string | null } | null;
+  channel: string; contentType: string; isVideo?: boolean; tag: string | null; author: { name: string; avatar: string | null } | null;
   createdAt: string; likes: number; heat: number; score: number;
 };
 type SeriesHit = {
@@ -24,13 +25,34 @@ type AppHit = {
   categoryName: string | null; license: string | null; isOpenSource: boolean; isFeatured: boolean;
   pricingType: string; priceCoins: number; acquisitionCount: number;
 };
+type DirectHit = {
+  type: "post" | "video" | "series" | "app" | "people" | "topic";
+  id: string;
+  slug?: string;
+  label: string;
+  subtitle?: string;
+  hint: string;
+  cover?: string | null;
+};
+type SuggestState = {
+  items: DirectHit[];
+  directHits: DirectHit[];
+  completions: string[];
+  intent: SearchIntent[];
+  correction: string | null;
+};
 type Payload = {
-  query: string; tab: string; sort: string;
+  query: string; tab: string; sort: string; scope?: string;
   items: (PostHit | SeriesHit)[];
-  sections: { apps?: AppHit[]; featured: PostHit[]; ai: PostHit[]; series: SeriesHit[]; people: PersonHit[]; topics: TopicHit[] };
-  counts: { apps?: number; featured: number; ai: number; series: number; people: number; topics: number; all: number };
+  sections: { apps?: AppHit[]; videos?: PostHit[]; featured: PostHit[]; ai: PostHit[]; series: SeriesHit[]; people: PersonHit[]; topics: TopicHit[] };
+  counts: { apps?: number; videos?: number; featured: number; ai: number; series: number; people: number; topics: number; all: number };
   apps?: AppHit[];
+  videos?: PostHit[];
   people: PersonHit[]; topics: TopicHit[];
+  correction?: string | null;
+  didYouMean?: string | null;
+  completions?: string[];
+  intent?: SearchIntent[];
   hasMore: boolean;
   mode: "results" | "empty";
 };
@@ -41,6 +63,7 @@ type SeriesCard = { id: string; title: string; description: string; coverUrl: st
 
 type Props = {
   query: string;
+  scope?: string;
   accountId: string | null;
   onBack: () => void;
   onSearch: (term: string) => void;
@@ -55,6 +78,7 @@ const TABS = [
   ["all", "综合"],
   ["apps", "应用"],
   ["featured", "精选"],
+  ["videos", "视频"],
   ["ai", "AI"],
   ["series", "合集"],
   ["people", "用户"],
@@ -95,10 +119,10 @@ const relative = (iso: string) => {
 
 const HISTORY_KEY = "heika-search-recent";
 
-export default function SearchPage({ query, accountId: _accountId, onBack, onSearch, onOpenPost, onOpenSeries, onOpenPerson, onOpenTopic }: Props) {
+export default function SearchPage({ query, scope = "all", accountId: _accountId, onBack, onSearch, onOpenPost, onOpenSeries, onOpenPerson, onOpenTopic }: Props) {
   const [draft, setDraft] = useState(query);
   const [history, setHistory] = useState<string[]>([]);
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>("all");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>((scope === "ai" || scope === "videos" || scope === "series" || scope === "apps" || scope === "featured") ? scope : "all");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("relevance");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   useEffect(() => {
@@ -115,8 +139,9 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
-  const [suggestions, setSuggestions] = useState<{ items: { type: string; id: string; label: string; hint: string }[]; correction: string | null }>({ items: [], correction: null });
+  const [suggestions, setSuggestions] = useState<SuggestState>({ items: [], directHits: [], completions: [], intent: [], correction: null });
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const suggestCacheRef = useRef(new Map<string, SuggestState>());
   const [trending, setTrending] = useState<Trending | null>(null);
   const [hotWorks, setHotWorks] = useState<RankingItem[]>([]);
   const [hotSeries, setHotSeries] = useState<SeriesCard[]>([]);
@@ -174,26 +199,50 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
     return () => { alive = false; };
   }, []);
 
-  // 输入联想：防抖 + 取消旧请求，旧结果不得覆盖新结果。
+  // 智能输入联想（Orama + 拼音 + 下一句补全 + Instant 直达 + 130ms 防抖 + 本地缓存）
   useEffect(() => {
     const term = draft.trim();
-    if (!term || term === query) { setSuggestOpen(false); setSuggestions({ items: [], correction: null }); return; }
+    if (!term || term === query) {
+      setSuggestOpen(false);
+      setSuggestions({ items: [], directHits: [], completions: [], intent: [], correction: null });
+      return;
+    }
+    const cacheKey = `${scope}::${term.toLowerCase()}`;
+    const cached = suggestCacheRef.current.get(cacheKey);
+    if (cached) {
+      setSuggestions(cached);
+      setSuggestOpen(true);
+      return;
+    }
     if (suggestTimer.current !== null) window.clearTimeout(suggestTimer.current);
     suggestTimer.current = window.setTimeout(() => {
       suggestAbort.current?.abort();
       const controller = new AbortController();
       suggestAbort.current = controller;
-      void cloudFetch(`/api/v1/search/suggest?q=${encodeURIComponent(term)}`, { signal: controller.signal })
+      void cloudFetch(`/api/v1/search/suggest?q=${encodeURIComponent(term)}&scope=${encodeURIComponent(scope)}`, { signal: controller.signal })
         .then(async (response) => {
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || "联想失败");
-          setSuggestions(result.data || { items: [], correction: null });
+          const d = result.data || {};
+          const next: SuggestState = {
+            items: Array.isArray(d.items) ? d.items : [],
+            directHits: Array.isArray(d.directHits) ? d.directHits : (Array.isArray(d.items) ? d.items : []),
+            completions: Array.isArray(d.completions) ? d.completions : [],
+            intent: Array.isArray(d.intent) ? d.intent : [],
+            correction: typeof d.correction === "string" ? d.correction : null,
+          };
+          if (suggestCacheRef.current.size > 40) {
+            const firstKey = suggestCacheRef.current.keys().next().value;
+            if (firstKey) suggestCacheRef.current.delete(firstKey);
+          }
+          suggestCacheRef.current.set(cacheKey, next);
+          setSuggestions(next);
           setSuggestOpen(true);
         })
         .catch((e) => { if ((e as Error).name !== "AbortError") setSuggestOpen(false); });
-    }, 220);
+    }, 130);
     return () => { if (suggestTimer.current !== null) window.clearTimeout(suggestTimer.current); };
-  }, [draft, query]);
+  }, [draft, query, scope]);
 
   const load = useCallback(async (options: { page: number; append: boolean; tab: string; sort: string; term: string }) => {
     if (!options.term) return;
@@ -202,7 +251,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
     if (!options.append) { setLoading(true); setPayload(null); }
     setError("");
     try {
-      const params = new URLSearchParams({ mode: "unified", q: options.term, tab: options.tab, sort: options.sort, page: String(options.page), limit: "12" });
+      const params = new URLSearchParams({ mode: "unified", q: options.term, tab: options.tab, sort: options.sort, scope, page: String(options.page), limit: "12" });
       const response = await cloudFetch(`/api/v1/search?${params}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "搜索失败");
@@ -216,15 +265,16 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
     } finally {
       if (requestRef.current === requestId) setLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     setPage(1);
-    setTab("all");
+    const defaultTab: (typeof TABS)[number][0] = (scope === "ai" || scope === "videos" || scope === "series" || scope === "apps" || scope === "featured") ? scope : "all";
+    setTab(defaultTab);
     setSort("relevance");
-    if (query) void load({ page: 1, append: false, tab: "all", sort: "relevance", term: query });
+    if (query) void load({ page: 1, append: false, tab: defaultTab, sort: "relevance", term: query });
     else { setPayload(null); setLoading(false); }
-  }, [query, load]);
+  }, [query, scope, load]);
 
   const rerun = (nextTab: typeof tab, nextSort: typeof sort, nextPage = 1, append = false) => {
     setTab(nextTab);
@@ -274,18 +324,71 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
         </label>
         <button className="search-v3-submit" type="submit" disabled={!draft.trim()}>搜索</button>
       </form>
-      {suggestOpen && (suggestions.items.length > 0 || suggestions.correction) && <div className="search-suggest-panel">
+      {suggestOpen && (suggestions.directHits.length > 0 || suggestions.completions.length > 0 || suggestions.intent.length > 0 || suggestions.correction) && <div className="search-suggest-panel">
+        {suggestions.intent.map((item) => (
+          <button
+            key={`intent-${item.type}-${item.value}`}
+            type="button"
+            className="search-suggest-intent"
+            onClick={() => {
+              setSuggestOpen(false);
+              if (item.type === "user_code") onOpenPerson(item.value);
+              else if (item.type === "topic") onOpenTopic(item.value);
+              else if (item.type === "url") window.open(item.value, "_blank", "noopener,noreferrer");
+              else { setDraft(item.label); submit(item.label); }
+            }}
+          >
+            <Sparkles size={14} />
+            <span>{item.label}</span>
+            <small>{item.hint}</small>
+          </button>
+        ))}
         {suggestions.correction && <div className="search-suggest-fix"><span>你是不是想找</span><button type="button" onClick={() => { setDraft(suggestions.correction || ""); submit(suggestions.correction || ""); }}>{suggestions.correction}</button></div>}
-        {suggestions.items.map((item) => <button key={`${item.type}-${item.id}`} type="button" className="search-suggest-item" onClick={() => {
-          setSuggestOpen(false);
-          if (item.type === "post") { void trackSearchClick(query || draft, "post", item.id); onOpenPost(item.id, null); }
-          else if (item.type === "series") onOpenSeries(item.id);
-          else if (item.type === "people") onOpenPerson(item.id);
-          else { setDraft(item.label); submit(item.label); }
-        }}>
-          {item.type === "post" ? <BookOpen size={14} /> : item.type === "series" ? <Layers size={14} /> : item.type === "people" ? <UserRound size={14} /> : <Hash size={14} />}
-          <span>{item.label}</span><small>{item.hint}</small>
-        </button>)}
+        {suggestions.completions.length > 0 && <div className="search-suggest-group">
+          <div className="search-suggest-group-title">智能联想</div>
+          {suggestions.completions.map((phrase) => (
+            <div key={`comp-${phrase}`} className="search-suggest-completion-row">
+              <button type="button" className="search-suggest-completion-main" onClick={() => { setSuggestOpen(false); setDraft(phrase); submit(phrase); }}>
+                <Search size={13} />
+                <span>{splitHighlightSegments(phrase, draft).map((seg, i) => seg.hit ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>)}</span>
+              </button>
+              <button type="button" className="search-suggest-fill" aria-label={`填入 ${phrase}`} onClick={() => setDraft(phrase)}>↖</button>
+            </div>
+          ))}
+        </div>}
+        {suggestions.directHits.length > 0 && <div className="search-suggest-group">
+          <div className="search-suggest-group-title">直达结果</div>
+          {suggestions.directHits.slice(0, 6).map((item) => (
+            <button key={`dh-${item.type}-${item.id}`} type="button" className="search-suggest-item" onClick={() => {
+              setSuggestOpen(false);
+              if (item.type === "app") {
+                void trackSearchClick(query || draft, "app", item.id);
+                window.location.href = `/apps/${encodeURIComponent(item.slug || item.id)}`;
+              } else if (item.type === "video") {
+                void trackSearchClick(query || draft, "post", item.id);
+                window.location.href = `/videos?start=${encodeURIComponent(item.id)}`;
+              } else if (item.type === "post") {
+                void trackSearchClick(query || draft, "post", item.id);
+                onOpenPost(item.id, null);
+              } else if (item.type === "series") {
+                onOpenSeries(item.id);
+              } else if (item.type === "people") {
+                onOpenPerson(item.id);
+              } else {
+                onOpenTopic(item.label);
+              }
+            }}>
+              <span className={`search-suggest-thumb${item.type === "people" ? " is-circle" : ""}`}>
+                {item.cover ? <img src={item.cover} alt="" loading="lazy" /> : item.type === "video" ? <Play size={13} /> : item.type === "series" ? <Layers size={13} /> : item.type === "people" ? <UserRound size={13} /> : item.type === "topic" ? <Hash size={13} /> : <BookOpen size={13} />}
+              </span>
+              <span className="search-suggest-copy">
+                <strong>{item.label}</strong>
+                {item.subtitle && <em>{item.subtitle}</em>}
+              </span>
+              <small>{item.hint}</small>
+            </button>
+          ))}
+        </div>}
       </div>}
     </div>
 
@@ -296,17 +399,16 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
       </section>}
 
       <section className="search-home-section">
-        <div className="search-home-head"><strong><Flame size={14} /> 黑卡热搜</strong><span>{trending?.mode === "hot" ? "真实搜索" : "推荐搜索"}</span></div>
-        {trending?.mode === "hot" ? <div className="search-hot-list">
-          {trending.items.slice(0, 6).map((item, index) => <button key={item.term} type="button" className="search-hot-row" onClick={() => { setDraft(item.term); submit(item.term); }}>
-            <i>{index + 1}</i><span>{item.term}</span>{item.users > 0 && <em>{item.users} 人搜索</em>}
-          </button>)}
-        </div> : <div className="search-hot-list">
-          {(trending?.items || []).slice(0, 6).map((item, index) => <button key={item.term} type="button" className="search-hot-row" onClick={() => { setDraft(item.term); submit(item.term); }}>
-            <i>{index + 1}</i><span>{item.term}</span><b>推荐</b>
-          </button>)}
-        </div>}
-        {trending?.reason && <p className="search-hot-mode">{trending.reason}</p>}
+        <div className="search-home-head"><strong><Flame size={14} /> 黑卡热搜</strong><span>{trending?.mode === "hot" ? "实时热度" : "热门推荐"}</span></div>
+        <div className="search-hot-grid">
+          {(trending?.items || []).slice(0, 8).map((item, index) => (
+            <button key={item.term} type="button" className="search-hot-cell" onClick={() => { setDraft(item.term); submit(item.term); }}>
+              <i className={index < 3 ? "is-top" : ""}>{index + 1}</i>
+              <span>{item.term}</span>
+              {trending?.mode === "hot" && index < 2 && <b>热</b>}
+            </button>
+          ))}
+        </div>
       </section>
 
       <section className="search-home-section">
@@ -489,7 +591,7 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
               : <button key={`post-${item.id}`} type="button" className="search-v3-card" onClick={(event) => openPost(item, event.currentTarget)}>
                 <span className="search-v3-card-media">
                   {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={18} />}
-                  <span className="search-v3-card-pill">{item.tag || (item.channel === "ai" ? "AI" : "作品")}</span>
+                  <span className="search-v3-card-pill">{item.isVideo ? "视频" : item.tag || (item.channel === "ai" ? "AI" : "作品")}</span>
                 </span>
                 <span className="search-v3-card-body">
                   <strong>{item.title}</strong>
@@ -500,7 +602,19 @@ export default function SearchPage({ query, accountId: _accountId, onBack, onSea
         )}
         {!loading && !resultItems.length && !(tab === "all" && ((payload.apps?.length ?? 0) > 0 || payload.topics.length > 0)) && <div className="search-state">
           <span>没有找到「{query}」相关内容。</span>
-          <small>试试更短的关键词，或切换到应用 / 合集 / 用户。</small>
+          {(payload.correction || payload.didYouMean) ? (
+            <button
+              type="button"
+              onClick={() => {
+                const fix = payload.correction || payload.didYouMean || "";
+                if (fix) { setDraft(fix); submit(fix); }
+              }}
+            >
+              你是不是想找：{payload.correction || payload.didYouMean}
+            </button>
+          ) : (
+            <small>试试更短的关键词、拼音，或切换到应用 / 视频 / 合集 / 用户。</small>
+          )}
         </div>}
         {payload.hasMore && <button type="button" className="search-more-button" disabled={loading} onClick={() => { const next = page + 1; setPage(next); void load({ page: next, append: true, tab, sort, term: query }); }}>{loading ? "正在加载…" : "加载更多结果"}</button>}
       </>}

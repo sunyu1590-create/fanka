@@ -2121,19 +2121,21 @@ class HeikaRepository @Inject constructor(
             recommendationPostsFrom(payload)
         }
 
-    /** 统一搜索：综合 / 精选 / AI / 合集 / 用户 / 话题共用一次召回与相关性排序。 */
+    /** 统一智能搜索：综合 / 应用 / 精选 / 视频 / AI / 合集 / 用户 / 话题共用 Orama 多域索引。 */
     suspend fun searchUnified(
         query: String,
         tab: String = "all",
         sort: String = "relevance",
         page: Int = 1,
         limit: Int = 12,
+        scope: String = "all",
     ): JSONObject = withContext(Dispatchers.IO) {
         val params = buildList {
             add("mode=unified")
             add("q=${encode(query)}")
             add("tab=$tab")
             add("sort=$sort")
+            add("scope=$scope")
             add("page=$page")
             add("limit=$limit")
         }
@@ -2141,20 +2143,63 @@ class HeikaRepository @Inject constructor(
             ?: JSONObject()
     }
 
-    /** 搜索联想：服务端已去重、纠正前缀错字，并做过异常词过滤。 */
-    suspend fun searchSuggest(query: String): HeikaSuggestions = withContext(Dispatchers.IO) {
-        val payload = request("/api/v1/search/suggest?q=${encode(query)}", includeSession = true) as? JSONObject
-            ?: return@withContext HeikaSuggestions(query)
-        val items = payload.optJSONArray("items")
+    /** 搜索智能联想：含下一句补全、即时直达卡片、意图识别与拼写纠错。 */
+    suspend fun searchSuggest(query: String, scope: String = "all"): HeikaSuggestions = withContext(Dispatchers.IO) {
+        val payload = request(
+            "/api/v1/search/suggest?q=${encode(query)}&scope=${encode(scope)}",
+            includeSession = true,
+        ) as? JSONObject ?: return@withContext HeikaSuggestions(query)
+
+        val itemsArray = payload.optJSONArray("items")
+        val legacyItems = (0 until (itemsArray?.length() ?: 0)).mapNotNull { index ->
+            val row = itemsArray?.optJSONObject(index)
+            if (row != null) row.optString("label").takeIf { it.isNotBlank() }
+            else itemsArray?.optString(index)?.takeIf { it.isNotBlank() }
+        }
+
+        val compArray = payload.optJSONArray("completions")
+        val completions = (0 until (compArray?.length() ?: 0)).mapNotNull { index ->
+            compArray?.optString(index)?.trim()?.takeIf { it.isNotBlank() }
+        }
+
+        val directArray = payload.optJSONArray("directHits")
+        val directHits = (0 until (directArray?.length() ?: 0)).mapNotNull { index ->
+            val row = directArray?.optJSONObject(index) ?: return@mapNotNull null
+            val label = row.optString("label").trim()
+            if (label.isBlank()) null else HeikaDirectHit(
+                type = row.optString("type", "post"),
+                id = row.optString("id"),
+                slug = row.optString("slug").takeIf { it.isNotBlank() && it != "null" },
+                label = label,
+                subtitle = row.optString("subtitle"),
+                hint = row.optString("hint"),
+                cover = row.optString("cover").takeIf { it.isNotBlank() && it != "null" }?.toWebUrl(),
+            )
+        }
+
+        val intentArray = payload.optJSONArray("intent")
+        val intents = (0 until (intentArray?.length() ?: 0)).mapNotNull { index ->
+            val row = intentArray?.optJSONObject(index) ?: return@mapNotNull null
+            val label = row.optString("label").trim()
+            if (label.isBlank()) null else HeikaSearchIntentItem(
+                type = row.optString("type"),
+                value = row.optString("value"),
+                label = label,
+                hint = row.optString("hint"),
+                section = row.optString("section").takeIf { it.isNotBlank() && it != "null" },
+            )
+        }
+
+        val correction = payload.optString("correction").takeIf { it.isNotBlank() && it != "null" }
+            ?: payload.optString("corrected").takeIf { it.isNotBlank() && it != "null" }
+
         HeikaSuggestions(
             query = payload.optString("query", query),
-            // 联想项是对象（type/id/label/hint），兼容纯字符串写法。
-            items = (0 until (items?.length() ?: 0)).mapNotNull { index ->
-                val row = items?.optJSONObject(index)
-                if (row != null) row.optString("label").takeIf { it.isNotBlank() }
-                else items?.optString(index)?.takeIf { it.isNotBlank() }
-            },
-            corrected = payload.optString("corrected").takeIf(String::isNotBlank),
+            items = legacyItems,
+            corrected = correction,
+            completions = completions,
+            directHits = directHits,
+            intents = intents,
         )
     }
 

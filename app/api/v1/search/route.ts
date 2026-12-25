@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { context, dbError, respond, ApiError } from "@/lib/server/api";
 import { libraryFeedFields, presentFeedMany, type LibraryRow } from "@/lib/server/library";
-import { recordSearch, searchAll, type SearchSort, type SearchTab } from "@/lib/server/search";
+import { recordSearch, type SearchSort, type SearchTab } from "@/lib/server/search";
+import { queryUnifiedSearch } from "@/lib/server/unified-search";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
@@ -35,14 +36,17 @@ export async function GET(req: NextRequest) {
     }
     const query = (params.get("q") || "").trim().replace(/[%,_()."\\*,]/g, "").slice(0, 60);
 
-    // 统一搜索：综合 / 精选 / AI / 合集 / 用户 / 话题 + 排序。旧版 kind 参数继续兼容原生端。
+    // 统一智能搜索：Orama 多域索引 + 拼音 + 同义词 + 模糊纠错 + 下一句补全。旧版 kind 参数继续兼容原生端。
     if (params.get("mode") === "unified") {
-      const tab = (["all", "apps", "featured", "ai", "series", "people", "topics"].includes(params.get("tab") || "") ? params.get("tab") : "all") as SearchTab;
+      const tabParam = params.get("tab") || "all";
+      const tab = (["all", "apps", "featured", "videos", "ai", "series", "people", "topics"].includes(tabParam) ? tabParam : "all") as SearchTab | "videos";
       const sort = (["relevance", "hot", "latest", "updated", "bookmarks", "likes"].includes(params.get("sort") || "") ? params.get("sort") : "relevance") as SearchSort;
-      const payload = await searchAll(db, {
+      const scope = params.get("scope") || "all";
+      const payload = await queryUnifiedSearch(db, {
         query,
         tab,
         sort,
+        scope,
         page: user ? Math.max(1, Math.min(200, Number(params.get("page")) || 1)) : 1,
         limit: user ? Math.max(4, Math.min(24, Number(params.get("limit")) || 12)) : guestAccessLimits.search,
       });

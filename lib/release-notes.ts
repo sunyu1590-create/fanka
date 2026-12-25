@@ -7,6 +7,15 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.35",
+    date: "2026.12.25",
+    notes: [
+      { category: "新功能", text: "上线全站统一智能搜索引擎（Orama 多域内存索引 + 中文二元分词 + 全拼/首字母拼音 + 同义词扩展 + 模糊容错与拼写纠错），覆盖作品、视频、AI 资源、合集、应用、用户与话题" },
+      { category: "新功能", text: "网页端与安卓端输入即响应（130ms 防抖 + 本地缓存）：新增智能联想下一句（关键词香槟金高亮 + 一键回填）、即时直达结果卡（带封面/头像与类型角标）及 8 位用户编号/话题/设置项意图识别" },
+      { category: "体验优化", text: "安卓端搜索页全面接入实时液态玻璃与顶部防穿模渐进模糊，顶栏返回/输入框/搜索胶囊统一 40dp 高度，黑卡热搜升级为 2 列紧凑榜单并统一收口 AI 中心与全站应用联合搜索接口" },
+    ],
+  },
+  {
     version: "2.90.34",
     date: "2026.12.25",
     notes: [

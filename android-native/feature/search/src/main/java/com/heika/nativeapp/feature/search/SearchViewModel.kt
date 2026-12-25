@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaAppItem
+import com.heika.nativeapp.data.HeikaDirectHit
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.data.HeikaRankItem
+import com.heika.nativeapp.data.HeikaSearchIntentItem
 import com.heika.nativeapp.data.HeikaSearchTrending
 import com.heika.nativeapp.data.HeikaSeriesCard
+import com.heika.nativeapp.data.HeikaSuggestions
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.ui.NativePreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,9 +57,11 @@ data class SearchSeriesHit(
 data class SearchState(
     val query: String = "",
     val submittedQuery: String = "",
+    val scope: String = "all",
     val kind: String = "all",
     val sort: String = "relevance",
     val posts: List<HeikaPost> = emptyList(),
+    val videos: List<HeikaPost> = emptyList(),
     val aiPosts: List<HeikaPost> = emptyList(),
     val series: List<SearchSeriesHit> = emptyList(),
     val people: List<SearchPerson> = emptyList(),
@@ -65,6 +70,11 @@ data class SearchState(
     val hotTopics: List<SearchTopic> = emptyList(),
     val recentSearches: List<String> = emptyList(),
     val suggestions: List<String> = emptyList(),
+    val completions: List<String> = emptyList(),
+    val directHits: List<HeikaDirectHit> = emptyList(),
+    val intents: List<HeikaSearchIntentItem> = emptyList(),
+    val correction: String? = null,
+    val suggestLoading: Boolean = false,
     val counts: Map<String, Int> = emptyMap(),
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
@@ -94,16 +104,27 @@ class SearchViewModel @Inject constructor(
     private var suggestJob: Job? = null
     private var generation = 0
     private var suggestGeneration = 0
+    private val suggestCache = LinkedHashMap<String, HeikaSuggestions>(32, 0.75f, true)
 
     init {
         viewModelScope.launch(HeikaCoroutineGuard) {
             preferences.searchHistory.collect { history -> mutableState.update { it.copy(recentSearches = history) } }
         }
         loadSearchHome()
-        // 从详情页话题/关联内容带词进来时，直接搜索一次。
-        SearchIntent.consume()?.let { term ->
-            mutableState.update { it.copy(query = term) }
-            search()
+        // 从任意场景（首页、发现、AI 中心、合集、应用中心、话题页）带范围/关键词进入时自动消费。
+        SearchIntent.consumeRequest()?.let { req ->
+            val mappedKind = when (req.scope) {
+                "ai" -> "ai"
+                "videos" -> "videos"
+                "series" -> "series"
+                "apps" -> "apps"
+                "people" -> "people"
+                "topics" -> "topics"
+                "featured" -> "content"
+                else -> "all"
+            }
+            mutableState.update { it.copy(scope = req.scope, kind = mappedKind, query = req.term) }
+            if (req.term.isNotBlank()) search()
         }
     }
 
@@ -112,34 +133,108 @@ class SearchViewModel @Inject constructor(
         if (query == mutableState.value.query) return
         generation++
         searchJob?.cancel()
+        val localIntents = matchLocalIntents(query)
         mutableState.update {
             it.copy(
                 query = query,
                 submittedQuery = "",
-                posts = emptyList(), aiPosts = emptyList(), series = emptyList(), people = emptyList(), topics = emptyList(),
-                counts = emptyMap(), suggestions = emptyList(),
+                posts = emptyList(), videos = emptyList(), aiPosts = emptyList(), series = emptyList(), people = emptyList(), topics = emptyList(),
+                counts = emptyMap(), suggestions = emptyList(), completions = emptyList(), directHits = emptyList(),
+                intents = localIntents, correction = null,
                 loading = false, loadingMore = false, hasMore = false, error = null,
             )
         }
         requestSuggestions(query)
     }
 
-    /** 联想：防抖 220ms；本地校验 query 与序号，旧请求不会覆盖新结果。 */
+    /** 输入即响应：本地意图 0ms 呈现，服务端 Orama 联想 130ms 防抖 + LRU 缓存秒出。 */
     private fun requestSuggestions(raw: String) {
         val query = raw.trim()
+        val scope = mutableState.value.scope
         suggestJob?.cancel()
         if (query.isEmpty()) {
-            mutableState.update { it.copy(suggestions = emptyList()) }
+            mutableState.update {
+                it.copy(suggestions = emptyList(), completions = emptyList(), directHits = emptyList(), intents = emptyList(), correction = null, suggestLoading = false)
+            }
+            return
+        }
+        val cacheKey = "$scope::${query.lowercase()}"
+        val cached = suggestCache[cacheKey]
+        val localIntents = matchLocalIntents(query)
+        if (cached != null) {
+            mutableState.update {
+                it.copy(
+                    suggestions = cached.items.take(8),
+                    completions = cached.completions.take(6),
+                    directHits = cached.directHits.take(6),
+                    intents = mergeIntents(localIntents, cached.intents),
+                    correction = cached.corrected,
+                    suggestLoading = false,
+                )
+            }
             return
         }
         val ticket = ++suggestGeneration
+        mutableState.update { it.copy(suggestLoading = true) }
         suggestJob = viewModelScope.launch(HeikaCoroutineGuard) {
-            delay(220)
-            runCatching { repository.searchSuggest(query) }.onSuccess { result ->
-                if (ticket != suggestGeneration || mutableState.value.query.trim() != query) return@onSuccess
-                mutableState.update { it.copy(suggestions = result.items.take(8)) }
+            delay(130)
+            runCatching { repository.searchSuggest(query, scope) }
+                .onSuccess { result ->
+                    if (suggestCache.size > 40) {
+                        val oldest = suggestCache.entries.firstOrNull()?.key
+                        if (oldest != null) suggestCache.remove(oldest)
+                    }
+                    suggestCache[cacheKey] = result
+                    if (ticket != suggestGeneration || mutableState.value.query.trim() != query) return@onSuccess
+                    mutableState.update {
+                        it.copy(
+                            suggestions = result.items.take(8),
+                            completions = result.completions.take(6),
+                            directHits = result.directHits.take(6),
+                            intents = mergeIntents(localIntents, result.intents),
+                            correction = result.corrected,
+                            suggestLoading = false,
+                        )
+                    }
+                }
+                .onFailure {
+                    if (ticket == suggestGeneration) {
+                        mutableState.update { it.copy(suggestLoading = false) }
+                    }
+                }
+        }
+    }
+
+    private fun mergeIntents(local: List<HeikaSearchIntentItem>, remote: List<HeikaSearchIntentItem>): List<HeikaSearchIntentItem> {
+        val seen = HashSet<String>()
+        return (local + remote).filter { seen.add("${it.type}:${it.value}") }.take(3)
+    }
+
+    private fun matchLocalIntents(raw: String): List<HeikaSearchIntentItem> {
+        val trimmed = raw.trim()
+        if (trimmed.length < 2) return emptyList()
+        val list = mutableListOf<HeikaSearchIntentItem>()
+        val upper = trimmed.uppercase()
+        if (upper.length == 8 && upper.all { it in '0'..'9' || it in 'A'..'Z' }) {
+            list += HeikaSearchIntentItem("user_code", upper, "直达用户编号 · $upper", "用户主页")
+        }
+        val ql = trimmed.lowercase()
+        val shortcuts = listOf(
+            Triple("appearance", "外观与深浅模式", listOf("深色", "浅色", "暗黑", "夜间", "外观", "主题", "字体", "dark", "light")),
+            Triple("motion", "动效与液态玻璃", listOf("液态玻璃", "玻璃", "模糊", "动效", "动画", "性能", "glass", "blur")),
+            Triple("notifications", "通知与消息提醒", listOf("通知", "提醒", "推送", "免打扰", "声音")),
+            Triple("privacy", "隐私与安全设置", listOf("隐私", "安全", "拉黑", "屏蔽", "密码", "设备")),
+            Triple("storage", "缓存与存储空间", listOf("缓存", "清理", "存储", "空间", "离线", "预加载")),
+            Triple("about", "关于黑卡与版本更新", listOf("关于", "版本", "更新", "日志", "检查更新")),
+            Triple("feedback", "意见反馈与客服", listOf("反馈", "客服", "建议", "报错")),
+        )
+        for ((section, label, keywords) in shortcuts) {
+            if (keywords.any { ql == it || it.contains(ql) || ql.contains(it) }) {
+                list += HeikaSearchIntentItem("setting", label, label, "设置", section)
+                if (list.size >= 3) break
             }
         }
+        return list.take(3)
     }
 
     fun setKind(value: String) {
@@ -251,7 +346,7 @@ class SearchViewModel @Inject constructor(
                 } else {
                     coroutineScope {
                         val appsDeferred = async { runCatching { appsRepository.searchUnified(query) }.getOrNull() }
-                        val payload = repository.searchUnified(query, tab, sort, 1, 12)
+                        val payload = repository.searchUnified(query, tab, sort, 1, 12, current.scope)
                         if (ticket != generation) return@coroutineScope
                         apply(payload, append = false)
                         val appRes = appsDeferred.await()
@@ -297,23 +392,35 @@ class SearchViewModel @Inject constructor(
     /** 服务端已按分类与排序返回结果，这里只做结构与去重合并。 */
     private fun apply(payload: JSONObject, append: Boolean) {
         val items = payload.optJSONArray("items").jsonObjects()
-        val hitPosts = items.filter { it.optString("type") == "post" }.map(::postOf)
+        val hitPosts = items.filter { it.optString("type") == "post" }.map { row -> row to postOf(row) }
+        val hitVideos = payload.optJSONArray("videos").jsonObjects().map(::postOf)
         val hitSeries = items.filter { it.optString("type") == "series" }.map(::seriesOf)
         val people = payload.optJSONArray("people").jsonObjects().map(::personOf)
         val topics = payload.optJSONArray("topics").toTopicList()
         val counts = payload.optJSONObject("counts")
         val page = payload.optInt("page", 1)
+        val correction = payload.optString("correction").takeIf { it.isNotBlank() && it != "null" }
+            ?: payload.optString("didYouMean").takeIf { it.isNotBlank() && it != "null" }
+        val compArray = payload.optJSONArray("completions")
+        val completions = (0 until (compArray?.length() ?: 0)).mapNotNull { idx ->
+            compArray?.optString(idx)?.trim()?.takeIf { it.isNotBlank() }
+        }
         mutableState.update { state ->
-            val community = hitPosts.filter { it.channel != "ai" }
-            val ai = hitPosts.filter { it.channel == "ai" }
+            val community = hitPosts.filter { (raw, post) -> post.channel != "ai" && !raw.optBoolean("isVideo") }.map { it.second }
+            val ai = hitPosts.filter { (_, post) -> post.channel == "ai" }.map { it.second }
+            val pagedVideos = hitPosts.filter { (raw, _) -> raw.optBoolean("isVideo") }.map { it.second }
+            val resolvedVideos = if (state.kind == "videos" && pagedVideos.isNotEmpty()) pagedVideos else hitVideos
             state.copy(
                 posts = if (append) state.posts + community else community,
+                videos = if (append) state.videos + resolvedVideos else resolvedVideos,
                 aiPosts = if (append) state.aiPosts + ai else ai,
                 series = if (append) state.series + hitSeries else hitSeries,
                 people = people,
                 topics = topics,
+                correction = correction,
+                completions = if (completions.isNotEmpty()) completions else state.completions,
                 counts = buildMap {
-                    listOf("featured", "ai", "series", "people", "topics", "all").forEach { key ->
+                    listOf("apps", "featured", "videos", "ai", "series", "people", "topics", "all").forEach { key ->
                         counts?.optInt(key)?.let { put(key, it) }
                     }
                 },
@@ -374,12 +481,12 @@ class SearchViewModel @Inject constructor(
 
     private fun tabOf(kind: String) = when (kind) {
         "content" -> "featured"
-        "series", "people", "topics", "ai" -> kind
+        "videos", "series", "people", "topics", "ai", "apps" -> kind
         else -> "all"
     }
 
     private companion object {
-        val SEARCH_KINDS = setOf("all", "content", "ai", "series", "apps", "people", "topics")
+        val SEARCH_KINDS = setOf("all", "apps", "content", "videos", "ai", "series", "people", "topics")
         val SORTS = setOf("relevance", "hot", "latest", "bookmarks", "likes")
     }
 }

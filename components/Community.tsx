@@ -896,6 +896,7 @@ export default function Community({
     [, setSearchRetry] = useState(0),
     [searchRecent, setSearchRecent] = useState<string[]>([]),
     [searchReturnTab, setSearchReturnTab] = useState("discover"),
+    [searchScope, setSearchScope] = useState("all"),
     [desktopSearch, setDesktopSearch] = useState(""),
     [desktopMenuOpen, setDesktopMenuOpen] = useState(false),
     [page, setPage] = useState(12),
@@ -6531,6 +6532,7 @@ export default function Community({
       )}
       {tab === "search" && <SearchPage
         query={searchTerm}
+        scope={searchScope}
         accountId={accountId}
         onBack={closeSearch}
         onSearch={(term) => submitSearch(term)}
@@ -6542,7 +6544,7 @@ export default function Community({
       {tab === "discover" && (
         <section className="page editorial-home discover-page">
           
-          {discoverSearchOpen && <form className="discover-inline-search" role="search" onSubmit={(event) => { event.preventDefault(); setSearchReturnTab("discover"); submitSearch(searchDraft); setDiscoverSearchOpen(false); setTab("search", { searchReturnTab: "discover" }); }}>
+          {discoverSearchOpen && <form className="discover-inline-search" role="search" onSubmit={(event) => { event.preventDefault(); setSearchReturnTab("discover"); setSearchScope("all"); submitSearch(searchDraft); setDiscoverSearchOpen(false); setTab("search", { searchReturnTab: "discover" }); }}>
             <Search size={17} aria-hidden="true" />
             <input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="搜索标题、作者或内容" aria-label="搜索内容或用户" autoFocus maxLength={60} />
             {searchDraft && <button type="button" aria-label="清除搜索内容" onClick={() => setSearchDraft("")}><X size={15}/></button>}
@@ -6664,7 +6666,13 @@ export default function Community({
             <AISpace accountId={accountId} onOpen={openAiPost} onLogin={() => setTab("messages")} onNotice={toast}
               onOpenPostById={(cloudId) => void openSearchPost(cloudId, null)}
               onOpenSeries={(seriesId) => openCollection(seriesId)}
-              onOpenSeriesChannel={() => switchDiscoverChannel("series")} />
+              onOpenSeriesChannel={() => switchDiscoverChannel("series")}
+              onOpenUnifiedSearch={(term, scope) => {
+                setSearchReturnTab("discover");
+                setSearchScope(scope || "ai");
+                if (term) submitSearch(term);
+                setTab("search", { searchReturnTab: "discover" });
+              }} />
           </div>
           <div className={`discover-series-channel discover-channel-panel${discoverChannel === "series" ? " is-active" : ""}${outgoingDiscoverChannel === "series" ? " is-outgoing" : ""}`} data-tour="discover-series" hidden={discoverChannel !== "series" && outgoingDiscoverChannel !== "series"}>
             <AdSlot slot="collection.feed" surface="web" variant="native-card" />

@@ -156,11 +156,34 @@ data class HeikaRelatedSeries(
     val nextTitle: String? = null,
 )
 
-/** 搜索建议：联想词 + 可选的纠错提示。 */
+/** 搜索联想中的即时直达结果（带封面/头像与类型标签，点击可直接进入详情页）。 */
+data class HeikaDirectHit(
+    val type: String,
+    val id: String,
+    val slug: String? = null,
+    val label: String,
+    val subtitle: String = "",
+    val hint: String = "",
+    val cover: String? = null,
+)
+
+/** 搜索意图直达（8 位用户编号、#话题、设置项、URL）。 */
+data class HeikaSearchIntentItem(
+    val type: String,
+    val value: String,
+    val label: String,
+    val hint: String = "",
+    val section: String? = null,
+)
+
+/** 搜索建议：智能下一句补全 + 即时直达 + 意图识别 + 纠错提示。 */
 data class HeikaSuggestions(
     val query: String,
     val items: List<String> = emptyList(),
     val corrected: String? = null,
+    val completions: List<String> = emptyList(),
+    val directHits: List<HeikaDirectHit> = emptyList(),
+    val intents: List<HeikaSearchIntentItem> = emptyList(),
 )
 
 /** 关联内容解析：服务端已按真实关联度排好序，这里只做结构映射。 */

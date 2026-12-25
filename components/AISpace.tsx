@@ -24,6 +24,7 @@ type Props = {
   onOpenPostById?: (id: string) => void;
   onOpenSeries?: (id: string) => void;
   onOpenSeriesChannel?: () => void;
+  onOpenUnifiedSearch?: (term: string, scope?: string) => void;
 };
 
 /** 与 Android 端 resourceTypePresentation 完全一致：名称、描述、排序以服务端目录为准，图标按类型固定。 */
@@ -131,7 +132,7 @@ function ResourceCard({ post, saved, onOpen, onToggleSave }: {
   );
 }
 
-export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden = false, onOpenPostById, onOpenSeries, onOpenSeriesChannel }: Props) {
+export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden = false, onOpenPostById, onOpenSeries, onOpenSeriesChannel, onOpenUnifiedSearch }: Props) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [resourceTypes, setResourceTypes] = useState<ResourceType[]>([]);
   const [view, setView] = useState<AISpaceView>("home");
@@ -325,7 +326,7 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
           {resourceTypes.map((item) => <button type="button" role="tab" key={item.resource_type} aria-selected={contentType === item.resource_type} className={`ai-space-chip${contentType === item.resource_type ? " selected" : ""}`} onClick={() => { setContentType(item.resource_type); setCategoryId(null); setSearchTerm(""); setSearchDraft(""); }}>{item.label}</button>)}
           <button type="button" className="ai-space-chip ai-space-chip-more" onClick={openCategories}><Compass size={13}/>全部分类</button>
         </div>
-        <button type="button" className={`ai-space-nav-icon${searchOpen ? " active" : ""}`} aria-label="搜索 AI 内容" aria-expanded={searchOpen} onClick={() => { setSearchOpen((value) => !value); setFilterOpen(false); }}><Search size={18}/></button>
+        <button type="button" className={`ai-space-nav-icon${searchOpen ? " active" : ""}`} aria-label="搜索 AI 内容" aria-expanded={searchOpen} onClick={() => { if (onOpenUnifiedSearch) { onOpenUnifiedSearch(searchDraft.trim(), "ai"); return; } setSearchOpen((value) => !value); setFilterOpen(false); }}><Search size={18}/></button>
         <button type="button" className={`ai-space-nav-icon${filterOpen ? " active" : ""}`} aria-label="筛选 AI 内容" aria-expanded={filterOpen} onClick={() => { setFilterOpen((value) => !value); setSearchOpen(false); }}><SlidersHorizontal size={18}/></button>
       </div>
       {searchOpen && <form className="ai-space-search-panel" role="search" onSubmit={(event) => { submitSearch(event); setSearchOpen(false); }}>

@@ -37,6 +37,8 @@ type UnifiedHits = {
   developers: { id: string; slug: string; displayName: string; bio?: string }[];
   posts: { id: string; clientId: string | null; title: string; summary?: string }[];
   products: { id: string; title: string; priceCoins: number }[];
+  completions?: string[];
+  didYouMean?: string | null;
 };
 
 function renderCommandIcon(kind: CommandItem["icon"]) {
@@ -140,6 +142,8 @@ export default function CommandPalette({
             developers: d.developers || [],
             posts: d.posts || [],
             products: d.products || [],
+            completions: Array.isArray(d.completions) ? d.completions : [],
+            didYouMean: typeof d.didYouMean === "string" ? d.didYouMean : null,
           });
         }
       } catch {
@@ -196,7 +200,25 @@ export default function CommandPalette({
       icon: "download",
       href: `/store/${encodeURIComponent(p.id)}${suffix}`,
     }));
-    return [...appItems, ...devItems, ...postItems, ...productItems, ...filteredBase, ...(q ? [] : [
+    const suggestionItems: CommandItem[] = (unified.completions || []).slice(0, 3).map((phrase, idx) => ({
+      id: `comp-${idx}-${phrase}`,
+      label: phrase,
+      hint: "智能联想 · 站内搜索",
+      group: "智能联想",
+      icon: "discover",
+      onSelect: () => {
+        setQuery(phrase);
+      },
+    }));
+    const fixItems: CommandItem[] = unified.didYouMean ? [{
+      id: `fix-${unified.didYouMean}`,
+      label: `你是不是想找：${unified.didYouMean}`,
+      hint: "纠错建议",
+      group: "智能联想",
+      icon: "discover",
+      onSelect: () => setQuery(unified.didYouMean || ""),
+    }] : [];
+    return [...fixItems, ...appItems, ...suggestionItems, ...devItems, ...postItems, ...productItems, ...filteredBase, ...(q ? [] : [
       ...recentApps,
       { id: "act-theme", label: "切换深浅色主题", hint: "在黑曜石与暖纸之间切换", group: "快捷动作", icon: "discover" as const, onSelect: () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; try { localStorage.setItem("heika-theme", next); } catch { /* ignore */ } } },
       { id: "act-main", label: "返回黑卡主站", hint: "首页 / 发现 / AI 专区", group: "快捷动作", icon: "home" as const, href: "/" },
@@ -208,7 +230,8 @@ export default function CommandPalette({
   }, [combined.length, query]);
 
   const runItem = (item: CommandItem) => {
-    onClose();
+    const keepOpen = item.id.startsWith("comp-") || item.id.startsWith("fix-");
+    if (!keepOpen) onClose();
     if (item.onSelect) {
       item.onSelect();
       return;

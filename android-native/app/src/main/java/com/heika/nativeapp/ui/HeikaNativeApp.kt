@@ -636,6 +636,14 @@ fun HeikaNativeApp(
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
                         onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
                         onOpenTopicsHub = { nav.navigate("topics?tab=hot") },
+                        onOpenVideoFeed = { id -> nav.navigate("videos?start=${Uri.encode(id)}") },
+                        onOpenSettingsSection = { section ->
+                            when (section) {
+                                "about" -> nav.navigate("about")
+                                "motion" -> nav.navigate("liquid-glass-settings")
+                                else -> nav.navigate("settings/$section")
+                            }
+                        },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
@@ -853,7 +861,10 @@ fun HeikaNativeApp(
                 heikaDepthRoute("ai-resources") {
                     AiResourceCenterScreen(
                         onBack = { nav.popBackStack() },
-                        onSearch = { nav.navigate("ai-resources/search") },
+                        onSearch = {
+                            com.heika.nativeapp.feature.search.SearchIntent.sendScope("ai")
+                            openDestination(HeikaDestination.Search)
+                        },
                         onSelectType = { type -> nav.navigate("ai-resources/type/$type") },
                     )
                 }
@@ -866,7 +877,10 @@ fun HeikaNativeApp(
                         initialType = type,
                         isSearch = false,
                         onBack = { nav.popBackStack() },
-                        onSearch = { nav.navigate("ai-resources/search?type=${type.orEmpty()}") },
+                        onSearch = {
+                            com.heika.nativeapp.feature.search.SearchIntent.sendScope("ai")
+                            openDestination(HeikaDestination.Search)
+                        },
                         onPost = openPost,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,

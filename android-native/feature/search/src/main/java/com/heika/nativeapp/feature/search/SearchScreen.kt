@@ -67,9 +67,24 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import coil3.compose.AsyncImage
+import com.heika.nativeapp.data.HeikaDirectHit
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRankItem
+import com.heika.nativeapp.data.HeikaSearchIntentItem
 import com.heika.nativeapp.data.HeikaSeriesCard
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.zIndex
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.LiquidGlassTier
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.heika.nativeapp.feature.discovery.FeedCard
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
@@ -99,7 +114,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 
-private val searchKinds = listOf("all" to "综合", "content" to "精选", "ai" to "AI", "series" to "合集", "apps" to "应用中心", "people" to "用户", "topics" to "话题")
+private val searchKinds = listOf("all" to "综合", "apps" to "应用", "content" to "精选", "videos" to "视频", "ai" to "AI", "series" to "合集", "people" to "用户", "topics" to "话题")
 private val searchSorts = listOf(
     "relevance" to "相关度", "hot" to "热度", "latest" to "最新", "bookmarks" to "最多收藏", "likes" to "最多点赞",
 )
@@ -115,6 +130,8 @@ fun SearchScreen(
     onOpenAppDetail: (String) -> Unit = {},
     onOpenTopic: (String) -> Unit = {},
     onOpenTopicsHub: () -> Unit = {},
+    onOpenVideoFeed: (String) -> Unit = {},
+    onOpenSettingsSection: (String) -> Unit = {},
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope? = null,
     animatedVisibilityScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -128,177 +145,103 @@ fun SearchScreen(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
     var gridMode by rememberSaveable { mutableStateOf(false) }
+    val searchHaze = rememberHazeState()
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topBarHeight = 56.dp
+    val topChromePadding = statusBarTop + topBarHeight + 4.dp
+    val isTypingMode = state.submittedQuery.isBlank() && state.query.isNotBlank()
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // 底层可滚动内容区挂载 hazeSource：内容滚入顶栏与液态玻璃控件下方时产生真实模糊折射
+        Column(
+            Modifier
+                .fillMaxSize()
+                .hazeSource(searchHaze)
+                .padding(top = topChromePadding),
         ) {
-            com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onBack, hazeState = null, size = 38.dp) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
-            }
-            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-                hazeState = null,
-                modifier = Modifier.weight(1f).height(42.dp),
-                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
-                shape = RoundedCornerShape(21.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                contentAlignment = Alignment.CenterStart,
-                shadowElevation = 0.dp,
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (state.query.isBlank()) {
-                            Text("搜索作品、合集、应用或 8 位用户编号", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = state.query,
-                            onValueChange = viewModel::setQuery,
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                viewModel.search()
-                            }),
-                        )
-                    }
-                    if (state.query.isNotEmpty()) {
-                        Icon(
-                            HeikaIcons.Close,
-                            contentDescription = "清空",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp).clickable { viewModel.setQuery("") },
-                        )
-                    }
-                }
-            }
-            HeikaGlassHeaderAction(
-                text = "搜索",
-                onClick = {
-                    focusManager.clearFocus()
-                    keyboard?.hide()
-                    viewModel.search()
-                },
-                enabled = state.query.isNotBlank() && !state.loading,
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 13.sp,
-            )
-        }
-
-        val trimmedInput = state.query.trim().uppercase()
-        val isUserCodeCandidate = trimmedInput.length == 8 && trimmedInput.all { it in '0'..'9' || it in 'A'..'Z' }
-        if (isUserCodeCandidate) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
-                    .clickable {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        onProfile(trimmedInput)
-                    }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(HeikaIcons.UserSearch, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f)) {
-                    Text("直达用户编号 · $trimmedInput", color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("点击直接打开该用户的黑卡主页", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
-                }
-                Icon(HeikaIcons.Forward, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-
-        if (state.submittedQuery.isNotBlank()) {
-            // 长条液态玻璃范围分段选择器（支持按压膨大与外框呼应）
-            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-                hazeState = null,
-                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
-                shape = RoundedCornerShape(999.dp),
-                contentPadding = PaddingValues(3.dp),
-                shadowElevation = 0.dp,
-                clipContent = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-            ) {
-                Row(
+            if (state.submittedQuery.isNotBlank()) {
+                // 长条液态玻璃范围分段选择器（含视频域，严格接入实时模糊）
+                HeikaLiquidGlassBox(
+                    hazeState = searchHaze,
+                    tier = LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(3.dp),
+                    shadowElevation = 0.dp,
+                    clipContent = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
                 ) {
-                    searchKinds.forEach { (key, label) ->
-                        val count = when (key) {
-                            "all" -> state.counts["all"]
-                            "content" -> state.counts["featured"]
-                            "ai" -> state.counts["ai"]
-                            "series" -> state.counts["series"]
-                            "people" -> state.counts["people"]
-                            "topics" -> state.counts["topics"]
-                            "apps" -> state.counts["apps"]
-                            else -> null
-                        }
-                        val selected = state.kind == key
-                        val segInteraction = remember(key) { MutableInteractionSource() }
-                        val segPressed by segInteraction.collectIsPressedAsState()
-                        val pillBg by animateColorAsState(
-                            if (selected) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
-                            spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "search-seg-bg",
-                        )
-                        val pillFg by animateColorAsState(
-                            if (selected) (if (dark) Color.Black else Color.White) else muted,
-                            spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "search-seg-fg",
-                        )
-                        Row(
-                            modifier = Modifier
-                                .heikaElasticPress(segPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.11f)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(pillBg)
-                                .clickable(
-                                    interactionSource = segInteraction,
-                                    indication = null,
-                                ) {
-                                    if (state.kind != key) {
-                                        viewModel.setKind(key)
-                                        HeikaNoticeBus.showSelection("搜索范围：$label")
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                if (key == "apps") "应用" else label,
-                                color = pillFg,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        searchKinds.forEach { (key, label) ->
+                            val count = when (key) {
+                                "all" -> state.counts["all"]
+                                "content" -> state.counts["featured"]
+                                "videos" -> state.counts["videos"]
+                                "ai" -> state.counts["ai"]
+                                "series" -> state.counts["series"]
+                                "people" -> state.counts["people"]
+                                "topics" -> state.counts["topics"]
+                                "apps" -> state.counts["apps"]
+                                else -> null
+                            }
+                            val selected = state.kind == key
+                            val segInteraction = remember(key) { MutableInteractionSource() }
+                            val segPressed by segInteraction.collectIsPressedAsState()
+                            val pillBg by animateColorAsState(
+                                if (selected) (if (dark) Color.White else Color(0xFF1C1C1E)) else Color.Transparent,
+                                spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "search-seg-bg",
                             )
-                            if (count != null && count > 0) {
+                            val pillFg by animateColorAsState(
+                                if (selected) (if (dark) Color.Black else Color.White) else muted,
+                                spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "search-seg-fg",
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .heikaElasticPress(segPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.10f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(pillBg)
+                                    .clickable(
+                                        interactionSource = segInteraction,
+                                        indication = null,
+                                    ) {
+                                        if (state.kind != key) {
+                                            viewModel.setKind(key)
+                                            HeikaNoticeBus.showSelection("搜索范围：$label")
+                                        }
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
                                 Text(
-                                    if (count > 99) "99+" else "$count",
-                                    color = pillFg.copy(alpha = if (selected) 0.72f else 0.55f),
-                                    fontSize = 9.5.sp,
+                                    label,
+                                    color = pillFg,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                 )
+                                if (count != null && count > 0) {
+                                    Text(
+                                        if (count > 99) "99+" else "$count",
+                                        color = pillFg.copy(alpha = if (selected) 0.72f else 0.55f),
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
         if (state.submittedQuery.isNotBlank() && state.kind !in setOf("people", "topics", "apps")) {
             // 极简次级工具条：左侧紧凑排序 + 右侧列表/方格切换（默认紧凑列表）
@@ -396,24 +339,9 @@ fun SearchScreen(
             }
         }
 
-        if (state.submittedQuery.isBlank() && state.query.isNotBlank() && state.suggestions.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
-                state.suggestions.forEach { suggestion ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { viewModel.submitRecentSearch(suggestion) }.padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        Icon(HeikaIcons.Search, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f))
-                        Text(suggestion, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-
         state.error?.let { error ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -421,7 +349,43 @@ fun SearchScreen(
             }
         }
 
-        if (state.submittedQuery.isBlank()) {
+        if (isTypingMode) {
+            SearchInstantPanel(
+                state = state,
+                dark = dark,
+                onSubmitTerm = { term ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    viewModel.submitRecentSearch(term)
+                },
+                onFillTerm = { term -> viewModel.setQuery(term) },
+                onIntent = { intent ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    when (intent.type) {
+                        "user_code" -> onProfile(intent.value)
+                        "topic" -> onOpenTopic(intent.value)
+                        "setting" -> intent.section?.let(onOpenSettingsSection)
+                        else -> viewModel.submitRecentSearch(intent.value)
+                    }
+                },
+                onDirectHit = { hit ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    when (hit.type) {
+                        "app" -> {
+                            val slug = hit.slug ?: hit.id
+                            if (slug.isNotBlank()) onOpenAppDetail(slug)
+                        }
+                        "video" -> onOpenVideoFeed(hit.id)
+                        "series" -> onSeries(hit.id)
+                        "people" -> onProfile(hit.id)
+                        "topic" -> onOpenTopic(hit.label)
+                        else -> onPostById(hit.id)
+                    }
+                },
+            )
+        } else if (state.submittedQuery.isBlank()) {
             SearchLanding(
                 state = state,
                 onTopic = { name -> onOpenTopic(name) },
@@ -434,8 +398,8 @@ fun SearchScreen(
                 onSeries = onSeries,
                 onRetryHome = viewModel::loadSearchHome,
             )
-        } else if (state.loading && state.posts.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
-            HeikaPulsePage(cards = 3, cardHeight = 88.dp)
+        } else if (state.loading && state.posts.isEmpty() && state.videos.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
+            HeikaPulsePage(cards = 3, cardHeight = 82.dp)
         } else if (state.kind == "apps") {
             SearchAppsTabContent(
                 query = state.submittedQuery,
@@ -450,17 +414,128 @@ fun SearchScreen(
             SearchResults(
                 state = state,
                 gridMode = gridMode,
-                onPost = onPost,
+                onPost = { post ->
+                    if (post.videos.isNotEmpty() || state.kind == "videos") onOpenVideoFeed(post.cloudId)
+                    else onPost(post)
+                },
                 onProfile = onProfile,
                 onSeries = onSeries,
                 onKind = viewModel::setKind,
                 onTopicSearch = onOpenTopic,
+                onRetryTerm = viewModel::submitRecentSearch,
                 onOpenAppDetail = onOpenAppDetail,
                 onLoadMore = viewModel::loadMore,
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedElementsEnabled = sharedElementsEnabled,
             )
+        }
+        } // end hazeSource Column
+
+        // 顶部全局防穿模渐进模糊 + 统一 40dp 液态玻璃三件套顶栏
+        HeikaProgressiveTopBackdrop(
+            hazeState = searchHaze,
+            visible = true,
+            height = maxOf(statusBarTop + 88.dp, 132.dp),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
+        )
+        Row(
+            Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(topBarHeight)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HeikaLiquidGlassIconButton(onClick = onBack, hazeState = searchHaze, size = 40.dp) {
+                Icon(HeikaIcons.Back, contentDescription = "返回", tint = onBg, modifier = Modifier.size(19.dp))
+            }
+            HeikaLiquidGlassBox(
+                hazeState = searchHaze,
+                modifier = Modifier.weight(1f).height(40.dp),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(999.dp),
+                borderColor = if (isTypingMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.36f) else null,
+                contentPadding = PaddingValues(horizontal = 13.dp),
+                contentAlignment = Alignment.CenterStart,
+                shadowElevation = 0.dp,
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(HeikaIcons.Search, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (state.query.isBlank()) {
+                            val hint = when (state.scope) {
+                                "ai" -> "搜索 AI 资源、提示词或全站内容"
+                                "apps" -> "搜索应用、开发者或全站内容"
+                                "series" -> "搜索合集、连载或全站内容"
+                                "videos" -> "搜索视频或全站内容"
+                                else -> "搜索作品、视频、应用、拼音或编号"
+                            }
+                            Text(hint, color = muted.copy(alpha = 0.78f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = state.query,
+                            onValueChange = viewModel::setQuery,
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = onBg, fontSize = 13.5.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                viewModel.search()
+                            }),
+                        )
+                    }
+                    if (state.query.isNotEmpty()) {
+                        Icon(
+                            HeikaIcons.Close,
+                            contentDescription = "清空",
+                            tint = muted,
+                            modifier = Modifier.size(16.dp).clip(CircleShape).clickable { viewModel.setQuery("") }.padding(1.dp),
+                        )
+                    }
+                }
+            }
+            val submitEnabled = state.query.isNotBlank() && !state.loading
+            val submitInt = remember { MutableInteractionSource() }
+            val submitPressed by submitInt.collectIsPressedAsState()
+            HeikaLiquidGlassBox(
+                hazeState = searchHaze,
+                modifier = Modifier
+                    .height(40.dp)
+                    .heikaElasticPress(submitPressed, pressedScale = 0.94f),
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(999.dp),
+                glassColor = if (submitEnabled) MaterialTheme.colorScheme.primary else (if (dark) Color(0xFF1A1C23) else Color(0xFFEBECEE)),
+                tintAlpha = if (submitEnabled) 0.92f else 0.65f,
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+                shadowElevation = 0.dp,
+            ) {
+                Box(
+                    Modifier
+                        .height(40.dp)
+                        .clickable(interactionSource = submitInt, indication = null, enabled = submitEnabled) {
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            viewModel.search()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "搜索",
+                        color = if (submitEnabled) (if (dark) Color(0xFF14120C) else Color.White) else muted.copy(alpha = 0.55f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -509,7 +584,7 @@ private fun SearchLanding(
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 132.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (state.recentSearches.isNotEmpty()) {
@@ -557,28 +632,66 @@ private fun SearchLanding(
             }
         }
 
-        // 黑卡热搜：真实搜索达标显示人数，否则显示服务端给出的推荐词。
+        // 黑卡热搜：2 列紧凑榜单（一屏 8 条，移除笨重「推荐」块与冗长样本提示）。
         item(key = "trending-heading") {
             HomeSectionHead(
                 title = "黑卡热搜",
                 icon = HeikaIcons.Sparkles,
-                meta = if (state.trending?.isHot == true) "真实搜索" else "推荐搜索",
+                meta = if (state.trending?.isHot == true) "实时热度" else "热门推荐",
             )
         }
-        val trendingItems = state.trending?.items.orEmpty().take(6)
+        val trendingItems = state.trending?.items.orEmpty().take(8)
         if (trendingItems.isNotEmpty()) {
-            itemsIndexed(trendingItems, key = { _, item -> "trend-${item.term}" }) { index, item ->
-                RankRow(
-                    rank = index + 1,
-                    title = item.term,
-                    meta = if (state.trending?.isHot == true && item.users > 0) "${item.users} 人搜索" else null,
-                    badge = if (state.trending?.isHot == true) null else "推荐",
-                    onClick = { onTopic(item.term) },
-                )
-            }
-            state.trending?.reason?.takeIf(String::isNotBlank)?.let { reason ->
-                item(key = "trending-reason") {
-                    Text(reason, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+            items(trendingItems.chunked(2), key = { row -> "trend-pair-${row.joinToString("_") { it.term }}" }) { pair ->
+                val isHotMode = state.trending?.isHot == true
+                val baseIndex = trendingItems.indexOfFirst { it.term == pair.first().term }.coerceAtLeast(0)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEachIndexed { colIdx, item ->
+                        val rank = baseIndex + colIdx + 1
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (LocalHeikaDark.current) Color.White.copy(alpha = 0.038f) else Color.Black.copy(alpha = 0.028f))
+                                .clickable { onTopic(item.term) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Text(
+                                "$rank",
+                                color = if (rank <= 3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(14.dp),
+                            )
+                            Text(
+                                item.term,
+                                Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (rank <= 3) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isHotMode && rank <= 2) {
+                                Text(
+                                    "热",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         } else if (!state.homeLoading) {
@@ -694,6 +807,237 @@ private fun SearchLanding(
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeikaPulseDot(size = 14.dp)
                     Text("正在准备搜索首页…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchInstantPanel(
+    state: SearchState,
+    dark: Boolean,
+    onSubmitTerm: (String) -> Unit,
+    onFillTerm: (String) -> Unit,
+    onIntent: (HeikaSearchIntentItem) -> Unit,
+    onDirectHit: (HeikaDirectHit) -> Unit,
+) {
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val gold = MaterialTheme.colorScheme.primary
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    val qTrim = state.query.trim()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (state.intents.isNotEmpty()) {
+            items(state.intents, key = { "intent-${it.type}-${it.value}" }) { intent ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(gold.copy(alpha = 0.11f))
+                        .border(0.7.dp, gold.copy(alpha = 0.34f), RoundedCornerShape(13.dp))
+                        .clickable { onIntent(intent) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Icon(
+                        when (intent.type) {
+                            "user_code" -> HeikaIcons.UserSearch
+                            "setting" -> HeikaIcons.Settings
+                            "topic" -> HeikaIcons.Tag
+                            else -> HeikaIcons.OpenExternal
+                        },
+                        contentDescription = null,
+                        tint = gold,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(intent.label, color = onBg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (intent.type == "setting") "点击直达设置项" else intent.hint, color = muted, fontSize = 10.sp)
+                    }
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = gold, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+
+        state.correction?.takeIf { it.isNotBlank() }?.let { fix ->
+            item(key = "correction") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f))
+                        .clickable { onSubmitTerm(fix) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("你是不是想找：", color = muted, fontSize = 11.5.sp)
+                    Text(fix, color = gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        // 智能联想下一句（带关键词高亮 + 填入按钮）
+        val compList = if (state.completions.isNotEmpty()) state.completions else state.suggestions.take(5)
+        if (compList.isNotEmpty()) {
+            item(key = "comp-head") {
+                Text("智能联想", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 3.dp))
+            }
+            items(compList, key = { "comp-$it" }) { phrase ->
+                val highlighted = remember(phrase, qTrim, gold, onBg) {
+                    buildAnnotatedString {
+                        val lower = phrase.lowercase()
+                        val ql = qTrim.lowercase()
+                        val idx = if (ql.isNotEmpty()) lower.indexOf(ql) else -1
+                        if (idx >= 0) {
+                            append(phrase.substring(0, idx))
+                            withStyle(SpanStyle(color = gold, fontWeight = FontWeight.SemiBold)) {
+                                append(phrase.substring(idx, idx + ql.length))
+                            }
+                            append(phrase.substring(idx + ql.length))
+                        } else {
+                            append(phrase)
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSubmitTerm(phrase) }
+                            .padding(horizontal = 6.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Icon(HeikaIcons.Search, contentDescription = null, tint = muted.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+                        Text(highlighted, color = onBg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(
+                            "↖",
+                            color = muted,
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onFillTerm(phrase) }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    HorizontalDivider(Modifier.padding(start = 30.dp), thickness = 0.5.dp, color = hairline)
+                }
+            }
+        }
+
+        // 即时直达结果卡（点一下直接进详情/应用/视频/合集/话题）
+        if (state.directHits.isNotEmpty()) {
+            item(key = "direct-head") {
+                Text("直达结果", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+            }
+            items(state.directHits, key = { "direct-${it.type}-${it.id}" }) { hit ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(if (dark) Color(0xFF15171E) else Color.White)
+                        .border(0.6.dp, hairline, RoundedCornerShape(13.dp))
+                        .clickable { onDirectHit(hit) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val coverUrl = hit.cover?.takeIf { it.isNotBlank() && it != "null" }
+                    val isCircle = hit.type == "people"
+                    val thumbShape = if (isCircle) CircleShape else RoundedCornerShape(9.dp)
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(thumbShape)
+                            .background(if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        var thumbFailed by remember(coverUrl, hit.id) { mutableStateOf(false) }
+                        if (coverUrl != null && !thumbFailed) {
+                            AsyncImage(
+                                model = coverUrl,
+                                contentDescription = hit.label,
+                                imageLoader = LocalHeikaImageLoader.current,
+                                contentScale = ContentScale.Crop,
+                                onError = { thumbFailed = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                when (hit.type) {
+                                    "app" -> HeikaIcons.Blocks
+                                    "video" -> HeikaIcons.Play
+                                    "series" -> HeikaIcons.Album
+                                    "people" -> HeikaIcons.Profile
+                                    "topic" -> HeikaIcons.Tag
+                                    else -> HeikaIcons.Sparkles
+                                },
+                                contentDescription = null,
+                                tint = gold.copy(alpha = 0.9f),
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(hit.label, color = onBg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hit.subtitle.isNotBlank()) {
+                            Text(hit.subtitle, color = muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Text(
+                        hit.hint.ifBlank { "查看" },
+                        color = if (hit.type == "app" || hit.type == "video") gold else muted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (hit.type == "app" || hit.type == "video") gold.copy(alpha = 0.12f) else (if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+
+        if (state.suggestLoading && compList.isEmpty() && state.directHits.isEmpty()) {
+            item(key = "suggest-loading") {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.6.dp, color = gold)
+                    Spacer(Modifier.width(8.dp))
+                    Text("智能检索中…", color = muted, fontSize = 12.sp)
+                }
+            }
+        } else if (!state.suggestLoading && compList.isEmpty() && state.directHits.isEmpty() && state.intents.isEmpty()) {
+            item(key = "suggest-fallback") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (dark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.03f))
+                        .clickable { onSubmitTerm(qTrim) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(HeikaIcons.Search, contentDescription = null, tint = gold, modifier = Modifier.size(15.dp))
+                    Text("直接搜索「$qTrim」", color = onBg, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -834,6 +1178,7 @@ private fun SearchResults(
     onSeries: (String) -> Unit,
     onKind: (String) -> Unit,
     onTopicSearch: (String) -> Unit,
+    onRetryTerm: (String) -> Unit = {},
     onOpenAppDetail: (String) -> Unit,
     onLoadMore: () -> Unit,
     sharedTransitionScope: androidx.compose.animation.SharedTransitionScope?,
@@ -841,9 +1186,17 @@ private fun SearchResults(
     sharedElementsEnabled: Boolean,
 ) {
     when (state.kind) {
-        "content", "ai" -> {
-            val posts = if (state.kind == "ai") state.aiPosts else state.posts
-            val typeLabel = if (state.kind == "ai") "AI" else "作品"
+        "content", "ai", "videos" -> {
+            val posts = when (state.kind) {
+                "ai" -> state.aiPosts
+                "videos" -> state.videos
+                else -> state.posts
+            }
+            val typeLabel = when (state.kind) {
+                "ai" -> "AI"
+                "videos" -> "视频"
+                else -> "作品"
+            }
             if (gridMode) {
                 val listState = rememberLazyListState()
                 LaunchedEffect(listState, posts.size, state.hasMore, state.loadingMore) {
@@ -945,6 +1298,21 @@ private fun SearchResults(
                     item(key = "topics-heading") { ResultSectionHeader("话题", state.topics.size) { onKind("topics") } }
                     itemsIndexed(state.topics.take(3), key = { _, topic -> "all-topic-${topic.id}" }) { index, topic -> HotTopicRow(index + 1, topic) { onTopicSearch(topic.name) } }
                 }
+                if (state.videos.isNotEmpty()) {
+                    item(key = "videos-heading") { ResultSectionHeader("视频", state.videos.size) { onKind("videos") } }
+                    if (gridMode) {
+                        items(state.videos.take(4).chunked(2), key = { pair -> "all-video-g-${pair.joinToString("_") { it.cloudId }}" }) { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { post -> SearchCompactGridCard(post, typeLabel = "视频", onClick = { onPost(post) }, modifier = Modifier.weight(1f)) }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(state.videos.take(4), key = { "all-video-${it.cloudId}" }) { post ->
+                            SearchPostRow(post, typeLabel = "视频", onClick = { onPost(post) })
+                        }
+                    }
+                }
                 if (state.posts.isNotEmpty()) {
                     item(key = "content-heading") { ResultSectionHeader("内容", state.posts.size) { onKind("content") } }
                     if (gridMode) {
@@ -983,15 +1351,30 @@ private fun SearchResults(
                     item(key = "people-heading") { ResultSectionHeader("用户", state.people.size) { onKind("people") } }
                     items(state.people.take(4), key = { "all-user-${it.id}" }) { person -> PersonResultRow(person) { onProfile(person.id) } }
                 }
-                if (state.apps.isEmpty() && state.posts.isEmpty() && state.aiPosts.isEmpty() && state.series.isEmpty() && state.people.isEmpty() && state.topics.isEmpty()) {
+                if (state.apps.isEmpty() && state.posts.isEmpty() && state.videos.isEmpty() && state.aiPosts.isEmpty() && state.series.isEmpty() && state.people.isEmpty() && state.topics.isEmpty()) {
                     item {
                         Column(
                             Modifier.fillMaxWidth().padding(vertical = 35.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Text("没有找到「${state.submittedQuery}」相关内容", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("试试更短的关键词，或切换到合集 / 用户。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                            val fix = state.correction?.takeIf { it.isNotBlank() }
+                            if (fix != null) {
+                                Text(
+                                    "你是不是想找：$fix",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f))
+                                        .clickable { onRetryTerm(fix) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            } else {
+                                Text("试试更短的关键词、拼音，或切换到应用 / 视频 / 合集。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                            }
                         }
                     }
                 }
