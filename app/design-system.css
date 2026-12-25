@@ -8893,28 +8893,13 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .discovery-post-actions a.discovery-read:active { transform: scale(.92); }
 .discovery-post-actions button.discovery-read:active { transform: scale(.92); }
 
-/* ── 已翻开卡片：方案 A（上图下文） / 文字 / 骨架 / 失败四种卡面 ────
-   顶部固定比例封面图（object-fit: cover，无 GPU 模糊），底部实底信息区
-   自动适配深浅主题，避免亮色海报与文字叠压。 */
+/* ── 已翻开卡片：图片 / 文字 / 骨架 / 失败四种卡面 ────────────────────
+   视觉基准来自 APP 首页：图片铺满、标题压图、分类在上、评分在左下。
+   内容状态与图片状态分开处理，任何一态都不能渲染空白卡面。 */
 .card-flip-back { background: var(--card) !important; color: var(--ink); contain: layout paint; }
-.card-flip-back.has-image {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--card) !important;
-  color: var(--ink);
-}
-.card-back-media {
-  position: relative;
-  flex: 0 0 56%;
-  width: 100%;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--ink) 5%, var(--card));
-  contain: strict;
-}
-:root[data-theme="light"] .card-back-media {
-  background: color-mix(in srgb, var(--ink) 4%, var(--card));
-}
+.card-flip-back.has-image { background: #14171a !important; color: #fff; }
+.card-back-media { position: absolute; inset: 0; overflow: hidden; background: #14171a; contain: strict; }
+:root[data-theme="light"] .card-back-media { background: #1c2026; }
 .card-back-media .progressive-image-stack,
 .card-back-media .card-back-progressive {
   position: absolute;
@@ -8952,25 +8937,28 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .card-back-media img.progressive-image-low.is-visible,
 .card-back-media img[data-state="ready"] { opacity: 1; }
 .card-back-media img[data-state="failed"] { display: none; }
-.card-back-scrim { display: none; }
+.card-back-scrim {
+  position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: linear-gradient(180deg, rgba(10,12,16,0.06) 0%, rgba(10,12,16,0) 40%, rgba(10,12,16,0.52) 72%, rgba(10,12,16,0.82) 100%);
+}
 .card-flip-back .candidate-rarity-chip {
   z-index: 4;
 }
 .card-back-app-chip {
-  background: rgba(16,18,22,0.72) !important;
+  background: rgba(255,255,255,0.18) !important;
   color: #fff !important;
-  border-color: rgba(255,255,255,0.22) !important;
+  border-color: rgba(255,255,255,0.28) !important;
 }
 .card-back-app-head {
-  display: flex; align-items: center; gap: 6px; min-width: 0;
+  display: flex; align-items: center; gap: 7px; min-width: 0;
 }
 .card-back-app-icon {
-  position: static !important; width: 22px !important; height: 22px !important;
-  padding: 0 !important; border-radius: 6px; object-fit: cover !important;
-  flex: none; opacity: 1 !important; background: color-mix(in srgb, var(--ink) 8%, transparent);
+  position: static !important; width: 26px !important; height: 26px !important;
+  padding: 0 !important; border-radius: 7px; object-fit: cover !important;
+  flex: none; opacity: 1 !important; background: rgba(255,255,255,0.12);
 }
 .card-flip-back.is-app-card .card-back-excerpt {
-  color: var(--muted); -webkit-line-clamp: 1; font-size: 10.5px; line-height: 1.35;
+  color: rgba(255,255,255,0.82); -webkit-line-clamp: 2; font-size: 10.5px; line-height: 1.4;
 }
 
 /* ===== v2.91.0 个人中心置顶 / 可见度 / 应用与合集卡片 ===== */
@@ -9128,44 +9116,40 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .reader-bgm-pill.is-playing .reader-bgm-disc { animation: none; }
 }
 .card-back-body {
-  position: relative; left: auto; right: auto; bottom: auto; z-index: 3;
-  flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px;
-  padding: 10px 12px 11px; text-align: left; min-width: 0;
-  background: var(--card); color: var(--ink);
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 13px 13px 14px; text-align: left; min-width: 0;
 }
 /* 卡面高度固定，flex 压缩会把文字压成半行；除摘要外一律不收缩。 */
 .card-back-meta, .card-back-title, .card-back-foot { flex: none; }
-.card-back-meta { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.card-back-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .card-back-meta small {
-  font-size: 10px; letter-spacing: .04em; color: var(--muted);
-  text-shadow: none;
+  font-size: 10px; letter-spacing: .04em; color: rgba(255,255,255,.94);
+  text-shadow: 0 1px 6px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.7);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 .card-back-kind {
   flex: none; padding: 1px 5px; border-radius: 3px;
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-  color: var(--ink) !important;
-  box-shadow: none;
+  background: rgba(18,22,28,.55); color: var(--action) !important;
+  box-shadow: 0 2px 8px rgba(0,0,0,.38);
 }
 .card-back-title {
-  font-size: 13.5px; line-height: 1.32; font-weight: 620; letter-spacing: -.015em;
-  color: var(--ink); text-shadow: none;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  font-size: 16px; line-height: 1.34; font-weight: 620; letter-spacing: -.015em;
+  color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.9), 0 1px 4px rgba(0,0,0,.78);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
-  max-height: calc(1.32em * 2);
+  /* 最多三整行：行高与行数锁死，不再出现被父级裁掉的半行。 */
+  max-height: calc(1.34em * 3);
 }
-.card-back-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin-top: auto; padding-top: 2px;
-}
+.card-back-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px; }
 .card-back-rating {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: 11px; font-weight: 600; color: var(--action);
-  text-shadow: none;
+  text-shadow: 0 1px 8px rgba(0,0,0,.85), 0 0 2px rgba(0,0,0,.7);
   font-variant-numeric: tabular-nums;
 }
-.card-back-rating.is-pending { color: var(--muted); font-weight: 500; }
-.card-back-cta { font-size: 10px; color: var(--muted); text-shadow: none; }
+.card-back-rating.is-pending { color: rgba(255,255,255,.88); font-weight: 500; }
+.card-back-cta { font-size: 10px; color: rgba(255,255,255,.9); text-shadow: 0 1px 6px rgba(0,0,0,.85); }
 /* 禁用移动端视频与卡片点击时的系统蓝色高亮叠加层 */
 video, .post-card, .discovery-cover-open, .card-flip-back {
   -webkit-tap-highlight-color: transparent;
@@ -9221,11 +9205,11 @@ video:focus, video:focus-visible { outline: none; }
   .card-back-media img { transition: none; }
 }
 
-/* 卡面细分割线：方案 A 上图下实底之间的 1px 边界线 */
-.card-back-media { border-radius: 0; }
+/* 卡面细描边：对齐 APP 卡片的 1px 内轮廓（不新增伪元素，避开装扮纹理层） */
+.card-back-media { border-radius: inherit; }
 .card-back-media::after {
-  content: ""; position: absolute; inset: 0; border-radius: 0;
-  box-shadow: inset 0 -1px 0 var(--line); pointer-events: none;
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); pointer-events: none;
 }
 
 /* ── 探索中心（A 极简档案 + C 编辑式工作台） ───────────────────────── */

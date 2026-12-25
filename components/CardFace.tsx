@@ -39,9 +39,9 @@ function ratingText(post: Post) {
 /**
  * 已翻开卡片的卡面。
  *
- * 翻卡背面采用方案 A（上图下文）：顶部固定比例封面图，底部使用主题卡片实底
- * 展示分类 / 标题 / 评分 / 阅读入口，避免亮色海报文字重叠与底部 GPU 模糊。
- * 没有图片时改为文字卡，分类 / 标题 / 摘要 / 评分占满卡面。
+ * 视觉基准来自 APP 首页：图片铺满、标题压在图片上、分类在上、评分在左下，
+ * 图片之外用一层从透明到深色的渐变保证文字可读。没有图片时改为文字卡，
+ * 分类 / 标题 / 摘要 / 评分占满卡面，而不是留一块空白底色。
  *
  * 三种内容状态互不覆盖：内容未就绪显示骨架，失败可重试，就绪才渲染正文。
  */
@@ -142,6 +142,7 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
             onHighError={() => setImageState("failed")}
           />
           {imageState === "loading" && <span className="card-back-skeleton is-media" aria-hidden="true" />}
+          <span className="card-back-scrim" aria-hidden="true" />
         </span>
       )}
       {!isAppCard && rarityLabel && <i className={`candidate-rarity-chip rarity-tier-${rarityTier}`} aria-label={`${rarityLabel}稀有卡`}>{rarityLabel}</i>}

@@ -59,7 +59,7 @@ test("v2.91.0 migration covers flip apps, 3-pin limit, 4-tier visibility, BGM co
   assert.match(sql, /update public\.ad_slots set enabled = false where code = 'home\.banner'/i);
 });
 
-test("v2.91.x flip page blocks ads and uses Scheme A split top-media card backs", () => {
+test("v2.91.x flip page blocks ads and uses uniform Scheme B full-cover card backs", () => {
   const serve = read("app/api/v1/ads/serve/route.ts");
   const slots = read("app/api/v1/admin/ads/slots/route.ts");
   const community = read("components/Community.tsx");
@@ -70,7 +70,6 @@ test("v2.91.x flip page blocks ads and uses Scheme A split top-media card backs"
   assert.match(slots, /翻卡页硬性禁投/);
   assert.doesNotMatch(community, /<AdSlot slot="home\.banner"/);
   assert.doesNotMatch(cardFace, /card-back-ambient/);
-  assert.match(css, /\.card-flip-back\.has-image[\s\S]*flex-direction:\s*column/);
   assert.match(css, /\.card-back-media img[\s\S]*object-fit:\s*cover/);
   assert.match(css, /\.flip-window-ambient/);
 });
