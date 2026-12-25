@@ -311,7 +311,7 @@ type PageTransitionHandle = { finished: Promise<unknown> };
 type TopicPageResponse = { topic: TopicSummary; items: Post[]; total: number; page: number; limit: number };
 type ExperienceSummary = { total: number; membershipTier: "free" | "plus" | "pro"; events: { type: "flip" | "rating" | "mission" | "daily_mission"; points: number; createdAt: string }[]; claimedLevels: number[] };
 type BookmarkCollection = { id: string; name: string; created_at?: string; role?: "owner" | "collaborator"; is_public?: boolean; allow_collaboration?: boolean; share_code?: string | null; user_id?: string };
-type PostSeries = { id: string; title: string; description: string; created_at?: string; postCount?: number; coverUrl?: string | null; kind?: string; status?: string; updated_at?: string };
+type PostSeries = { id: string; title: string; description: string; created_at?: string; postCount?: number; publishedCount?: number; coverUrl?: string | null; kind?: string; status?: string; updated_at?: string };
 type TopicEvent = { id: string; title: string; description: string; topic: string; ends_at: string; postCount: number; participantCount: number; joined: boolean };
 type CreatorMission = { key: "explore_days" | "publish_post" | "curate_posts"; title: string; description: string; progress: number; target: number; claimed: boolean; points: number };
 type CreatorCenter = { insights: { posts: number; views: number; likes: number; saves: number; comments: number; topPosts: { id: number; title: string; views: number; likes: number; saves: number; comments: number }[] }; weekStart: string; missions: CreatorMission[] };
@@ -737,6 +737,7 @@ export default function Community({
   const [favFiltersOpen, setFavFiltersOpen] = useState(false);
   const [mineColMenuSeries, setMineColMenuSeries] = useState<PostSeries | null>(null);
   const [myContentCreateOpen, setMyContentCreateOpen] = useState(false);
+  const [myContentStatusFilter, setMyContentStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [pinnedItems, setPinnedItems] = useState<PinnedItem[]>([]);
   const [bookmarksVisibility, setBookmarksVisibility] = useState<ListVisibilityLevel>("public");
   const [likesVisibility, setLikesVisibility] = useState<ListVisibilityLevel>("public");
@@ -7194,56 +7195,6 @@ export default function Community({
                   </p> : null}
                 </article>;
                 }} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
-                {mineWorkMenuPost && typeof document !== "undefined" && createPortal(
-                  <div className="hk-poster-backdrop hk-action-sheet-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
-                    <div className="hk-action-sheet hk-jelly-expand">
-                      <div className="hk-action-sheet-grab" aria-hidden="true" />
-                      <header className="hk-action-sheet-head">
-                        <div className="hk-action-sheet-title-wrap">
-                          <strong>{mineWorkMenuPost.title || "未命名作品"}</strong>
-                          <span className={`mine-work-status is-${revisionStateTone(mineWorkMenuPost)}`}>{revisionStateText(mineWorkMenuPost)}</span>
-                        </div>
-                        <button type="button" className="hk-action-sheet-close" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={16} /></button>
-                      </header>
-                      <div className="hk-action-group">
-                        {mineWorkMenuPost.cloudId && (() => {
-                          const cid = mineWorkMenuPost.cloudId!;
-                          const isPinned = pinnedItems.some((i) => i.type === "post" && i.id === cid);
-                          const currentVis = (postVisOverrides[cid]?.visibility || mineWorkMenuPost.visibility || "public") as VisibilityLevel;
-                          const currentIds = postVisOverrides[cid]?.visibleToUserIds || mineWorkMenuPost.visibleToUserIds || [];
-                          return (
-                            <>
-                              <button type="button" className="hk-action-row" onClick={() => { setMineWorkMenuPost(null); void togglePinItem("post", cid, isPinned); }}>
-                                <span className="hk-action-row-main"><Pin size={16} />{isPinned ? "取消置顶" : "置顶到主页顶部"}</span>
-                                <span className="hk-action-row-val">{isPinned ? "已置顶" : `${pinnedItems.length}/3`}</span>
-                              </button>
-                              <button type="button" className="hk-action-row" onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setVisTarget({ itemType: "post", itemId: cid, title: t, visibility: currentVis, visibleToUserIds: currentIds }); }}>
-                                <span className="hk-action-row-main"><Eye size={16} />可见范围</span>
-                                <span className="hk-action-row-val">{VISIBILITY_META[currentVis].short}<ChevronRight size={14} /></span>
-                              </button>
-                            </>
-                          );
-                        })()}
-                        {mineWorkMenuPost.status === "hidden" && (
-                          <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
-                            <span className="hk-action-row-main"><Flag size={16} />查看驳回意见</span>
-                            <ChevronRight size={14} className="hk-action-row-val" />
-                          </button>
-                        )}
-                        <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openComposer(target); }}>
-                          <span className="hk-action-row-main"><PenLine size={16} />{mineWorkMenuPost.pendingRevision?.status === "rejected" ? "重新修改" : mineWorkMenuPost.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑作品"}</span>
-                          <ChevronRight size={14} className="hk-action-row-val" />
-                        </button>
-                      </div>
-                      <div className="hk-action-group is-danger">
-                        <button type="button" className="hk-action-row is-danger" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void deleteOwn(target); }}>
-                          <span className="hk-action-row-main"><Trash2 size={16} />删除作品</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>,
-                  document.body,
-                )}
               </div>
               );
             })()}
@@ -7394,7 +7345,7 @@ export default function Community({
                       <span className="heika-collection-copy">
                         <strong>{series.title}{isPinned ? <i className="mine-pin-badge" style={{ marginLeft: 6 }}><Pin size={10} />置顶</i> : null}</strong>
                         <span>{series.description || "持续更新中"}</span>
-                        <small>{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}{sVis !== "public" ? ` · ${VISIBILITY_META[sVis].short}` : ""}</small>
+                        <small>{series.postCount ?? series.publishedCount ?? 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}{sVis !== "public" ? ` · ${VISIBILITY_META[sVis].short}` : ""}</small>
                       </span>
                     </button>
                     <button type="button" className="mine-col-more-btn" aria-label={`合集操作 ${series.title}`} onClick={() => setMineColMenuSeries(series)}>
@@ -7430,7 +7381,7 @@ export default function Community({
                         <header className="hk-action-sheet-head">
                           <div className="hk-action-sheet-title-wrap">
                             <strong>{series.title}</strong>
-                            <span className="mine-work-status is-published">{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}</span>
+                            <span className="mine-work-status is-published">{series.postCount ?? series.publishedCount ?? 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}</span>
                           </div>
                           <button type="button" className="hk-action-sheet-close" aria-label="关闭" onClick={() => setMineColMenuSeries(null)}><X size={16} /></button>
                         </header>
@@ -7725,66 +7676,81 @@ export default function Community({
           </section>
         </section>
       )}
-      {tab === "my-content" && (
+      {tab === "my-content" && (() => {
+        const draftCount = visibleOwnPosts.filter((p) => p.status === "draft").length;
+        const pubCount = visibleOwnPosts.length - draftCount;
+        const filteredManagePosts = myContentStatusFilter === "draft"
+          ? visibleOwnPosts.filter((p) => p.status === "draft")
+          : myContentStatusFilter === "published"
+            ? visibleOwnPosts.filter((p) => p.status !== "draft")
+            : visibleOwnPosts;
+        return (
         <section className="page my-content-page">
           <button className="back settings-back" onClick={() => {
             if (goBackInAppHistory()) return;
             setTab(myContentReturnTab);
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
-          <h1>作品管理<span className="red-dot">.</span></h1>
-          <div className="mc-series-panel">
-            <div className="mc-series-head">
-              <div>
-                <strong>作品合集</strong>
-                <span>{creatorSeries.length} 个合集</span>
-              </div>
-              <button type="button" className="mc-create-toggle" aria-expanded={myContentCreateOpen} onClick={() => setMyContentCreateOpen((v) => !v)}>
-                {myContentCreateOpen ? <><X size={14} />收起</> : <><Plus size={14} />新建合集</>}
-              </button>
+          <div className="mc-section-head">
+            <div>
+              <strong>合集</strong>
+              <span>{creatorSeries.length}</span>
             </div>
-            {myContentCreateOpen && (
-              <div className="mc-series-form">
-                <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
-                <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
-                <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
-                <div className="mc-series-selects">
-                  <ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/>
-                  <ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/>
-                </div>
-                <div className="mc-series-submit-row">
-                  <button type="button" className="bgm-btn-cancel" onClick={() => setMyContentCreateOpen(false)}>取消</button>
-                  <button type="button" className="bgm-btn-confirm" disabled={!accountId || seriesName.trim().length < 2} onClick={() => { void createPostSeries(); setMyContentCreateOpen(false); }}>创建合集</button>
-                </div>
-              </div>
-            )}
-            {creatorSeries.length > 0 && (
-              <div className="mc-series-list">
-                {creatorSeries.map((series) => (
-                  <div className={`mc-series-row${selectedSeriesId === series.id ? " is-active" : ""}`} key={series.id}>
-                    <button type="button" className="mc-series-row-main" onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}>
-                      <span className="mc-series-thumb">
-                        {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教" : series.kind === "resource" ? "资" : "连"}</em>}
-                      </span>
-                      <span className="mc-series-copy">
-                        <strong>{series.title}</strong>
-                        <small>{series.description || "持续更新中"} · {series.postCount || 0} 篇</small>
-                      </span>
-                    </button>
-                    <button type="button" className="mc-series-manage-btn" onClick={() => openCollection(series.id)}>
-                      <span>管理</span>
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            <button type="button" className="mc-create-toggle" aria-expanded={myContentCreateOpen} onClick={() => setMyContentCreateOpen((v) => !v)}>
+              {myContentCreateOpen ? <><X size={13} />收起</> : <><Plus size={13} />新建合集</>}
+            </button>
           </div>
-          <div className="section-head mc-list-head"><h2>作品列表</h2><span>{visibleOwnPosts.length} 项</span></div>
-          {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
-          {visibleOwnPosts.length ? (
+          {myContentCreateOpen && (
+            <div className="mc-series-form">
+              <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填）" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
+              <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
+              <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
+              <div className="mc-series-selects">
+                <ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/>
+                <ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/>
+              </div>
+              <div className="mc-series-submit-row">
+                <button type="button" className="bgm-btn-cancel" onClick={() => setMyContentCreateOpen(false)}>取消</button>
+                <button type="button" className="bgm-btn-confirm" disabled={!accountId || seriesName.trim().length < 2} onClick={() => { void createPostSeries(); setMyContentCreateOpen(false); }}>创建</button>
+              </div>
+            </div>
+          )}
+          {creatorSeries.length > 0 && (
+            <div className="mc-series-list">
+              {creatorSeries.map((series) => {
+                const count = series.postCount ?? series.publishedCount ?? 0;
+                return (
+                  <button type="button" className="mc-series-row" key={series.id} onClick={() => openCollection(series.id)}>
+                    <span className="mc-series-thumb">
+                      {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教" : series.kind === "resource" ? "资" : "连"}</em>}
+                    </span>
+                    <span className="mc-series-copy">
+                      <strong>{series.title}</strong>
+                      <small>{series.description || (series.status === "completed" ? "已完结" : "连载中")}</small>
+                    </span>
+                    <span className="mc-series-count">{count} 篇<ChevronRight size={14} /></span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="mc-section-head" style={{ marginTop: 22 }}>
+            <div>
+              <strong>作品</strong>
+              <span>{filteredManagePosts.length}</span>
+            </div>
+            {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部</button>}
+          </div>
+          <div className="mc-works-bar">
+            <div className="mine-fav-tabs" role="tablist" aria-label="作品状态筛选">
+              <button type="button" role="tab" aria-selected={myContentStatusFilter === "all"} className={myContentStatusFilter === "all" ? "is-active" : ""} onClick={() => setMyContentStatusFilter("all")}>全部 <b>{visibleOwnPosts.length}</b></button>
+              <button type="button" role="tab" aria-selected={myContentStatusFilter === "published"} className={myContentStatusFilter === "published" ? "is-active" : ""} onClick={() => setMyContentStatusFilter("published")}>已发布 <b>{pubCount}</b></button>
+              <button type="button" role="tab" aria-selected={myContentStatusFilter === "draft"} className={myContentStatusFilter === "draft" ? "is-active" : ""} onClick={() => setMyContentStatusFilter("draft")}>草稿 <b>{draftCount}</b></button>
+            </div>
+          </div>
+          {filteredManagePosts.length ? (
             <div className="mc-work-list">
-              {visibleOwnPosts.map((post) => {
+              {filteredManagePosts.map((post) => {
                 const isPinned = Boolean(post.cloudId && pinnedItems.some((i) => i.type === "post" && i.id === post.cloudId));
                 const visLevel = ((post.cloudId ? postVisOverrides[post.cloudId]?.visibility : undefined) || post.visibility || "public") as VisibilityLevel;
                 const statusBadge = post.status === "draft" ? "草稿" : post.status === "pending_review" ? "审核中" : post.status === "hidden" ? "未通过" : null;
@@ -7804,16 +7770,66 @@ export default function Community({
                         </span>
                       </span>
                     </button>
-                    <div className="mc-work-actions">
-                      <button type="button" aria-label="编辑" onClick={() => void openComposer(post)}><PenLine size={16} /></button>
-                      <button type="button" className="is-danger" aria-label="删除" onClick={() => void deleteOwn(post)}><Trash2 size={16} /></button>
-                    </div>
+                    <button type="button" className="mc-work-more" aria-label="作品操作" onClick={() => setMineWorkMenuPost(post)}>
+                      <MoreHorizontal size={18} />
+                    </button>
                   </div>
                 );
               })}
             </div>
           ) : <div className="empty">发布的内容和草稿会保存在这里。</div>}
         </section>
+        );
+      })()}
+      {mineWorkMenuPost && typeof document !== "undefined" && createPortal(
+        <div className="hk-poster-backdrop hk-action-sheet-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
+          <div className="hk-action-sheet hk-jelly-expand">
+            <div className="hk-action-sheet-grab" aria-hidden="true" />
+            <header className="hk-action-sheet-head">
+              <div className="hk-action-sheet-title-wrap">
+                <strong>{mineWorkMenuPost.title || "未命名作品"}</strong>
+                <span className={`mine-work-status is-${revisionStateTone(mineWorkMenuPost)}`}>{revisionStateText(mineWorkMenuPost)}</span>
+              </div>
+              <button type="button" className="hk-action-sheet-close" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={16} /></button>
+            </header>
+            <div className="hk-action-group">
+              {mineWorkMenuPost.cloudId && (() => {
+                const cid = mineWorkMenuPost.cloudId!;
+                const isPinned = pinnedItems.some((i) => i.type === "post" && i.id === cid);
+                const currentVis = (postVisOverrides[cid]?.visibility || mineWorkMenuPost.visibility || "public") as VisibilityLevel;
+                const currentIds = postVisOverrides[cid]?.visibleToUserIds || mineWorkMenuPost.visibleToUserIds || [];
+                return (
+                  <>
+                    <button type="button" className="hk-action-row" onClick={() => { setMineWorkMenuPost(null); void togglePinItem("post", cid, isPinned); }}>
+                      <span className="hk-action-row-main"><Pin size={16} />{isPinned ? "取消置顶" : "置顶到主页顶部"}</span>
+                      <span className="hk-action-row-val">{isPinned ? "已置顶" : `${pinnedItems.length}/3`}</span>
+                    </button>
+                    <button type="button" className="hk-action-row" onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setVisTarget({ itemType: "post", itemId: cid, title: t, visibility: currentVis, visibleToUserIds: currentIds }); }}>
+                      <span className="hk-action-row-main"><Eye size={16} />可见范围</span>
+                      <span className="hk-action-row-val">{VISIBILITY_META[currentVis].short}<ChevronRight size={14} /></span>
+                    </button>
+                  </>
+                );
+              })()}
+              {mineWorkMenuPost.status === "hidden" && (
+                <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
+                  <span className="hk-action-row-main"><Flag size={16} />查看驳回意见</span>
+                  <ChevronRight size={14} className="hk-action-row-val" />
+                </button>
+              )}
+              <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openComposer(target); }}>
+                <span className="hk-action-row-main"><PenLine size={16} />{mineWorkMenuPost.pendingRevision?.status === "rejected" ? "重新修改" : mineWorkMenuPost.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑作品"}</span>
+                <ChevronRight size={14} className="hk-action-row-val" />
+              </button>
+            </div>
+            <div className="hk-action-group is-danger">
+              <button type="button" className="hk-action-row is-danger" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void deleteOwn(target); }}>
+                <span className="hk-action-row-main"><Trash2 size={16} />删除作品</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
       {tab === "today" && viewerId === null && (
         <div

@@ -8896,19 +8896,10 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 /* ── 已翻开卡片：图片 / 文字 / 骨架 / 失败四种卡面 ────────────────────
    视觉基准来自 APP 首页：图片铺满、标题压图、分类在上、评分在左下。
    内容状态与图片状态分开处理，任何一态都不能渲染空白卡面。 */
-.card-flip-back { background: var(--card) !important; color: var(--ink); }
+.card-flip-back { background: var(--card) !important; color: var(--ink); contain: layout paint; }
 .card-flip-back.has-image { background: #14171a !important; color: #fff; }
-.card-back-media { position: absolute; inset: 0; overflow: hidden; background: #14171a; }
-:root[data-theme="light"] .card-back-media { background: #1f242c; }
-.card-back-ambient {
-  position: absolute; inset: -18%; width: 136%; height: 136%;
-  object-fit: cover; object-position: center;
-  filter: blur(22px) saturate(1.16) brightness(0.78);
-  transform: translateZ(0); pointer-events: none; opacity: 0.96 !important;
-}
-:root[data-theme="light"] .card-back-ambient {
-  filter: blur(22px) saturate(1.08) brightness(0.88);
-}
+.card-back-media { position: absolute; inset: 0; overflow: hidden; background: #14171a; contain: strict; }
+:root[data-theme="light"] .card-back-media { background: #1c2026; }
 .card-back-media .progressive-image-stack,
 .card-back-media .card-back-progressive {
   position: absolute;
@@ -8921,23 +8912,22 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .card-back-media .progressive-image-low,
 .card-back-media .progressive-image-high {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
+  inset: 0;
   width: 100%;
-  height: 76%;
-  padding: 8px 6px 2px;
-  box-sizing: border-box;
-  object-fit: contain;
+  height: 100%;
+  padding: 0;
+  object-fit: cover;
   object-position: center;
+  filter: none;
+  transform: none;
 }
 .card-back-media .card-back-progressive {
   z-index: 1;
 }
-.card-back-media img:not(.card-back-ambient) {
-  position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 76%;
-  padding: 8px 6px 2px; box-sizing: border-box;
-  object-fit: contain; opacity: 1; transition: opacity 240ms ease;
+.card-back-media img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  padding: 0; object-fit: cover; object-position: center;
+  opacity: 1; transition: opacity 220ms ease;
 }
 .card-back-media img.progressive-image-low,
 .card-back-media img.progressive-image-high { opacity: 0; }
@@ -8949,25 +8939,7 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .card-back-media img[data-state="failed"] { display: none; }
 .card-back-scrim {
   position: absolute; inset: 0; pointer-events: none; z-index: 2;
-  background: linear-gradient(180deg, rgba(10,12,16,0) 0%, rgba(10,12,16,0) 56%, rgba(10,12,16,0.34) 76%, rgba(10,12,16,0.58) 100%);
-}
-.card-flip-back.is-light-cover .card-back-scrim {
-  background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0) 54%, rgba(248,249,252,0.56) 74%, rgba(248,249,252,0.88) 100%);
-}
-.card-flip-back.is-light-cover .card-back-meta small {
-  color: rgba(20,23,28,0.86); text-shadow: none;
-}
-.card-flip-back.is-light-cover .card-back-title {
-  color: #14171c; text-shadow: none;
-}
-.card-flip-back.is-light-cover .card-back-rating {
-  color: #9a6d14; text-shadow: none;
-}
-.card-flip-back.is-light-cover .card-back-rating.is-pending {
-  color: rgba(20,23,28,0.72);
-}
-.card-flip-back.is-light-cover .card-back-cta {
-  color: rgba(20,23,28,0.82); text-shadow: none;
+  background: linear-gradient(180deg, rgba(10,12,16,0.06) 0%, rgba(10,12,16,0) 40%, rgba(10,12,16,0.52) 72%, rgba(10,12,16,0.82) 100%);
 }
 .card-flip-back .candidate-rarity-chip {
   z-index: 4;
@@ -14777,61 +14749,70 @@ html.heika-in-app .auth-exit {
   transform: scale(0.97);
 }
 
-/* 作品管理页重构：高对比标题 + 折叠式合集表单 + 缩略图对齐列表 */
+/* 作品管理页重构：极简通栏细线列表（去卡片套卡片） */
 .my-content-page .own-row button:first-child {
   color: var(--ink) !important;
   font-weight: 550 !important;
   text-align: left !important;
 }
-.mc-series-panel {
-  margin: 10px 0 20px;
-  padding: 14px;
-  border-radius: 18px;
-  background: var(--card);
-  border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
-  display: grid;
-  gap: 12px;
-}
-.mc-series-head {
+.mc-page-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin: 2px 0 18px;
 }
-.mc-series-head > div {
+.mc-page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.mc-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+.mc-section-head > div {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
-.mc-series-head strong {
-  font-size: 15px;
-  font-weight: 650;
+.mc-section-head strong {
+  font-size: 14px;
+  font-weight: 620;
   color: var(--ink);
 }
-.mc-series-head span {
+.mc-section-head span {
   font-size: 12px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .mc-create-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 13px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
   border: 0;
   border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 580;
   cursor: pointer;
 }
 .mc-series-form {
   display: grid;
   gap: 9px;
+  margin: 6px 0 14px;
   padding: 12px;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
 }
 .mc-series-form input {
   width: 100%;
@@ -14862,33 +14843,28 @@ html.heika-in-app .auth-exit {
 .mc-series-list {
   display: grid;
   gap: 0;
-}
-.mc-series-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 0;
+  margin-bottom: 10px;
   border-top: 0.5px solid var(--line);
 }
-.mc-series-row.is-active .mc-series-copy strong {
-  color: #d4b475;
-}
-.mc-series-row-main {
+.mc-series-row {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 11px;
-  flex: 1;
-  min-width: 0;
+  padding: 11px 0;
   border: 0;
-  padding: 0;
+  border-bottom: 0.5px solid var(--line);
   background: transparent;
   text-align: left;
   cursor: pointer;
 }
+.mc-series-row:active {
+  opacity: 0.72;
+}
 .mc-series-thumb {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 9px;
   flex: none;
   overflow: hidden;
   display: grid;
@@ -14917,7 +14893,7 @@ html.heika-in-app .auth-exit {
 }
 .mc-series-copy strong {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 580;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14930,37 +14906,34 @@ html.heika-in-app .auth-exit {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mc-series-manage-btn {
+.mc-series-count {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 30px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  color: var(--ink);
   font-size: 12px;
-  font-weight: 550;
-  cursor: pointer;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.mc-list-head {
-  margin-bottom: 10px;
+.mc-works-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 0.5px solid var(--line);
 }
 .mc-work-list {
   display: grid;
-  gap: 8px;
+  gap: 0;
 }
 .mc-work-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--card);
-  border: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
+  padding: 11px 0;
+  border-bottom: 0.5px solid var(--line);
 }
 .mc-work-main {
   flex: 1;
@@ -14977,7 +14950,7 @@ html.heika-in-app .auth-exit {
 .mc-work-thumb {
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  border-radius: 9px;
   flex: none;
   overflow: hidden;
   display: grid;
@@ -14996,11 +14969,11 @@ html.heika-in-app .auth-exit {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 .mc-work-copy strong {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 560;
   color: var(--ink);
   line-height: 1.35;
   display: -webkit-box;
@@ -15041,29 +15014,22 @@ html.heika-in-app .auth-exit {
   background: rgba(212, 180, 117, 0.14);
   color: #c8a86b;
 }
-.mc-work-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.mc-work-more {
   flex: none;
-}
-.mc-work-actions button {
   width: 34px;
   height: 34px;
   border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  color: var(--ink);
+  background: transparent;
+  color: var(--muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
-.mc-work-actions button.is-danger {
-  color: #ff757f;
-}
-:root[data-theme="light"] .mc-work-actions button.is-danger {
-  color: #d93e49;
+.mc-work-more:active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
 }
 .hk-action-row.is-danger {
   color: #ff757f;

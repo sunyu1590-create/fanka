@@ -59,7 +59,7 @@ test("v2.91.0 migration covers flip apps, 3-pin limit, 4-tier visibility, BGM co
   assert.match(sql, /update public\.ad_slots set enabled = false where code = 'home\.banner'/i);
 });
 
-test("v2.91.0 flip page blocks ads and keeps uncropped ambient cover blur", () => {
+test("v2.91.x flip page blocks ads and uses uniform Scheme B full-cover card backs", () => {
   const serve = read("app/api/v1/ads/serve/route.ts");
   const slots = read("app/api/v1/admin/ads/slots/route.ts");
   const community = read("components/Community.tsx");
@@ -69,10 +69,9 @@ test("v2.91.0 flip page blocks ads and keeps uncropped ambient cover blur", () =
   assert.match(serve, /s !== "home\.banner" && !s\.startsWith\("flip\."\)/);
   assert.match(slots, /翻卡页硬性禁投/);
   assert.doesNotMatch(community, /<AdSlot slot="home\.banner"/);
-  assert.match(cardFace, /card-back-ambient/);
-  assert.match(css, /\.card-back-ambient/);
+  assert.doesNotMatch(cardFace, /card-back-ambient/);
+  assert.match(css, /\.card-back-media img[\s\S]*object-fit:\s*cover/);
   assert.match(css, /\.flip-window-ambient/);
-  assert.match(css, /object-fit:\s*contain/);
 });
 
 test("v2.91.0 audio compression limits and exact copyright phrase are enforced", () => {

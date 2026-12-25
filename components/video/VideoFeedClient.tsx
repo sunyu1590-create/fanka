@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -82,7 +82,7 @@ function readStreamPrefs(): StreamPrefs | null {
     const p = JSON.parse(raw) as { mode?: string; videoRatio?: number; pacePredict?: boolean };
     const mode: StreamMode = p.mode === "article" ? "article" : p.mode === "mixed" ? "mixed" : "video";
     const videoRatio = Number.isFinite(Number(p.videoRatio)) ? Math.max(0, Math.min(100, Math.round(Number(p.videoRatio)))) : 60;
-    return { mode, videoRatio, pacePredict: p.pacePredict !== false };
+    return { mode, videoRatio, pacePredict: p.pacePredict === true };
   } catch {
     return null;
   }
@@ -671,12 +671,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
-  const [streamPrefs, setStreamPrefs] = useState<StreamPrefs>({ mode: "video", videoRatio: 60, pacePredict: true });
+  const [streamPrefs, setStreamPrefs] = useState<StreamPrefs>({ mode: "video", videoRatio: 60, pacePredict: false });
   const [streamPrefsReady, setStreamPrefsReady] = useState(false);
   const [streamPrefsOpen, setStreamPrefsOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<StreamMode>("mixed");
   const [draftRatio, setDraftRatio] = useState<number>(60);
-  const [draftPacePredict, setDraftPacePredict] = useState<boolean>(true);
+  const [draftPacePredict, setDraftPacePredict] = useState<boolean>(false);
   const [predictedPace, setPredictedPace] = useState<ReadingPace>("normal");
   const [endPromptMap, setEndPromptMap] = useState<Record<string, boolean>>({});
   const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
@@ -702,7 +702,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setStreamPrefs(saved);
       setDraftMode(saved.mode);
       setDraftRatio(saved.videoRatio);
-      setDraftPacePredict(saved.pacePredict !== false);
+      setDraftPacePredict(saved.pacePredict === true);
     } else {
       setStreamPrefsOpen(true);
     }
@@ -711,7 +711,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, []);
 
   const scheduleEndPrompt = useCallback((itemId: string) => {
-    if (streamPrefs.pacePredict === false) return;
+    if (!streamPrefs.pacePredict) return;
     if (endPromptTimerRef.current !== null) window.clearTimeout(endPromptTimerRef.current);
     const delay = predictedPace === "slow" ? 1000 : 1800;
     endPromptTimerRef.current = window.setTimeout(() => {
@@ -752,7 +752,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         lingered: false,
         bufferedOnce: false,
       };
-      if (streamPrefs.pacePredict !== false && (cur.body || "").length < 360) {
+      if (streamPrefs.pacePredict && (cur.body || "").length < 360) {
         endPromptTimerRef.current = window.setTimeout(() => {
           endPromptTimerRef.current = null;
           if (articleEnterRef.current?.id === cur.id) {
@@ -1644,7 +1644,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 e.stopPropagation();
                 setDraftMode(streamPrefs.mode);
                 setDraftRatio(streamPrefs.videoRatio);
-                setDraftPacePredict(streamPrefs.pacePredict !== false);
+                setDraftPacePredict(Boolean(streamPrefs.pacePredict));
                 setStreamPrefsOpen(true);
               }}
             >
@@ -1803,7 +1803,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
                     el.classList.toggle("has-top", hasTop);
                     el.classList.toggle("has-more", hasMore);
-                    if (!hasMore && idx === activeIndex && streamPrefs.pacePredict !== false) {
+                    if (!hasMore && idx === activeIndex && streamPrefs.pacePredict) {
                       if (articleEnterRef.current?.id === item.id && !articleEnterRef.current.hitBottomAt) {
                         articleEnterRef.current.hitBottomAt = Date.now();
                       }
@@ -1825,7 +1825,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     }
                     articleTapRef.current = { id: item.id, time: now };
                   };
-                  const showPaceBar = streamPrefs.pacePredict !== false && Boolean(endPromptMap[item.id]) && (!liked || !saved);
+                  const showPaceBar = Boolean(streamPrefs.pacePredict) && Boolean(endPromptMap[item.id]) && (!liked || !saved);
                   return (
                     <div className={`vf-article-stage${imgs.length ? "" : " is-text-only"}`} onClick={handleArticleDoubleTap}>
                       {heartPulseKey?.id === item.id && (
@@ -1953,37 +1953,20 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               const curY = e.touches[0]?.clientY;
                               if (startY === null || curY === undefined) return;
                               const dy = curY - startY;
-                              const scrollable = el.scrollHeight > el.clientHeight + 2;
-                              const atTop = el.scrollTop <= 2;
-                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+                              const scrollable = el.scrollHeight > el.clientHeight + 6;
+                              const atTop = el.scrollTop <= 6;
+                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
+                              // 仅在正文未滚到边缘时拦截滑动；到底/到顶后立即放行给外层切条
                               if (scrollable && ((dy < 0 && !atBottom) || (dy > 0 && !atTop) || (!atTop && !atBottom))) {
-                                e.stopPropagation();
-                                return;
-                              }
-                              // 慢看预测模式：到达文末且未点赞/收藏时，首次轻拉先微缓冲并提示互动，第二次继续下滑直接切条
-                              if (
-                                atBottom &&
-                                dy < -10 &&
-                                streamPrefs.pacePredict !== false &&
-                                predictedPace === "slow" &&
-                                !liked &&
-                                !saved &&
-                                articleEnterRef.current?.id === item.id &&
-                                !articleEnterRef.current.bufferedOnce &&
-                                (!articleEnterRef.current.hitBottomAt || Date.now() - articleEnterRef.current.hitBottomAt < 900)
-                              ) {
-                                articleEnterRef.current.bufferedOnce = true;
-                                articleEnterRef.current.lingered = true;
-                                setEndPromptMap((prev) => ({ ...prev, [item.id]: true }));
                                 e.stopPropagation();
                               }
                             }}
                             onTouchEnd={() => { articleTouchYRef.current = null; }}
                             onWheel={(e) => {
                               const el = e.currentTarget;
-                              if (el.scrollHeight <= el.clientHeight + 2) return;
-                              const atTop = el.scrollTop <= 2;
-                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+                              if (el.scrollHeight <= el.clientHeight + 6) return;
+                              const atTop = el.scrollTop <= 6;
+                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
                               if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
                                 e.stopPropagation();
                               }
@@ -2922,67 +2905,65 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
       {streamPrefsOpen && typeof document !== "undefined" && createPortal(
         <div
-          className="vf-drawer-backdrop"
-          style={{ zIndex: 520, alignItems: "center" }}
+          className="vf-drawer-backdrop vf-prefs-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="内容流偏好设置"
           onClick={(e) => { if (e.target === e.currentTarget) setStreamPrefsOpen(false); }}
         >
-          <div className="vf-prefs-modal">
+          <div className="vf-prefs-sheet">
+            <div className="vf-prefs-grab" aria-hidden="true" />
             <header className="vf-prefs-head">
-              <strong>选择你想刷的内容</strong>
-              <button type="button" className="vf-glass-circle" aria-label="关闭" onClick={() => setStreamPrefsOpen(false)}><X size={16} /></button>
+              <strong>刷内容偏好</strong>
+              <button type="button" className="vf-prefs-close" aria-label="关闭" onClick={() => setStreamPrefsOpen(false)}><X size={15} /></button>
             </header>
-            <div className="vf-prefs-modes" role="radiogroup" aria-label="浏览模式">
+            <div className="vf-prefs-seg" role="radiogroup" aria-label="浏览模式">
               {([
-                ["mixed", "视频 + 图文混刷", "两边都能刷到，比例自己定"],
-                ["video", "只看视频", "纯粹的短视频沉浸流"],
-                ["article", "只看图文", "翻卡片式阅读精选文章"],
-              ] as const).map(([key, label, hint]) => (
+                ["mixed", "混刷"],
+                ["video", "视频"],
+                ["article", "图文"],
+              ] as const).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   role="radio"
                   aria-checked={draftMode === key}
-                  className={`vf-prefs-mode${draftMode === key ? " is-active" : ""}`}
+                  className={draftMode === key ? "is-active" : undefined}
                   onClick={() => setDraftMode(key)}
                 >
-                  <strong>{label}</strong>
-                  <small>{hint}</small>
+                  {label}
                 </button>
               ))}
             </div>
             {draftMode === "mixed" && (
               <div className="vf-prefs-ratio">
-                <div>
-                  <span>视频 {draftRatio}%</span>
-                  <span>图文 {100 - draftRatio}%</span>
+                <div className="vf-prefs-ratio-head">
+                  <span>视频 <b>{draftRatio}%</b></span>
+                  <span>图文 <b>{100 - draftRatio}%</b></span>
                 </div>
                 <input
                   type="range"
+                  className="vf-prefs-slider"
                   min={10}
                   max={90}
                   step={10}
                   value={draftRatio}
+                  style={{ "--vf-slider-pct": `${((draftRatio - 10) / 80) * 100}%` } as CSSProperties}
                   aria-label="视频和图文比例"
                   onChange={(e) => setDraftRatio(Number(e.target.value))}
                 />
               </div>
             )}
-            <label className="vf-prefs-toggle">
-              <span>
-                <strong>智能阅读节奏预测</strong>
-                <small>
-                  根据停留与下滑速度，动态调节文末翻页与互动提示
-                  {predictedPace !== "normal" ? `（当前倾向：${predictedPace === "slow" ? "慢看沉浸" : "快刷"}）` : ""}
-                </small>
+            <label className="vf-prefs-switch-row">
+              <span>文末互动提示{predictedPace === "slow" ? " · 慢看" : predictedPace === "fast" ? " · 快刷" : ""}</span>
+              <span className={`vf-switch${draftPacePredict ? " is-on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={draftPacePredict}
+                  onChange={(e) => setDraftPacePredict(e.target.checked)}
+                />
+                <i aria-hidden="true" />
               </span>
-              <input
-                type="checkbox"
-                checked={draftPacePredict}
-                onChange={(e) => setDraftPacePredict(e.target.checked)}
-              />
             </label>
             <button
               type="button"
@@ -2998,7 +2979,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 setStreamPrefsOpen(false);
               }}
             >
-              开始浏览
+              应用
             </button>
           </div>
         </div>,

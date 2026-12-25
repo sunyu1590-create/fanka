@@ -167,7 +167,10 @@ export async function GET(req: NextRequest) {
       for (const row of (chapterCounts.data || []) as { series_id: string }[]) {
         chapterBySeries.set(String(row.series_id), (chapterBySeries.get(String(row.series_id)) || 0) + 1);
       }
-      return { items: followedSeries.map((row) => presentSeries(row, { publishedCount: chapterBySeries.get(row.id) || 0 })) };
+      return { items: followedSeries.map((row) => {
+        const count = chapterBySeries.get(row.id) || 0;
+        return presentSeries(row, { publishedCount: count, postCount: count });
+      }) };
     }
 
     const creatorId = creator ? uuid(creator, "创作者") : user?.id;
@@ -197,7 +200,10 @@ export async function GET(req: NextRequest) {
       : { data: [], error: null as null };
     const countBySeries = new Map<string, number>();
     for (const row of counts.data || []) countBySeries.set(String(row.series_id), (countBySeries.get(String(row.series_id)) || 0) + 1);
-    return { items: rows.map((row) => presentSeries(row, { publishedCount: countBySeries.get(row.id) || 0 })) };
+    return { items: rows.map((row) => {
+      const count = countBySeries.get(row.id) || 0;
+      return presentSeries(row, { publishedCount: count, postCount: count });
+    }) };
   });
 }
 

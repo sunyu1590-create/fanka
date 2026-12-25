@@ -47,9 +47,8 @@ function ratingText(post: Post) {
  */
 export default function CardBackFace({ post, state, rarityLabel, rarityTier, onRetry }: Props) {
   const [imageState, setImageState] = useState<"loading" | "ready" | "failed">("loading");
-  const [coverTone, setCoverTone] = useState<"dark" | "light">("dark");
   const image = post?.image;
-  useEffect(() => { setImageState(image ? "loading" : "failed"); setCoverTone("dark"); }, [image]);
+  useEffect(() => { setImageState(image ? "loading" : "failed"); }, [image]);
 
   // 卡面是固定 3:4 的，摘要能放几行取决于「卡有多宽」。用实际剩余高度除以行高，
   // 取整数行，末行就不会被容器裁掉半行；窗口尺寸变化时同步重算。
@@ -89,42 +88,6 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
 
   const isAppCard = post?.cardKind === "app";
   const displayImage = post ? (isAppCard ? (post.image || post.appIcon || undefined) : image) : undefined;
-  const ambientSrc = displayImage ? (feedImageSource(displayImage) || displayImage) : undefined;
-
-  useEffect(() => {
-    if (state !== "ready" || !ambientSrc || typeof window === "undefined") { setCoverTone("dark"); return; }
-    let cancelled = false;
-    const probe = new Image();
-    probe.crossOrigin = "anonymous";
-    probe.onload = () => {
-      if (cancelled) return;
-      try {
-        const w = 16;
-        const h = 8;
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        const sy = Math.floor(probe.naturalHeight * 0.65);
-        const sh = Math.max(1, probe.naturalHeight - sy);
-        ctx.drawImage(probe, 0, sy, probe.naturalWidth, sh, 0, 0, w, h);
-        const data = ctx.getImageData(0, 0, w, h).data;
-        let lumSum = 0;
-        const pxCount = w * h;
-        for (let i = 0; i < data.length; i += 4) {
-          lumSum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-        }
-        setCoverTone(lumSum / pxCount > 168 ? "light" : "dark");
-      } catch {
-        // 跨域未开放 CORS 时平滑保持深色柔和托底，避免报错
-        setCoverTone("dark");
-      }
-    };
-    probe.onerror = () => { if (!cancelled) setCoverTone("dark"); };
-    probe.src = ambientSrc;
-    return () => { cancelled = true; };
-  }, [state, ambientSrc]);
 
   if (state !== "ready" || !post) {
     return (
@@ -165,19 +128,9 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
   const rating = ratingText(post);
 
   return (
-    <span className={`card-flip-face card-flip-back${hasImage ? " has-image" : " is-text"}${hasImage && coverTone === "light" ? " is-light-cover" : ""}${isAppCard ? " is-app-card" : ""}`}>
+    <span className={`card-flip-face card-flip-back${hasImage ? " has-image" : " is-text"}${isAppCard ? " is-app-card" : ""}`}>
       {hasImage && (
         <span className="card-back-media">
-          {ambientSrc && (
-            <img
-              className="card-back-ambient"
-              src={ambientSrc}
-              alt=""
-              aria-hidden="true"
-              loading="lazy"
-              decoding="async"
-            />
-          )}
           <ProgressiveImage
             src={displayImage!}
             lowSrc={feedImageSource(displayImage)}
