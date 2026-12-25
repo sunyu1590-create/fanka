@@ -686,6 +686,7 @@ fun MessagesScreen(
             var sessionRiskOpen by remember(state.activeId, sessionRisk?.key) { mutableStateOf(false) }
             var sessionRiskDismissed by remember(state.activeId, sessionRisk?.key) { mutableStateOf(false) }
             // 私信对话根容器：背景与消息列表从顶到底全屏贯通，顶栏与底栏悬浮采样（消除硬切色块断层）
+            val chatStatusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().hazeSource(chatHaze)) {
             if (customChatBgActive) {
@@ -693,7 +694,6 @@ fun MessagesScreen(
             } else {
                 Box(Modifier.matchParentSize().background(chatThemeBackground))
             }
-            val chatStatusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier.fillMaxSize(),
