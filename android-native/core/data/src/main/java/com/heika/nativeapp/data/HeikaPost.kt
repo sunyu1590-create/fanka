@@ -48,8 +48,25 @@ data class HeikaPost(
     val helpStatus: String? = null,
     /** AI 质量驳回意见与修改范文（仅作者/管理员读取未公开作品时返回）。 */
     val rejection: HeikaRejection? = null,
+    /** v2.91.x 翻卡应用推荐字段。 */
+    val cardKind: String = "post",
+    val appSlug: String? = null,
+    val appIcon: String? = null,
+    val appTagline: String? = null,
+    val appAcquisitionCount: Int = 0,
+    val appIsOpenSource: Boolean = false,
+    val pricingType: String = "free",
+    val priceCoins: Int = 0,
+    /** v2.91.x 文章配乐（BGM）与可见度字段。 */
+    val bgmUrl: String? = null,
+    val bgmTitle: String? = null,
+    val bgmDurationSec: Int? = null,
+    val bgmDisabled: Boolean = false,
+    val visibility: String = "public",
+    val visibleToUserIds: List<String> = emptyList(),
 ) {
-    val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull() ?: videoPoster
+    val isAppCard: Boolean get() = cardKind == "app" || id >= 900_000_000
+    val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull() ?: videoPoster ?: if (isAppCard) appIcon else null
     val isVideoOnly: Boolean get() = videos.isNotEmpty() && images.isEmpty()
     val hasRating: Boolean get() = ratingCount > 0 && ratingAverage != null
 
@@ -134,6 +151,20 @@ data class HeikaPost(
                         createdAt = r.optString("createdAt").takeIf(String::isNotBlank),
                     )
                 },
+                cardKind = json.optString("cardKind", "post").ifBlank { "post" },
+                appSlug = json.optString("appSlug").takeIf { it.isNotBlank() && it != "null" },
+                appIcon = json.optString("appIcon").takeIf { it.isNotBlank() && it != "null" }?.toWebUrl(),
+                appTagline = json.optString("appTagline").takeIf { it.isNotBlank() && it != "null" },
+                appAcquisitionCount = json.optInt("appAcquisitionCount", 0),
+                appIsOpenSource = json.optBoolean("appIsOpenSource", false),
+                pricingType = json.optString("pricingType", "free"),
+                priceCoins = json.optInt("priceCoins", 0),
+                bgmUrl = json.optString("bgmUrl").takeIf { it.isNotBlank() && it != "null" }?.toWebUrl(),
+                bgmTitle = json.optString("bgmTitle").takeIf { it.isNotBlank() && it != "null" },
+                bgmDurationSec = json.optInt("bgmDurationSec", 0).takeIf { it > 0 },
+                bgmDisabled = json.optBoolean("bgmDisabled", false),
+                visibility = json.optString("visibility", "public").ifBlank { "public" },
+                visibleToUserIds = json.stringList("visibleToUserIds").ifEmpty { json.stringList("visible_to_user_ids") },
             )
         }
     }

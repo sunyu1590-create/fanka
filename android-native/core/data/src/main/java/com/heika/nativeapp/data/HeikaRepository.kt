@@ -966,10 +966,174 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/creator-follows", method = "POST", body = JSONObject().put("creatorId", creatorId).toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    /** 沉浸视频流列表（登录态自动附带点赞/收藏/关注状态与直签海报 URL）。 */
-    suspend fun videoFeed(startId: String = ""): JSONObject = withContext(Dispatchers.IO) {
-        val qs = if (startId.isNotBlank()) "?startId=${encode(startId)}" else ""
-        request("/api/v1/posts/video-feed$qs", includeSession = true) as? JSONObject ?: JSONObject()
+    /** 沉浸混刷信息流列表（支持 mixed / video / article 模式与比例）。 */
+    suspend fun videoFeed(
+        startId: String = "",
+        mode: String = "mixed",
+        videoRatio: Int = 60,
+        limit: Int = 18,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val params = buildList {
+            if (startId.isNotBlank()) add("startId=${encode(startId)}")
+            add("mode=${encode(mode)}")
+            add("videoRatio=${videoRatio.coerceIn(0, 100)}")
+            add("limit=${limit.coerceIn(1, 30)}")
+        }
+        request("/api/v1/posts/video-feed?${params.joinToString("&")}", includeSession = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 读取本地混刷信息流偏好（模式 / 视频比例 / 智能阅读节奏预测）。 */
+    suspend fun loadStreamPrefs(): HeikaStreamPrefs = withContext(Dispatchers.IO) {
+        HeikaStreamPrefs.fromJson(cache.get("heika_stream_prefs_v1"))
+    }
+
+    /** 保存本地混刷信息流偏好。 */
+    suspend fun saveStreamPrefs(prefs: HeikaStreamPrefs) = withContext(Dispatchers.IO) {
+        cache.put("heika_stream_prefs_v1", prefs.normalized().toJson().toString())
+    }
+
+    /** 读取个人中心置顶、4 档可见度、发布/收藏应用与收藏合集。 */
+    suspend fun fetchContentControls(): ContentControlsState = withContext(Dispatchers.IO) {
+        val obj = request("/api/v1/me/content-controls", authenticated = true) as? JSONObject ?: JSONObject()
+        ContentControlsState.from(obj)
+    }
+
+    /** 置顶 / 取消置顶（最多 3 项，支持 post / series / app）。 */
+    suspend fun updatePin(action: String, itemType: String, itemId: String): List<PinnedItemRef> = withContext(Dispatchers.IO) {
+        require(action == "pin" || action == "unpin") { "无效的置顶操作" }
+        val payload = JSONObject()
+            .put("action", action)
+            .put("itemType", itemType)
+            .put("itemId", itemId)
+        val obj = request("/api/v1/me/content-controls", method = "PATCH", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
+        obj.optJSONArray("pinnedItems").jsonObjects().mapNotNull(PinnedItemRef::from)
+    }
+
+    /** 更新作品 / 合集的 4 档可见度（public / mutual / custom / private）。 */
+    suspend fun updateContentVisibility(
+        itemType: String,
+        itemId: String,
+        visibility: String,
+        visibleToUserIds: List<String> = emptyList(),
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("action", "visibility")
+            .put("itemType", itemType)
+            .put("itemId", itemId)
+            .put("visibility", visibility)
+            .put("visibleToUserIds", JSONArray(visibleToUserIds))
+        request("/api/v1/me/content-controls", method = "PATCH", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 更新个人中心收藏/点赞列表的 4 档可见度。 */
+    suspend fun updateProfilePrivacy(
+        bookmarksVisibility: String? = null,
+        likesVisibility: String? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("action", "profile_privacy")
+        if (bookmarksVisibility != null) payload.put("bookmarksVisibility", bookmarksVisibility)
+        if (likesVisibility != null) payload.put("likesVisibility", likesVisibility)
+        request("/api/v1/me/content-controls", method = "PATCH", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 读取原生广告投放（硬性过滤翻卡页槽位 home.banner / flip.*）。 */
+    suspend fun fetchAds(slots: List<String>, device: String = "mobile"): List<HeikaAdItem> = withContext(Dispatchers.IO) {
+        val safeSlots = slots.map(String::trim).filter { it.isNotBlank() && !HeikaAdItem.isBlockedFlipSlot(it) }.distinct()
+        if (safeSlots.isEmpty()) return@withContext emptyList()
+        val qs = "slots=${encode(safeSlots.joinToString(","))}&surface=app&device=${encode(device)}"
+        runCatching {
+            val res = request("/api/v1/ads/serve?$qs", includeSession = true)
+            val arr = when (res) {
+                is JSONArray -> res
+                is JSONObject -> res.optJSONArray("data")
+                else -> null
+            }
+            arr.jsonObjects().mapNotNull(HeikaAdItem::from)
+        }.getOrDefault(emptyList())
+    }
+
+    /** 音频版权确认 + 预签直传 Storage（端侧严格 ≤15MB，源 ≤200MB / ≤10 分钟）。 */
+    suspend fun uploadAudio(
+        uploadId: String = java.util.UUID.randomUUID().toString(),
+        fileName: String,
+        bytes: ByteArray,
+        originalBytes: Long = bytes.size.toLong(),
+        durationSec: Int,
+        consentText: String,
+        onProgress: (Int) -> Unit = {},
+    ): UploadedAudioResult = withContext(Dispatchers.IO) {
+        require(consentText.trim() == UploadedAudioResult.CONSENT_PHRASE) {
+            "请先手动输入「${UploadedAudioResult.CONSENT_PHRASE}」"
+        }
+        require(bytes.isNotEmpty() && bytes.size.toLong() <= UploadedAudioResult.MAX_UPLOAD_BYTES) {
+            "压缩后的音频须小于等于 15 MB"
+        }
+        require(durationSec <= UploadedAudioResult.MAX_DURATION_SEC + 1) {
+            "音频时长不能超过 10 分钟"
+        }
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val initPayload = JSONObject()
+            .put("upload_id", uploadId)
+            .put("file_name", fileName.ifBlank { "bgm.m4a" })
+            .put("file_size", bytes.size)
+            .put("duration_sec", durationSec)
+            .put("consent_text", UploadedAudioResult.CONSENT_PHRASE)
+        onProgress(10)
+        val initReq = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media/audio-upload/init")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(initPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        val initData = videoUploadClient.newCall(initReq).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "获取音频上传地址失败（${resp.code}）" })
+            }
+            (root.opt("data") as? JSONObject) ?: root
+        }
+        val uploadUrl = initData.optString("upload_url").takeIf(String::isNotBlank)
+            ?: throw IOException("音频直传地址为空")
+        val storagePath = initData.optString("path").takeIf(String::isNotBlank)
+            ?: throw IOException("音频路径为空")
+        val mimeType = initData.optString("mime_type").ifBlank { "audio/mp4" }
+        onProgress(35)
+        val putReq = Request.Builder()
+            .url(uploadUrl)
+            .header("Content-Type", mimeType)
+            .header("x-upsert", "true")
+            .put(bytes.toRequestBody(mimeType.toMediaType()))
+            .build()
+        videoUploadClient.newCall(putReq).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IOException("音频上传失败（${resp.code}）")
+            }
+        }
+        onProgress(80)
+        val commitPayload = JSONObject()
+            .put("upload_id", uploadId)
+            .put("path", storagePath)
+            .put("file_name", fileName.ifBlank { "bgm.m4a" })
+            .put("duration_sec", durationSec)
+            .put("original_bytes", originalBytes)
+            .put("consent_text", UploadedAudioResult.CONSENT_PHRASE)
+        val commitReq = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media/audio-upload/commit")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(commitPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        videoUploadClient.newCall(commitReq).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "音频确认入库失败（${resp.code}）" })
+            }
+            onProgress(100)
+            val data = (root.opt("data") as? JSONObject) ?: root
+            UploadedAudioResult.from(data)
+        }
     }
 
     /** 视频 Beta 发布权限状态。 */
@@ -1655,7 +1819,7 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/library-state", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun publishDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String>, mediaPaths: List<String>, attachments: List<JSONObject> = emptyList(), seriesId: String? = null, routeConfirmed: Boolean = false, submissionKey: String? = null, postKind: String = "normal", poll: JSONObject? = null, appIds: List<String> = emptyList()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun publishDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String>, mediaPaths: List<String>, attachments: List<JSONObject> = emptyList(), seriesId: String? = null, routeConfirmed: Boolean = false, submissionKey: String? = null, postKind: String = "normal", poll: JSONObject? = null, appIds: List<String> = emptyList(), bgmPath: String? = null, bgmTitle: String? = null, bgmDurationSec: Int? = null): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("action", "publish").put("title", title).put("body", body).put("tag", tag).put("topics", JSONArray(topics)).put("mediaPaths", JSONArray(mediaPaths)).put("attachments", JSONArray(attachments)).put("routeConfirmed", routeConfirmed)
         if (postKind == "help") payload.put("postKind", "help")
         poll?.let { payload.put("poll", it) }
@@ -1663,6 +1827,11 @@ class HeikaRepository @Inject constructor(
         id?.let { payload.put("id", it) }
         submissionKey?.takeIf(String::isNotBlank)?.let { require(isUuid(it)) { "提交编号无效" }; payload.put("submissionKey", it) }
         seriesId?.takeIf(String::isNotBlank)?.let { payload.put("seriesId", it) }
+        if (bgmPath != null) {
+            payload.put("bgmPath", bgmPath)
+            bgmTitle?.takeIf(String::isNotBlank)?.let { payload.put("bgmTitle", it) }
+            bgmDurationSec?.let { payload.put("bgmDurationSec", it) }
+        }
         request("/api/v1/library-state", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 

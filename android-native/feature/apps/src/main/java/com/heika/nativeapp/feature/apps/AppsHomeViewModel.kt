@@ -33,12 +33,14 @@ data class AppsHomeState(
     val collectionsBusy: Boolean = false,
     val guestQuota: AppsGuestQuota? = null,
     val error: String? = null,
+    val nativeAds: List<com.heika.nativeapp.data.HeikaAdItem> = emptyList(),
 )
 
 @HiltViewModel
 class AppsHomeViewModel @Inject constructor(
     private val repo: AppsRepository,
     private val local: AppsLocalState,
+    private val heikaRepo: com.heika.nativeapp.data.HeikaRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(AppsHomeState())
     val state: StateFlow<AppsHomeState> = _state.asStateFlow()
@@ -55,6 +57,10 @@ class AppsHomeViewModel @Inject constructor(
             )
         }
         load("all")
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val ads = heikaRepo.fetchAds(listOf("apps.native"))
+            if (ads.isNotEmpty()) _state.update { it.copy(nativeAds = ads) }
+        }
     }
 
     fun refreshLocal() {

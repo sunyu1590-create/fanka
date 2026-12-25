@@ -118,6 +118,13 @@ data class PublishState(
     val videoBetaBusy: Boolean = false,
     val videoBetaError: String? = null,
     val aiClassifyHint: String? = null,
+    // 文章背景音乐（BGM，源 ≤200 MB / ≤10 分钟，上传严格 ≤15 MB，须手动输入版权确认语）
+    val bgmPath: String? = null,
+    val bgmTitle: String? = null,
+    val bgmDurationSec: Int? = null,
+    val bgmBusy: Boolean = false,
+    val bgmProgress: Int = 0,
+    val bgmError: String? = null,
 )
 
 data class PublishOutcome(
@@ -1103,6 +1110,9 @@ class PublishViewModel @Inject constructor(
                 postKind = if (current.helpPost) "help" else "normal",
                 poll = poll,
                 appIds = current.linkedApps.map { it.id },
+                bgmPath = current.bgmPath,
+                bgmTitle = current.bgmTitle,
+                bgmDurationSec = current.bgmDurationSec,
             )
         }
     }
@@ -1579,6 +1589,69 @@ class PublishViewModel @Inject constructor(
     private suspend fun ensureSameAccount(ownerId: String?) {
         val activeUserId = auth.current()?.userId
         if (ownerId == null || activeUserId != ownerId) throw IOException("账号已切换，请返回后重新打开发布页")
+    }
+
+    fun clearBgm() {
+        mutableState.update { it.copy(bgmPath = null, bgmTitle = null, bgmDurationSec = null, bgmError = null, bgmProgress = 0) }
+    }
+
+    fun uploadBgm(
+        fileName: String,
+        bytes: ByteArray,
+        originalBytes: Long,
+        durationSec: Int,
+        consentText: String,
+    ) {
+        if (mutableState.value.bgmBusy) return
+        if (consentText.trim() != com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE) {
+            mutableState.update { it.copy(bgmError = "请手动输入「${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}」") }
+            return
+        }
+        if (originalBytes > com.heika.nativeapp.data.UploadedAudioResult.MAX_SOURCE_BYTES) {
+            mutableState.update { it.copy(bgmError = "原始音频不能超过 200 MB") }
+            return
+        }
+        if (bytes.size.toLong() > com.heika.nativeapp.data.UploadedAudioResult.MAX_UPLOAD_BYTES) {
+            mutableState.update { it.copy(bgmError = "音频体积超过 15 MB 上限，请先压缩为 MP3/M4A 后重试") }
+            return
+        }
+        if (durationSec > com.heika.nativeapp.data.UploadedAudioResult.MAX_DURATION_SEC) {
+            mutableState.update { it.copy(bgmError = "音频时长不能超过 10 分钟") }
+            return
+        }
+        mutableState.update { it.copy(bgmBusy = true, bgmProgress = 5, bgmError = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                repository.uploadAudio(
+                    fileName = fileName,
+                    bytes = bytes,
+                    originalBytes = originalBytes,
+                    durationSec = durationSec,
+                    consentText = consentText,
+                    onProgress = { pct -> mutableState.update { it.copy(bgmProgress = pct) } },
+                )
+            }.onSuccess { res ->
+                mutableState.update {
+                    it.copy(
+                        bgmBusy = false,
+                        bgmProgress = 100,
+                        bgmPath = res.path,
+                        bgmTitle = res.title.ifBlank { fileName.substringBeforeLast('.') },
+                        bgmDurationSec = res.durationSec,
+                        bgmError = null,
+                        notice = "配乐已添加：${res.title}",
+                    )
+                }
+            }.onFailure { err ->
+                mutableState.update {
+                    it.copy(
+                        bgmBusy = false,
+                        bgmProgress = 0,
+                        bgmError = err.message ?: "音频上传失败",
+                    )
+                }
+            }
+        }
     }
 
     private fun parseTopics(raw: String): List<String> = raw.split(Regex("[\\s,，#]+" )).map(String::trim).filter(String::isNotBlank).distinct().take(5)

@@ -565,6 +565,7 @@ fun HeikaNativeApp(
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
                         onOpenBackground = { nav.navigate("home-bg") },
                         onOpenApps = { openDestination(HeikaDestination.Apps) },
+                        onOpenApp = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
                         onPost = openPost,
                         onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
                         onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -948,6 +949,10 @@ fun HeikaNativeApp(
                         commentSending = vState.commentSending,
                         shareContacts = vState.shareContacts,
                         contactsLoading = vState.contactsLoading,
+                        streamPrefs = vState.streamPrefs,
+                        streamAds = vState.streamAds,
+                        onApplyStreamPrefs = videoVm::applyStreamPrefs,
+                        onOpenAd = { link -> openSharedContent(link) },
                         onBack = { nav.popBackStack() },
                         onBackToDiscover = { navigateTopLevel(nav, "discovery") },
                         onOpenArticle = { video -> nav.navigate("post/${Uri.encode(video.id)}") },
@@ -1553,7 +1558,12 @@ fun HeikaNativeApp(
                     val currentEntry by nav.currentBackStackEntryAsState()
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
-                    ManageWorksScreen(onBack = { nav.popBackStack() }, onEdit = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") }, viewModel = profileViewModel)
+                    ManageWorksScreen(
+                        onBack = { nav.popBackStack() },
+                        onEdit = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") },
+                        onOpenCollection = { id -> nav.navigate("collection/${Uri.encode(id)}") },
+                        viewModel = profileViewModel,
+                    )
                 }
                 heikaDepthRoute("drafts") {
                     val currentEntry by nav.currentBackStackEntryAsState()
@@ -1719,6 +1729,20 @@ fun HeikaNativeApp(
                     val actorId = item.actorId
                     when {
                         action.startsWith("/apps") -> nav.navigate("apps?path=${Uri.encode(action)}")
+                        action.startsWith("/topic/") -> {
+                            val name = Uri.decode(action.removePrefix("/topic/").substringBefore('?').trim('/'))
+                            if (name.isNotBlank()) nav.navigate("topic/${Uri.encode(name)}")
+                        }
+                        action.startsWith("/series/") -> {
+                            val sid = action.removePrefix("/series/").substringBefore('?').trim('/')
+                            if (sid.isNotBlank()) nav.navigate("collection/${Uri.encode(sid)}")
+                        }
+                        action.startsWith("/videos") -> {
+                            val start = runCatching { Uri.parse(action).getQueryParameter("start") }.getOrNull().orEmpty()
+                            nav.navigate(if (start.isNotBlank()) "videos?start=${Uri.encode(start)}" else "videos")
+                        }
+                        action.startsWith("/manage-works") || item.type in setOf("bgm_takedown", "bgm_restored", "audio_copyright") ->
+                            nav.navigate("manage-works")
                         postId != null -> postId.toIntOrNull()?.let { openDestination(HeikaDestination.CommunityPost(it)) }
                             ?: openDestination(HeikaDestination.CommunityPost(0, postId))
                         actorId != null -> openDestination(HeikaDestination.UserProfile(actorId))

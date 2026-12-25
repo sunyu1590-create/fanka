@@ -616,7 +616,21 @@ fun AppsHomeScreen(
                             }
                         }
 
-                        // 7. 其余推荐分区
+                        // 7. 其余推荐分区（中间克制插入原生推广应用卡，带「推广」标识）
+                        if (state.nativeAds.isNotEmpty()) {
+                            item(key = "apps-native-ad-0") {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                    com.heika.nativeapp.ui.HeikaAdCard(
+                                        ad = state.nativeAds.first(),
+                                        variant = "app-card",
+                                        onClick = { url ->
+                                            val slug = url.substringAfter("/apps/", "").substringBefore('?').trim('/')
+                                            if (slug.isNotBlank()) onOpenAppDetail(slug)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         items(otherSections, key = { it.key }) { sec ->
                             AppHomeSectionBlock(
                                 section = sec,

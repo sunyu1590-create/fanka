@@ -54,6 +54,8 @@ data class HeikaCollection(
     val progressPercent: Int = 0,
     val nextChapterId: String? = null,
     val lastReadAt: String? = null,
+    val visibility: String = "public",
+    val visibleToUserIds: List<String> = emptyList(),
 ) {
     val kindLabel: String
         get() = when (kind) {
@@ -110,7 +112,11 @@ data class HeikaCollection(
                         read = row.optBoolean("read"),
                     )
                 },
-                publishedCount = json.optInt("publishedCount"),
+                publishedCount = if (json.has("publishedCount") && !json.isNull("publishedCount")) {
+                    json.optInt("publishedCount")
+                } else {
+                    json.optInt("postCount")
+                },
                 followCount = json.optInt("followCount"),
                 following = json.optBoolean("following"),
                 notify = !json.has("notify") || json.optBoolean("notify", true),
@@ -120,6 +126,8 @@ data class HeikaCollection(
                 progressPercent = json.optInt("progressPercent"),
                 nextChapterId = json.optString("nextChapterId").takeIf(String::isNotBlank),
                 lastReadAt = json.optString("lastReadAt").takeIf(String::isNotBlank),
+                visibility = json.optString("visibility", "public").ifBlank { "public" },
+                visibleToUserIds = json.stringList("visibleToUserIds").ifEmpty { json.stringList("visible_to_user_ids") },
             )
         }
 

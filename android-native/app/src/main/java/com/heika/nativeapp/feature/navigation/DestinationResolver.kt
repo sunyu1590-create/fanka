@@ -20,6 +20,11 @@ sealed interface HeikaDestination {
     data object Notifications : HeikaDestination
     data object Apps : HeikaDestination
     data class AppDetail(val slug: String) : HeikaDestination
+    data class TopicDetail(val name: String) : HeikaDestination
+    data class TopicsHub(val tab: String = "hot") : HeikaDestination
+    data class CollectionDetail(val id: String) : HeikaDestination
+    data class VideoFeed(val startId: String = "") : HeikaDestination
+    data object ManageWorks : HeikaDestination
 }
 
 sealed interface DestinationTarget {
@@ -63,6 +68,19 @@ object DestinationResolver {
             val slug = destination.slug.trim()
             if (slug.isEmpty()) invalid("应用地址无效") else native(appsRoute("/apps/$slug"), "app_detail")
         }
+        is HeikaDestination.TopicDetail -> {
+            val name = destination.name.trim()
+            if (name.isEmpty()) invalid("话题名称无效") else native("topic/${encodeRouteValue(name)}", "topic_detail")
+        }
+        is HeikaDestination.TopicsHub -> native("topics?tab=${encodeRouteValue(destination.tab.ifBlank { "hot" })}", "topics_hub")
+        is HeikaDestination.CollectionDetail -> if (isUuid(destination.id)) {
+            native("collection/${destination.id.lowercase()}", "collection_detail")
+        } else invalid("合集地址无效")
+        is HeikaDestination.VideoFeed -> {
+            val start = destination.startId.trim()
+            native(if (start.isEmpty()) "videos" else "videos?start=${encodeRouteValue(start)}", "video_feed")
+        }
+        HeikaDestination.ManageWorks -> native("manage-works", "manage_works")
     }
 
     private fun appsRoute(path: String): String {

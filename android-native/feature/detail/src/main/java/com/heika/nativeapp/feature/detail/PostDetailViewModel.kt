@@ -97,6 +97,7 @@ data class PostDetailState(
     // 正文后的关联内容：同主题、作者其他、AI 资源、话题，全部来自真实关联查询。
     val related: HeikaRelated = HeikaRelated(),
     val linkedApps: List<LinkedAppStripItem> = emptyList(),
+    val detailAds: List<com.heika.nativeapp.data.HeikaAdItem> = emptyList(),
     val offlineCached: Boolean = false,
     val loadedFromOfflineCache: Boolean = false,
     /** 安全中心「站外链接保护」：关闭后普通外链直接打开。 */
@@ -261,6 +262,7 @@ class PostDetailViewModel @Inject constructor(
                     loadInteractions(detail, version)
                     loadRelated(detail)
                     loadLinkedApps(detail)
+                    loadDetailAds()
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
                 .onFailure {
@@ -274,6 +276,13 @@ class PostDetailViewModel @Inject constructor(
                         }
                     }
                 }
+        }
+    }
+
+    private fun loadDetailAds() {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val ads = repository.fetchAds(listOf("recommendation.feed", "article.inline"))
+            if (ads.isNotEmpty()) mutableState.update { it.copy(detailAds = ads) }
         }
     }
 
@@ -302,6 +311,7 @@ class PostDetailViewModel @Inject constructor(
                     if (detail.channel == "ai") loadAiVersions(detail)
                     loadRelated(detail)
                     loadLinkedApps(detail)
+                    loadDetailAds()
                     if (detail.seriesId != null) loadSeriesContext(detail)
                 }
                 .onFailure {

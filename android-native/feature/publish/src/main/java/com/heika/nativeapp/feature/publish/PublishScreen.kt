@@ -232,6 +232,54 @@ fun PublishScreen(
     LaunchedEffect(Unit) { viewModel.checkVideoBeta() }
     var showVideoBetaDialog by remember { mutableStateOf(false) }
     var videoBetaCodeInput by remember { mutableStateOf("") }
+    var pendingBgm by remember { mutableStateOf<Triple<String, ByteArray, Int>?>(null) }
+    var pendingBgmOriginalSize by remember { mutableStateOf(0L) }
+    var bgmConsentInput by remember { mutableStateOf("") }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(HeikaCoroutineGuard) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val cr = context.contentResolver
+                    var displayName = "bgm.m4a"
+                    var declaredSize = 0L
+                    cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.takeIf(String::isNotBlank)?.let { displayName = it }
+                            if (!c.isNull(1)) declaredSize = c.getLong(1)
+                        }
+                    }
+                    if (declaredSize > com.heika.nativeapp.data.UploadedAudioResult.MAX_SOURCE_BYTES) {
+                        error("原始音频不能超过 200 MB")
+                    }
+                    if (declaredSize > com.heika.nativeapp.data.UploadedAudioResult.MAX_UPLOAD_BYTES) {
+                        error("当前文件超过 15 MB，请先压缩为 MP3/M4A 后再上传")
+                    }
+                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取音频文件")
+                    val durationSec = runCatching {
+                        val mmr = android.media.MediaMetadataRetriever()
+                        try {
+                            mmr.setDataSource(context, uri)
+                            val ms = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            (ms / 1000L).toInt()
+                        } finally {
+                            mmr.release()
+                        }
+                    }.getOrDefault(0)
+                    if (durationSec > com.heika.nativeapp.data.UploadedAudioResult.MAX_DURATION_SEC) {
+                        error("音频时长不能超过 10 分钟")
+                    }
+                    Triple(displayName, bytes, durationSec) to (if (declaredSize > 0L) declaredSize else bytes.size.toLong())
+                }
+            }.onSuccess { (triple, origSize) ->
+                pendingBgmOriginalSize = origSize
+                bgmConsentInput = ""
+                pendingBgm = triple
+            }.onFailure { err ->
+                HeikaNoticeBus.show(err.message ?: "无法读取所选音频", HeikaNoticeKind.ERROR)
+            }
+        }
+    }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             viewModel.addVideo(uri, com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL)
@@ -722,6 +770,21 @@ fun PublishScreen(
                                 }
                                 SettingRow("关联应用", state.linkedApps.takeIf { it.isNotEmpty() }?.let { "已挂载 ${it.size} 款" } ?: "最多 5 款") { sheet = "apps" }
                                 SettingRow("附件", state.attachments.takeIf { it.isNotEmpty() }?.let { "已添加 ${it.size} 个" } ?: "最多 3 个") { sheet = "attachments" }
+                                SettingRow(
+                                    "背景音乐",
+                                    when {
+                                        state.bgmBusy -> "上传中 ${state.bgmProgress}%"
+                                        !state.bgmTitle.isNullOrBlank() -> "♪ ${state.bgmTitle}（点击移除）"
+                                        else -> "可选 · ≤15MB / 10 分钟"
+                                    },
+                                ) {
+                                    if (!state.bgmPath.isNullOrBlank()) {
+                                        viewModel.clearBgm()
+                                        HeikaNoticeBus.show("已移除背景音乐", HeikaNoticeKind.INFO)
+                                    } else if (!state.bgmBusy) {
+                                        audioPicker.launch(arrayOf("audio/*"))
+                                    }
+                                }
                                 if (state.channel == "community") {
                                     SettingRow("求助帖", if (state.helpPost) "已开启" else "可选") {
                                         viewModel.setHelpPost(!state.helpPost)
@@ -1492,6 +1555,57 @@ fun PublishScreen(
                     }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") } },
+            )
+        }
+        pendingBgm?.let { (fileName, bytes, durationSec) ->
+            val consentValid = bgmConsentInput.trim() == com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingBgm = null },
+                title = { Text("音乐版权责任确认", fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "你即将为文章挂载「$fileName」。上传音频前请确认你已拥有合法授权，并自行承担由此产生的全部版权责任。如涉侵权，平台有权随时下架该配乐。",
+                            fontSize = 12.5.sp,
+                            lineHeight = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "请手动输入：${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        OutlinedTextField(
+                            value = bgmConsentInput,
+                            onValueChange = { bgmConsentInput = it },
+                            singleLine = true,
+                            placeholder = { Text(com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            val typed = bgmConsentInput
+                            pendingBgm = null
+                            viewModel.uploadBgm(fileName, bytes, pendingBgmOriginalSize, durationSec, typed)
+                        },
+                        enabled = consentValid,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.onBackground,
+                            contentColor = MaterialTheme.colorScheme.background,
+                        ),
+                    ) { Text("确认上传", fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { pendingBgm = null },
+                        shape = RoundedCornerShape(999.dp),
+                    ) { Text("取消") }
+                },
             )
         }
         if (showVideoBetaDialog) {

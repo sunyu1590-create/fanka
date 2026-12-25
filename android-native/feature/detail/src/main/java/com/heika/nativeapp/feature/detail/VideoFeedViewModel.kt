@@ -3,7 +3,10 @@ package com.heika.nativeapp.feature.detail
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.data.HeikaAdItem
 import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.data.HeikaStreamPrefs
+import com.heika.nativeapp.data.toStringList
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -63,6 +66,8 @@ data class VideoFeedUiState(
     val commentSending: Boolean = false,
     val shareContacts: List<VideoShareContactUi> = emptyList(),
     val contactsLoading: Boolean = false,
+    val streamPrefs: HeikaStreamPrefs = HeikaStreamPrefs(),
+    val streamAds: List<HeikaAdItem> = emptyList(),
 )
 
 @HiltViewModel
@@ -80,11 +85,14 @@ class VideoFeedViewModel @Inject constructor(
         return if (u.startsWith("http://") || u.startsWith("https://")) u else "$apiBase$u"
     }
 
-    fun loadFeed(startId: String, baseUrl: String) {
+    fun loadFeed(startId: String, baseUrl: String, prefsOverride: HeikaStreamPrefs? = null) {
         apiBase = baseUrl.trimEnd('/')
         _state.update { it.copy(loading = true) }
         viewModelScope.launch(HeikaCoroutineGuard) {
-            runCatching { repository.videoFeed(startId) }
+            val prefs = (prefsOverride ?: repository.loadStreamPrefs()).normalized()
+            _state.update { it.copy(streamPrefs = prefs) }
+            val ads = runCatching { repository.fetchAds(listOf("stream.feed")) }.getOrDefault(emptyList())
+            runCatching { repository.videoFeed(startId = startId, mode = prefs.mode, videoRatio = prefs.videoRatio) }
                 .onSuccess { data ->
                     val viewerId = data.optString("viewerId").takeIf { it.isNotBlank() && it != "null" }
                     val arr = data.optJSONArray("items")
@@ -96,9 +104,16 @@ class VideoFeedViewModel @Inject constructor(
                             val o = arr.optJSONObject(i) ?: continue
                             val id = o.optString("id")
                             if (id.isBlank()) continue
-                            val videoUrl = absUrl(o.optString("videoUrl")) ?: continue
+                            val rawKind = o.optString("itemKind", "video")
+                            val videoUrl = absUrl(o.optString("videoUrl")).orEmpty()
+                            val itemKind = if (rawKind == "article" || videoUrl.isBlank()) "article" else "video"
+                            if (itemKind == "video" && videoUrl.isBlank()) continue
                             val hlsUrl = absUrl(o.optString("hlsUrl"))
                             val posterUrl = absUrl(o.optString("posterUrl"))
+                            val images = o.optJSONArray("images").toStringList().mapNotNull(::absUrl)
+                            val bgmUrl = absUrl(o.optString("bgmUrl"))
+                            val bgmTitle = o.optString("bgmTitle").takeIf { it.isNotBlank() && it != "null" }
+                            val bgmDurationSec = o.optInt("bgmDurationSec", 0).takeIf { it > 0 }
                             val authorId = o.optString("authorId")
                             val topicsArr = o.optJSONArray("topics")
                             val topics = buildList {
@@ -144,12 +159,17 @@ class VideoFeedViewModel @Inject constructor(
                             add(
                                 HeikaVideoFeedEntry(
                                     id = id,
+                                    itemKind = itemKind,
                                     clientId = clientId,
                                     title = o.optString("title"),
                                     body = o.optString("body"),
                                     videoUrl = videoUrl,
                                     hlsUrl = hlsUrl,
                                     posterUrl = posterUrl,
+                                    images = if (images.isNotEmpty()) images else listOfNotNull(posterUrl).takeIf { itemKind == "article" }.orEmpty(),
+                                    bgmUrl = bgmUrl,
+                                    bgmTitle = bgmTitle,
+                                    bgmDurationSec = bgmDurationSec,
                                     authorId = authorId,
                                     authorName = o.optString("authorName", "黑卡创作者"),
                                     authorAvatar = absUrl(o.optString("authorAvatar")),
@@ -181,12 +201,23 @@ class VideoFeedViewModel @Inject constructor(
                             likedIds = liked,
                             savedIds = saved,
                             followingAuthorIds = following,
+                            streamPrefs = prefs,
+                            streamAds = ads,
                         )
                     }
                 }
                 .onFailure {
-                    _state.update { it.copy(loading = false) }
+                    _state.update { it.copy(loading = false, streamAds = ads) }
                 }
+        }
+    }
+
+    fun applyStreamPrefs(prefs: HeikaStreamPrefs) {
+        val normalized = prefs.normalized()
+        _state.update { it.copy(streamPrefs = normalized) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            repository.saveStreamPrefs(normalized)
+            loadFeed("", apiBase, prefsOverride = normalized)
         }
     }
 

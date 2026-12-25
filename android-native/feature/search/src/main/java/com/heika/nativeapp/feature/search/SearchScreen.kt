@@ -396,6 +396,7 @@ fun SearchScreen(
                 onRetryTopics = viewModel::loadHotTopics,
                 onPostById = onPostById,
                 onSeries = onSeries,
+                onOpenAppDetail = onOpenAppDetail,
                 onRetryHome = viewModel::loadSearchHome,
             )
         } else if (state.loading && state.posts.isEmpty() && state.videos.isEmpty() && state.people.isEmpty() && state.topics.isEmpty() && state.aiPosts.isEmpty() && state.apps.isEmpty()) {
@@ -580,6 +581,7 @@ private fun SearchLanding(
     onRetryTopics: () -> Unit,
     onPostById: (String) -> Unit,
     onSeries: (String) -> Unit,
+    onOpenAppDetail: (String) -> Unit = {},
     onRetryHome: () -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -733,6 +735,21 @@ private fun SearchLanding(
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { card -> HotSeriesMiniCard(card, Modifier.weight(1f)) { onSeries(card.id) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        if (state.searchAds.isNotEmpty()) {
+            item(key = "search-home-ad") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    com.heika.nativeapp.ui.HeikaAdCard(
+                        ad = state.searchAds.first(),
+                        variant = "card",
+                        onClick = { url ->
+                            val slug = url.substringAfter("/apps/", "").substringBefore('?').trim('/')
+                            if (slug.isNotBlank()) onOpenAppDetail(slug)
+                            else if (url.startsWith("/p/")) onPostById(url.removePrefix("/p/").substringBefore('?').trim('/'))
+                        },
+                    )
                 }
             }
         }

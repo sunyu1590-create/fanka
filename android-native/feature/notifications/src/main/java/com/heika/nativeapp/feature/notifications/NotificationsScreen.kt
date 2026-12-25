@@ -91,8 +91,16 @@ private val NOTIFICATION_FILTERS = listOf(
     NotificationFilter("unread", "未读"),
 )
 
-private val SOCIAL_NOTIFICATION_TYPES = setOf("comment", "reply", "mention", "like", "bookmark", "creator_post", "topic_post", "series_post", "app_linked")
-private val MODERATION_NOTIFICATION_TYPES = setOf("moderation", "post_rejected", "appeal_result", "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired")
+private val SOCIAL_NOTIFICATION_TYPES = setOf(
+    "comment", "reply", "mention", "like", "bookmark",
+    "creator_post", "topic_post", "series_post", "app_linked", "topic_event",
+    "pin_updated", "visibility_updated", "follow",
+)
+private val MODERATION_NOTIFICATION_TYPES = setOf(
+    "moderation", "post_rejected", "appeal_result",
+    "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired",
+    "bgm_takedown", "bgm_restored", "audio_copyright", "app_approved", "app_rejected", "app_flip",
+)
 private val GOLD = Color(0xFFD8BB70)
 
 private fun HeikaNotification.matchesFilter(key: String): Boolean = when (key) {
@@ -146,6 +154,16 @@ private fun notificationActionLabel(item: HeikaNotification): String = when (ite
     "help_expiring_24h", "help_expiring_2h" -> "求助到期提醒"
     "help_expired" -> "求助已归档"
     "app_linked" -> "应用已关联"
+    "app_approved" -> "应用审核通过"
+    "app_rejected" -> "应用审核未通过"
+    "app_flip" -> "应用进入翻卡推荐"
+    "bgm_takedown" -> "配乐已下架提醒"
+    "bgm_restored" -> "配乐已恢复播放"
+    "audio_copyright" -> "音频版权提醒"
+    "topic_event" -> "话题共创活动动态"
+    "follow" -> "关注了你"
+    "pin_updated" -> "置顶状态已更新"
+    "visibility_updated" -> "可见度设置已更新"
     "creator_post", "topic_post", "series_post" -> "发布了新内容"
     else -> item.title.ifBlank { "有一条新动态" }
 }

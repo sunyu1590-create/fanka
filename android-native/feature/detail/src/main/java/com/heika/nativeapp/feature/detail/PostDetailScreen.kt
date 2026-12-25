@@ -694,6 +694,55 @@ fun PostDetailScreen(
                                 }
                             }
                         }
+                        // 文章配乐 BGM 播放胶囊（支持手动播放/暂停，尊重下架标记 bgmDisabled）
+                        if (!item.bgmUrl.isNullOrBlank() && !item.bgmDisabled) {
+                            var bgmPlaying by remember(item.bgmUrl) { mutableStateOf(false) }
+                            val detailBgmPlayer = remember(item.bgmUrl, context) {
+                                androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+                                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                                }
+                            }
+                            androidx.compose.runtime.DisposableEffect(detailBgmPlayer) {
+                                onDispose { runCatching { detailBgmPlayer.release() } }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(reading.accent.copy(alpha = 0.12f))
+                                    .clickable {
+                                        runCatching {
+                                            if (bgmPlaying) {
+                                                detailBgmPlayer.pause()
+                                                bgmPlaying = false
+                                            } else {
+                                                if (detailBgmPlayer.mediaItemCount == 0) {
+                                                    detailBgmPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(item.bgmUrl!!))
+                                                    detailBgmPlayer.prepare()
+                                                }
+                                                detailBgmPlayer.play()
+                                                bgmPlaying = true
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    if (bgmPlaying) HeikaIcons.VolumeOn else HeikaIcons.VolumeOff,
+                                    contentDescription = "背景音乐",
+                                    tint = reading.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    "♪ ${item.bgmTitle ?: "背景音乐"} · ${if (bgmPlaying) "播放中" else "点击播放"}",
+                                    color = reading.title,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         // 视频流/带视频作品原位内嵌播放器：统一复用 FloatingVideoController 与液态玻璃控制条
                         if (item.videos.isNotEmpty()) {
                             PostDetailInlineVideoPlayer(
@@ -954,6 +1003,15 @@ fun PostDetailScreen(
                             currentPostId = item.cloudId,
                             showSeriesNav = false,
                         )
+                        if (state.detailAds.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            com.heika.nativeapp.ui.HeikaAdCard(
+                                ad = state.detailAds.first(),
+                                variant = "recommend-card",
+                                hazeState = dockHaze,
+                                onClick = onOpenAppLink,
+                            )
+                        }
                     }
                 }
             }

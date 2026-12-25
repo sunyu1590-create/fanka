@@ -140,6 +140,7 @@ fun HomeScreen(
     onNotifications: () -> Unit,
     onOpenBackground: () -> Unit = {},
     onOpenApps: () -> Unit = {},
+    onOpenApp: (String) -> Unit = {},
     onPost: (HeikaPost) -> Unit,
     onPreviewActive: (Boolean) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -371,7 +372,14 @@ fun HomeScreen(
                 error = state.error,
                 closeRequest = closeRequest,
                 onConfirm = { viewModel.flip(selected.id) },
-                onOpenDetails = { state.posts[selected.id]?.let(onPost) },
+                onOpenDetails = {
+                    val flipped = state.posts[selected.id] ?: return@FlipPreviewOverlay
+                    if (flipped.isAppCard && !flipped.appSlug.isNullOrBlank()) {
+                        onOpenApp(flipped.appSlug!!)
+                    } else {
+                        onPost(flipped)
+                    }
+                },
                 // 退场动画开始时立刻撤掉背景模糊，不再等 onDismiss。
                 onDismissStart = { backdropBlurOn = false; dismissingPreviewId = selected.id },
                 onDismiss = { preview = null; dismissingPreviewId = null },
@@ -384,7 +392,13 @@ fun HomeScreen(
             FlipArchiveSheet(
                 state = state,
                 onDismiss = { archiveSheetOpen = false },
-                onOpenPost = onPost,
+                onOpenPost = { openedPost ->
+                    if (openedPost.isAppCard && !openedPost.appSlug.isNullOrBlank()) {
+                        onOpenApp(openedPost.appSlug!!)
+                    } else {
+                        onPost(openedPost)
+                    }
+                },
             )
         }
     }
@@ -769,20 +783,38 @@ private fun PreviewCardFront(
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
       Column(Modifier.fillMaxSize().alpha(alpha)) {
         val image = post?.thumbnail
+        val isApp = post?.isAppCard == true
         Box(Modifier.fillMaxWidth().weight(0.60f).background(MaterialTheme.colorScheme.surfaceVariant)) {
             if (image != null) {
                 val shared = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) with(sharedTransitionScope) {
                     Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, post.sharedImageKey(), isDetail = false, enabled = true)
                 } else Modifier
-                AsyncImage(
-                    model = imageRequest(image, post.cloudId, 0),
+                BlurredFullFitCover(
+                    uri = image,
+                    contentId = post.cloudId,
                     contentDescription = post.title,
-                    imageLoader = LocalHeikaImageLoader.current,
                     modifier = Modifier.fillMaxSize().then(shared),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 )
             } else {
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF55594F), Color(0xFF292B29), Color(0xFF171A1D)))))
+            }
+            if (isApp) {
+                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
+                    hazeState = hazeState,
+                    modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                    tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                    shape = RoundedCornerShape(999.dp),
+                    tintAlpha = 0.24f,
+                    shadowElevation = 0.dp,
+                ) {
+                    Text(
+                        "应用",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
         // 文字区按内容取高，图片吃剩余空间：固定 40% 时，标题 3 行 + 按钮会把
@@ -792,7 +824,11 @@ private fun PreviewCardFront(
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(post?.tag ?: "黑卡内容", tagSharedModifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(if (isApp) (post?.tag?.ifBlank { "应用" } ?: "应用") else (post?.tag ?: "黑卡内容"), tagSharedModifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                if (isApp && post?.appIsOpenSource == true) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("开源", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
                 Spacer(Modifier.weight(1f))
                 Box(ratingSharedModifier) {
                     if (post?.hasRating == true) {
@@ -802,19 +838,40 @@ private fun PreviewCardFront(
                                 Text(String.format(java.util.Locale.US, "%.1f", post.ratingAverage), color = HeikaPalette.Gold, fontSize = 10.sp)
                             }
                         }
-                    } else Text("待评级", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    } else if (isApp && (post?.appAcquisitionCount ?: 0) > 0) {
+                        Text("${post?.appAcquisitionCount} 获取", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    } else Text(if (isApp) "新应用" else "待评级", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isApp && !post?.appIcon.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imageRequest(post!!.appIcon!!, post.cloudId, 9),
+                        contentDescription = null,
+                        imageLoader = LocalHeikaImageLoader.current,
+                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                }
+                Text(
+                    post?.title ?: "正在恢复卡片内容",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 17.sp * titleScale,
+                    lineHeight = 22.sp * titleScale,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Text(
-                post?.title ?: "正在恢复卡片内容",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 17.sp * titleScale,
-                lineHeight = 22.sp * titleScale,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
+                if (isApp) (post?.appTagline?.takeIf(String::isNotBlank) ?: "黑卡应用中心推荐") else (post?.author ?: "HEIKA"),
+                authorSharedModifier,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = if (isApp) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(post?.author ?: "HEIKA", authorSharedModifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             Button(
                 onClick = onOpenDetails,
@@ -828,7 +885,7 @@ private fun PreviewCardFront(
                     disabledContentColor = Color(0xFF25292B),
                 ),
             ) {
-                Text("确认查看", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (isApp) "查看应用" else "确认查看", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
                 Icon(com.heika.nativeapp.ui.HeikaIcons.Forward, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF17191C))
             }
@@ -1006,6 +1063,7 @@ private fun CardFront(
     sharedElementsEnabled: Boolean = false,
 ) {
     val titleScale = LocalHeikaTitleTextScale.current
+    val isApp = post?.isAppCard == true
     val image = post?.thumbnail
     var imageFailed by remember(image, post?.cloudId) { mutableStateOf(false) }
     var imageLoading by remember(image, post?.cloudId) { mutableStateOf(image != null) }
@@ -1017,13 +1075,12 @@ private fun CardFront(
     } else Modifier
     Box(modifier.fillMaxSize().then(if (image == null) sharedModifier else Modifier).background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (image != null) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier)) {
-                AsyncImage(
-                    model = imageRequest(image, post.cloudId, 0),
+            Box(Modifier.fillMaxSize().background(Color(0xFF121418)).then(sharedModifier)) {
+                BlurredFullFitCover(
+                    uri = image,
+                    contentId = post.cloudId,
                     contentDescription = post.title,
-                    imageLoader = LocalHeikaImageLoader.current,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     onState = { state ->
                         imageLoading = state is AsyncImagePainter.State.Loading
                         imageFailed = state is AsyncImagePainter.State.Error
@@ -1032,6 +1089,19 @@ private fun CardFront(
                             HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
                         }
                     },
+                )
+                // 柔和暗渐变护航底部文字可读性，同时不压黑模糊氛围底
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color.Black.copy(alpha = 0.14f),
+                                0.42f to Color.Transparent,
+                                0.72f to Color.Black.copy(alpha = 0.46f),
+                                1.00f to Color.Black.copy(alpha = 0.80f),
+                            ),
+                        ),
                 )
                 HeikaImageShimmerPlaceholder(visible = imageLoading && !imageFailed, modifier = Modifier.fillMaxSize())
             }
@@ -1058,21 +1128,63 @@ private fun CardFront(
             }
         }
         if (imageFailed) Text("图片暂不可用", Modifier.align(Alignment.Center).clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .58f)).padding(horizontal = 10.dp, vertical = 7.dp), color = Color.White.copy(alpha = .9f), fontSize = 10.sp)
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(post?.tag ?: "黑卡内容", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = .82f), fontSize = 10.sp, maxLines = 1)
-            Text(post?.title ?: "已翻开的卡片", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 16.sp * titleScale, lineHeight = 22.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (post?.hasRating == true) HeikaSolidBadgeSurface(
+        if (isApp) {
+            com.heika.nativeapp.ui.HeikaLiquidGlassBox(
                 hazeState = hazeState,
-                modifier = Modifier.align(Alignment.Start),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(999.dp),
+                tintAlpha = 0.24f,
+                shadowElevation = 0.dp,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(com.heika.nativeapp.ui.HeikaIcons.StarOutline, null, tint = HeikaPalette.Gold, modifier = Modifier.size(13.dp))
-                    Text(String.format(java.util.Locale.US, "%.1f", post.ratingAverage), color = HeikaPalette.Gold, fontSize = 11.sp)
+                Text(
+                    "应用",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (isApp) (post?.tag?.ifBlank { "应用" } ?: "应用") else (post?.tag ?: "黑卡内容"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = .86f), fontSize = 10.sp, maxLines = 1)
+                if (isApp && post?.appIsOpenSource == true) {
+                    Text("开源", color = Color(0xFFD8BB70), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 4.dp, vertical = 1.dp))
                 }
             }
-            if (post != null && post.rarityTier in setOf("ordinary", "S", "SS", "SSS")) {
-                Text(rarityLabel(post.rarityTier), color = HeikaPalette.Gold, fontSize = 10.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (isApp && !post?.appIcon.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imageRequest(post!!.appIcon!!, post.cloudId, 11),
+                        contentDescription = null,
+                        imageLoader = LocalHeikaImageLoader.current,
+                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(Color.White.copy(alpha = 0.14f)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                }
+                Text(post?.title ?: "已翻开的卡片", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.5.sp * titleScale, lineHeight = 21.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+            if (isApp && !post?.appTagline.isNullOrBlank()) {
+                Text(post!!.appTagline!!, style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.80f), fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                if (post?.hasRating == true) HeikaSolidBadgeSurface(
+                    hazeState = hazeState,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(com.heika.nativeapp.ui.HeikaIcons.StarOutline, null, tint = HeikaPalette.Gold, modifier = Modifier.size(13.dp))
+                        Text(String.format(java.util.Locale.US, "%.1f", post.ratingAverage), color = HeikaPalette.Gold, fontSize = 11.sp)
+                    }
+                } else if (isApp && (post?.appAcquisitionCount ?: 0) > 0) {
+                    Text("${post?.appAcquisitionCount} 获取", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.82f), fontSize = 10.sp)
+                } else if (post != null && post.rarityTier in setOf("ordinary", "S", "SS", "SSS")) {
+                    Text(rarityLabel(post.rarityTier), color = HeikaPalette.Gold, fontSize = 10.sp)
+                } else {
+                    Text(if (isApp) "新应用" else "待评级", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
+                }
+                Text(if (isApp) "查看应用 ↗" else "阅读 ↗", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp)
             }
         }
         if (post == null) Text("内容已记录", Modifier.align(Alignment.TopStart).padding(12.dp), color = Color.White, fontSize = 10.sp)
@@ -1100,6 +1212,43 @@ private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = 
         if (onRetry != null) androidx.compose.material3.IconButton(onClick = onRetry, modifier = Modifier.size(30.dp)) {
             Icon(HeikaIcons.Retry, contentDescription = "重试", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
         }
+    }
+}
+
+/** 翻卡专用：底层 GPU 模糊氛围图 + 前景完整不裁切主图（API <31 自动走柔和暗膜兜底）。 */
+@Composable
+private fun BlurredFullFitCover(
+    uri: String,
+    contentId: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    onState: ((AsyncImagePainter.State) -> Unit)? = null,
+) {
+    val motion = LocalHeikaMotion.current
+    val blurEnabled = !motion.turboPerformance && motion.mode != "reduce"
+    Box(modifier.clip(RoundedCornerShape(0.dp)).background(Color(0xFF141820))) {
+        AsyncImage(
+            model = imageRequest(uri, contentId, 0),
+            contentDescription = null,
+            imageLoader = LocalHeikaImageLoader.current,
+            modifier = Modifier
+                .fillMaxSize()
+                .heikaGaussianBlur(24.dp, enabled = blurEnabled),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && blurEnabled) 0.24f else 0.48f)),
+        )
+        AsyncImage(
+            model = imageRequest(uri, contentId, 0),
+            contentDescription = contentDescription,
+            imageLoader = LocalHeikaImageLoader.current,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            onState = onState,
+        )
     }
 }
 

@@ -88,6 +88,7 @@ data class SearchState(
     val page: Int = 1,
     val error: String? = null,
     val hotTopicsError: String? = null,
+    val searchAds: List<com.heika.nativeapp.data.HeikaAdItem> = emptyList(),
 )
 
 @HiltViewModel
@@ -111,6 +112,10 @@ class SearchViewModel @Inject constructor(
             preferences.searchHistory.collect { history -> mutableState.update { it.copy(recentSearches = history) } }
         }
         loadSearchHome()
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val ads = repository.fetchAds(listOf("search.feed"))
+            if (ads.isNotEmpty()) mutableState.update { it.copy(searchAds = ads) }
+        }
         // 从任意场景（首页、发现、AI 中心、合集、应用中心、话题页）带范围/关键词进入时自动消费。
         SearchIntent.consumeRequest()?.let { req ->
             val mappedKind = when (req.scope) {

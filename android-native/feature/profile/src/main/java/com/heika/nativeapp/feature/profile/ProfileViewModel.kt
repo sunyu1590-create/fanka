@@ -4,9 +4,13 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
+import com.heika.nativeapp.data.ContentControlsState
+import com.heika.nativeapp.data.HeikaCollection
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.data.jsonObjects
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -79,6 +83,8 @@ data class ProfileState(
     val error: String? = null,
     val notice: String? = null,
     val own: Boolean = false,
+    val contentControls: ContentControlsState = ContentControlsState(),
+    val mySeries: List<HeikaCollection> = emptyList(),
 )
 
 @HiltViewModel
@@ -209,6 +215,8 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                 if (runCatching { auth.current()?.userId }.getOrNull() != id) return@launch
                 val bookmarks = bookmarkLibrary?.optJSONArray("items")?.jsonObjects()?.map(HeikaPost::from)
                 val liked = likedLibrary?.optJSONArray("items")?.jsonObjects()?.map(HeikaPost::from)
+                val controls = runCatching { repository.fetchContentControls() }.getOrDefault(before.contentControls)
+                val mySeries = runCatching { repository.creatorCollections(creatorId = id, scope = "all") }.getOrDefault(before.mySeries)
                 val full = core.copy(
                     badges = badges ?: before.badges,
                     bookmarks = bookmarks ?: before.bookmarks,
@@ -217,6 +225,8 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
                     hasMoreLiked = if (likedLibrary != null) likedLibrary.optBoolean("has_more") else before.hasMoreLiked,
                     stats = stats.copy(bookmarks = data.optJSONArray("bookmarks")?.length() ?: (bookmarks ?: before.bookmarks).size),
                     refreshing = false,
+                    contentControls = controls,
+                    mySeries = mySeries,
                 )
                 mutableState.value = full
                 lastRefreshAt = System.currentTimeMillis()
@@ -348,6 +358,106 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
     }
 
     fun reportError(message: String) { mutableState.update { it.copy(error = message) } }
+
+    fun togglePin(itemType: String, itemId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!mutableState.value.own || itemId.isBlank()) return@launch
+        val current = mutableState.value.contentControls
+        val alreadyPinned = current.isPinned(itemType, itemId)
+        if (!alreadyPinned && current.pinnedItems.size >= current.maxPinned) {
+            HeikaNoticeBus.show("最多只能置顶 ${current.maxPinned} 项内容，请先取消一项", HeikaNoticeKind.INFO)
+            return@launch
+        }
+        val action = if (alreadyPinned) "unpin" else "pin"
+        runCatching { repository.updatePin(action, itemType, itemId) }
+            .onSuccess { nextPins ->
+                mutableState.update { st ->
+                    st.copy(
+                        contentControls = st.contentControls.copy(pinnedItems = nextPins),
+                        notice = if (alreadyPinned) "已取消置顶" else "已置顶",
+                    )
+                }
+                HeikaNoticeBus.show(if (alreadyPinned) "已取消置顶" else "已置顶（${nextPins.size}/${current.maxPinned}）", HeikaNoticeKind.SUCCESS)
+            }
+            .onFailure { err ->
+                val msg = err.message ?: "置顶操作失败"
+                mutableState.update { it.copy(error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            }
+    }
+
+    fun updateContentVisibility(itemType: String, itemId: String, visibility: String, customUserIds: List<String> = emptyList()) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!mutableState.value.own || itemId.isBlank()) return@launch
+        runCatching { repository.updateContentVisibility(itemType, itemId, visibility, customUserIds) }
+            .onSuccess {
+                mutableState.update { st ->
+                    if (itemType == "post") {
+                        st.copy(
+                            posts = st.posts.map { p -> if (p.cloudId == itemId) p.copy(visibility = visibility, visibleToUserIds = customUserIds) else p },
+                            drafts = st.drafts.map { p -> if (p.cloudId == itemId) p.copy(visibility = visibility, visibleToUserIds = customUserIds) else p },
+                            notice = "可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」",
+                        )
+                    } else {
+                        st.copy(
+                            mySeries = st.mySeries.map { s -> if (s.id == itemId) s.copy(visibility = visibility, visibleToUserIds = customUserIds) else s },
+                            notice = "合集可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」",
+                        )
+                    }
+                }
+                HeikaNoticeBus.show("已设为${ContentControlsState.visibilityLabel(visibility)}", HeikaNoticeKind.SUCCESS)
+            }
+            .onFailure { err ->
+                val msg = err.message ?: "更新可见度失败"
+                mutableState.update { it.copy(error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            }
+    }
+
+    fun updateProfileListPrivacy(bookmarksVisibility: String? = null, likesVisibility: String? = null) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (!mutableState.value.own) return@launch
+        runCatching { repository.updateProfilePrivacy(bookmarksVisibility, likesVisibility) }
+            .onSuccess {
+                mutableState.update { st ->
+                    st.copy(
+                        contentControls = st.contentControls.copy(
+                            bookmarksVisibility = bookmarksVisibility ?: st.contentControls.bookmarksVisibility,
+                            likesVisibility = likesVisibility ?: st.contentControls.likesVisibility,
+                        ),
+                    )
+                }
+                HeikaNoticeBus.show("列表可见度已更新", HeikaNoticeKind.SUCCESS)
+            }
+            .onFailure { err ->
+                HeikaNoticeBus.show(err.message ?: "更新失败", HeikaNoticeKind.ERROR)
+            }
+    }
+
+    fun createSeries(title: String, description: String = "", kind: String = "serial") = viewModelScope.launch(HeikaCoroutineGuard) {
+        val clean = title.trim()
+        if (clean.isEmpty()) {
+            HeikaNoticeBus.show("请输入合集标题", HeikaNoticeKind.INFO)
+            return@launch
+        }
+        mutableState.update { it.copy(saving = true) }
+        runCatching {
+            repository.saveCollection(
+                id = null,
+                title = clean,
+                description = description.trim(),
+                coverUrl = null,
+                kind = kind,
+                channel = "community",
+                status = "ongoing",
+            )
+        }.onSuccess { created ->
+            mutableState.update { st ->
+                st.copy(saving = false, mySeries = listOf(created) + st.mySeries, notice = "合集已创建")
+            }
+            HeikaNoticeBus.show("合集「$clean」已创建", HeikaNoticeKind.SUCCESS)
+        }.onFailure { err ->
+            mutableState.update { it.copy(saving = false, error = err.message ?: "创建合集失败") }
+            HeikaNoticeBus.show(err.message ?: "创建合集失败", HeikaNoticeKind.ERROR)
+        }
+    }
 
     fun refreshExplorationSummary() = viewModelScope.launch(HeikaCoroutineGuard) {
         val current = mutableState.value
