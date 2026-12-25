@@ -45,24 +45,24 @@ async function hydrateAppCards(appRows: Array<{
   if (!appRows.length) return [];
   const admin = adminClient();
   const revIds = [...new Set(appRows.map((a) => a.public_revision_id).filter((x): x is string => Boolean(x)))];
-  let revMap = new Map<string, { name: string; tagline: string; icon_url: string | null; cover_url: string | null; version_name: string | null }>();
+  let revMap = new Map<string, { name: string; tagline: string; icon_url: string | null; cover_url: string | null }>();
   if (revIds.length) {
     const { data: revs } = await admin
       .from("app_revisions")
-      .select("id,name,tagline,icon_url,cover_url,version_name")
+      .select("id,name,tagline,icon_url,cover_url")
       .in("id", revIds);
-    revMap = new Map(((revs || []) as Array<{ id: string; name: string; tagline: string; icon_url: string | null; cover_url: string | null; version_name: string | null }>).map((r) => [r.id, r]));
+    revMap = new Map(((revs || []) as Array<{ id: string; name: string; tagline: string; icon_url: string | null; cover_url: string | null }>).map((r) => [r.id, r]));
   }
   // 兜底：若草稿/待审应用暂无 public_revision_id，取最新修订
   const missingAppIds = appRows.filter((a) => !a.public_revision_id).map((a) => a.id);
-  const latestByApp = new Map<string, { name: string; tagline: string; icon_url: string | null; cover_url: string | null; version_name: string | null }>();
+  const latestByApp = new Map<string, { name: string; tagline: string; icon_url: string | null; cover_url: string | null }>();
   if (missingAppIds.length) {
     const { data: latestRevs } = await admin
       .from("app_revisions")
-      .select("app_id,name,tagline,icon_url,cover_url,version_name,created_at")
+      .select("app_id,name,tagline,icon_url,cover_url,created_at")
       .in("app_id", missingAppIds)
       .order("created_at", { ascending: false });
-    for (const r of (latestRevs || []) as Array<{ app_id: string; name: string; tagline: string; icon_url: string | null; cover_url: string | null; version_name: string | null }>) {
+    for (const r of (latestRevs || []) as Array<{ app_id: string; name: string; tagline: string; icon_url: string | null; cover_url: string | null }>) {
       if (!latestByApp.has(r.app_id)) latestByApp.set(r.app_id, r);
     }
   }
@@ -76,7 +76,7 @@ async function hydrateAppCards(appRows: Array<{
       tagline: rev?.tagline || "",
       iconUrl: rev?.icon_url || null,
       coverUrl: rev?.cover_url || null,
-      versionName: rev?.version_name || null,
+      versionName: null,
       status: a.status,
       pricingType: a.pricing_type || "free",
       priceCoins: Number(a.price_coins || 0),
@@ -269,7 +269,7 @@ export async function PATCH(req: NextRequest) {
         patch.likes_visibility = normalizeListVisibility(body.likesVisibility);
       }
       if (!Object.keys(patch).length) throw new ApiError(400, "没有可更新的隐私设置");
-      const { error } = await db.from("profiles").update(patch).eq("id", user!.id);
+      const { error } = await admin.from("profiles").update(patch).eq("id", user!.id);
       dbError(error);
       return { saved: true, ...patch };
     }

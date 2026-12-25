@@ -15,6 +15,7 @@ import {
   House,
   Info,
   MagnifyingGlass,
+  Megaphone,
   Planet,
   Pulse,
   Scroll,
@@ -55,6 +56,7 @@ export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: AdminIcon }>
 const PINNED_WORKBENCHES: Array<{ key: string; label: string; icon: AdminIcon }> = [
   { key: "ai-review", label: "AI 审核中心", icon: Sparkle },
   { key: "users", label: "用户管理", icon: Users },
+  { key: "ads", label: "广告中心", icon: Megaphone },
   { key: "system-monitor", label: "系统监控", icon: Pulse },
   { key: "popup-announcement", label: "弹窗公告", icon: Info },
 ];
@@ -202,7 +204,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "app-splash": "APP 开屏管理",
   "cover-templates": "合集封面",
   "audio-consents": "音频版权与下架",
-  ads: "广告投放",
+  ads: "广告中心",
   "ads-billing": "广告结算",
 };
 

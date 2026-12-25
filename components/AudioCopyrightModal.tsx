@@ -66,11 +66,11 @@ export default function AudioCopyrightModal({
               autoFocus
             />
           </label>
-          <div className="mine-vis-footer">
-            <button type="button" className="soft-button" onClick={onClose}>取消</button>
+          <div className="bgm-consent-footer">
+            <button type="button" className="bgm-btn-cancel" onClick={onClose}>取消</button>
             <button
               type="button"
-              className="primary-button"
+              className="bgm-btn-confirm"
               disabled={!matched}
               onClick={() => {
                 if (!matched) return;

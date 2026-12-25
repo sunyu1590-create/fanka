@@ -732,6 +732,10 @@ export default function Community({
   const [mineWorksFilter, setMineWorksFilter] = useState<"all" | "article" | "video" | "apps">("all");
   const [mineFavFilter, setMineFavFilter] = useState<"posts" | "collections" | "apps">("posts");
   const [mineColFilter, setMineColFilter] = useState<"created" | "saved">("created");
+  const [favVisMenuOpen, setFavVisMenuOpen] = useState(false);
+  const [favFiltersOpen, setFavFiltersOpen] = useState(false);
+  const [mineColMenuSeries, setMineColMenuSeries] = useState<PostSeries | null>(null);
+  const [myContentCreateOpen, setMyContentCreateOpen] = useState(false);
   const [pinnedItems, setPinnedItems] = useState<PinnedItem[]>([]);
   const [bookmarksVisibility, setBookmarksVisibility] = useState<ListVisibilityLevel>("public");
   const [likesVisibility, setLikesVisibility] = useState<ListVisibilityLevel>("public");
@@ -7175,17 +7179,17 @@ export default function Community({
                 </article>;
                 }} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
                 {mineWorkMenuPost && typeof document !== "undefined" && createPortal(
-                  <div className="hk-poster-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
-                    <div className="hk-poster-sheet hk-jelly-expand" style={{ maxWidth: 380 }}>
-                      <header className="hk-poster-head">
-                        <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mineWorkMenuPost.title || "未命名作品"}</strong>
-                        <button type="button" className="hk-plain-close" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={18} /></button>
-                      </header>
-                      <div style={{ display: "grid", gap: 8 }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.04)", fontSize: 12.5 }}>
-                          <span style={{ opacity: 0.7 }}>当前状态</span>
+                  <div className="hk-poster-backdrop hk-action-sheet-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
+                    <div className="hk-action-sheet hk-jelly-expand">
+                      <div className="hk-action-sheet-grab" aria-hidden="true" />
+                      <header className="hk-action-sheet-head">
+                        <div className="hk-action-sheet-title-wrap">
+                          <strong>{mineWorkMenuPost.title || "未命名作品"}</strong>
                           <span className={`mine-work-status is-${revisionStateTone(mineWorkMenuPost)}`}>{revisionStateText(mineWorkMenuPost)}</span>
                         </div>
+                        <button type="button" className="hk-action-sheet-close" aria-label="关闭" onClick={() => setMineWorkMenuPost(null)}><X size={16} /></button>
+                      </header>
+                      <div className="hk-action-group">
                         {mineWorkMenuPost.cloudId && (() => {
                           const cid = mineWorkMenuPost.cloudId!;
                           const isPinned = pinnedItems.some((i) => i.type === "post" && i.id === cid);
@@ -7193,25 +7197,31 @@ export default function Community({
                           const currentIds = postVisOverrides[cid]?.visibleToUserIds || mineWorkMenuPost.visibleToUserIds || [];
                           return (
                             <>
-                              <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { setMineWorkMenuPost(null); void togglePinItem("post", cid, isPinned); }}>
-                                <Pin size={15} /> {isPinned ? "取消置顶" : `置顶到主页顶部 (${pinnedItems.length}/3)`}
+                              <button type="button" className="hk-action-row" onClick={() => { setMineWorkMenuPost(null); void togglePinItem("post", cid, isPinned); }}>
+                                <span className="hk-action-row-main"><Pin size={16} />{isPinned ? "取消置顶" : "置顶到主页顶部"}</span>
+                                <span className="hk-action-row-val">{isPinned ? "已置顶" : `${pinnedItems.length}/3`}</span>
                               </button>
-                              <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setVisTarget({ itemType: "post", itemId: cid, title: t, visibility: currentVis, visibleToUserIds: currentIds }); }}>
-                                <Eye size={15} /> 可见范围（当前：{VISIBILITY_META[currentVis].short}）
+                              <button type="button" className="hk-action-row" onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setVisTarget({ itemType: "post", itemId: cid, title: t, visibility: currentVis, visibleToUserIds: currentIds }); }}>
+                                <span className="hk-action-row-main"><Eye size={16} />可见范围</span>
+                                <span className="hk-action-row-val">{VISIBILITY_META[currentVis].short}<ChevronRight size={14} /></span>
                               </button>
                             </>
                           );
                         })()}
                         {mineWorkMenuPost.status === "hidden" && (
-                          <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
-                            <Flag size={15} /> 查看驳回意见
+                          <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
+                            <span className="hk-action-row-main"><Flag size={16} />查看驳回意见</span>
+                            <ChevronRight size={14} className="hk-action-row-val" />
                           </button>
                         )}
-                        <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openComposer(target); }}>
-                          <PenLine size={15} /> {mineWorkMenuPost.pendingRevision?.status === "rejected" ? "重新修改" : mineWorkMenuPost.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑作品"}
+                        <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openComposer(target); }}>
+                          <span className="hk-action-row-main"><PenLine size={16} />{mineWorkMenuPost.pendingRevision?.status === "rejected" ? "重新修改" : mineWorkMenuPost.pendingRevision?.status === "pending" ? "编辑提交内容" : "编辑作品"}</span>
+                          <ChevronRight size={14} className="hk-action-row-val" />
                         </button>
-                        <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8, color: "#e06c75" }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void deleteOwn(target); }}>
-                          <Trash2 size={15} /> 删除作品
+                      </div>
+                      <div className="hk-action-group is-danger">
+                        <button type="button" className="hk-action-row is-danger" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void deleteOwn(target); }}>
+                          <span className="hk-action-row-main"><Trash2 size={16} />删除作品</span>
                         </button>
                       </div>
                     </div>
@@ -7221,20 +7231,45 @@ export default function Community({
               </div>
               );
             })()}
-            {mineSection === "favorites" && (
+            {mineSection === "favorites" && (() => {
+              const hasActiveFavFilter = favoriteSource !== "全部" || favoriteCollection !== "all" || Boolean(collectionActionPanel);
+              const favVisLabel = LIST_VISIBILITY_OPTIONS.find((o) => o.value === bookmarksVisibility)?.label || "公开";
+              return (
               <div className="mine-tab-content mine-favorites-tab">
-                <div className="mine-works-heading mine-panel-heading favorite-panel-head">
-                  <div className="favorite-panel-count"><span>共 {favoritePostsForView.length} 篇作品 · {mineSavedCollections.length || mineCollections.length} 个合集 · {mineFavoriteApps.length} 个应用</span></div>
-                  <div className="mine-privacy-pills" role="group" aria-label="收藏可见范围">
-                    {LIST_VISIBILITY_OPTIONS.map((opt) => (
-                      <button key={opt.value} type="button" className={bookmarksVisibility === opt.value ? "is-active" : ""} onClick={() => void updateListVisibility("bookmarks", opt.value)}>{opt.label}</button>
-                    ))}
+                {/* Row 1: 极简无边框分段 + 右侧单一可见性下拉钮 */}
+                <div className="mine-fav-top-bar">
+                  <div className="mine-fav-tabs" role="tablist" aria-label="收藏分类">
+                    <button type="button" role="tab" aria-selected={mineFavFilter === "posts"} className={mineFavFilter === "posts" ? "is-active" : ""} onClick={() => setMineFavFilter("posts")}>图文·视频 <b>{favoritePostsForView.length}</b></button>
+                    <button type="button" role="tab" aria-selected={mineFavFilter === "collections"} className={mineFavFilter === "collections" ? "is-active" : ""} onClick={() => setMineFavFilter("collections")}>合集 <b>{mineSavedCollections.length || mineCollections.length}</b></button>
+                    <button type="button" role="tab" aria-selected={mineFavFilter === "apps"} className={mineFavFilter === "apps" ? "is-active" : ""} onClick={() => setMineFavFilter("apps")}>应用 <b>{mineFavoriteApps.length}</b></button>
                   </div>
-                </div>
-                <div className="mine-subfilter-row" role="group" aria-label="收藏分类">
-                  <button type="button" className={mineFavFilter === "posts" ? "is-active" : ""} onClick={() => setMineFavFilter("posts")}>图文·视频 ({favoritePostsForView.length})</button>
-                  <button type="button" className={mineFavFilter === "collections" ? "is-active" : ""} onClick={() => setMineFavFilter("collections")}>收藏的合集 ({mineSavedCollections.length || mineCollections.length})</button>
-                  <button type="button" className={mineFavFilter === "apps" ? "is-active" : ""} onClick={() => setMineFavFilter("apps")}>收藏的应用 ({mineFavoriteApps.length})</button>
+                  <div className="mine-vis-pop-wrap">
+                    <button type="button" className="mine-vis-trigger" aria-expanded={favVisMenuOpen} onClick={() => setFavVisMenuOpen((v) => !v)}>
+                      <Eye size={13} />
+                      <span>{favVisLabel}</span>
+                      <ChevronDown size={13} />
+                    </button>
+                    {favVisMenuOpen && (
+                      <>
+                        <div className="mine-vis-pop-scrim" onClick={() => setFavVisMenuOpen(false)} />
+                        <div className="mine-vis-pop" role="menu" aria-label="收藏可见范围">
+                          {LIST_VISIBILITY_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={bookmarksVisibility === opt.value}
+                              className={bookmarksVisibility === opt.value ? "is-active" : ""}
+                              onClick={() => { setFavVisMenuOpen(false); void updateListVisibility("bookmarks", opt.value); }}
+                            >
+                              <span>{opt.label}</span>
+                              {bookmarksVisibility === opt.value && <Check size={14} />}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
                 {mineFavFilter === "apps" ? (
                   mineFavoriteApps.length ? <ProfileAppGrid apps={mineFavoriteApps} /> : <div className="empty">还没有收藏应用，去应用中心逛逛吧。</div>
@@ -7259,25 +7294,40 @@ export default function Community({
                   ) : <div className="empty">还没有收藏合集。</div>
                 ) : (
                   <>
-                <div className="favorite-source-pills" role="group" aria-label="收藏来源" style={{ marginBottom: 8 }}>
-                  {["全部", "今日翻卡", "发现"].map((source) => (
-                    <button key={source} type="button" className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
-                  ))}
-                </div>
-                <div className="collection-toolbar-v2">
+                {/* Row 2: 搜索 + 折叠式筛选/收藏夹入口 */}
+                <div className="mine-fav-search-row">
                   <label className="collection-search">
                     <Search size={15}/>
                     <input aria-label="搜索收藏" placeholder="搜标题、话题或作者" value={favoriteSearch} onChange={(event) => setFavoriteSearch(event.target.value)}/>
                     {favoriteSearch && <button type="button" aria-label="清空搜索" onClick={() => setFavoriteSearch("")}><X size={14}/></button>}
                   </label>
+                  <button
+                    type="button"
+                    className={`mine-fav-filter-btn${favFiltersOpen || hasActiveFavFilter ? " is-active" : ""}`}
+                    aria-expanded={favFiltersOpen}
+                    onClick={() => setFavFiltersOpen((v) => !v)}
+                  >
+                    <ListTree size={14} />
+                    <span>筛选</span>
+                    {hasActiveFavFilter && <i className="mine-fav-filter-dot" aria-hidden="true" />}
+                  </button>
                 </div>
-                <div className="collection-chips collection-chips-v2" role="group" aria-label="收藏夹筛选">
-                  <button type="button" className={favoriteCollection === "all" ? "selected" : ""} onClick={() => setFavoriteCollection("all")}>全部收藏</button>
-                  <button type="button" className={favoriteCollection === "uncategorized" ? "selected" : ""} onClick={() => setFavoriteCollection("uncategorized")}>未分类</button>
-                  {bookmarkCollections.map((collection) => <span className="collection-chip" key={collection.id}>{editingCollection === collection.id ? <><input aria-label="收藏夹新名称" maxLength={24} value={editingCollectionName} onChange={(event) => setEditingCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void renameBookmarkCollection(collection); if (event.key === "Escape") setEditingCollection(null); }}/><button type="button" className="collection-delete" aria-label="保存收藏夹名称" onClick={() => void renameBookmarkCollection(collection)}><Check size={13}/></button><button type="button" className="collection-delete" aria-label="取消重命名" onClick={() => setEditingCollection(null)}><X size={12}/></button></> : <><button type="button" className={favoriteCollection === collection.id ? "selected" : ""} onClick={() => setFavoriteCollection(collection.id)}>{collection.name}{collection.role === "collaborator" ? " · 协作" : ""}</button>{collection.role !== "collaborator" && <><button type="button" className="collection-delete" aria-label={`分享收藏夹 ${collection.name}`} onClick={() => void shareBookmarkCollection(collection)}><Share2 size={12}/></button><button type="button" className="collection-delete" aria-label={`重命名收藏夹 ${collection.name}`} onClick={() => { setEditingCollection(collection.id); setEditingCollectionName(collection.name); }}><PenLine size={12}/></button><button type="button" className="collection-delete" aria-label={`删除收藏夹 ${collection.name}`} onClick={() => void deleteBookmarkCollection(collection)}><X size={12}/></button></>}</>}</span>)}
-                  <button type="button" className={`collection-chip-action${collectionActionPanel === "create" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "create"} onClick={() => setCollectionActionPanel((prev) => prev === "create" ? null : "create")}><Plus size={12}/>新建收藏夹</button>
-                  <button type="button" className={`collection-chip-action${collectionActionPanel === "join" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "join"} onClick={() => setCollectionActionPanel((prev) => prev === "join" ? null : "join")}><Share2 size={12}/>加入协作</button>
-                </div>
+                {(favFiltersOpen || collectionActionPanel !== null) && (
+                  <div className="mine-fav-filter-drawer">
+                    <div className="favorite-source-pills" role="group" aria-label="收藏来源">
+                      {["全部", "今日翻卡", "发现"].map((source) => (
+                        <button key={source} type="button" className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
+                      ))}
+                    </div>
+                    <div className="collection-chips collection-chips-v2" role="group" aria-label="收藏夹筛选">
+                      <button type="button" className={favoriteCollection === "all" ? "selected" : ""} onClick={() => setFavoriteCollection("all")}>全部收藏</button>
+                      <button type="button" className={favoriteCollection === "uncategorized" ? "selected" : ""} onClick={() => setFavoriteCollection("uncategorized")}>未分类</button>
+                      {bookmarkCollections.map((collection) => <span className="collection-chip" key={collection.id}>{editingCollection === collection.id ? <><input aria-label="收藏夹新名称" maxLength={24} value={editingCollectionName} onChange={(event) => setEditingCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void renameBookmarkCollection(collection); if (event.key === "Escape") setEditingCollection(null); }}/><button type="button" className="collection-delete" aria-label="保存收藏夹名称" onClick={() => void renameBookmarkCollection(collection)}><Check size={13}/></button><button type="button" className="collection-delete" aria-label="取消重命名" onClick={() => setEditingCollection(null)}><X size={12}/></button></> : <><button type="button" className={favoriteCollection === collection.id ? "selected" : ""} onClick={() => setFavoriteCollection(collection.id)}>{collection.name}{collection.role === "collaborator" ? " · 协作" : ""}</button>{collection.role !== "collaborator" && <><button type="button" className="collection-delete" aria-label={`分享收藏夹 ${collection.name}`} onClick={() => void shareBookmarkCollection(collection)}><Share2 size={12}/></button><button type="button" className="collection-delete" aria-label={`重命名收藏夹 ${collection.name}`} onClick={() => { setEditingCollection(collection.id); setEditingCollectionName(collection.name); }}><PenLine size={12}/></button><button type="button" className="collection-delete" aria-label={`删除收藏夹 ${collection.name}`} onClick={() => void deleteBookmarkCollection(collection)}><X size={12}/></button></>}</>}</span>)}
+                      <button type="button" className={`collection-chip-action${collectionActionPanel === "create" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "create"} onClick={() => setCollectionActionPanel((prev) => prev === "create" ? null : "create")}><Plus size={12}/>新建收藏夹</button>
+                      <button type="button" className={`collection-chip-action${collectionActionPanel === "join" ? " is-active" : ""}`} aria-expanded={collectionActionPanel === "join"} onClick={() => setCollectionActionPanel((prev) => prev === "join" ? null : "join")}><Share2 size={12}/>加入协作</button>
+                    </div>
+                  </div>
+                )}
                 {collectionActionPanel === "create" && (
                   <div className="collection-inline-panel">
                     <input aria-label="新收藏夹名称" maxLength={24} placeholder="输入新收藏夹名称" value={newCollectionName} onChange={(event) => setNewCollectionName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && newCollectionName.trim()) { void saveBookmarkCollection(); setCollectionActionPanel(null); } if (event.key === "Escape") setCollectionActionPanel(null); }}/>
@@ -7296,32 +7346,30 @@ export default function Community({
                   </>
                 )}
               </div>
-            )}
+              );
+            })()}
             {mineSection === "collections" && (() => {
               const pinnedSeriesSet = new Set(pinnedItems.filter((i) => i.type === "series").map((i) => i.id));
               const orderedSeries = [...creatorSeries].sort((a, b) => Number(pinnedSeriesSet.has(b.id)) - Number(pinnedSeriesSet.has(a.id)));
               const savedCols = mineSavedCollections.length ? mineSavedCollections : mineCollections.map((c) => ({ ...c, coverUrl: null }));
               return (
               <div className="mine-tab-content">
-                <div className="mine-works-heading collection-list-heading">
-                  <div><span>创建 {creatorSeries.length} · 收藏 {savedCols.length}</span></div>
-                  <div className="collection-list-tools">
-                    <div className="collection-view-toggle" role="group" aria-label="合集列表样式">
-                      <button type="button" className={collectionView === "compact" ? "selected" : ""} aria-pressed={collectionView === "compact"} onClick={() => switchCollectionView("compact")}>紧凑</button>
-                      <button type="button" className={collectionView === "card" ? "selected" : ""} aria-pressed={collectionView === "card"} onClick={() => switchCollectionView("card")}>卡片</button>
-                    </div>
-                    <button type="button" className="collection-new-button" onClick={() => setSeriesCreateOpen(true)}><Plus size={15}/>新建合集</button>
+                <div className="mine-col-top-bar">
+                  <div className="mine-fav-tabs" role="tablist" aria-label="合集分组">
+                    <button type="button" role="tab" aria-selected={mineColFilter === "created"} className={mineColFilter === "created" ? "is-active" : ""} onClick={() => setMineColFilter("created")}>我创建的 <b>{creatorSeries.length}</b></button>
+                    <button type="button" role="tab" aria-selected={mineColFilter === "saved"} className={mineColFilter === "saved" ? "is-active" : ""} onClick={() => setMineColFilter("saved")}>我收藏的 <b>{savedCols.length}</b></button>
                   </div>
-                </div>
-                <div className="mine-subfilter-row" role="group" aria-label="合集分组">
-                  <button type="button" className={mineColFilter === "created" ? "is-active" : ""} onClick={() => setMineColFilter("created")}>我创建的 ({creatorSeries.length})</button>
-                  <button type="button" className={mineColFilter === "saved" ? "is-active" : ""} onClick={() => setMineColFilter("saved")}>我收藏的 ({savedCols.length})</button>
+                  <div className="collection-list-tools">
+                    <button type="button" className="mine-col-view-btn" aria-label={collectionView === "compact" ? "切换卡片视图" : "切换紧凑视图"} title={collectionView === "compact" ? "卡片视图" : "紧凑视图"} onClick={() => switchCollectionView(collectionView === "compact" ? "card" : "compact")}>
+                      {collectionView === "compact" ? <LayoutGrid size={14} /> : <List size={14} />}
+                    </button>
+                    <button type="button" className="collection-new-button" onClick={() => setSeriesCreateOpen(true)}><Plus size={14}/>新建</button>
+                  </div>
                 </div>
                 {mineColFilter === "created" ? (
                   orderedSeries.length ? <div className={`heika-collection-list is-${collectionView}`}>{orderedSeries.map((series) => {
                     const isPinned = pinnedSeriesSet.has(series.id);
                     const sVis = (seriesVisOverrides[series.id]?.visibility || (series as { visibility?: VisibilityLevel }).visibility || "public") as VisibilityLevel;
-                    const sIds = seriesVisOverrides[series.id]?.visibleToUserIds || (series as { visibleToUserIds?: string[] }).visibleToUserIds || [];
                     return <article key={series.id} className="heika-collection-item">
                     <button type="button" className="heika-collection-main" onClick={() => openCollection(series.id)}>
                       <span className="heika-collection-cover">
@@ -7333,11 +7381,9 @@ export default function Community({
                         <small>{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}{sVis !== "public" ? ` · ${VISIBILITY_META[sVis].short}` : ""}</small>
                       </span>
                     </button>
-                    <div className="heika-collection-actions-mini">
-                      <button type="button" className={`mine-inline-ctrl${isPinned ? " is-active" : ""}`} title={isPinned ? "取消置顶" : "置顶合集"} onClick={() => void togglePinItem("series", series.id, isPinned)}><Pin size={13}/></button>
-                      <button type="button" className="mine-inline-ctrl" title="设置可见范围" onClick={() => setVisTarget({ itemType: "series", itemId: series.id, title: series.title, visibility: sVis, visibleToUserIds: sIds })}><Eye size={13}/></button>
-                      <button type="button" className="heika-collection-manage" onClick={() => openCollection(series.id)} aria-label={`管理合集 ${series.title}`}>管理<ChevronRight size={14}/></button>
-                    </div>
+                    <button type="button" className="mine-col-more-btn" aria-label={`合集操作 ${series.title}`} onClick={() => setMineColMenuSeries(series)}>
+                      <MoreHorizontal size={18} />
+                    </button>
                   </article>;
                   })}</div> : <div className="empty">还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。</div>
                 ) : (
@@ -7356,6 +7402,41 @@ export default function Community({
                     </article>)}</div>
                   ) : <div className="empty">还没有收藏合集。</div>
                 )}
+                {mineColMenuSeries && typeof document !== "undefined" && (() => {
+                  const series = mineColMenuSeries;
+                  const isPinned = pinnedSeriesSet.has(series.id);
+                  const sVis = (seriesVisOverrides[series.id]?.visibility || (series as { visibility?: VisibilityLevel }).visibility || "public") as VisibilityLevel;
+                  const sIds = seriesVisOverrides[series.id]?.visibleToUserIds || (series as { visibleToUserIds?: string[] }).visibleToUserIds || [];
+                  return createPortal(
+                    <div className="hk-poster-backdrop hk-action-sheet-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="合集操作" onClick={(e) => { if (e.target === e.currentTarget) setMineColMenuSeries(null); }}>
+                      <div className="hk-action-sheet hk-jelly-expand">
+                        <div className="hk-action-sheet-grab" aria-hidden="true" />
+                        <header className="hk-action-sheet-head">
+                          <div className="hk-action-sheet-title-wrap">
+                            <strong>{series.title}</strong>
+                            <span className="mine-work-status is-published">{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}</span>
+                          </div>
+                          <button type="button" className="hk-action-sheet-close" aria-label="关闭" onClick={() => setMineColMenuSeries(null)}><X size={16} /></button>
+                        </header>
+                        <div className="hk-action-group">
+                          <button type="button" className="hk-action-row" onClick={() => { setMineColMenuSeries(null); void togglePinItem("series", series.id, isPinned); }}>
+                            <span className="hk-action-row-main"><Pin size={16} />{isPinned ? "取消置顶" : "置顶合集"}</span>
+                            <span className="hk-action-row-val">{isPinned ? "已置顶" : `${pinnedItems.length}/3`}</span>
+                          </button>
+                          <button type="button" className="hk-action-row" onClick={() => { setMineColMenuSeries(null); setVisTarget({ itemType: "series", itemId: series.id, title: series.title, visibility: sVis, visibleToUserIds: sIds }); }}>
+                            <span className="hk-action-row-main"><Eye size={16} />可见范围</span>
+                            <span className="hk-action-row-val">{VISIBILITY_META[sVis].short}<ChevronRight size={14} /></span>
+                          </button>
+                          <button type="button" className="hk-action-row" onClick={() => { setMineColMenuSeries(null); openCollection(series.id); }}>
+                            <span className="hk-action-row-main"><Settings size={16} />管理合集与章节</span>
+                            <ChevronRight size={14} className="hk-action-row-val" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body,
+                  );
+                })()}
                 {seriesCreateOpen && <div className="collection-dialog-backdrop" role="dialog" aria-modal="true" aria-label="新建合集" onClick={() => setSeriesCreateOpen(false)}>
                   <div className="collection-dialog" onClick={(event) => event.stopPropagation()}>
                     <div className="collection-dialog-head"><strong>新建合集</strong><button type="button" aria-label="关闭" onClick={() => setSeriesCreateOpen(false)}><X size={16}/></button></div>
@@ -7636,16 +7717,86 @@ export default function Community({
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
           <h1>作品管理<span className="red-dot">.</span></h1>
-          <div className="series-manager"><div className="series-manager-heading"><strong>作品合集</strong><span>连载、教程与资源合集，章节可排序</span></div><div className="series-create-form"><input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/><input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/><input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/><div className="series-create-row"><ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/><ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/></div><button type="button" disabled={!accountId || seriesName.trim().length < 2} onClick={() => void createPostSeries()}><Plus size={15}/>新建</button></div>{creatorSeries.length > 0 && <div className="series-list">{creatorSeries.map((series) => <button type="button" className={selectedSeriesId === series.id ? "active" : ""} key={series.id} onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}><strong>{series.title}</strong><span>{series.description || "持续更新中"}</span><small>{series.postCount || 0} 篇</small><em className="series-manage-link" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); openCollection(series.id); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); openCollection(series.id); } }}>管理</em></button>)}</div>}</div>
-          <div className="section-head"><h2>作品列表</h2><span>{visibleOwnPosts.length} 项</span></div>
-          {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
-          {visibleOwnPosts.length ? visibleOwnPosts.map((post) => (
-            <div className="own-row" key={post.id}>
-              <button onClick={() => post.status === "draft" ? void openComposer(post) : openPost(post.id)}>{post.status === "draft" ? `草稿 · ${post.title || "未命名内容"}` : post.status === "pending_review" ? `审核中 · ${post.title}` : post.status === "hidden" ? `审核未通过 · ${post.title}` : post.title}</button>
-              <button aria-label="编辑" onClick={() => void openComposer(post)}><PenLine size={16} /></button>
-              <button aria-label="删除" onClick={() => void deleteOwn(post)}><Trash2 size={16} /></button>
+          <div className="mc-series-panel">
+            <div className="mc-series-head">
+              <div>
+                <strong>作品合集</strong>
+                <span>{creatorSeries.length} 个合集</span>
+              </div>
+              <button type="button" className="mc-create-toggle" aria-expanded={myContentCreateOpen} onClick={() => setMyContentCreateOpen((v) => !v)}>
+                {myContentCreateOpen ? <><X size={14} />收起</> : <><Plus size={14} />新建合集</>}
+              </button>
             </div>
-          )) : <div className="empty">发布的内容和草稿会保存在这里。</div>}
+            {myContentCreateOpen && (
+              <div className="mc-series-form">
+                <input aria-label="合集名称" maxLength={48} placeholder="合集名称（必填），例如：一周城市观察" value={seriesName} onChange={(event) => setSeriesName(event.target.value)}/>
+                <input aria-label="合集简介" maxLength={240} placeholder="一句话介绍（可选）" value={seriesDescription} onChange={(event) => setSeriesDescription(event.target.value)}/>
+                <input aria-label="合集封面" maxLength={600} placeholder="封面图片地址（可选）" value={seriesCover} onChange={(event) => setSeriesCover(event.target.value)}/>
+                <div className="mc-series-selects">
+                  <ChoiceSelect label="合集类型" value={seriesKind} onChange={setSeriesKind} options={[{value:"serial",label:"连载"},{value:"tutorial",label:"教程"},{value:"resource",label:"资源"}]}/>
+                  <ChoiceSelect label="连载状态" value={seriesStatus} onChange={setSeriesStatus} options={[{value:"ongoing",label:"连载中"},{value:"completed",label:"已完结"}]}/>
+                </div>
+                <div className="mc-series-submit-row">
+                  <button type="button" className="bgm-btn-cancel" onClick={() => setMyContentCreateOpen(false)}>取消</button>
+                  <button type="button" className="bgm-btn-confirm" disabled={!accountId || seriesName.trim().length < 2} onClick={() => { void createPostSeries(); setMyContentCreateOpen(false); }}>创建合集</button>
+                </div>
+              </div>
+            )}
+            {creatorSeries.length > 0 && (
+              <div className="mc-series-list">
+                {creatorSeries.map((series) => (
+                  <div className={`mc-series-row${selectedSeriesId === series.id ? " is-active" : ""}`} key={series.id}>
+                    <button type="button" className="mc-series-row-main" onClick={() => setSelectedSeriesId((current) => current === series.id ? "" : series.id)}>
+                      <span className="mc-series-thumb">
+                        {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教" : series.kind === "resource" ? "资" : "连"}</em>}
+                      </span>
+                      <span className="mc-series-copy">
+                        <strong>{series.title}</strong>
+                        <small>{series.description || "持续更新中"} · {series.postCount || 0} 篇</small>
+                      </span>
+                    </button>
+                    <button type="button" className="mc-series-manage-btn" onClick={() => openCollection(series.id)}>
+                      <span>管理</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="section-head mc-list-head"><h2>作品列表</h2><span>{visibleOwnPosts.length} 项</span></div>
+          {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
+          {visibleOwnPosts.length ? (
+            <div className="mc-work-list">
+              {visibleOwnPosts.map((post) => {
+                const isPinned = Boolean(post.cloudId && pinnedItems.some((i) => i.type === "post" && i.id === post.cloudId));
+                const visLevel = ((post.cloudId ? postVisOverrides[post.cloudId]?.visibility : undefined) || post.visibility || "public") as VisibilityLevel;
+                const statusBadge = post.status === "draft" ? "草稿" : post.status === "pending_review" ? "审核中" : post.status === "hidden" ? "未通过" : null;
+                return (
+                  <div className="mc-work-row" key={post.id}>
+                    <button type="button" className="mc-work-main" onClick={() => post.status === "draft" ? void openComposer(post) : openPost(post.id)}>
+                      <span className="mc-work-thumb">
+                        {post.image ? <img src={post.image} alt="" loading="lazy" /> : <FileText size={16} />}
+                      </span>
+                      <span className="mc-work-copy">
+                        <strong>{post.title || "未命名内容"}</strong>
+                        <span className="mc-work-meta">
+                          {statusBadge && <i className={`mc-badge is-${post.status}`}>{statusBadge}</i>}
+                          {isPinned && <i className="mc-badge is-pin">置顶</i>}
+                          {visLevel !== "public" && <i className="mc-badge">{VISIBILITY_META[visLevel].short}</i>}
+                          {!statusBadge && !isPinned && visLevel === "public" && <small>已发布</small>}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="mc-work-actions">
+                      <button type="button" aria-label="编辑" onClick={() => void openComposer(post)}><PenLine size={16} /></button>
+                      <button type="button" className="is-danger" aria-label="删除" onClick={() => void deleteOwn(post)}><Trash2 size={16} /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : <div className="empty">发布的内容和草稿会保存在这里。</div>}
         </section>
       )}
       {tab === "today" && viewerId === null && (

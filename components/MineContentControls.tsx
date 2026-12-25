@@ -259,7 +259,7 @@ export function ProfileAppGrid({
                   {isPinned && <i className="mine-pin-badge"><Pin size={10} />置顶</i>}
                   {app.status && app.status !== "published" && <i className="mine-status-chip">{app.status === "pending_review" ? "审核中" : "草稿"}</i>}
                 </span>
-                <small>{app.tagline || "黑卡应用中心"}</small>
+                <small>{app.tagline || (app.isOpenSource ? "开源应用" : "黑卡应用")}</small>
                 <span className="mine-app-meta">
                   {app.versionName ? `v${app.versionName}` : app.isOpenSource ? "开源" : "应用"}
                   {(app.acquisitionCount || 0) > 0 ? ` · ${app.acquisitionCount} 获取` : ""}
@@ -273,9 +273,9 @@ export function ProfileAppGrid({
                 className={`mine-app-pin-btn${isPinned ? " is-pinned" : ""}`}
                 onClick={() => onTogglePin(app, isPinned)}
                 aria-label={isPinned ? `取消置顶 ${app.name}` : `置顶 ${app.name}`}
+                title={isPinned ? "取消置顶" : "置顶"}
               >
-                <Pin size={13} />
-                <span>{isPinned ? "取消置顶" : "置顶"}</span>
+                <Pin size={14} />
               </button>
             )}
           </article>

@@ -95,6 +95,23 @@ function plainArticleExcerpt(body: string, max = 140): string {
   return txt.length > max ? `${txt.slice(0, max)}…` : txt;
 }
 
+function articleParagraphs(body: string): string[] {
+  const cleaned = (body || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
+  return cleaned
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*[-*]\s+/, "• ").trim())
+    .filter(Boolean);
+}
+
 function readSavedPositions(): Record<string, number> {
   try {
     const raw = window.localStorage.getItem(POS_STORAGE_KEY);
@@ -617,6 +634,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [draftRatio, setDraftRatio] = useState<number>(60);
   const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const articleCarouselRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const articleTouchYRef = useRef<number | null>(null);
   const [streamAd, setStreamAd] = useState<ServedAd | null>(null);
 
   useEffect(() => {
@@ -1648,7 +1667,208 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" />
                 )}
 
-                {/* 底层视频舞台：单击播放/暂停，双击点赞，长按临时 2×，双指/滚轮缩放平移 */}
+                {/* 底层舞台：图文为上下分体（多图横滑画廊 + 可滚动完整正文），视频维持原互动舞台 */}
+                {item.itemKind === "article" ? (() => {
+                  const imgs = Array.from(new Set(
+                    (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : [])).filter(Boolean),
+                  ));
+                  const imgIdx = Math.min(Math.max(0, articleImgIdxMap[item.id] || 0), Math.max(0, imgs.length - 1));
+                  const paragraphs = articleParagraphs(item.body);
+                  const syncFade = (el: HTMLDivElement | null) => {
+                    if (!el) return;
+                    const hasTop = el.scrollTop > 6;
+                    const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+                    el.classList.toggle("has-top", hasTop);
+                    el.classList.toggle("has-more", hasMore);
+                  };
+                  return (
+                    <div className={`vf-article-stage${imgs.length ? "" : " is-text-only"}`}>
+                      {imgs.length > 0 && (
+                        <div className="vf-article-gallery-wrap">
+                          <div
+                            ref={(el) => { articleCarouselRefs.current[item.id] = el; }}
+                            className="vf-article-carousel"
+                            onScroll={(e) => {
+                              const box = e.currentTarget;
+                              if (!box.clientWidth) return;
+                              const nextIdx = Math.round(box.scrollLeft / box.clientWidth);
+                              if (nextIdx !== (articleImgIdxMap[item.id] || 0)) {
+                                setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: nextIdx }));
+                              }
+                            }}
+                          >
+                            {imgs.map((imgUrl, i) => (
+                              <button
+                                key={`${item.id}-img-${i}`}
+                                type="button"
+                                className="vf-article-slide-btn"
+                                aria-label={`查看第 ${i + 1} 张图片（共 ${imgs.length} 张）`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openMediaViewer({
+                                    items: imgs.map((url) => ({
+                                      url,
+                                      type: "image" as const,
+                                      title: item.title,
+                                      authorName: item.authorName,
+                                    })),
+                                    index: i,
+                                    group: `vf-article-${item.id}`,
+                                  });
+                                }}
+                              >
+                                <img src={imgUrl} alt={`${item.title} ${i + 1}`} className="vf-article-img" loading="lazy" decoding="async" />
+                              </button>
+                            ))}
+                          </div>
+                          {imgs.length > 1 && (
+                            <>
+                              <span className="vf-article-counter" aria-hidden="true">
+                                {imgIdx + 1} / {imgs.length}
+                              </span>
+                              <div className="vf-article-dots" onClick={(e) => e.stopPropagation()}>
+                                {imgs.map((_u, i) => (
+                                  <button
+                                    key={i}
+                                    type="button"
+                                    className={i === imgIdx ? "is-active" : ""}
+                                    aria-label={`切换到第 ${i + 1} 张`}
+                                    onClick={() => {
+                                      const box = articleCarouselRefs.current[item.id];
+                                      if (box) box.scrollTo({ left: i * box.clientWidth, behavior: "smooth" });
+                                      setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: i }));
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="vf-article-lower" onClick={(e) => e.stopPropagation()}>
+                        <div className="vf-article-head">
+                          <div className="vf-article-meta-line">
+                            <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
+                              @{item.authorName}
+                            </Link>
+                            <span className="vf-article-badge">
+                              <BookOpen size={11} aria-hidden="true" /> 图文
+                            </span>
+                            {item.bgmUrl && (
+                              <>
+                                <audio
+                                  ref={(el) => { audioRefs.current[item.id] = el; }}
+                                  src={item.bgmUrl}
+                                  loop
+                                  preload="metadata"
+                                />
+                                <button
+                                  type="button"
+                                  className="vf-article-bgm"
+                                  aria-label={isPaused ? "播放背景音乐" : "暂停背景音乐"}
+                                  onClick={() => {
+                                    const a = audioRefs.current[item.id];
+                                    if (!a) return;
+                                    if (a.paused) {
+                                      void a.play().catch(() => {});
+                                      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
+                                    } else {
+                                      a.pause();
+                                      setPausedMap((prev) => ({ ...prev, [item.id]: true }));
+                                    }
+                                  }}
+                                >
+                                  <Music size={11} aria-hidden="true" />
+                                  <span>{item.bgmTitle || "背景音乐"}</span>
+                                  {isPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          <h2>{item.title}</h2>
+                        </div>
+
+                        <div className="vf-article-scroll-wrap">
+                          <div
+                            ref={syncFade}
+                            className="vf-article-scroll"
+                            onScroll={(e) => syncFade(e.currentTarget)}
+                            onTouchStart={(e) => {
+                              articleTouchYRef.current = e.touches[0]?.clientY ?? null;
+                            }}
+                            onTouchMove={(e) => {
+                              const el = e.currentTarget;
+                              if (el.scrollHeight <= el.clientHeight + 2) return;
+                              const startY = articleTouchYRef.current;
+                              const curY = e.touches[0]?.clientY;
+                              if (startY === null || curY === undefined) return;
+                              const dy = curY - startY;
+                              const atTop = el.scrollTop <= 2;
+                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+                              if ((dy < 0 && !atBottom) || (dy > 0 && !atTop) || (!atTop && !atBottom)) {
+                                e.stopPropagation();
+                              }
+                            }}
+                            onTouchEnd={() => { articleTouchYRef.current = null; }}
+                            onWheel={(e) => {
+                              const el = e.currentTarget;
+                              if (el.scrollHeight <= el.clientHeight + 2) return;
+                              const atTop = el.scrollTop <= 2;
+                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+                              if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
+                                e.stopPropagation();
+                              }
+                            }}
+                          >
+                            {paragraphs.length > 0 ? paragraphs.map((para, pIdx) => (
+                              <p key={pIdx} className="vf-article-para">{para}</p>
+                            )) : (
+                              <p className="vf-article-para">{plainArticleExcerpt(item.body, 400) || "点击下方查看完整图文内容"}</p>
+                            )}
+
+                            {item.topics.length > 0 && (
+                              <div className="vf-topics vf-article-topics">
+                                {item.topics.map((t) => (
+                                  <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
+                                ))}
+                              </div>
+                            )}
+
+                            {item.seriesId && item.seriesTitle && (
+                              <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
+                                <Layers size={12} />
+                                <span>合集 · {item.seriesTitle}</span>
+                              </Link>
+                            )}
+
+                            {primaryApp ? (
+                              <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
+                                {primaryApp.iconUrl && (
+                                  <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                                )}
+                                <span>应用 · {primaryApp.name}</span>
+                                <ChevronRight size={14} />
+                              </Link>
+                            ) : firstLink ? (
+                              <Link href={`/link-warning?url=${encodeURIComponent(firstLink)}`} className="vf-attach-bar">
+                                <ExternalLink size={13} />
+                                <span>打开附带链接</span>
+                                <ChevronRight size={14} />
+                              </Link>
+                            ) : null}
+
+                            <div className="vf-article-foot">
+                              <Link href={articleHref} className="vf-article-read-btn">
+                                查看原文章详情 ↗
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })() : (
                 <div
                   className="vf-stage"
                   style={idx === activeIndex && (zoom > 1.01 || pan.x !== 0 || pan.y !== 0)
@@ -1726,61 +1946,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     }, 230);
                   }}
                 >
-                  {item.itemKind === "article" ? (
-                    <div className="vf-article-stage">
-                      {(() => {
-                        const imgs = (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : []));
-                        const imgIdx = (articleImgIdxMap[item.id] || 0) % Math.max(1, imgs.length);
-                        const currentImg = imgs[imgIdx] || null;
-                        return (
-                          <>
-                            {currentImg ? (
-                              <div className="vf-article-media">
-                                <img src={currentImg} alt={item.title} className="vf-article-img" loading="lazy" decoding="async" />
-                                {imgs.length > 1 && (
-                                  <div className="vf-article-dots" onClick={(e) => e.stopPropagation()}>
-                                    {imgs.map((_u, i) => (
-                                      <button
-                                        key={i}
-                                        type="button"
-                                        className={i === imgIdx ? "is-active" : ""}
-                                        aria-label={`第 ${i + 1} 张`}
-                                        onClick={() => setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: i }))}
-                                      />
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            ) : null}
-                            <div className="vf-article-card-copy" onClick={(e) => e.stopPropagation()}>
-                              <span className="vf-article-badge">
-                                <BookOpen size={11} aria-hidden="true" /> 图文
-                              </span>
-                              <h2>{item.title}</h2>
-                              <p>{plainArticleExcerpt(item.body, currentImg ? 110 : 240)}</p>
-                              {item.bgmUrl && (
-                                <>
-                                  <audio
-                                    ref={(el) => { audioRefs.current[item.id] = el; }}
-                                    src={item.bgmUrl}
-                                    loop
-                                    preload="metadata"
-                                  />
-                                  <div className="vf-article-bgm">
-                                    <Music size={12} aria-hidden="true" />
-                                    <span>{item.bgmTitle || "背景音乐"}</span>
-                                  </div>
-                                </>
-                              )}
-                              <Link href={articleHref} className="vf-article-read-btn">
-                                阅读全文 ↗
-                              </Link>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
-                  ) : shouldMountVideo ? (
+                  {shouldMountVideo ? (
                     <>
                       {item.posterUrl && (
                         <img src={item.posterUrl} alt="" className="vf-video vf-poster-under" aria-hidden="true" />
@@ -1826,6 +1992,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     </span>
                   )}
                 </div>
+                )}
 
                 {/* 右侧竖排极简操作栏（对标抖音：大头像 + 黑卡关注按钮 + 纯图标 + 「更多」） */}
                 <aside className="vf-rail" aria-label="视频操作">
@@ -1880,7 +2047,9 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   </button>
                 </aside>
 
-                {/* 左下角信息区：@作者 → 标题 + 可折叠正文 + 详情入口 → 话题 → 关联应用/链接 */}
+                {/* 左下角信息区与进度条：仅视频模式显示，图文已在上下分体卡片中完整呈现 */}
+                {item.itemKind !== "article" && (
+                  <>
                 <div className="vf-meta">
                   <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
                     @{item.authorName}
@@ -1947,6 +2116,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   isPaused={isPaused}
                   onTogglePlay={() => togglePlay(item.id)}
                 />
+                  </>
+                )}
               </section>
             );
           })}

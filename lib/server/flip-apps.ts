@@ -30,7 +30,6 @@ type RevisionRow = {
   description: string | null;
   icon_url: string | null;
   cover_url: string | null;
-  version_name: string | null;
 };
 
 export async function loadRankedFlipAppIds(
@@ -110,7 +109,7 @@ export async function presentFlipAppsByCardIds(
 
   const [revRes, catRes] = await Promise.all([
     revIds.length
-      ? admin.from("app_revisions").select("id,name,tagline,description,icon_url,cover_url,version_name").in("id", revIds)
+      ? admin.from("app_revisions").select("id,name,tagline,description,icon_url,cover_url").in("id", revIds)
       : Promise.resolve({ data: [] as RevisionRow[] }),
     catIds.length
       ? admin.from("app_categories").select("id,name").in("id", catIds)
