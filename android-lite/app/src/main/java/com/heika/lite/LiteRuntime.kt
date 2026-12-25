@@ -57,17 +57,20 @@ class LitePrefs(context: Context) {
         set(value) = sp.edit().putBoolean(K_AUTO_DEGRADE, value).apply()
 
     var cacheBudgetMb: Int
-        get() = sp.getInt(K_CACHE_MB, 256).coerceIn(64, 2048)
-        set(value) = sp.edit().putInt(K_CACHE_MB, value.coerceIn(64, 2048)).apply()
+        get() = sp.getInt(K_CACHE_MB, DEFAULT_CACHE_BUDGET_MB).coerceIn(64, 512)
+        set(value) = sp.edit().putInt(K_CACHE_MB, value.coerceIn(64, 512)).apply()
 
     /** 最近登录的账号标识，仅用于本地草稿与缓存分区，不作为任何鉴权依据。 */
     var lastAccountKey: String?
         get() = sp.getString(K_ACCOUNT, null)
         set(value) = sp.edit().putString(K_ACCOUNT, value).apply()
 
-    var lastSafeRoute: String?
-        get() = sp.getString(K_ROUTE, null)
-        set(value) = sp.edit().putString(K_ROUTE, value).apply()
+    /** 清理历史版本遗留的 last_route 键，确保冷启动始终从首页进入。 */
+    fun clearLegacyLastRoute() {
+        if (sp.contains(K_ROUTE)) {
+            sp.edit().remove(K_ROUTE).apply()
+        }
+    }
 
     var lastUpdateCheckMs: Long
         get() = sp.getLong(K_UPDATE_CHECK_MS, 0L)
@@ -79,6 +82,7 @@ class LitePrefs(context: Context) {
 
     private companion object {
         const val PREFS = "heika_lite_prefs"
+        const val DEFAULT_CACHE_BUDGET_MB = 192
         const val K_PERF = "performance_mode"
         const val K_THEME = "theme_mode"
         const val K_AUTO_DEGRADE = "auto_degrade"

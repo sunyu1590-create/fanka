@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_heika_lite_mark"
+    android:insetLeft="38%"
+    android:insetTop="38%"
+    android:insetRight="38%"
+    android:insetBottom="38%" />

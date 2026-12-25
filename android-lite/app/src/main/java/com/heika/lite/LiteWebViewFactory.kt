@@ -3,13 +3,34 @@ package com.heika.lite
 import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.CookieManager
+import android.webkit.ServiceWorkerController
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
 
 /** WebView 创建与安全基线，所有配置集中在此，避免页面各自调整。 */
 object LiteWebViewFactory {
+
+    private val cacheExecutor = Executors.newSingleThreadExecutor()
+
+    /**
+     * 按性能档位给出缓存预算上限，与网页端最新 4 层缓存架构协同：
+     * - ULTRA_LIGHT：96 MB（低端机/内存紧张优先回收）
+     * - BALANCED：192 MB（兼顾图片 SWR 与存储占用）
+     * - FULL：320 MB（覆盖 SW 媒体缓存 + WebView HTTP 缓存）
+     */
+    fun budgetMbForMode(mode: PerformanceMode, userBudgetMb: Int): Int {
+        val cap = when (mode) {
+            PerformanceMode.ULTRA_LIGHT -> 96
+            PerformanceMode.BALANCED -> 192
+            PerformanceMode.FULL, PerformanceMode.AUTO -> 320
+        }
+        return minOf(cap, userBudgetMb.coerceIn(64, 512))
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun create(context: Context, hardwareAccelerated: Boolean): WebView {
@@ -25,11 +46,14 @@ object LiteWebViewFactory {
         val settings: WebSettings = view.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        @Suppress("DEPRECATION")
         settings.databaseEnabled = true
-        // 网页业务使用 localStorage/IndexedDB 保存草稿与状态，禁用会导致功能缺失。
+        // 网页业务使用 localStorage/IndexedDB（heika-public-content-v2、heika-profile-cover-v1）保存草稿与状态。
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
         settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
         settings.allowUniversalAccessFromFileURLs = false
         settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setSupportMultipleWindows(false)
@@ -44,7 +68,17 @@ object LiteWebViewFactory {
         settings.displayZoomControls = false
         settings.setSupportZoom(false)
         settings.textZoom = 100
-        settings.offscreenPreRaster = hardwareAccelerated
+        settings.offscreenPreRaster =
+            hardwareAccelerated && LiteRuntimeState.effectiveMode == PerformanceMode.FULL
+
+        // 允许网页端 Service Worker（public/sw.js）接管静态资源与图片 SWR，同时锁死本地文件/content 访问。
+        runCatching {
+            val swSettings = ServiceWorkerController.getInstance().serviceWorkerWebSettings
+            swSettings.cacheMode = WebSettings.LOAD_DEFAULT
+            swSettings.allowContentAccess = false
+            swSettings.allowFileAccess = false
+            swSettings.blockNetworkLoads = false
+        }
 
         runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
@@ -67,29 +101,65 @@ object LiteWebViewFactory {
     }
 
     /**
-     * 缓存预算：Android 未提供可精确限制 WebView HTTP 缓存字节数的公开 API，
-     * 因此预算只作用于宿主可完全控制的应用私有缓存目录，超预算时回收，
-     * 不伪造 WebView 内部缓存的精确数值。
+     * 后台异步执行缓存预算巡检：统计私有 cacheDir（含 WebView HTTP 缓存），
+     * 超出当前性能档位预算时自动回收 HTTP 缓存（保留登录态、SW 离线壳与草稿）。
      */
-    fun applyCacheBudget(view: WebView, budgetMb: Int, cacheDir: java.io.File): Long {
-        val budget = budgetMb.toLong() * 1024L * 1024L
-        if (directorySize(cacheDir) > budget) {
-            runCatching { view.clearCache(true) }
+    fun applyCacheBudgetAsync(
+        view: WebView,
+        budgetMb: Int,
+        cacheDir: File,
+        onResult: ((beforeBytes: Long, evicted: Boolean) -> Unit)? = null
+    ) {
+        val budgetBytes = budgetMb.toLong() * 1024L * 1024L
+        cacheExecutor.execute {
+            val size = directorySize(cacheDir)
+            if (size > budgetBytes) {
+                view.post {
+                    runCatching { view.clearCache(true) }
+                    onResult?.invoke(size, true)
+                }
+            } else {
+                onResult?.invoke(size, false)
+            }
         }
-        return directorySize(cacheDir)
     }
 
-    fun directorySize(dir: java.io.File): Long {
+    fun splashCacheDir(context: Context): File = File(context.filesDir, "app_splash")
+
+    fun directorySize(dir: File): Long {
         if (!dir.exists()) return 0L
         return runCatching {
             dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         }.getOrDefault(0L)
     }
 
-    /** 清理网页缓存与存储，但保留 Cookie（登录状态）与本地草稿（本地存储由网页草稿层管理）。 */
+    fun formatBytesMb(bytes: Long): String =
+        String.format(Locale.US, "%.2f MB", bytes.coerceAtLeast(0L) / (1024.0 * 1024.0))
+
+    /**
+     * 清理网页缓存以适配最新 4 层缓存架构：
+     * - 清理 WebView HTTP/磁盘缓存；
+     * - 安全清理 Service Worker 的 heika-* CacheStorage 与旧版遗留 heika-public-content-v1；
+     * - 严格保留 Cookie（登录态）与 localStorage 草稿。
+     */
     fun clearWebCache(view: WebView, clearStorage: Boolean, onDone: (Boolean) -> Unit) {
         runCatching {
             view.clearCache(true)
+            val clearSwAndLegacyDbJs = """
+                (function(){
+                  try {
+                    if (typeof caches !== 'undefined' && caches.keys) {
+                      caches.keys().then(function(keys){
+                        keys.forEach(function(k){ if (k && k.indexOf('heika-') === 0) { caches.delete(k); } });
+                      });
+                    }
+                    if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
+                      indexedDB.deleteDatabase('heika-public-content-v1');
+                    }
+                  } catch (e) {}
+                })();
+            """.trimIndent()
+            runCatching { view.evaluateJavascript(clearSwAndLegacyDbJs, null) }
             if (clearStorage) {
                 runCatching { WebStorageBridge.clearLocalStorage() }
             }

@@ -54,12 +54,15 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private val diagnostics by lazy { (application as HeikaLiteApp).diagnostics }
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private var outerRoot: FrameLayout? = null
     private var root: FrameLayout? = null
     private var webView: WebView? = null
     private var bridge: LiteBridge? = null
     private var recoveryOverlay: View? = null
     private var loadingOverlay: View? = null
+    private var splashOverlay: LiteSplashOverlay? = null
     private var offlineBanner: TextView? = null
+    private var lastTopInsetPx: Int = 0
 
     private var webContentVisible = false
     private var lastSafePath: String = "/"
@@ -130,24 +133,39 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         LiteRuntimeState.restore(this)
+        prefs.clearLegacyLastRoute()
         diagnostics.record("activity_create")
 
-        val container = FrameLayout(this).apply {
+        val outer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(MATCH, MATCH)
             setBackgroundColor(backgroundColorForTheme())
         }
-        root = container
-        setContentView(container)
-        applySystemBarPadding(container)
+        val webHost = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+            setBackgroundColor(backgroundColorForTheme())
+        }
+        outer.addView(webHost)
+        outerRoot = outer
+        root = webHost
+        setContentView(outer)
+        applySystemBarPadding(outer, webHost)
 
         registerBackCallback()
-        createWebView(savedInstanceState)
+        val hasCustomSplash = maybeShowCustomSplash(savedInstanceState)
+        createWebView(showFallbackLoading = !hasCustomSplash)
+        // 确保自定义开屏始终盖在 WebView 之上
+        splashOverlay?.bringToFront()
         observeNetwork()
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                LiteSplashStore.syncInBackground(this, BuildConfig.WEB_APP_ORIGIN, diagnostics)
+            }
+        }, 1500L)
     }
 
     // ---------- WebView ----------
 
-    private fun createWebView(savedInstanceState: Bundle?) {
+    private fun createWebView(showFallbackLoading: Boolean) {
         val container = root ?: return
         val accelerated = LiteRuntimeState.effectiveMode != PerformanceMode.ULTRA_LIGHT
         val view = LiteWebViewFactory.create(this, accelerated)
@@ -175,31 +193,35 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         view.setOnLongClickListener { handleWebLongClick(view) }
 
         container.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
-        showLoadingOverlay()
+        if (showFallbackLoading) {
+            showLoadingOverlay()
+        }
 
-        val restored = savedInstanceState != null && view.restoreState(savedInstanceState) != null
-        if (!restored) {
-            val target = safeStartUrl(savedInstanceState = savedInstanceState)
-            view.loadUrl(target)
-        } else {
-            diagnostics.record("webview_state_restored")
+        // 取消上次路由与 WebView 历史栈恢复：冷启动默认直达首页，仅响应快捷入口或可信深链。
+        val target = safeStartUrl()
+        view.loadUrl(target)
+
+        val budgetMb = currentCacheBudgetMb()
+        LiteWebViewFactory.applyCacheBudgetAsync(view, budgetMb, cacheDir) { beforeBytes, evicted ->
+            if (evicted) {
+                diagnostics.record("cache_budget_evicted_mb", beforeBytes / (1024L * 1024L))
+            }
         }
         diagnostics.record(if (accelerated) "webview_accelerated" else "webview_lite_rendering")
     }
 
-    private fun safeStartUrl(savedInstanceState: Bundle?): String {
+    private fun currentCacheBudgetMb(): Int =
+        LiteWebViewFactory.budgetMbForMode(LiteRuntimeState.effectiveMode, prefs.cacheBudgetMb)
+
+    private fun safeStartUrl(): String {
         val shortcutRoute = intent?.getStringExtra("heika_route")?.trim()
         if (!shortcutRoute.isNullOrEmpty() && shortcutRoute.startsWith("/") && !shortcutRoute.startsWith("//")) {
             return homeUrl.trimEnd('/') + shortcutRoute
         }
-        val stored = prefs.lastSafeRoute
         val deepLink = intent?.data
         if (deepLink != null && isTrustedUrl(deepLink)) {
             val path = deepLink.encodedPath ?: "/"
             if (path.startsWith("/")) return homeUrl.trimEnd('/') + path + (deepLink.encodedQuery?.let { "?$it" } ?: "")
-        }
-        if (!stored.isNullOrBlank() && stored != "/") {
-            return homeUrl.trimEnd('/') + stored
         }
         return homeUrl
     }
@@ -234,7 +256,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             if (uri != null && isTrustedUrl(uri)) {
                 val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
                 lastSafePath = path
-                prefs.lastSafeRoute = path
             }
         }
 
@@ -417,6 +438,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     override fun onWebReady() {
         diagnostics.record("bridge_ready")
         hideLoadingOverlay()
+        LiteSplashStore.syncInBackground(this, BuildConfig.WEB_APP_ORIGIN, diagnostics)
     }
 
     override fun onPerformanceChange(mode: PerformanceMode) {
@@ -506,7 +528,6 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     override fun onPageState(path: String) {
         lastSafePath = path
-        prefs.lastSafeRoute = path
     }
 
     override fun onNavigationAck(requestId: String, accepted: Boolean) {
@@ -664,17 +685,19 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             LiteRuntimeState.applyDegrade(PerformanceMode.ULTRA_LIGHT)
         }
         diagnostics.record("webview_recreated", rendererRestartCount.toLong())
-        createWebView(null)
+        createWebView(showFallbackLoading = false)
         showRecoveryOverlay(kind = RecoveryKind.RENDERER)
     }
 
     // ---------- 主题与系统栏 ----------
 
     private fun backgroundColorForTheme(): Int =
-        if (LiteRuntimeState.darkActive) Color.parseColor("#0D1012") else Color.parseColor("#F7F5F1")
+        if (LiteRuntimeState.darkActive) Color.BLACK else Color.WHITE
 
     private fun applyTheme(dark: Boolean) {
-        root?.setBackgroundColor(backgroundColorForTheme())
+        val bg = backgroundColorForTheme()
+        outerRoot?.setBackgroundColor(bg)
+        root?.setBackgroundColor(bg)
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -694,17 +717,70 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         runCatching { view.setLayerType(if (accelerated) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null) }
     }
 
-    private fun applySystemBarPadding(container: FrameLayout) {
-        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
-            // WebView 边到边铺满物理全屏，状态栏与底部导航栏安全区交由网页 env(safe-area-inset-*) 单侧适配，
-            // 彻底消除顶部双倍留白；此处仅响应软键盘高度，确保聊天输入框被顶起。
+    private fun applySystemBarPadding(outer: FrameLayout, webHost: FrameLayout) {
+        ViewCompat.setOnApplyWindowInsetsListener(outer) { _, insets ->
+            // 方案 A：原生侧按状态栏与挖孔最大高度为 WebView 宿主添加 top 安全边距，
+            // 彻底消除 Android WebView env(safe-area-inset-top) 失效导致的顶栏重叠；
+            // 外层 outerRoot 与自定义开屏层保持物理全屏沉浸，底部仅保留软键盘 IME 避让。
+            val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val topInset = maxOf(status.top, cutout.top)
+            lastTopInsetPx = topInset
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val imeBottom = (ime.bottom - nav.bottom).coerceAtLeast(0)
-            view.setPadding(0, 0, 0, imeBottom)
+            webHost.setPadding(0, topInset, 0, imeBottom)
+            splashOverlay?.applyTopInset(topInset)
             insets
         }
-        ViewCompat.requestApplyInsets(container)
+        ViewCompat.requestApplyInsets(outer)
+    }
+
+    private fun maybeShowCustomSplash(savedInstanceState: Bundle?): Boolean {
+        if (savedInstanceState != null) return false
+        val outer = outerRoot ?: return false
+        val ready = LiteSplashStore.readReadySplashSync(this) ?: return false
+        if (lastTopInsetPx == 0) {
+            val existing = ViewCompat.getRootWindowInsets(outer)
+            if (existing != null) {
+                val status = existing.getInsets(WindowInsetsCompat.Type.statusBars())
+                val cutout = existing.getInsets(WindowInsetsCompat.Type.displayCutout())
+                lastTopInsetPx = maxOf(status.top, cutout.top)
+            }
+        }
+        diagnostics.record("splash_show", ready.version.toLong())
+        val overlay = LiteSplashOverlay(
+            context = this,
+            splash = ready,
+            initialTopInsetPx = lastTopInsetPx,
+            onNavigateTarget = { target -> handleSplashTarget(target) },
+            onFinished = { removeSplashOverlay() }
+        )
+        outer.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
+        splashOverlay = overlay
+        return true
+    }
+
+    private fun removeSplashOverlay() {
+        val overlay = splashOverlay ?: return
+        splashOverlay = null
+        overlay.release()
+        runCatching { (overlay.parent as? ViewGroup)?.removeView(overlay) }
+    }
+
+    private fun handleSplashTarget(rawTarget: String) {
+        val target = rawTarget.trim()
+        if (target.isEmpty()) return
+        if (target.startsWith("/") && !target.startsWith("//")) {
+            webView?.loadUrl(homeUrl.trimEnd('/') + target)
+            return
+        }
+        val uri = runCatching { Uri.parse(target) }.getOrNull() ?: return
+        if (isTrustedUrl(uri)) {
+            webView?.loadUrl(uri.toString())
+        } else if (uri.scheme.equals("https", ignoreCase = true)) {
+            openExternal(uri)
+        }
     }
 
     // ---------- 覆盖层 ----------
@@ -722,8 +798,9 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             gravity = Gravity.CENTER
         }
         val logo = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ic_heika_lite)
-            val size = (56f * density).toInt()
+            setImageResource(R.drawable.ic_heika_lite_mark)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            val size = (48f * density).toInt()
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
@@ -731,9 +808,9 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         val title = TextView(this).apply {
             text = getString(R.string.app_name_en)
             setTextColor(if (LiteRuntimeState.darkActive) Color.WHITE else Color.parseColor("#1C1C1E"))
-            textSize = 18f
+            textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, (14f * density).toInt(), 0, (4f * density).toInt())
+            setPadding(0, (12f * density).toInt(), 0, (4f * density).toInt())
         }
         val label = TextView(this).apply {
             text = getString(R.string.loading)
@@ -798,7 +875,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             hideRecoveryOverlay()
             showLoadingOverlay()
             webView?.reload() ?: run {
-                createWebView(null)
+                createWebView(showFallbackLoading = true)
             }
         })
         if (LiteRuntimeState.effectiveMode != PerformanceMode.ULTRA_LIGHT) {
@@ -812,7 +889,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             webView?.let { LiteWebViewFactory.clearWebCache(it, clearStorage = false) { _ -> } }
             hideRecoveryOverlay()
             showLoadingOverlay()
-            webView?.reload() ?: createWebView(null)
+            webView?.reload() ?: createWebView(showFallbackLoading = true)
         })
         panel.addView(actionButton(getString(R.string.diagnose)) {
             openDiagnosticsPanel()
@@ -846,7 +923,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         }
         webView = null
         bridge = null
-        createWebView(null)
+        createWebView(showFallbackLoading = true)
     }
 
     // ---------- 网络监听 ----------
@@ -922,6 +999,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             activity = this,
             webView = webView,
             diagnostics = diagnostics,
+            budgetMb = currentCacheBudgetMb(),
             onModeChanged = { newMode ->
                 LiteRuntimeState.setPreference(this, newMode)
                 recreateWebViewForMode()
@@ -982,12 +1060,14 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     override fun onResume() {
         super.onResume()
+        splashOverlay?.onHostResume()
         webView?.onResume()
         webView?.resumeTimers()
         bridge?.emit("lifecycle.change", JSONObject().put("state", "resumed"))
     }
 
     override fun onPause() {
+        splashOverlay?.onHostPause()
         webView?.onPause()
         webView?.pauseTimers()
         bridge?.emit("lifecycle.change", JSONObject().put("state", "paused"))
@@ -1000,8 +1080,8 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        // 不保存 WebView 历史栈，避免进程重建或刷新后被拉回过期登录页。
         super.onSaveInstanceState(outState)
-        webView?.saveState(outState)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1019,18 +1099,34 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         )
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         diagnostics.record("trim_memory", level.toLong())
+        val pressure = when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "background"
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "ui_hidden"
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL &&
+                level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "critical"
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+                level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "low"
+            else -> return
+        }
+        bridge?.emit("memory.pressure", JSONObject().put("level", pressure).put("code", level))
+        // 仅在内存真正吃紧（background 或前台 critical）时回收内存缓存（不删登录态/磁盘/草稿），
+        // 避免把正常的退后台（TRIM_MEMORY_UI_HIDDEN）误判为崩溃而强制降档。
+        if (pressure == "background" || pressure == "critical") {
+            webView?.post { runCatching { webView?.clearCache(false) } }
+        }
         if (!LiteRuntimeState.autoDegrade) return
-        when {
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
+        when (pressure) {
+            "critical" -> {
                 LiteRuntimeState.applyDegrade(PerformanceMode.ULTRA_LIGHT)
                 bridge?.emit("performance.degraded", JSONObject()
                     .put("mode", LiteRuntimeState.effectiveMode.wire)
                     .put("reason", "memory_critical"))
             }
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+            "low" -> {
                 if (LiteRuntimeState.effectiveMode == PerformanceMode.FULL) {
                     LiteRuntimeState.applyDegrade(PerformanceMode.BALANCED)
                     bridge?.emit("performance.degraded", JSONObject()
@@ -1042,6 +1138,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     }
 
     override fun onDestroy() {
+        removeSplashOverlay()
         hideLoadingOverlay()
         hideRecoveryOverlay()
         val view = webView

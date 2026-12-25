@@ -19,11 +19,14 @@ internal object LiteDiagnosticsDialog {
         activity: Activity,
         webView: WebView?,
         diagnostics: LiteDiagnostics,
+        budgetMb: Int,
         onModeChanged: (PerformanceMode) -> Unit,
         onClearCache: () -> Unit
     ) {
         val cacheBytes = LiteWebViewFactory.directorySize(activity.cacheDir)
-        val cacheMb = String.format(java.util.Locale.US, "%.2f MB", cacheBytes / (1024.0 * 1024.0))
+        val splashBytes = LiteWebViewFactory.directorySize(LiteWebViewFactory.splashCacheDir(activity))
+        val cacheMb = LiteWebViewFactory.formatBytesMb(cacheBytes)
+        val splashMb = LiteWebViewFactory.formatBytesMb(splashBytes)
         val events = diagnostics.recent(8)
         val eventLines = buildString {
             for (i in 0 until events.length()) {
@@ -36,7 +39,8 @@ internal object LiteDiagnosticsDialog {
             append("协议：Bridge v${BuildInfo.PROTOCOL_VERSION}\n")
             append("WebView：${DeviceProfile.webViewVersion()}\n")
             append("性能模式：${LiteRuntimeState.effectiveMode.wire}（偏好：${LiteRuntimeState.preference.wire}）\n")
-            append("私有缓存：$cacheMb")
+            append("网页/HTTP 缓存：$cacheMb / 预算 ${budgetMb} MB\n")
+            append("开屏素材缓存：$splashMb")
             if (eventLines.isNotBlank()) {
                 append("\n\n最近诊断事件：$eventLines")
             }
@@ -51,7 +55,7 @@ internal object LiteDiagnosticsDialog {
             .setNeutralButton("清理缓存") { _, _ ->
                 if (webView != null) {
                     onClearCache()
-                    Toast.makeText(activity, "已清理网页缓存（保留登录态与草稿）", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "已清理 HTTP / SW 缓存（保留登录态与草稿）", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("复制日志") { _, _ ->
