@@ -142,7 +142,15 @@ import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.heikaSharedPostImage
 import com.heika.nativeapp.ui.heikaSharedPostMeta
 import com.heika.nativeapp.ui.HeikaImageRatioCache
+import com.heika.nativeapp.ui.FloatingVideoController
+import com.heika.nativeapp.ui.FloatingVideoItem
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaMediaProgressBar
+import com.heika.nativeapp.ui.HeikaVideoControlBar
+import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.LocalFloatingVideoController
 import com.heika.nativeapp.ui.heikaDetailImageRequest
+import com.heika.nativeapp.ui.heikaOriginalImageUrl
 import com.heika.nativeapp.ui.heikaThumbnailRequest
 import com.heika.nativeapp.ui.sharedAuthorKey
 import com.heika.nativeapp.ui.sharedImageKey
@@ -209,6 +217,7 @@ fun PostDetailScreen(
     var moreOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var previewIndex by remember(post?.cloudId, postKey) { mutableStateOf<Int?>(null) }
+    var videoPreviewOpen by remember(post?.cloudId, postKey) { mutableStateOf(false) }
     var aiMoreAction by remember(state.post?.cloudId) { mutableStateOf<String?>(null) }
     var feedbackOpen by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
@@ -685,11 +694,13 @@ fun PostDetailScreen(
                                 }
                             }
                         }
-                        // 视频流/带视频作品原位内嵌播放器：确保从视频流或发现页进入详情也能直接播放视频
+                        // 视频流/带视频作品原位内嵌播放器：统一复用 FloatingVideoController 与液态玻璃控制条
                         if (item.videos.isNotEmpty()) {
                             PostDetailInlineVideoPlayer(
                                 videoUrl = item.videos.first(),
-                                posterUrl = item.images.firstOrNull(),
+                                posterUrl = item.videoPoster ?: item.images.firstOrNull(),
+                                title = item.title,
+                                onOpenFullscreen = { videoPreviewOpen = true },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp),
@@ -1218,8 +1229,36 @@ fun PostDetailScreen(
         )
     }
     previewIndex?.let { index ->
-        val urls = state.post?.images ?: emptyList()
-        if (urls.isNotEmpty()) ImagePreviewOverlay(urls = urls, initialIndex = index, onClose = { previewIndex = null })
+        // 优先使用已拉取完成的完整详情原图列表，并剥离 variant=feed 缩放参数，确保点开大图加载高清原图。
+        val rawUrls = state.post?.images?.takeIf { it.isNotEmpty() } ?: visiblePost?.images.orEmpty()
+        val hdUrls = remember(rawUrls) { rawUrls.map(::heikaOriginalImageUrl) }
+        if (hdUrls.isNotEmpty()) {
+            ImagePreviewOverlay(
+                urls = hdUrls,
+                initialIndex = index.coerceIn(0, hdUrls.lastIndex),
+                onClose = { previewIndex = null },
+            )
+        }
+    }
+    if (videoPreviewOpen) {
+        val currentPost = state.post ?: visiblePost
+        val videoUrl = currentPost?.videos?.firstOrNull()
+        if (!videoUrl.isNullOrBlank()) {
+            val poster = currentPost.videoPoster ?: currentPost.images.firstOrNull()?.let(::heikaOriginalImageUrl)
+            MediaPreviewOverlay(
+                items = listOf(
+                    HeikaMediaItem(
+                        url = videoUrl,
+                        isVideo = true,
+                        posterUrl = poster,
+                        title = currentPost.title,
+                    ),
+                ),
+                initialIndex = 0,
+                onClose = { videoPreviewOpen = false },
+                onEnteredFloating = { videoPreviewOpen = false },
+            )
+        }
     }
     commentMenu?.let { comment ->
         HeikaAlertDialog(
@@ -1606,11 +1645,11 @@ private fun DetailImage(
     }
     val resolvedRatio = ratioState.floatValue.takeIf { it > 0f }?.coerceIn(0.62f, 1.78f) ?: 0.8f
 
-    val fullKey = imageCacheKey(postId, url, "detail-full-$index")
+    val fullKey = imageCacheKey(postId, heikaOriginalImageUrl(url), "detail-full-$index")
     val fullRequest = remember(context, url, postId, index, attempt) {
         heikaDetailImageRequest(context, url, fullKey, crossfadeMs = 0)
     }
-    // 仅第 1 张且缩略图有效时才复用首页预览图；第 2 张及以后必须直接加载自身真实图片 URL，绝不串图。
+    // 仅第 1 张且缩略图有效时才先垫首页预览图秒开；第 2 张及以后直接加载自身原图，绝不串图。
     val thumbRequest = remember(context, thumbUrl, postId, index) {
         if (index == 0) {
             thumbUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
@@ -1620,8 +1659,11 @@ private fun DetailImage(
             null
         }
     }
-
-    val primaryRequest = thumbRequest ?: fullRequest
+    val fullAlpha by animateFloatAsState(
+        targetValue = if (fullReady || thumbRequest == null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (thumbRequest == null) 0 else 180, easing = FastOutSlowInEasing),
+        label = "detail-full-image-alpha",
+    )
 
     Box(
         modifier
@@ -1629,13 +1671,35 @@ private fun DetailImage(
             .graphicsLayer { clip = true }
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        // 默认只渲染预览图，避免高清图二次回填导致的闪屏与视觉割裂；仅无预览图时使用原图。
+        // 第 1 层：缩略图占位秒开（锁定容器比例，避免首帧闪黑或高度跳动）
+        if (thumbRequest != null) {
+            AsyncImage(
+                model = thumbRequest,
+                contentDescription = contentDescription,
+                imageLoader = imageLoader,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize(),
+                onState = { state ->
+                    if (state is coil3.compose.AsyncImagePainter.State.Success && ratioState.floatValue <= 0f) {
+                        val size = state.painter.intrinsicSize
+                        if (size.width > 0f && size.height > 0f) {
+                            val ratio = size.width / size.height
+                            ratioState.floatValue = ratio
+                            HeikaImageRatioCache.put(postId, ratio)
+                        }
+                    }
+                },
+            )
+        }
+        // 第 2 层：始终并行加载高清原图，解码完毕后原地无闪烁叠化替换缩略图
         AsyncImage(
-            model = primaryRequest,
+            model = fullRequest,
             contentDescription = contentDescription,
             imageLoader = imageLoader,
             contentScale = contentScale,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = fullAlpha },
             onState = { state ->
                 when (state) {
                     is coil3.compose.AsyncImagePainter.State.Success -> {
@@ -1651,7 +1715,8 @@ private fun DetailImage(
                         }
                     }
                     is coil3.compose.AsyncImagePainter.State.Error -> {
-                        failed = true
+                        // 有缩略图垫底时不粗暴盖失败按钮；仅无缩略图时提示重试。
+                        if (thumbRequest == null) failed = true
                         fullReady = false
                     }
                     else -> Unit
@@ -1724,35 +1789,152 @@ private fun RatingStar(
 private fun PostDetailInlineVideoPlayer(
     videoUrl: String,
     posterUrl: String?,
+    title: String = "",
+    onOpenFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var started by remember(videoUrl) { mutableStateOf(false) }
+    val rootController = LocalFloatingVideoController.current
+    val controller = rootController ?: remember(context) { FloatingVideoController(context) }
+    val playerHaze = rememberHazeState()
+    var started by remember(videoUrl) {
+        mutableStateOf(controller.activeItem?.url == videoUrl && !controller.isFloating)
+    }
+    var controlsVisible by remember(videoUrl) { mutableStateOf(true) }
+    var controlsBump by remember(videoUrl) { mutableIntStateOf(0) }
+    var menuOpen by remember(videoUrl) { mutableStateOf(false) }
+    var handingOff by remember(videoUrl) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+
+    // 本地兜底 controller 时自行轮询进度；全局 rootController 已内置 180ms 轮询。
+    LaunchedEffect(controller, videoUrl, started) {
+        if (rootController == null && started) {
+            while (controller.activeItem?.url == videoUrl) {
+                controller.pollProgress()
+                delay(180L)
+            }
+        }
+    }
+
+    LaunchedEffect(videoUrl, started) {
+        if (started) {
+            handingOff = false
+            controller.prepareAndPlay(
+                FloatingVideoItem(
+                    url = videoUrl,
+                    posterUrl = posterUrl,
+                    title = title,
+                ),
+                autoPlay = true,
+            )
+        }
+    }
+
+    // 播放态无操作 3.2s 后自动收起统一控制条（菜单展开时暂停自动隐藏）。
+    LaunchedEffect(started, controlsVisible, controlsBump, controller.isPlaying, menuOpen) {
+        if (started && controlsVisible && controller.isPlaying && !menuOpen) {
+            delay(3200L)
+            controlsVisible = false
+        }
+    }
+
+    // 离开详情页或切后台时暂停/停播（进入悬浮小窗或无缝全屏查看器时保留不断流）。
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, controller, videoUrl) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && !controller.isFloating && controller.activeItem?.url == videoUrl) {
+                controller.player().pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (started && !controller.isFloating && !handingOff) {
+                controller.stopAndClear(onlyIfUrl = videoUrl)
+            }
+            if (rootController == null) {
+                controller.release()
+            }
+        }
+    }
+
+    val isCurrentActive = started && controller.activeItem?.url == videoUrl && !controller.isFloating
+    val speeds = remember { listOf(0.75f, 1f, 1.25f, 1.5f, 2f) }
 
     Box(
         modifier = modifier
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .background(Color(0xFF0E1015))
-            .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+            .border(0.6.dp, Color.White.copy(alpha = 0.12f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (!started) {
-            if (!posterUrl.isNullOrBlank()) {
-                coil3.compose.AsyncImage(
-                    model = posterUrl,
-                    imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(playerHaze)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = isCurrentActive,
+                ) {
+                    if (menuOpen) {
+                        menuOpen = false
+                        controlsBump++
+                    } else if (controlsVisible) {
+                        controlsVisible = false
+                    } else {
+                        controlsVisible = true
+                        controlsBump++
+                    }
+                },
+        ) {
+            if (isCurrentActive) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        (android.view.LayoutInflater.from(ctx).inflate(
+                            com.heika.nativeapp.core.ui.R.layout.heika_texture_player_view,
+                            null,
+                            false,
+                        ) as androidx.media3.ui.PlayerView).apply {
+                            useController = false
+                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            player = controller.player()
+                        }
+                    },
+                    update = { pv ->
+                        if (pv.player !== controller.player()) {
+                            pv.player = controller.player()
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (!posterUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = heikaOriginalImageUrl(posterUrl),
+                    imageLoader = LocalHeikaImageLoader.current,
                     contentDescription = "视频封面",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+
+        if (!isCurrentActive) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.28f))
-                    .clickable { started = true },
+                    .clickable {
+                        started = true
+                        controlsVisible = true
+                        controlsBump++
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -1764,7 +1946,7 @@ private fun PostDetailInlineVideoPlayer(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = com.heika.nativeapp.ui.HeikaIcons.Play,
+                        imageVector = HeikaIcons.Play,
                         contentDescription = "播放视频",
                         tint = Color.White,
                         modifier = Modifier.size(26.dp),
@@ -1772,49 +1954,176 @@ private fun PostDetailInlineVideoPlayer(
                 }
             }
         } else {
-            val player = remember(videoUrl) {
-                val attrs = androidx.media3.common.AudioAttributes.Builder()
-                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build()
-                androidx.media3.exoplayer.ExoPlayer.Builder(context)
-                    .setAudioAttributes(attrs, true)
-                    .build()
-                    .apply {
-                        setMediaItem(androidx.media3.common.MediaItem.fromUri(videoUrl))
-                        playWhenReady = true
-                        prepare()
-                    }
-            }
-            androidx.compose.runtime.DisposableEffect(lifecycleOwner, player) {
-                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-                        player.pause()
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose {
-                    lifecycleOwner.lifecycle.removeObserver(observer)
-                    player.release()
+            // 缓冲中显示统一细进度条
+            if (controller.isBuffering && controller.errorMessage == null) {
+                Column(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (controller.bufferedFraction > 0f) {
+                            "正在缓冲 ${(controller.bufferedFraction * 100f).toInt().coerceIn(0, 100)}%"
+                        } else "正在加载视频…",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                    )
+                    HeikaMediaProgressBar(
+                        progress = if (controller.bufferedFraction > 0f) controller.bufferedFraction else null,
+                        height = 2.5.dp,
+                    )
                 }
             }
-            androidx.compose.ui.viewinterop.AndroidView(
-                factory = { ctx ->
-                    androidx.media3.ui.PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        layoutParams = android.view.ViewGroup.LayoutParams(
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
+
+            // 播放错误提示
+            controller.errorMessage?.let { err ->
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(err, color = Color.White, fontSize = 12.sp)
+                    Text(
+                        "点击重试",
+                        color = Color.Black,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White)
+                            .clickable { controller.retry() }
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            // 展开菜单（循环 / 小窗 / 外部打开）
+            HeikaJellyExpandMenu(
+                visible = menuOpen && controlsVisible,
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.90f, 1f),
+                dropOffsetDp = 8f,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 10.dp, bottom = 54.dp),
+            ) {
+                HeikaLiquidGlassBox(
+                    hazeState = playerHaze,
+                    tier = LiquidGlassTier.Menu,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    glassColor = Color(0xFF14161D).copy(alpha = 0.90f),
+                    tintAlpha = 0.90f,
+                    rimWidth = 0.8.dp,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.width(136.dp),
+                ) {
+                    Column {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    controller.toggleLoop()
+                                    controlsBump++
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(HeikaIcons.Retry, null, tint = if (controller.isLooping) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(14.dp))
+                            Text(if (controller.isLooping) "循环 · 开" else "循环 · 关", color = Color.White, fontSize = 12.sp)
+                        }
+                        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    menuOpen = false
+                                    controller.enterFloating()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            com.heika.nativeapp.ui.HeikaMiniPipGlyph(color = Color.White, modifier = Modifier.size(14.dp))
+                            Text("悬浮小窗", color = Color.White, fontSize = 12.sp)
+                        }
+                        androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    menuOpen = false
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(videoUrl)))
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(HeikaIcons.OpenExternal, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Text("外部打开", color = Color.White, fontSize = 12.sp)
+                        }
                     }
-                },
-                update = { pv ->
-                    if (pv.player !== player) pv.player = player
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+                }
+            }
+
+            // 统一液态玻璃控制条（取代系统 PlayerView 默认控件）
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(160)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                HeikaVideoControlBar(
+                    isPlaying = controller.isPlaying,
+                    currentMs = controller.currentPositionMs,
+                    durationMs = controller.durationMs,
+                    bufferedFraction = controller.bufferedFraction,
+                    speed = controller.playbackSpeed,
+                    isMuted = controller.isMuted,
+                    hazeState = playerHaze,
+                    menuOpen = menuOpen,
+                    compact = true,
+                    onTogglePlay = {
+                        controller.togglePlayPause()
+                        controlsBump++
+                    },
+                    onSeekTo = { ms ->
+                        controller.seekTo(ms)
+                        controlsBump++
+                    },
+                    onCycleSpeed = {
+                        val idx = speeds.indexOfFirst { kotlin.math.abs(it - controller.playbackSpeed) < 0.01f }
+                        val next = speeds[(idx + 1) % speeds.size]
+                        controller.setSpeed(next)
+                        controlsBump++
+                    },
+                    onToggleMute = {
+                        controller.toggleMute()
+                        controlsBump++
+                    },
+                    onFullscreen = {
+                        menuOpen = false
+                        handingOff = true
+                        onOpenFullscreen()
+                    },
+                    onToggleMenu = {
+                        menuOpen = !menuOpen
+                        controlsBump++
+                    },
+                )
+            }
         }
     }
 }

@@ -236,7 +236,12 @@ private fun CertificationSettingsContent() {
 
 private val SettingGroups = listOf(
     "账号" to listOf(SettingsEntry("account", "账号与安全", HeikaIconRes.Profile), SettingsEntry("certification", "兑换认证码", HeikaIconRes.Shield), SettingsEntry("membership", "会员与支持", HeikaIconRes.StarOutline)),
-    "偏好" to listOf(SettingsEntry("appearance", "外观与阅读", HeikaIconRes.Magic), SettingsEntry("notifications", "通知与消息", HeikaIconRes.Notifications), SettingsEntry("storage", "存储与缓存", HeikaIconRes.Storage)),
+    "偏好" to listOf(
+        SettingsEntry("appearance", "外观与阅读", HeikaIconRes.Magic),
+        SettingsEntry("notifications", "通知与消息", HeikaIconRes.Notifications),
+        SettingsEntry("topics-followed", "已订阅话题", HeikaIconRes.Tag),
+        SettingsEntry("storage", "存储与缓存", HeikaIconRes.Storage),
+    ),
     // 装扮与工坊只在网页端编辑，APP 用统一容器打开，应用后原生底栏与卡片同步生效。
     "个性化" to listOf(
         SettingsEntry("decor-liquid-glass", "液态玻璃效果", HeikaIconRes.Magic),
@@ -834,7 +839,6 @@ fun SettingsDetailScreen(
                         SettingsRow("动效与材质", if (motionSettings.turboPerformance) "极速性能" else motionModeLabel(motionSettings.mode), HeikaIconRes.Magic) { onSection("motion") }
                         SettingsDivider()
                         SettingsRow("字体", if (fontChoice == "oppo_sans") "OPPO Sans 4.0" else "系统默认", HeikaIconRes.Font) { onSection("font") }
-                        SettingsRow("已订阅话题", "查看与管理你订阅的话题", HeikaIconRes.Tag) { onSection("topics-followed") }
                     }
                 }
                 "theme" -> {

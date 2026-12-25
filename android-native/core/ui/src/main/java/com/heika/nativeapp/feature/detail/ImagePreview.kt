@@ -147,6 +147,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaMediaProgressBar
+import com.heika.nativeapp.ui.HeikaVideoControlBar
+import com.heika.nativeapp.ui.heikaOriginalImageUrl
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalFloatingVideoController
 import com.heika.nativeapp.ui.ImageLocalHideStore
@@ -1211,130 +1213,22 @@ private fun SchemeAVideoControlBar(
     onToggleMute: () -> Unit,
     onToggleMenu: () -> Unit,
 ) {
-    val speedLabel = remember(speed) {
-        if (speed == speed.toInt().toFloat()) "${speed.toInt()}x"
-        else "${String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')}x"
-    }
-    HeikaLiquidGlassBox(
+    HeikaVideoControlBar(
+        isPlaying = isPlaying,
+        currentMs = currentMs,
+        durationMs = durationMs,
+        bufferedFraction = bufferedFraction,
+        speed = speed,
+        isMuted = isMuted,
+        onTogglePlay = onTogglePlay,
+        onSeekTo = onSeekTo,
+        onCycleSpeed = onCycleSpeed,
+        onToggleMute = onToggleMute,
         hazeState = hazeState,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        tier = LiquidGlassTier.Navigation,
-        shape = RoundedCornerShape(999.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-        glassColor = Color(0xFF101116).copy(alpha = 0.78f),
-        tintAlpha = 0.80f,
-        refractionHeight = 10.dp,
-        refractionAmount = 12.dp,
-        dispersionAmount = 2.2.dp,
-        rimWidth = 0.9.dp,
-        shadowElevation = 12.dp,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            // 1. 播放 / 暂停
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onTogglePlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isPlaying) {
-                    PauseBarsGlyph(color = Color.White, modifier = Modifier.size(14.dp))
-                } else {
-                    Icon(
-                        imageVector = HeikaIcons.Play,
-                        contentDescription = "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            // 2. 当前时间
-            Text(
-                text = formatMediaDuration(currentMs),
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                modifier = Modifier.widthIn(min = 32.dp),
-            )
-
-            // 3. 加宽进度条（含已缓冲轨）
-            VideoSeekScrubber(
-                currentMs = currentMs,
-                durationMs = durationMs,
-                bufferedFraction = bufferedFraction,
-                onSeekTo = onSeekTo,
-                modifier = Modifier.weight(1f),
-            )
-
-            // 4. 总时长
-            Text(
-                text = if (durationMs > 0L) formatMediaDuration(durationMs) else "--:--",
-                color = Color.White.copy(alpha = 0.68f),
-                fontSize = 10.5.sp,
-                maxLines = 1,
-                modifier = Modifier.widthIn(min = 32.dp),
-            )
-
-            // 5. 倍速（0.75x - 2x）
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .clickable(onClick = onCycleSpeed)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = speedLabel,
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            }
-
-            // 6. 静音
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleMute),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                    contentDescription = if (isMuted) "取消静音" else "静音",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-
-            // 7. •••
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(if (menuOpen) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable(onClick = onToggleMenu),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = HeikaIcons.More,
-                    contentDescription = "更多操作",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
+        menuOpen = menuOpen,
+        onToggleMenu = onToggleMenu,
+        compact = false,
+    )
 }
 
 @Composable
@@ -1945,9 +1839,9 @@ private fun sharedPreviewClient(context: Context): OkHttpClient =
         ).okHttpClient()
     }.getOrElse { OkHttpClient() }
 
-/** 把相对地址补全为完整 URL；仅 file/content/真实本地路径按本地文件处理。 */
+/** 把相对地址补全为完整 URL；仅 file/content/真实本地路径按本地文件处理，并剥离缩略图降质参数。 */
 private fun resolvePreviewUrl(context: Context, raw: String): String {
-    val url = raw.trim()
+    val url = heikaOriginalImageUrl(raw.trim())
     return when {
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) -> url
         url.startsWith("//") -> "https:$url"
@@ -1960,7 +1854,7 @@ private fun resolvePreviewUrl(context: Context, raw: String): String {
     }
 }
 
-private fun decodePreviewSampled(bytes: ByteArray, maxDim: Int = 2560): Bitmap? {
+private fun decodePreviewSampled(bytes: ByteArray, maxDim: Int = 3840): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -2051,12 +1945,12 @@ private suspend fun loadPreviewBitmapWithProgress(
         return@withContext bmp
     }
 
-    // 兜底：交给 Coil（共享磁盘/内存缓存，支持更多图片格式），解码尺寸限制在 2048 内。
+    // 兜底：交给 Coil（共享磁盘/内存缓存，支持更多图片格式），解码尺寸提升至 3072 以保证放大清晰。
     onProgress(-1f)
     val fallback = runCatching {
         val request = ImageRequest.Builder(context)
             .data(url)
-            .size(2048, 2048)
+            .size(3072, 3072)
             .allowHardware(false)
             .build()
         val result = imageLoader.execute(request)

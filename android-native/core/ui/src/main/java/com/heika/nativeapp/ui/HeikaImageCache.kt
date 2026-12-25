@@ -217,6 +217,20 @@ fun heikaBannerRequest(
     crossfadeMs = crossfadeMs,
 )
 
+/**
+ * 把站内媒体缩略图参数（variant=feed）升级为卡片/原图参数（variant=card），
+ * 供详情页高清渐进加载与全屏图片查看器使用，避免放大查看时仍拉取低清缩放图。
+ */
+fun heikaOriginalImageUrl(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return trimmed
+    if (!trimmed.contains("/api/v1/media", ignoreCase = true) || !trimmed.contains("variant=feed", ignoreCase = true)) {
+        return trimmed
+    }
+    return trimmed
+        .replace(Regex("([?&])variant=feed(&|$)", RegexOption.IGNORE_CASE), "$1variant=card$2")
+}
+
 /** 详情大图 / 正文插图请求：最高 1440x2160，清晰锐利且防止超高分辨率原图 OOM。 */
 fun heikaDetailImageRequest(
     context: Context,
@@ -226,7 +240,7 @@ fun heikaDetailImageRequest(
     maxHeight: Int = 2160,
     crossfadeMs: Int = 0,
 ): ImageRequest = ImageRequest.Builder(context)
-    .data(uri)
+    .data(heikaOriginalImageUrl(uri))
     .size(maxWidth, maxHeight)
     .scale(Scale.FIT)
     .precision(Precision.INEXACT)

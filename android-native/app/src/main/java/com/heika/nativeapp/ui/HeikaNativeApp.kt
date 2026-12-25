@@ -1134,33 +1134,33 @@ fun HeikaNativeApp(
                         },
                     )
                 }
-                heikaDepthRoute("settings") {
-                    val openSettingsSection: (String, String?) -> Unit = { section, focus ->
-                        when (section) {
-                            "welcome-tour" -> {
-                                nav.popBackStack()
-                                welcomeTourVisible = true
-                            }
-                            "about" -> nav.navigate("about")
-                            "network-access" -> nav.navigate("network-diagnostic")
-                            // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
-                            "admin" -> nav.navigate("admin/web")
-                            // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
-                            "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
-                            "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
-                            "decor-bg-hub" -> nav.navigate("background-center")
-                            "decor-global-bg" -> nav.navigate("global-bg")
-                            "decor-home-bg" -> nav.navigate("home-bg")
-                            "decor-discover-bg" -> nav.navigate("discover-bg")
-                            "decor-reading-bg" -> nav.navigate("reading-bg")
-                            "decor-chat-bg" -> nav.navigate("chat-bg")
-                            "topics-followed" -> nav.navigate("topics?tab=followed")
-                            else -> {
-                                val suffix = focus?.takeIf { it.isNotBlank() }?.let { "?focus=${Uri.encode(it)}" }.orEmpty()
-                                nav.navigate("settings/$section$suffix")
-                            }
+                val openSettingsSection: (String, String?) -> Unit = { section, focus ->
+                    when (section) {
+                        "welcome-tour" -> {
+                            nav.popBackStack()
+                            welcomeTourVisible = true
+                        }
+                        "about" -> nav.navigate("about")
+                        "network-access" -> nav.navigate("network-diagnostic")
+                        // 管理员中心统一指向网页端：APP 不再维护原生管理界面。
+                        "admin" -> nav.navigate("admin/web")
+                        // 需求 6.1：创意工坊与装扮编辑全部走原生页面，不再跳转网页。
+                        "decor-bar", "decor-card", "decor-gallery" -> nav.navigate("decor-center/$section")
+                        "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
+                        "decor-bg-hub" -> nav.navigate("background-center")
+                        "decor-global-bg" -> nav.navigate("global-bg")
+                        "decor-home-bg" -> nav.navigate("home-bg")
+                        "decor-discover-bg" -> nav.navigate("discover-bg")
+                        "decor-reading-bg" -> nav.navigate("reading-bg")
+                        "decor-chat-bg" -> nav.navigate("chat-bg")
+                        "topics-followed" -> nav.navigate("topics?tab=followed")
+                        else -> {
+                            val suffix = focus?.takeIf { it.isNotBlank() }?.let { "?focus=${Uri.encode(it)}" }.orEmpty()
+                            nav.navigate("settings/$section$suffix")
                         }
                     }
+                }
+                heikaDepthRoute("settings") {
                     SettingsScreen(
                         onBack = { nav.popBackStack() },
                         onSection = { section -> openSettingsSection(section, null) },
@@ -1368,12 +1368,7 @@ fun HeikaNativeApp(
                         onSupport = { nav.navigate("support") },
                         onAbout = { nav.navigate("about") },
                         onNotifications = { openDestination(HeikaDestination.Notifications) },
-                        onSection = { section ->
-                            when (section) {
-                                "decor-liquid-glass" -> nav.navigate("liquid-glass-settings")
-                                else -> nav.navigate("settings/$section")
-                            }
-                        },
+                        onSection = { section -> openSettingsSection(section, null) },
                     )
                 }
                 heikaDepthRoute("edit-profile") {

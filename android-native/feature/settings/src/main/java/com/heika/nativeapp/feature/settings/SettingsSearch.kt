@@ -61,6 +61,7 @@ private val allSettingsSearchHits = listOf(
     hit("notifications", "Android 系统通知", "偏好 · 通知与消息", "查看并开启系统通知权限", "系统通知 权限 推送 弹窗 Android", HeikaIconRes.Notifications),
     hit("notifications", "评论与回复提醒", "偏好 · 通知与消息", "与网站账号偏好同步", "评论 回复 提醒 开关 偏好", HeikaIconRes.Notifications),
     hit("notifications", "通知中心", "偏好 · 通知与消息", "查看站内通知与未读状态", "通知中心 公告 未读 消息 官方", HeikaIconRes.Notifications),
+    hit("topics-followed", "已订阅话题", "偏好", "查看与管理你订阅的话题", "话题 订阅 标签 关注 topic", HeikaIconRes.Tag),
     hit("storage", "存储与缓存", "偏好", "图片/视频缓存与清理", "缓存 清理 磁盘 存储 空间 视频 图片", HeikaIconRes.Storage),
     hit("storage", "图片磁盘缓存", "偏好 · 存储与缓存", "查看图片缓存占用并设置容量", "图片 缓存 清理 磁盘 占用", HeikaIconRes.Storage),
     hit("storage", "清理图片缓存", "偏好 · 存储与缓存", "只清理可重新下载的图片", "清理 图片 缓存 释放空间", HeikaIconRes.Storage),

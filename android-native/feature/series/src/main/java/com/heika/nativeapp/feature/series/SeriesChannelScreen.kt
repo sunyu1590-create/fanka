@@ -72,6 +72,13 @@ import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.heikaSharedSeriesCover
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.heika.nativeapp.ui.LocalHeikaDark
+import com.heika.nativeapp.ui.heikaCoverGradientBrush
+import com.heika.nativeapp.ui.rememberHeikaCoverAccent
+import kotlinx.coroutines.launch
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "updated" to "更新", "new" to "最新", "follows" to "收藏")
@@ -95,6 +102,8 @@ fun SeriesChannelPane(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var showAllContinue by remember { mutableStateOf(false) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
             .collect(onScrolledChange)
@@ -188,6 +197,38 @@ fun SeriesChannelPane(
                             }
                         }
                     }
+
+                    // 4 个应用中心同款水印方块：图标放右下角并倾斜淡显，背景从对应合集封面异步提取主色混色。
+                    Spacer(Modifier.height(10.dp))
+                    val scrollToAll: (String) -> Unit = { sortKey ->
+                        viewModel.selectSort(sortKey)
+                        scope.launch {
+                            val idx = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "all-head" }?.index
+                                ?: (listState.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
+                            listState.animateScrollToItem(idx)
+                        }
+                    }
+                    SeriesQuickTilesGrid(
+                        featuredCover = data.featured.firstOrNull()?.coverUrl,
+                        trendingCover = data.trending.firstOrNull()?.coverUrl ?: data.all.getOrNull(1)?.coverUrl,
+                        updatedCover = data.updated.firstOrNull()?.coverUrl ?: data.all.getOrNull(2)?.coverUrl,
+                        savedCover = data.continueReading.firstOrNull()?.coverUrl ?: data.all.getOrNull(3)?.coverUrl,
+                        onOpenFeatured = {
+                            val target = data.featured.first()
+                            HeikaSharedSourceTracker.selectSeries(target.id, "series-quick-featured")
+                            HeikaSharedSourceTracker.putSeriesPreview(
+                                HeikaSeriesPreview(target.id, target.title, target.coverUrl, "合集", target.chapters, target.followCount),
+                            )
+                            onOpenSeries(target.id)
+                        },
+                        onOpenTrending = { scrollToAll("hot") },
+                        onOpenUpdated = { scrollToAll("updated") },
+                        onOpenSaved = {
+                            if (data.continueReading.isNotEmpty()) showAllContinue = true
+                            else scrollToAll("follows")
+                        },
+                    )
                 }
             }
         }
@@ -223,7 +264,6 @@ fun SeriesChannelPane(
         // 继续阅读固定排在近期热门之后：精简横滑 + 右上角「全部 N ›」弹出竖排清单（方案 B）
         if (data.continueReading.isNotEmpty()) {
             item(key = "continue") {
-                var showAllContinue by remember { mutableStateOf(false) }
                 Column(Modifier.padding(top = 16.dp)) {
                     SeriesSectionDivider()
                     SeriesSectionHead(
@@ -599,6 +639,95 @@ private fun SeriesCover(
     }
 }
 
+private data class SeriesQuickTileSpec(
+    val title: String,
+    val sub: String,
+    val icon: ImageVector,
+    val coverUrl: String?,
+    val fallbackColor: Color,
+    val onClick: () -> Unit,
+)
+
+/** 参考应用中心顶部 4 方块风格：封面异步取色微渐变底 + 左上小图标徽章 + 右下倾斜低透明水印图标。 */
+@Composable
+private fun SeriesQuickTilesGrid(
+    featuredCover: String?,
+    trendingCover: String?,
+    updatedCover: String?,
+    savedCover: String?,
+    onOpenFeatured: () -> Unit,
+    onOpenTrending: () -> Unit,
+    onOpenUpdated: () -> Unit,
+    onOpenSaved: () -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val surface = MaterialTheme.colorScheme.surface
+    val line = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.36f else 0.28f)
+    val tiles = listOf(
+        SeriesQuickTileSpec("编辑精选", "值得从头读", HeikaIcons.Sparkles, featuredCover, Color(0xFFD4AF37), onOpenFeatured),
+        SeriesQuickTileSpec("近期热门", "互动热度排行", HeikaIcons.StarFilled, trendingCover, Color(0xFFFB923C), onOpenTrending),
+        SeriesQuickTileSpec("最近更新", "连载新章节", HeikaIcons.Album, updatedCover, Color(0xFF38BDF8), onOpenUpdated),
+        SeriesQuickTileSpec("继续阅读", "进度与收藏", HeikaIcons.List, savedCover, Color(0xFF34D399), onOpenSaved),
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tiles.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                pair.forEach { tile ->
+                    val accent = rememberHeikaCoverAccent(tile.coverUrl, fallback = tile.fallbackColor, dark = dark)
+                    val tileShape = RoundedCornerShape(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(tileShape)
+                            .background(heikaCoverGradientBrush(surface, accent, dark, endAlpha = if (dark) 0.14f else 0.10f))
+                            .border(0.6.dp, accent.copy(alpha = if (dark) 0.24f else 0.20f).takeIf { tile.coverUrl != null } ?: line, tileShape)
+                            .clickable(onClick = tile.onClick),
+                    ) {
+                        Icon(
+                            imageVector = tile.icon,
+                            contentDescription = null,
+                            tint = accent.copy(alpha = if (dark) 0.15f else 0.13f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(46.dp)
+                                .padding(end = 2.dp)
+                                .rotate(-12f),
+                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(accent.copy(alpha = if (dark) 0.18f else 0.14f))
+                                        .border(0.6.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(7.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(tile.icon, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+                                }
+                                Text(tile.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            Text(tile.sub, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun FeaturedSeriesCard(
@@ -609,43 +738,60 @@ private fun FeaturedSeriesCard(
     sharedElementsEnabled: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Column(
-        modifier.clip(RoundedCornerShape(HeikaRadii.collectionCard))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .4f), RoundedCornerShape(HeikaRadii.collectionCard))
+    val dark = LocalHeikaDark.current
+    val accent = rememberHeikaCoverAccent(card.coverUrl, fallback = MaterialTheme.colorScheme.primary, dark = dark)
+    val shape = RoundedCornerShape(HeikaRadii.collectionCard)
+    Box(
+        modifier
+            .clip(shape)
+            .background(heikaCoverGradientBrush(MaterialTheme.colorScheme.surface, accent, dark, endAlpha = if (dark) 0.16f else 0.10f))
+            .border(.8.dp, accent.copy(alpha = if (dark) 0.30f else 0.24f), shape)
             .clickable(onClick = onClick),
     ) {
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SeriesCover(card, Modifier.width(74.dp).aspectRatio(.75f), sourceTag = "series-featured", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(
+            imageVector = HeikaIcons.Sparkles,
+            contentDescription = null,
+            tint = accent.copy(alpha = if (dark) 0.12f else 0.10f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(62.dp)
+                .padding(end = 6.dp, bottom = 2.dp)
+                .rotate(-12f),
+        )
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SeriesCover(card, Modifier.width(74.dp).aspectRatio(.75f), sourceTag = "series-featured", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            card.kindLabel,
+                            Modifier.clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = .16f)).padding(horizontal = 4.dp, vertical = 1.dp),
+                            color = accent,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text("${card.chapters} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp)
+                    }
+                    Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        card.kindLabel,
-                        Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)).padding(horizontal = 4.dp, vertical = 1.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 8.sp,
+                        card.description.ifBlank { "把相关作品收在一起，按顺序读下去。" },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text("${card.chapters} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp)
+                    Text("${card.authorName} · ${card.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(
-                    card.description.ifBlank { "把相关作品收在一起，按顺序读下去。" },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 9.5.sp,
-                    lineHeight = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text("${card.authorName} · ${card.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("查看合集", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("查看合集", color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Icon(HeikaIcons.Forward, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+            }
         }
     }
 }
@@ -659,19 +805,31 @@ private fun MiniSeriesRow(
     sharedElementsEnabled: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.chip))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), RoundedCornerShape(HeikaRadii.chip))
-            .clickable(onClick = onClick)
-            .padding(7.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val dark = LocalHeikaDark.current
+    val accent = rememberHeikaCoverAccent(card.coverUrl, fallback = MaterialTheme.colorScheme.primary, dark = dark)
+    val shape = RoundedCornerShape(HeikaRadii.chip)
+    Box(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(heikaCoverGradientBrush(MaterialTheme.colorScheme.surface, accent, dark, endAlpha = if (dark) 0.12f else 0.08f))
+            .border(.7.dp, accent.copy(alpha = if (dark) 0.24f else 0.18f), shape)
+            .clickable(onClick = onClick),
     ) {
-        SeriesCover(card, Modifier.width(36.dp).aspectRatio(.75f), compact = true, sourceTag = "series-mini", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
-            Text("${card.chapters} 篇 · ${card.followCount} 收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(
+            imageVector = HeikaIcons.Album,
+            contentDescription = null,
+            tint = accent.copy(alpha = if (dark) 0.12f else 0.10f),
+            modifier = Modifier.align(Alignment.BottomEnd).size(26.dp).padding(end = 2.dp).rotate(-12f),
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SeriesCover(card, Modifier.width(36.dp).aspectRatio(.75f), compact = true, sourceTag = "series-mini", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
+                Text("${card.chapters} 篇 · ${card.followCount} 收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -685,10 +843,13 @@ private fun ContinueSeriesCard(
     sharedElementsEnabled: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val dark = LocalHeikaDark.current
+    val accent = rememberHeikaCoverAccent(card.coverUrl, fallback = MaterialTheme.colorScheme.primary, dark = dark)
+    val shape = RoundedCornerShape(HeikaRadii.chip)
     Row(
-        Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(HeikaRadii.chip))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), RoundedCornerShape(HeikaRadii.chip))
+        Modifier.widthIn(max = 260.dp).clip(shape)
+            .background(heikaCoverGradientBrush(MaterialTheme.colorScheme.surface, accent, dark, endAlpha = if (dark) 0.11f else 0.08f))
+            .border(.7.dp, accent.copy(alpha = if (dark) 0.24f else 0.18f), shape)
             .clickable(onClick = onClick)
             .padding(9.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -699,7 +860,7 @@ private fun ContinueSeriesCard(
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.5.sp)
             Box(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+                Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(3.5.dp).clip(RoundedCornerShape(50)).background(accent))
             }
         }
     }
