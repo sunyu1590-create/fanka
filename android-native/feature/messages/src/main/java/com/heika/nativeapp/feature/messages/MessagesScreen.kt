@@ -355,7 +355,7 @@ fun MessagesScreen(
                             item(key = "people-header") {
                                 Text("用户", Modifier.padding(start = 5.dp, bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                             }
-                            items(state.people.distinctBy { it.id }, key = { it.id }) { peer -> PeerRow(peer) { viewModel.openPeer(peer) } }
+                            items(state.people.distinctBy { it.id }, key = { it.id }, contentType = { "peer" }) { peer -> PeerRow(peer) { viewModel.openPeer(peer) } }
                         }
                     } else if (peopleMode && state.query.length >= 2 && state.searchingPeople) {
                         HeikaPulseLines(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = floatingHeaderHeight + 12.dp), lines = 4, lineHeight = 12.dp)
@@ -420,7 +420,7 @@ fun MessagesScreen(
                                     }
                                 }
                             }
-                            items(conversations, key = { it.id }) { item ->
+                            items(conversations, key = { it.id }, contentType = { "conversation" }) { item ->
                                 Box(Modifier.animateItem()) {
                                     ConversationRow(item, onClick = { viewModel.openConversation(item) }, onLongClick = { conversationActionTarget = item })
                                 }
@@ -775,10 +775,10 @@ fun MessagesScreen(
                         )
                     }
                 }
-                items(state.uploadTasks.filter { it.conversationId == state.activeId }, key = { "upload-${it.nonce}" }) { task ->
+                items(state.uploadTasks.filter { it.conversationId == state.activeId }, key = { "upload-${it.nonce}" }, contentType = { "upload-task" }) { task ->
                     UploadTaskBubble(task = task, onRetry = { viewModel.retryUpload(task.nonce) })
                 }
-                items(state.pendingMessages, key = { "pending-${it.nonce}" }) { pending ->
+                items(state.pendingMessages, key = { "pending-${it.nonce}" }, contentType = { "pending-msg" }) { pending ->
                     if (pending.conversationId == state.activeId && pending.failed) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${pending.body}  ·  发送失败", Modifier.fillMaxWidth().padding(horizontal = 6.dp), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
@@ -1419,7 +1419,7 @@ private fun ForwardPicker(state: MessagesState, onBack: () -> Unit, onPick: (Str
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         ChatSubHeader("转发到会话", onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
-            items(state.conversations.filter { it.id != state.activeId }, key = { it.id }) { item ->
+            items(state.conversations.filter { it.id != state.activeId }, key = { it.id }, contentType = { "forward-conv" }) { item ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(item.id) }.padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     PeerAvatar(item.peer)
                     Text(item.peer.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2326,7 +2326,7 @@ private fun ComposerToolsPanel(
                     TextButton(onClick = onRetry) { Text("重试", fontSize = 11.sp) }
                 }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = listMaxHeight)) {
-                    items(state.pickerItems, key = { it.key }) { item ->
+                    items(state.pickerItems, key = { it.key }, contentType = { "picker-item" }) { item ->
                         val checked = item.key in state.pickerSelected
                         val result = state.pickerResults[item.key]
                         Row(

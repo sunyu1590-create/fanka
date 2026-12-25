@@ -181,6 +181,9 @@ fun HeikaNativeApp(
         val globalBgForSmart by rootSettingsVm.globalBackground.collectAsState()
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         LaunchedEffect(Unit) {
+            // 首帧与首屏请求优先：延后非首帧智能巡检，零功能削减
+            androidx.compose.runtime.withFrameNanos { }
+            delay(1_200L)
             rootSettingsVm.runStartupSmartChecks(context) { nav.navigate("settings/motion") }
             HeikaSmartAdvisor.checkPowerAndBattery(
                 context = context,
@@ -320,8 +323,16 @@ fun HeikaNativeApp(
         val topLevelRoute = route in setOf("home", "discovery", "messages", "profile")
         val mainTabRoutes = setOf("home", "discovery", "messages", "profile")
         var mainTabSwitchActive by remember { mutableStateOf(false) }
-        LaunchedEffect(networkRegionNoticeViewModel) { networkRegionNoticeViewModel.checkNetworkNotice() }
-        LaunchedEffect(appUpdateViewModel) { appUpdateViewModel.checkForUpdate() }
+        LaunchedEffect(networkRegionNoticeViewModel) {
+            androidx.compose.runtime.withFrameNanos { }
+            delay(450L)
+            networkRegionNoticeViewModel.checkNetworkNotice()
+        }
+        LaunchedEffect(appUpdateViewModel) {
+            androidx.compose.runtime.withFrameNanos { }
+            delay(1_800L)
+            appUpdateViewModel.checkForUpdate()
+        }
         LaunchedEffect(mainTabSwitchActive, route) {
             if (mainTabSwitchActive && route in mainTabRoutes) {
                 delay((HeikaMotion.transition + 60).toLong())
@@ -329,24 +340,26 @@ fun HeikaNativeApp(
             }
         }
         val showBottomBar = topLevelRoute && !(route == "messages" && chatConversationOpen)
-        val appsSelectedTab = when {
-            route == "apps-home" -> "home"
-            route.startsWith("apps-discover") -> "discover"
-            route == "apps-acquisitions" -> "acquisitions"
-            route == "apps-developer" -> "developer"
-            route.startsWith("apps?") -> {
-                val raw = backStack?.arguments?.getString("path").orEmpty()
-                val segs = runCatching { Uri.parse(raw).pathSegments.orEmpty().filter { it.isNotBlank() } }.getOrDefault(emptyList())
-                val sub = if (segs.firstOrNull()?.equals("apps", ignoreCase = true) == true) segs.drop(1) else segs
-                when {
-                    sub.isEmpty() -> "home"
-                    sub[0] == "discover" -> "discover"
-                    sub[0] == "acquisitions" -> "acquisitions"
-                    sub[0] == "developer" && sub.getOrNull(1) != "publish" -> "developer"
-                    else -> null
+        val appsSelectedTab = remember(route, backStack) {
+            when {
+                route == "apps-home" -> "home"
+                route.startsWith("apps-discover") -> "discover"
+                route == "apps-acquisitions" -> "acquisitions"
+                route == "apps-developer" -> "developer"
+                route.startsWith("apps?") -> {
+                    val raw = backStack?.arguments?.getString("path").orEmpty()
+                    val segs = runCatching { Uri.parse(raw).pathSegments.orEmpty().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+                    val sub = if (segs.firstOrNull()?.equals("apps", ignoreCase = true) == true) segs.drop(1) else segs
+                    when {
+                        sub.isEmpty() -> "home"
+                        sub[0] == "discover" -> "discover"
+                        sub[0] == "acquisitions" -> "acquisitions"
+                        sub[0] == "developer" && sub.getOrNull(1) != "publish" -> "developer"
+                        else -> null
+                    }
                 }
+                else -> null
             }
-            else -> null
         }
         val openDestination: (HeikaDestination) -> Unit = remember(nav) {
             { destination ->
@@ -436,7 +449,7 @@ fun HeikaNativeApp(
                         scaleX = transitionScale
                         scaleY = transitionScale
                     }
-                    .heikaGaussianBlur(transitionBlurDp.dp, enabled = transitionBlurDp > 0.5f)
+                    .then(if (transitionBlurDp > 0.5f) Modifier.heikaGaussianBlur(transitionBlurDp.dp, enabled = true) else Modifier)
                     .hazeSource(hazeState),
             ) {
                 SharedTransitionLayout(Modifier.fillMaxSize()) {
@@ -447,7 +460,10 @@ fun HeikaNativeApp(
                 val navSpatialMs = HeikaMotion.scaled(HeikaMotion.spatial, motionSettings.mode, motionSettings.speed)
                 val isReduceMode = HeikaMotion.normalizeMode(motionSettings.mode) == "reduce"
                 val useDepthPush = !isReduceMode && !motionSettings.turboPerformance
-                LaunchedEffect(Unit) { com.heika.nativeapp.ui.MotionLabStore.ensureLoaded(context) }
+                LaunchedEffect(Unit) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    com.heika.nativeapp.ui.MotionLabStore.ensureLoaded(context)
+                }
                 val depthDurationMs = com.heika.nativeapp.ui.HeikaFinalPushTokens.DURATION_MS
                 val depthEasing = com.heika.nativeapp.ui.HeikaFinalPushTokens.EASING
                 val depthRetreatScale = com.heika.nativeapp.ui.HeikaFinalPushTokens.BACKDROP_RETREAT_SCALE

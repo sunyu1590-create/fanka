@@ -400,20 +400,86 @@ private fun resolveCornerRadiiPx(
     size: Size,
     layoutDirection: LayoutDirection,
     density: Density,
-): FloatArray {
+    out: FloatArray,
+) {
     val maxRadius = min(size.width, size.height) * 0.5f
-    val cornerShape = shape as? CornerBasedShape ?: return floatArrayOf(maxRadius, maxRadius, maxRadius, maxRadius)
+    val cornerShape = shape as? CornerBasedShape
+    if (cornerShape == null) {
+        out[0] = maxRadius; out[1] = maxRadius; out[2] = maxRadius; out[3] = maxRadius
+        return
+    }
     val isLtr = layoutDirection == LayoutDirection.Ltr
-    val tl = (if (isLtr) cornerShape.topStart else cornerShape.topEnd).toPx(size, density).coerceAtMost(maxRadius)
-    val tr = (if (isLtr) cornerShape.topEnd else cornerShape.topStart).toPx(size, density).coerceAtMost(maxRadius)
-    val br = (if (isLtr) cornerShape.bottomEnd else cornerShape.bottomStart).toPx(size, density).coerceAtMost(maxRadius)
-    val bl = (if (isLtr) cornerShape.bottomStart else cornerShape.bottomEnd).toPx(size, density).coerceAtMost(maxRadius)
-    return floatArrayOf(tl, tr, br, bl)
+    out[0] = (if (isLtr) cornerShape.topStart else cornerShape.topEnd).toPx(size, density).coerceAtMost(maxRadius)
+    out[1] = (if (isLtr) cornerShape.topEnd else cornerShape.topStart).toPx(size, density).coerceAtMost(maxRadius)
+    out[2] = (if (isLtr) cornerShape.bottomEnd else cornerShape.bottomStart).toPx(size, density).coerceAtMost(maxRadius)
+    out[3] = (if (isLtr) cornerShape.bottomStart else cornerShape.bottomEnd).toPx(size, density).coerceAtMost(maxRadius)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private data class LensEffectCacheKey(
+    val w: Int,
+    val h: Int,
+    val r0: Int,
+    val r1: Int,
+    val r2: Int,
+    val r3: Int,
+    val refH: Int,
+    val refAmt: Int,
+    val dispAmt: Int,
+    val zoom: Int,
+    val vibrancy: Int,
+)
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object SharedLiquidLensCache {
+    private val lock = Any()
+    private val shader: RuntimeShader by lazy { RuntimeShader(HEIKA_OPTICAL_LIQUID_GLASS_SHADER) }
+    private val cache = android.util.LruCache<LensEffectCacheKey, androidx.compose.ui.graphics.RenderEffect>(48)
+
+    private fun q(v: Float): Int = kotlin.math.round(v * 20f).toInt()
+
+    fun getOrCreate(
+        w: Float,
+        h: Float,
+        radii: FloatArray,
+        refH: Float,
+        refAmt: Float,
+        dispAmt: Float,
+        zoom: Float,
+        vibrancy: Float,
+    ): androidx.compose.ui.graphics.RenderEffect {
+        val key = LensEffectCacheKey(
+            w = kotlin.math.round(w).toInt(),
+            h = kotlin.math.round(h).toInt(),
+            r0 = kotlin.math.round(radii[0]).toInt(),
+            r1 = kotlin.math.round(radii[1]).toInt(),
+            r2 = kotlin.math.round(radii[2]).toInt(),
+            r3 = kotlin.math.round(radii[3]).toInt(),
+            refH = q(refH),
+            refAmt = q(refAmt),
+            dispAmt = q(dispAmt),
+            zoom = kotlin.math.round(zoom * 1000f).toInt(),
+            vibrancy = kotlin.math.round(vibrancy * 1000f).toInt(),
+        )
+        synchronized(lock) {
+            cache.get(key)?.let { return it }
+            shader.setFloatUniform("size", w, h)
+            shader.setFloatUniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
+            shader.setFloatUniform("refractionHeight", refH)
+            shader.setFloatUniform("refractionAmount", -refAmt)
+            shader.setFloatUniform("dispersionAmount", dispAmt)
+            shader.setFloatUniform("lensZoom", zoom)
+            shader.setFloatUniform("vibrancy", vibrancy)
+            val created = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+            cache.put(key, created)
+            return created
+        }
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class LiquidLensShaderHolder {
-    val shader: RuntimeShader = RuntimeShader(HEIKA_OPTICAL_LIQUID_GLASS_SHADER)
+    val radiiBuf = FloatArray(4)
     private var cachedEffect: androidx.compose.ui.graphics.RenderEffect? = null
     private var lastW = -1f
     private var lastH = -1f
@@ -446,18 +512,11 @@ private class LiquidLensShaderHolder {
         ) {
             return current
         }
-        shader.setFloatUniform("size", w, h)
-        shader.setFloatUniform("cornerRadii", radii[0], radii[1], radii[2], radii[3])
-        shader.setFloatUniform("refractionHeight", refH)
-        shader.setFloatUniform("refractionAmount", -refAmt)
-        shader.setFloatUniform("dispersionAmount", dispAmt)
-        shader.setFloatUniform("lensZoom", zoom)
-        shader.setFloatUniform("vibrancy", vibrancy)
+        val created = SharedLiquidLensCache.getOrCreate(w, h, radii, refH, refAmt, dispAmt, zoom, vibrancy)
         lastW = w; lastH = h
         lastR0 = radii[0]; lastR1 = radii[1]; lastR2 = radii[2]; lastR3 = radii[3]
         lastRefH = refH; lastRefAmt = refAmt; lastDispAmt = dispAmt
         lastZoom = zoom; lastVibrancy = vibrancy
-        val created = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
         cachedEffect = created
         return created
     }
@@ -483,13 +542,13 @@ fun Modifier.kyantLiquidLensLayer(
         if (!w.isFinite() || !h.isFinite() || w <= 8f || h <= 8f) return@graphicsLayer
         val maxRefH = min(w, h) * 0.45f
         if (!maxRefH.isFinite() || maxRefH <= 3f) return@graphicsLayer
-        val radii = resolveCornerRadiiPx(shape, size, layoutDirection, this)
+        resolveCornerRadiiPx(shape, size, layoutDirection, this, holder.radiiBuf)
         val refH = refractionHeight.toPx().coerceIn(3f, maxRefH)
         val refAmt = refractionAmount.toPx().coerceIn(1f, 64f)
         val dispAmt = dispersionAmount.toPx().coerceIn(0f, 18f)
         val zoom = lensZoom.coerceIn(0f, 0.14f)
         compositingStrategy = CompositingStrategy.Offscreen
-        renderEffect = holder.getOrUpdate(w, h, radii, refH, refAmt, dispAmt, zoom, vibrancy)
+        renderEffect = holder.getOrUpdate(w, h, holder.radiiBuf, refH, refAmt, dispAmt, zoom, vibrancy)
     }
 }
 
@@ -753,7 +812,22 @@ fun HeikaLiquidGlassBox(
     ) {
         if (!insideGlass && hazeState != null && (glassOn || fallbackBlurMode)) {
             // 双层 Blur-FIRST 光学管线：内层 Box 先做高斯模糊打散背后高对比文字，外层 Box 再施加 AGSL 凸透镜折射与色散
-            val singleTint = baseColor.copy(alpha = effectiveAlpha)
+            val hazeStyle = remember(baseColor, effectiveAlpha, resolvedBlur, glassOn, isMenuTier, dark) {
+                val singleTint = baseColor.copy(alpha = effectiveAlpha)
+                HazeStyle(
+                    backgroundColor = Color.Transparent,
+                    tints = buildList(2) {
+                        if (effectiveAlpha > 0.008f) add(HazeTint(singleTint))
+                        if (glassOn && !isMenuTier) {
+                            val sheenA = if (dark) 0.035f else 0.12f
+                            add(HazeTint(Color.White.copy(alpha = sheenA)))
+                        }
+                    },
+                    blurRadius = resolvedBlur,
+                    noiseFactor = 0f,
+                    fallbackTint = HazeTint(baseColor.copy(alpha = (effectiveAlpha + 0.36f).coerceAtMost(0.88f))),
+                )
+            }
             Box(
                 Modifier
                     .matchParentSize()
@@ -771,22 +845,7 @@ fun HeikaLiquidGlassBox(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .hazeEffect(
-                            state = hazeState,
-                            style = HazeStyle(
-                                backgroundColor = Color.Transparent,
-                                tints = buildList {
-                                    if (effectiveAlpha > 0.008f) add(HazeTint(singleTint))
-                                    if (glassOn && !isMenuTier) {
-                                        val sheenA = if (dark) 0.035f else 0.12f
-                                        add(HazeTint(Color.White.copy(alpha = sheenA)))
-                                    }
-                                },
-                                blurRadius = resolvedBlur,
-                                noiseFactor = 0f,
-                                fallbackTint = HazeTint(baseColor.copy(alpha = (effectiveAlpha + 0.36f).coerceAtMost(0.88f))),
-                            ),
-                        ) {
+                        .hazeEffect(state = hazeState, style = hazeStyle) {
                             blurEnabled = effectiveBlurEnabled
                         },
                 )

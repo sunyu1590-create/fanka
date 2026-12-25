@@ -644,7 +644,7 @@ private fun SearchLanding(
         }
         val trendingItems = state.trending?.items.orEmpty().take(8)
         if (trendingItems.isNotEmpty()) {
-            items(trendingItems.chunked(2), key = { row -> "trend-pair-${row.joinToString("_") { it.term }}" }) { pair ->
+            items(trendingItems.chunked(2), key = { row -> "trend-pair-${row.joinToString("_") { it.term }}" }, contentType = { "trend-pair" }) { pair ->
                 val isHotMode = state.trending?.isHot == true
                 val baseIndex = trendingItems.indexOfFirst { it.term == pair.first().term }.coerceAtLeast(0)
                 Row(
@@ -729,7 +729,7 @@ private fun SearchLanding(
             item(key = "hot-series-heading") {
                 HomeSectionHead(title = "热门合集", icon = HeikaIcons.List, meta = "${state.hotSeries.size} 个")
             }
-            items(state.hotSeries.chunked(2), key = { row -> "hot-series-${row.first().id}" }) { row ->
+            items(state.hotSeries.chunked(2), key = { row -> "hot-series-${row.first().id}" }, contentType = { "hot-series-pair" }) { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { card -> HotSeriesMiniCard(card, Modifier.weight(1f)) { onSeries(card.id) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -796,7 +796,7 @@ private fun SearchLanding(
             item(key = "ai-heading") {
                 HomeSectionHead(title = "AI 资源", icon = HeikaIcons.Sparkles, meta = "近期热门")
             }
-            items(state.aiPicks.chunked(2), key = { row -> "ai-pick-${row.first().id}" }) { row ->
+            items(state.aiPicks.chunked(2), key = { row -> "ai-pick-${row.first().id}" }, contentType = { "ai-pick-pair" }) { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { item -> HotPickMiniCard(item, Modifier.weight(1f)) { onPostById(item.id) } }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -836,7 +836,7 @@ private fun SearchInstantPanel(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (state.intents.isNotEmpty()) {
-            items(state.intents, key = { "intent-${it.type}-${it.value}" }) { intent ->
+            items(state.intents, key = { "intent-${it.type}-${it.value}" }, contentType = { "intent" }) { intent ->
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -894,7 +894,7 @@ private fun SearchInstantPanel(
             item(key = "comp-head") {
                 Text("智能联想", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 3.dp))
             }
-            items(compList, key = { "comp-$it" }) { phrase ->
+            items(compList, key = { "comp-$it" }, contentType = { "completion" }) { phrase ->
                 val highlighted = remember(phrase, qTrim, gold, onBg) {
                     buildAnnotatedString {
                         val lower = phrase.lowercase()
@@ -943,7 +943,7 @@ private fun SearchInstantPanel(
             item(key = "direct-head") {
                 Text("直达", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
             }
-            items(state.directHits, key = { "direct-${it.type}-${it.id}" }) { hit ->
+            items(state.directHits, key = { "direct-${it.type}-${it.id}" }, contentType = { "direct-hit" }) { hit ->
                 val typeTag = when (hit.type) {
                     "app" -> "应用"
                     "video" -> "视频"
@@ -1269,7 +1269,7 @@ private fun SearchResults(
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(posts.chunked(2), key = { pair -> "grid-${state.kind}-${pair.joinToString("_") { it.cloudId }}" }) { pair ->
+                    items(posts.chunked(2), key = { pair -> "grid-${state.kind}-${pair.joinToString("_") { it.cloudId }}" }, contentType = { "post-grid-pair" }) { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             pair.forEach { post ->
                                 SearchCompactGridCard(post, typeLabel = typeLabel, onClick = { onPost(post) }, modifier = Modifier.weight(1f))
@@ -2010,7 +2010,7 @@ private fun SearchAppsTabContent(
                 fontWeight = FontWeight.Medium,
             )
         }
-        items(apps, key = { it.id }) { app ->
+        items(apps, key = { it.id }, contentType = { "app-row" }) { app ->
             SearchAppCompactRow(
                 app = app,
                 sourceTag = "search-apps",

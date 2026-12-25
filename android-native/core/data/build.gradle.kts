@@ -41,7 +41,6 @@ dependencies {
     ksp("androidx.room:room-compiler:2.7.1")
     api("androidx.paging:paging-runtime-ktx:3.3.6")
     api("androidx.datastore:datastore-preferences:1.1.7")
-    api("androidx.work:work-runtime-ktx:2.10.1")
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")

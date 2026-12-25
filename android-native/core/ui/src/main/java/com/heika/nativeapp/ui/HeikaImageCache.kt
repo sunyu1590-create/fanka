@@ -15,8 +15,8 @@ import coil3.size.Precision
 import coil3.size.Scale
 import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.auth.AuthRepository
+import android.util.Log
 import com.heika.nativeapp.data.imageCacheKey
-import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toOkioPath
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -50,7 +50,7 @@ class HeikaImageCache @Inject constructor(
                 val url = req.url.toString()
                 val isPrivateMedia = url.startsWith(apiBase) && url.contains("/api/v1/media")
                 if (isPrivateMedia && req.header("Authorization") == null) {
-                    val token = runCatching { runBlocking { auth.currentToken() } }.getOrNull()
+                    val token = auth.peekAccessToken()
                     if (!token.isNullOrBlank()) {
                         return@addInterceptor chain.proceed(
                             req.newBuilder().header("Authorization", "Bearer $token").build(),
@@ -62,16 +62,28 @@ class HeikaImageCache @Inject constructor(
             .build()
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val capacityPrefs = context.getSharedPreferences("heika_image_cache_pref", Context.MODE_PRIVATE)
     private val retiredLoaders = java.util.concurrent.CopyOnWriteArrayList<ImageLoader>()
-    private val mutableLoader = MutableStateFlow(create(256))
+    private val initialCapacityMb = if (capacityPrefs.getInt("capacity_mb", 256) >= 512) 512 else 256
+    private val mutableLoader = MutableStateFlow(create(initialCapacityMb))
     val loader = mutableLoader.asStateFlow()
 
     fun initialize() {
-        scope.launch(HeikaCoroutineGuard) { resize(preferences.imageCacheMb.first()) }
+        scope.launch(HeikaCoroutineGuard) {
+            val saved = preferences.imageCacheMb.first()
+            val capacity = if (saved >= 512) 512 else 256
+            if (capacity != capacityPrefs.getInt("capacity_mb", 256)) {
+                capacityPrefs.edit().putInt("capacity_mb", capacity).apply()
+            }
+            if (capacity != initialCapacityMb) {
+                resize(capacity)
+            }
+        }
     }
 
     suspend fun resize(mb: Int) {
         val capacity = if (mb >= 512) 512 else 256
+        capacityPrefs.edit().putInt("capacity_mb", capacity).apply()
         if (mutableLoader.value.diskCache?.maxSize == capacity.toLong() * 1024 * 1024) return
         val old = mutableLoader.value
         mutableLoader.value = create(capacity)

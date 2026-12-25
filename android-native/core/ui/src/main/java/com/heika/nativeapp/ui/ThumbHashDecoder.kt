@@ -52,7 +52,8 @@ object ThumbHashDecoder {
             p += 1
             i += 4
         }
-        val bitmap = Bitmap.createBitmap(pixels, decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+        val bitmapConfig = if (decoded.hasAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+        val bitmap = Bitmap.createBitmap(pixels, decoded.width, decoded.height, bitmapConfig)
         bitmapCache.put(key, bitmap)
         return bitmap
     }
@@ -66,7 +67,7 @@ object ThumbHashDecoder {
         }.getOrNull()
     }
 
-    private data class DecodedRgba(val width: Int, val height: Int, val rgba: ByteArray)
+    private data class DecodedRgba(val width: Int, val height: Int, val rgba: ByteArray, val hasAlpha: Boolean)
 
     private fun decodeRgba(hash: ByteArray): DecodedRgba {
         val h24 = (hash[0].toInt() and 0xFF) or
@@ -114,19 +115,21 @@ object ThumbHashDecoder {
         val w = (if (ratio > 1f) 32f else 32f * ratio).roundToInt().coerceAtLeast(1)
         val h = (if (ratio > 1f) 32f / ratio else 32f).roundToInt().coerceAtLeast(1)
         val rgba = ByteArray(w * h * 4)
-        val fx = DoubleArray(max(lx, if (hasAlpha) 5 else 3))
-        val fy = DoubleArray(max(ly, if (hasAlpha) 5 else 3))
+        val maxXBasis = max(lx, if (hasAlpha) 5 else 3)
+        val maxYBasis = max(ly, if (hasAlpha) 5 else 3)
+        // 预计算余弦基表：把嵌套像素循环里上万次 cos() 降到 ~400 次，输出位级一致。
+        val cosX = Array(w) { x -> DoubleArray(maxXBasis) { cx -> cos((PI / w) * (x + 0.5) * cx) } }
+        val cosY = Array(h) { y -> DoubleArray(maxYBasis) { cy -> cos((PI / h) * (y + 0.5) * cy) } }
 
         var out = 0
         for (y in 0 until h) {
+            val fy = cosY[y]
             for (x in 0 until w) {
+                val fx = cosX[x]
                 var l = lDc
                 var p = pDc
                 var q = qDc
                 var a = aDc
-
-                for (cx in fx.indices) fx[cx] = cos((PI / w) * (x + 0.5) * cx)
-                for (cy in fy.indices) fy[cy] = cos((PI / h) * (y + 0.5) * cy)
 
                 var j = 0
                 for (cy in 0 until ly) {
@@ -173,6 +176,6 @@ object ThumbHashDecoder {
                 out += 4
             }
         }
-        return DecodedRgba(w, h, rgba)
+        return DecodedRgba(w, h, rgba, hasAlpha)
     }
 }

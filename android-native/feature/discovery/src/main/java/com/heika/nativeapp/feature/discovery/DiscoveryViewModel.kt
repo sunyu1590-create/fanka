@@ -21,6 +21,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLDecoder
 import java.net.URLEncoder
 import javax.inject.Inject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,17 +73,28 @@ class DiscoveryViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val posts = filter.flatMapLatest { current ->
         flow {
-            val recommendation = if (current.channel == "community" && current.sort == "推荐") {
-                runCatching { repository.recommendationContext() }
-                    .getOrDefault(com.heika.nativeapp.data.RecommendationContext())
-            } else com.heika.nativeapp.data.RecommendationContext()
             mutableFeedTotal.value = null
-            // 仅使用单一连续 Paging 流，不再先 emit 缓存快照再整包替换，
-            // 避免 LazyVerticalStaggeredGrid 在网络返回瞬间全表重排造成滚动反弹。
-            emitAll(Pager(
-                config = PagingConfig(pageSize = 20, initialLoadSize = 20, prefetchDistance = 8, enablePlaceholders = false),
-                pagingSourceFactory = { NativeDiscoveryPagingSource(repository, current, recommendation) { total -> mutableFeedTotal.value = total } },
-            ).flow)
+            // 推荐上下文与首屏卡片流并行拉取，消除串行等待 /api/v1/library-state 的额外 1 RTT。
+            coroutineScope {
+                val recDeferred = if (current.channel == "community" && current.sort == "推荐") {
+                    async {
+                        runCatching { repository.recommendationContext() }
+                            .getOrDefault(com.heika.nativeapp.data.RecommendationContext())
+                    }
+                } else null
+                // 仅使用单一连续 Paging 流，不再先 emit 缓存快照再整包替换，
+                // 避免 LazyVerticalStaggeredGrid 在网络返回瞬间全表重排造成滚动反弹。
+                emitAll(Pager(
+                    config = PagingConfig(pageSize = 24, initialLoadSize = 24, prefetchDistance = 8, enablePlaceholders = false),
+                    pagingSourceFactory = {
+                        NativeDiscoveryPagingSource(
+                            repository = repository,
+                            filter = current,
+                            recommendationProvider = { recDeferred?.await() ?: com.heika.nativeapp.data.RecommendationContext() },
+                        ) { total -> mutableFeedTotal.value = total }
+                    },
+                ).flow)
+            }
         }
     }.cachedIn(viewModelScope)
 
@@ -111,12 +125,14 @@ class DiscoveryViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             mutableState.update { it.copy(catalogLoading = true, catalogError = null) }
             runCatching {
-                val values = listOf(
-                    repository.loadCategories("community", "category"),
-                    repository.loadCategories("ai", "category"),
-                    repository.loadCategories("community", "tag"),
-                    repository.loadCategories("ai", "tag"),
-                )
+                val values = coroutineScope {
+                    listOf(
+                        async { repository.loadCategories("community", "category") },
+                        async { repository.loadCategories("ai", "category") },
+                        async { repository.loadCategories("community", "tag") },
+                        async { repository.loadCategories("ai", "tag") },
+                    ).awaitAll()
+                }
                 mutableState.update {
                     it.copy(
                         communityCategories = values[0], aiCategories = values[1],
@@ -144,13 +160,23 @@ class DiscoveryViewModel @Inject constructor(
 internal class NativeDiscoveryPagingSource(
     private val repository: HeikaRepository,
     private val filter: FeedFilter,
-    private val recommendation: com.heika.nativeapp.data.RecommendationContext,
+    private val recommendation: com.heika.nativeapp.data.RecommendationContext = com.heika.nativeapp.data.RecommendationContext(),
+    private val recommendationProvider: (suspend () -> com.heika.nativeapp.data.RecommendationContext)? = null,
     private val onTotal: (Int?) -> Unit = {},
 ) : PagingSource<String, HeikaPost>() {
     override suspend fun load(params: LoadParams<String>): LoadResult<String, HeikaPost> = try {
         if (filter.channel == "community") {
             val cursor = params.key?.let(::decodeCursor)
-            val result = repository.communityPage(filter, cursor ?: FeedPageKey(), recommendation)
+            val result = coroutineScope {
+                val recDeferred = recommendationProvider?.let { provider -> async { provider() } }
+                val basePage = repository.communityPage(filter, cursor ?: FeedPageKey(), recommendation)
+                val rec = recDeferred?.await()
+                if (rec != null && filter.sort == "推荐" && basePage.posts.isNotEmpty()) {
+                    basePage.copy(posts = com.heika.nativeapp.data.RecommendationRanker.rank(basePage.posts, rec))
+                } else {
+                    basePage
+                }
+            }
             if (params.key == null) onTotal(result.total)
             val nextCreatedAt = result.nextCursorCreatedAt
             val nextPostId = result.nextCursorPostId
@@ -159,9 +185,20 @@ internal class NativeDiscoveryPagingSource(
             } else null
             LoadResult.Page(data = result.posts, prevKey = null, nextKey = next)
         } else {
-            val page = params.key?.toIntOrNull() ?: 1
-            val result = repository.aiPage(filter, page)
-            LoadResult.Page(data = result.posts, prevKey = null, nextKey = result.nextPage?.toString().takeIf { result.hasMore })
+            val rawKey = params.key
+            val cursor = if (rawKey != null && rawKey.contains('\n')) decodeCursor(rawKey) else rawKey?.let { k ->
+                runCatching { URLDecoder.decode(k, Charsets.UTF_8.name()) }.getOrNull()?.takeIf { it.contains('\n') }?.let(::decodeCursor)
+            }
+            val page = if (cursor != null) 1 else (rawKey?.toIntOrNull() ?: 1)
+            val result = repository.aiPage(filter, page, cursor)
+            val nextCreatedAt = result.nextCursorCreatedAt
+            val nextPostId = result.nextCursorPostId
+            val nextKey = when {
+                !result.hasMore -> null
+                filter.sort == "最新" && nextCreatedAt != null && nextPostId != null -> encodeCursor(nextCreatedAt, nextPostId)
+                else -> result.nextPage?.toString()
+            }
+            LoadResult.Page(data = result.posts, prevKey = null, nextKey = nextKey)
         }
     } catch (error: Exception) {
         LoadResult.Error(error)

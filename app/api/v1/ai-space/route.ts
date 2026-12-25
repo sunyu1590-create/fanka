@@ -39,6 +39,14 @@ export async function GET(req: NextRequest) {
     const postId = requestedPostId ? uuid(requestedPostId) : null;
     const page = Math.max(1, Math.min(1000, Number(params.get("page")) || 1));
     const limit = Math.max(1, Math.min(24, Number(params.get("limit")) || 12));
+    const cursorCreatedAt = params.get("cursorCreatedAt");
+    const cursorPostId = params.get("cursorPostId");
+    const hasCursor = Boolean(cursorCreatedAt || cursorPostId);
+    if (Boolean(cursorCreatedAt) !== Boolean(cursorPostId)) throw new ApiError(400, "内容游标无效");
+    if (cursorCreatedAt && (!Number.isFinite(Date.parse(cursorCreatedAt)) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cursorPostId || ""))) {
+      throw new ApiError(400, "内容游标无效");
+    }
+    const useCursor = sort === "latest" && hasCursor;
     if (type && !validType(type)) throw new ApiError(400, "AI 内容类型无效");
     if (scenario && !validScenario(scenario)) throw new ApiError(400, "AI 使用场景无效");
     // Disabled types disappear from discovery and publishing, but historical
@@ -67,7 +75,8 @@ export async function GET(req: NextRequest) {
         "interest_tags!inner(name,channel,kind,active,moderation_status)",
       )
       : libraryFields;
-    let request = db.from("posts").select(selectedFields, { count: "exact" }).eq("channel", "ai").eq("status", "published");
+    const needExactCount = !useCursor && page === 1;
+    let request = db.from("posts").select(selectedFields, needExactCount ? { count: "exact" } : undefined).eq("channel", "ai").eq("status", "published");
     if (postId) request = request.eq("id", postId);
     if (type) request = request.eq("content_type", type);
     if (scenario) request = request.overlaps("usage_scenarios", [scenario]);
@@ -80,12 +89,26 @@ export async function GET(req: NextRequest) {
     if (queryText) request = request.or(`title.ilike.%${queryText}%,body.ilike.%${queryText}%`);
     if (sort === "featured") request = request.not("featured_at", "is", null).order("featured_at", { ascending: false });
     else if (sort === "popular") request = request.order("view_count", { ascending: false }).order("created_at", { ascending: false });
-    else request = request.order("created_at", { ascending: false });
+    else request = request.order("created_at", { ascending: false }).order("id", { ascending: false });
+    if (useCursor && cursorCreatedAt && cursorPostId) {
+      request = request.or(`created_at.lt.${cursorCreatedAt},and(created_at.eq.${cursorCreatedAt},id.lt.${cursorPostId})`);
+    }
     if (savedIds) request = request.in("id", savedIds);
-    const { data, error, count } = await request.range((page - 1) * limit, page * limit - 1);
+    // 游标翻页与深翻页统一采用 limit + 1 探针判定 hasMore，避免每页全表 COUNT(*)
+    const { data, error, count } = useCursor
+      ? await request.limit(limit + 1)
+      : await request.range((page - 1) * limit, page * limit - 1 + (needExactCount ? 0 : 1));
     dbError(error);
-    const rows = (data || []) as unknown as LibraryRow[];
-    if (!rows.length) return { items: [], total: count || 0, page, limit };
+    const rawRows = (data || []) as unknown as LibraryRow[];
+    const hasMore = needExactCount
+      ? page * limit < (count || 0)
+      : rawRows.length > limit;
+    const rows = hasMore && !needExactCount ? rawRows.slice(0, limit) : rawRows;
+    const lastRow = rows[rows.length - 1] as unknown as { created_at?: string; id?: string } | undefined;
+    const nextCursor = sort === "latest" && hasMore && lastRow?.created_at && lastRow?.id
+      ? { createdAt: lastRow.created_at, postId: lastRow.id }
+      : null;
+    if (!rows.length) return { items: [], total: needExactCount ? (count || 0) : null, hasMore: false, cursor: null, page, limit };
     const ids = rows.map((row) => row.id);
     const [ratings, likes, bookmarks] = await Promise.all([
       db.from("post_rating_stats").select("post_id,rating_count,rating_sum").in("post_id", ids),
@@ -104,7 +127,11 @@ export async function GET(req: NextRequest) {
         const average = ratingCount ? rating!.rating_sum / ratingCount : 0;
         return { ...presented[index], rarityTier: cardRarityTier(average, ratingCount), ratingAverage: average, ratingCount, likeCount: likeMap.get(row.id) || 0, saved: savedSet.has(row.id) };
       }),
-      total: count || 0, page, limit,
+      total: needExactCount ? (count || 0) : null,
+      hasMore,
+      cursor: nextCursor,
+      page,
+      limit,
     };
   });
 }

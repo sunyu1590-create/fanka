@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
-import { context, dbError, respond } from "@/lib/server/api";
+import { context, dbError, respondCached } from "@/lib/server/api";
 
 export async function GET(req: NextRequest) {
-  return respond(async () => {
+  return respondCached(req, async () => {
     const { db } = await context(req, false);
     const { data, error } = await db.from("ai_resource_types")
       .select("resource_type,label,description,sort_order")
@@ -17,5 +17,5 @@ export async function GET(req: NextRequest) {
     }));
     const countByType = new Map(counts);
     return { items: types.map((item) => ({ ...item, published_count: countByType.get(item.resource_type) || 0 })) };
-  });
+  }, { key: "ai-resource-types:v1", ttlMs: 60_000, staleMs: 180_000, swr: 180 });
 }

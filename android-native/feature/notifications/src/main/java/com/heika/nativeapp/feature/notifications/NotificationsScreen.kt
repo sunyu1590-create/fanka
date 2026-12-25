@@ -383,7 +383,7 @@ fun NotificationsScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                         }
-                        items(rows, key = { it.id }) { item ->
+                        items(rows, key = { it.id }, contentType = { "notification" }) { item ->
                             NotificationCard(item, onClick = {
                                 if (item.readAt == null) viewModel.markRead(item.id)
                                 val actionTarget = item.actionUrl

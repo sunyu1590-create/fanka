@@ -27,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发布同时递增 versionName 与 versionCode，保证覆盖安装与版本可追溯。
-        versionCode = 248
-        versionName = "2.41.13"
+        versionCode = 249
+        versionName = "2.41.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://heika.cloud\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")
@@ -63,8 +63,8 @@ android {
     buildTypes {
         debug { }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasSigning) {
                 signingConfig = signingConfigs.getByName("release")

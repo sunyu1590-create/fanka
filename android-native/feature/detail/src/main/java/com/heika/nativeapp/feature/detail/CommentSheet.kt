@@ -235,7 +235,7 @@ fun CommentSheet(
                 }
                 val roots = comments.filter { it.parentId == null || comments.none { parent -> parent.id == it.parentId } }
                 val byParent = comments.filter { it.parentId != null }.groupBy { it.parentId!! }
-                items(roots, key = { it.id }) { root ->
+                items(roots, key = { it.id }, contentType = { "comment-root" }) { root ->
                     CommentEntry(
                         comment = root,
                         palette = palette,

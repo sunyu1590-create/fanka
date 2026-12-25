@@ -143,7 +143,7 @@ fun SeriesChannelPane(
                     item(key = "all") {
                         SeriesChip("全部", state.category == null) { viewModel.selectCategory(null) }
                     }
-                    items(data.categories, key = { "cat-${it.first}" }) { (id, name) ->
+                    items(data.categories, key = { "cat-${it.first}" }, contentType = { "cat-chip" }) { (id, name) ->
                         SeriesChip(name, state.category == id) { viewModel.selectCategory(if (state.category == id) null else id) }
                     }
                 }
@@ -242,7 +242,7 @@ fun SeriesChannelPane(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(data.trending, key = { "trend-${it.id}" }) { card ->
+                        items(data.trending, key = { "trend-${it.id}" }, contentType = { "series-trend" }) { card ->
                             TrendingSeriesCard(
                                 card,
                                 sharedTransitionScope = sharedTransitionScope,
@@ -276,7 +276,7 @@ fun SeriesChannelPane(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(data.continueReading.take(6), key = { "continue-${it.id}" }) { card ->
+                        items(data.continueReading.take(6), key = { "continue-${it.id}" }, contentType = { "series-continue" }) { card ->
                             ContinueSeriesCard(
                                 card,
                                 sharedTransitionScope = sharedTransitionScope,
@@ -314,7 +314,7 @@ fun SeriesChannelPane(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                items(data.continueReading, key = { "sheet-continue-${it.id}" }) { card ->
+                                items(data.continueReading, key = { "sheet-continue-${it.id}" }, contentType = { "sheet-continue" }) { card ->
                                     Column {
                                         Row(
                                             Modifier
@@ -401,7 +401,7 @@ fun SeriesChannelPane(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(data.recommended, key = { "rec-${it.id}" }) { card ->
+                        items(data.recommended, key = { "rec-${it.id}" }, contentType = { "series-rec" }) { card ->
                             val resolved = if (card.coverUrl.isNullOrBlank()) card.copy(coverUrl = coverById[card.id]) else card
                             RecommendSeriesCard(
                                 resolved,
@@ -429,7 +429,7 @@ fun SeriesChannelPane(
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    items(SORTS, key = { "sort-${it.first}" }) { (key, label) ->
+                    items(SORTS, key = { "sort-${it.first}" }, contentType = { "sort-chip" }) { (key, label) ->
                         SeriesChip(label, state.sort == key) { viewModel.selectSort(key) }
                     }
                 }
@@ -454,7 +454,7 @@ fun SeriesChannelPane(
                 }
             }
         } else {
-            items(data.all.chunked(2), key = { "row-${it.first().id}" }) { row ->
+            items(data.all.chunked(2), key = { "row-${it.first().id}" }, contentType = { "series-grid-row" }) { row ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

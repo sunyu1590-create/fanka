@@ -24,6 +24,7 @@ class SecureSessionStore @Inject constructor(@ApplicationContext context: Contex
     private val dataStore = context.sessionDataStore
     private val encryptedSession = stringPreferencesKey("encrypted_session_v1")
     private val encryptedAccounts = stringPreferencesKey("encrypted_accounts_v1")
+    @Volatile private var cachedKey: SecretKey? = null
 
     suspend fun read(): HeikaSession? {
         val encoded = dataStore.data.first()[encryptedSession] ?: return null
@@ -113,20 +114,27 @@ class SecureSessionStore @Inject constructor(@ApplicationContext context: Contex
     }
 
     private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        cachedKey?.let { return it }
+        synchronized(this) {
+            cachedKey?.let { return it }
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let {
+                cachedKey = it
+                return it
+            }
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build(),
             )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build(),
-        )
-        return generator.generateKey()
+            return generator.generateKey().also { cachedKey = it }
+        }
     }
 
     private companion object { const val KEY_ALIAS = "heika.native.session.v1" }

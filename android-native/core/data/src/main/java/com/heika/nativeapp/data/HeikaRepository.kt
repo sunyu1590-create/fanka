@@ -37,6 +37,7 @@ import okio.buffer
 class HeikaRepository @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val api: HeikaApi,
+    private val httpClient: OkHttpClient,
     private val auth: AuthRepository,
     private val cache: FeedCache,
     private val cacheDao: HeikaCacheDao,
@@ -44,22 +45,34 @@ class HeikaRepository @Inject constructor(
     private val recommendationCache = ConcurrentHashMap<String, Pair<Long, RecommendationContext>>()
 
     suspend fun loadCategories(channel: String, kind: String): List<HeikaCategory> = withContext(Dispatchers.IO) {
-        val data = request("/api/v1/categories?channel=$channel&kind=$kind") as? JSONObject ?: JSONObject()
-        data.optJSONArray("items").jsonObjects().mapNotNull { item ->
-            val id = item.optInt("id")
-            val name = item.optString("name")
-            if (id > 0 && name.isNotBlank()) HeikaCategory(id, name, item.optInt("parent_id").takeIf { it > 0 }) else null
+        NativeSwrCache.getOrFetch(
+            key = "heika:meta:categories:$channel:$kind",
+            freshMs = 5L * 60 * 1000,
+            maxAgeMs = 30L * 60 * 1000,
+        ) {
+            val data = request("/api/v1/categories?channel=$channel&kind=$kind") as? JSONObject ?: JSONObject()
+            data.optJSONArray("items").jsonObjects().mapNotNull { item ->
+                val id = item.optInt("id")
+                val name = item.optString("name")
+                if (id > 0 && name.isNotBlank()) HeikaCategory(id, name, item.optInt("parent_id").takeIf { it > 0 }) else null
+            }
         }
     }
 
     suspend fun loadAiResourceTypes(): List<AiResourceType> = withContext(Dispatchers.IO) {
-        val data = request("/api/v1/ai-resource-types") as? JSONObject ?: JSONObject()
-        data.optJSONArray("items").jsonObjects().mapNotNull { item ->
-            val id = item.optString("resource_type")
-            val label = item.optString("label")
-            if (id.isBlank() || label.isBlank()) null else AiResourceType(
-                id = id, label = label, description = item.optString("description"), publishedCount = item.optInt("published_count"),
-            )
+        NativeSwrCache.getOrFetch(
+            key = "heika:meta:ai-resource-types",
+            freshMs = 5L * 60 * 1000,
+            maxAgeMs = 30L * 60 * 1000,
+        ) {
+            val data = request("/api/v1/ai-resource-types") as? JSONObject ?: JSONObject()
+            data.optJSONArray("items").jsonObjects().mapNotNull { item ->
+                val id = item.optString("resource_type")
+                val label = item.optString("label")
+                if (id.isBlank() || label.isBlank()) null else AiResourceType(
+                    id = id, label = label, description = item.optString("description"), publishedCount = item.optInt("published_count"),
+                )
+            }
         }
     }
 
@@ -129,7 +142,10 @@ class HeikaRepository @Inject constructor(
                 nextCursorCreatedAt = cursor?.optString("createdAt")?.takeIf(String::isNotBlank),
                 nextCursorPostId = cursor?.optString("postId")?.takeIf(String::isNotBlank),
             )
-            if (key.cursorCreatedAt == null) cache.put(cacheKey, JSONArray(posts.map { JSONObject(it.rawJson) }).toString())
+            if (key.cursorCreatedAt == null) {
+                val rawItems = if (filter.topic == null) payload.optJSONArray("items")?.toString() ?: "[]" else joinRawPosts(posts)
+                cache.put(cacheKey, rawItems)
+            }
             page
         } catch (error: Exception) {
             if (key.cursorCreatedAt != null) throw error
@@ -138,8 +154,9 @@ class HeikaRepository @Inject constructor(
         }
     }
 
-    suspend fun aiPage(filter: FeedFilter, page: Int): FeedPage = withContext(Dispatchers.IO) {
+    suspend fun aiPage(filter: FeedFilter, page: Int, cursor: FeedPageKey? = null): FeedPage = withContext(Dispatchers.IO) {
         val cacheKey = feedCacheKey(filter)
+        val useCursor = filter.sort == "最新" && cursor?.cursorCreatedAt != null && cursor.cursorPostId != null
         val query = buildString {
             append("/api/v1/ai-space?limit=24&page=$page&sort=")
             append(when (filter.sort) { "最新" -> "latest"; "热门" -> "popular"; else -> "featured" })
@@ -148,6 +165,9 @@ class HeikaRepository @Inject constructor(
             filter.contentType?.let { append("&type=${encode(it)}") }
             filter.usageScenario?.let { append("&scenario=${encode(it)}") }
             filter.query?.trim()?.takeIf(String::isNotBlank)?.let { append("&q=${encode(it.take(60))}") }
+            if (useCursor && cursor != null) {
+                append("&cursorCreatedAt=${encode(cursor.cursorCreatedAt!!)}&cursorPostId=${encode(cursor.cursorPostId!!)}")
+            }
         }
         try {
             val payload = try {
@@ -160,11 +180,27 @@ class HeikaRepository @Inject constructor(
                 request(compatible, includeSession = true) as? JSONObject ?: throw primary
             }
             val posts = payload.optJSONArray("items").jsonObjects().map(HeikaPost::from)
-            val total = payload.optInt("total")
-            if (page == 1) cache.put(cacheKey, JSONArray(posts.map { JSONObject(it.rawJson) }).toString())
-            FeedPage(posts, page * 24 < total, nextPage = page + 1)
+            val total = if (payload.has("total") && !payload.isNull("total")) payload.optInt("total") else null
+            val hasMore = if (payload.has("hasMore") && !payload.isNull("hasMore")) {
+                payload.optBoolean("hasMore")
+            } else {
+                page * 24 < (total ?: 0)
+            }
+            val nextCursor = payload.optJSONObject("cursor")
+            if (page == 1 && !useCursor) {
+                val rawItems = payload.optJSONArray("items")?.toString() ?: joinRawPosts(posts)
+                cache.put(cacheKey, rawItems)
+            }
+            FeedPage(
+                posts = posts,
+                hasMore = hasMore,
+                total = total,
+                nextCursorCreatedAt = nextCursor?.optString("createdAt")?.takeIf(String::isNotBlank),
+                nextCursorPostId = nextCursor?.optString("postId")?.takeIf(String::isNotBlank),
+                nextPage = page + 1,
+            )
         } catch (error: Exception) {
-            if (page != 1) throw error
+            if (page != 1 || useCursor) throw error
             val cachedPayload = cache.get(cacheKey) ?: throw error
             FeedPage(parsePosts(cachedPayload), hasMore = false)
         }
@@ -1958,9 +1994,8 @@ class HeikaRepository @Inject constructor(
 
     suspend fun downloadBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
-            val client = OkHttpClient()
             val request = Request.Builder().url(url).build()
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.bytes()
             }
         }.getOrNull()
@@ -2403,6 +2438,16 @@ class HeikaRepository @Inject constructor(
     private fun parsePosts(source: String): List<HeikaPost> = runCatching {
         JSONArray(source).jsonObjects().map(HeikaPost::from)
     }.getOrDefault(emptyList())
+
+    /** 直接拼接已有 rawJson，消除写缓存前对每条帖子重新 JSONObject 解析 + 再次序列化的双倍开销。 */
+    private fun joinRawPosts(posts: List<HeikaPost>): String = buildString((posts.size * 512).coerceAtLeast(16)) {
+        append('[')
+        posts.forEachIndexed { index, post ->
+            if (index > 0) append(',')
+            append(post.rawJson)
+        }
+        append(']')
+    }
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
 

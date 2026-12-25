@@ -34,6 +34,7 @@ class AuthRepository @Inject constructor(
 ) {
     private val mutex = Mutex()
     private val mutableSession = MutableStateFlow<HeikaSession?>(null)
+    @Volatile private var cachedAccessToken: String? = null
     private var restored = false
     private var authConfig: AuthConfig? = null
     // 认证请求是所有接口的前置步骤，必须快速失败，
@@ -52,7 +53,9 @@ class AuthRepository @Inject constructor(
         if (!restored) {
             mutex.withLock {
                 if (!restored) {
-                    mutableSession.value = store.read()
+                    val read = store.read()
+                    cachedAccessToken = read?.accessToken
+                    mutableSession.value = read
                     restored = true
                 }
             }
@@ -70,6 +73,9 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun currentToken(): String? = restore()?.accessToken
+
+    /** 零阻塞内存快照：供 OkHttp 图片拦截器等非挂起线程直接读取当前 token，杜绝 runBlocking。 */
+    fun peekAccessToken(): String? = cachedAccessToken
 
     /** 换取 60 秒有效的一次性网页登录凭证（会员中心等内嵌网页用）。 */
     suspend fun webSessionTicket(tokenOverride: String? = null): String? = withContext(Dispatchers.IO) {
@@ -302,6 +308,7 @@ class AuthRepository @Inject constructor(
                 clearSession()
                 null
             } else {
+                cachedAccessToken = existing.accessToken
                 mutableSession.value = existing
                 restored = true
                 existing
@@ -390,12 +397,14 @@ class AuthRepository @Inject constructor(
     private suspend fun save(session: HeikaSession): HeikaSession {
         store.write(session)
         restored = true
+        cachedAccessToken = session.accessToken
         mutableSession.value = session
         return session
     }
 
     private suspend fun clearSession() {
         store.clear()
+        cachedAccessToken = null
         mutableSession.value = null
         restored = true
         com.heika.nativeapp.feature.web.WebSessionSyncTracker.lastSyncedUserId = null

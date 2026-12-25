@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 class HeikaApplication : Application() {
     @Inject lateinit var authRepository: AuthRepository
     @Inject lateinit var imageCache: HeikaImageCache
+    @Inject lateinit var feedCache: com.heika.nativeapp.db.FeedCache
     /** 公告读取走这里，不经过 ViewModel，避免注入绑定缺失时把启动路径带崩。 */
     @Inject lateinit var announcementRepository: HeikaRepository
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -46,6 +47,9 @@ class HeikaApplication : Application() {
         super.onTrimMemory(level)
         if (::imageCache.isInitialized) {
             imageCache.trimMemory(level)
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::feedCache.isInitialized) {
+            startupScope.launch { runCatching { feedCache.trimIfNeeded() } }
         }
     }
 

@@ -13,12 +13,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.userPrefs by preferencesDataStore("heika_native_preferences")
+/** 高频/大体积 JSON 独立分库，避免阅读进度、轮播、搜索历史写入唤醒根主题/动效监听。 */
+private val Context.userBlobPrefs by preferencesDataStore("heika_native_blobs")
 
 data class ReadingBackgroundConfig(
     val mode: String = "default",
@@ -50,6 +54,7 @@ data class ThemeScheduleConfig(
 @Singleton
 class NativePreferences @Inject constructor(@ApplicationContext context: Context) {
     private val dataStore = context.userPrefs
+    private val blobStore = context.userBlobPrefs
     private val themeKey = stringPreferencesKey("theme")
     private val imageCacheKey = intPreferencesKey("image_cache_mb")
     private val feedLayoutKey = stringPreferencesKey("feed_layout")
@@ -101,13 +106,13 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val readingLineSpacingKey = floatPreferencesKey("reading_line_spacing_scale")
     private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
 
-    val theme: Flow<String> = dataStore.data.map { it[themeKey] ?: "system" }
-    val imageCacheMb: Flow<Int> = dataStore.data.map { it[imageCacheKey] ?: 256 }
-    val feedLayout: Flow<String> = dataStore.data.map { it[feedLayoutKey] ?: "waterfall" }
-    val readingMode: Flow<String> = dataStore.data.map { it[readingModeKey] ?: "standard" }
+    val theme: Flow<String> = dataStore.data.map { it[themeKey] ?: "system" }.distinctUntilChanged()
+    val imageCacheMb: Flow<Int> = dataStore.data.map { it[imageCacheKey] ?: 256 }.distinctUntilChanged()
+    val feedLayout: Flow<String> = dataStore.data.map { it[feedLayoutKey] ?: "waterfall" }.distinctUntilChanged()
+    val readingMode: Flow<String> = dataStore.data.map { it[readingModeKey] ?: "standard" }.distinctUntilChanged()
     val pageTransition: Flow<String> = dataStore.data.map { value ->
         HeikaPageTransitions.normalize(value[pageTransitionKey].orEmpty())
-    }
+    }.distinctUntilChanged()
     val motionSettings: Flow<HeikaMotionSettings> = dataStore.data.map { value ->
         HeikaMotionSettings(
             mode = HeikaMotion.normalizeMode(value[motionModeKey].orEmpty()),
@@ -119,27 +124,28 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             dataSaver = value[dataSaverKey] ?: false,
             depthTransitionBlur = value[depthTransitionBlurKey] ?: false,
         )
-    }
+    }.distinctUntilChanged()
     val smartDismissedKeys: Flow<Set<String>> = dataStore.data.map { prefs ->
         runCatching {
             val arr = JSONArray(prefs[smartDismissedKey].orEmpty())
             buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
         }.getOrDefault(emptySet())
-    }
-    val autoPerfChecked: Flow<Boolean> = dataStore.data.map { it[autoPerfCheckedKey] ?: false }
+    }.distinctUntilChanged()
+    val autoPerfChecked: Flow<Boolean> = dataStore.data.map { it[autoPerfCheckedKey] ?: false }.distinctUntilChanged()
     /** Only fonts present in the APK may appear as choices. */
     val fontChoice: Flow<String> = dataStore.data.map { value ->
         HeikaFontCatalog.normalize(value[fontChoiceKey].orEmpty())
-    }
+    }.distinctUntilChanged()
     val bodyTextScale: Flow<Float> = dataStore.data.map { value ->
         (value[bodyTextScaleKey] ?: legacyTextScale(value[bodyTextSizeKey], title = false)).coerceIn(0.85f, 1.35f)
-    }
+    }.distinctUntilChanged()
     val titleTextScale: Flow<Float> = dataStore.data.map { value ->
         (value[titleTextScaleKey] ?: legacyTextScale(value[titleTextSizeKey], title = true)).coerceIn(0.85f, 1.3f)
-    }
-    val recentOpened: Flow<List<RecentOpenedPost>> = dataStore.data.map { prefs ->
+    }.distinctUntilChanged()
+    val recentOpened: Flow<List<RecentOpenedPost>> = blobStore.data.map { prefs ->
+        val raw = prefs[recentOpenedKey] ?: dataStore.data.first()[recentOpenedKey].orEmpty()
         runCatching {
-            val array = JSONArray(prefs[recentOpenedKey].orEmpty())
+            val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val row = array.optJSONObject(index) ?: return@mapNotNull null
                 val key = row.optString("key")
@@ -155,10 +161,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
                 )
             }
         }.getOrDefault(emptyList())
-    }
+    }.distinctUntilChanged()
     /** 阅读进度条默认关闭；关闭时不渲染，也不为它留出任何高度。 */
-    val readingProgressVisible: Flow<Boolean> = dataStore.data.map { it[readingProgressVisibleKey] ?: false }
-    val readingLineSpacingScale: Flow<Float> = dataStore.data.map { (it[readingLineSpacingKey] ?: 1.0f).coerceIn(0.85f, 1.45f) }
+    val readingProgressVisible: Flow<Boolean> = dataStore.data.map { it[readingProgressVisibleKey] ?: false }.distinctUntilChanged()
+    val readingLineSpacingScale: Flow<Float> = dataStore.data.map { (it[readingLineSpacingKey] ?: 1.0f).coerceIn(0.85f, 1.45f) }.distinctUntilChanged()
     val themeSchedule: Flow<ThemeScheduleConfig> = dataStore.data.map { prefs ->
         val raw = prefs[themeScheduleKey]
         if (raw.isNullOrBlank()) ThemeScheduleConfig()
@@ -171,13 +177,14 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
                 pairReadingBackground = obj.optBoolean("pairReadingBackground", false),
             )
         }.getOrDefault(ThemeScheduleConfig())
-    }
-    val offlineReadableKeys: Flow<Set<String>> = dataStore.data.map { prefs ->
+    }.distinctUntilChanged()
+    val offlineReadableKeys: Flow<Set<String>> = blobStore.data.map { prefs ->
+        val raw = prefs[offlineReadableKeysKey] ?: dataStore.data.first()[offlineReadableKeysKey].orEmpty()
         runCatching {
-            val arr = JSONArray(prefs[offlineReadableKeysKey].orEmpty())
+            val arr = JSONArray(raw)
             buildSet { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
         }.getOrDefault(emptySet())
-    }
+    }.distinctUntilChanged()
     val liquidGlassConfig: Flow<LiquidGlassConfig> = dataStore.data.map { prefs ->
         val raw = prefs[liquidGlassConfigKey]
         if (!raw.isNullOrBlank()) {
@@ -200,23 +207,23 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         } else {
             LiquidGlassPreset.fromId(prefs[liquidGlassPresetKey]).defaultConfig
         }
-    }
-    val liquidGlassPreset: Flow<String> = liquidGlassConfig.map { it.presetId }
+    }.distinctUntilChanged()
+    val liquidGlassPreset: Flow<String> = liquidGlassConfig.map { it.presetId }.distinctUntilChanged()
     val globalBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[globalBgKey])
-    }
+    }.distinctUntilChanged()
     val homeBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[homeBgKey])
-    }
+    }.distinctUntilChanged()
     val discoverBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[discoverBgKey])
-    }
+    }.distinctUntilChanged()
     val readingBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[readingBgKey])
-    }
+    }.distinctUntilChanged()
     val chatBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
         parseBackgroundConfig(prefs[chatBgKey])
-    }
+    }.distinctUntilChanged()
     private fun parseBackgroundConfig(raw: String?): ReadingBackgroundConfig {
         if (raw.isNullOrBlank()) return ReadingBackgroundConfig()
         return runCatching {
@@ -230,13 +237,46 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
             )
         }.getOrDefault(ReadingBackgroundConfig())
     }
-    val searchHistory: Flow<List<String>> = dataStore.data.map { values ->
+    val searchHistory: Flow<List<String>> = blobStore.data.map { values ->
+        val raw = values[searchHistoryKey] ?: dataStore.data.first()[searchHistoryKey].orEmpty()
         runCatching {
-            val saved = JSONArray(values[searchHistoryKey].orEmpty())
+            val saved = JSONArray(raw)
             buildList { for (index in 0 until saved.length()) add(saved.optString(index)) }
                 .filter(String::isNotBlank).distinct().take(8)
         }.getOrDefault(emptyList())
-    }
+    }.distinctUntilChanged()
+
+    /** 根界面聚合偏好：合并为单路 Flow + distinctUntilChanged，避免任意单项变化触发多轮整树重组。 */
+    val rootUiPrefs: Flow<AppRootUiPrefs> = dataStore.data.map { value ->
+        AppRootUiPrefs(
+            theme = value[themeKey] ?: "system",
+            pageTransition = HeikaPageTransitions.normalize(value[pageTransitionKey].orEmpty()),
+            fontChoice = HeikaFontCatalog.normalize(value[fontChoiceKey].orEmpty()),
+            bodyTextScale = (value[bodyTextScaleKey] ?: legacyTextScale(value[bodyTextSizeKey], title = false)).coerceIn(0.85f, 1.35f),
+            titleTextScale = (value[titleTextScaleKey] ?: legacyTextScale(value[titleTextSizeKey], title = true)).coerceIn(0.85f, 1.3f),
+            motionSettings = HeikaMotionSettings(
+                mode = HeikaMotion.normalizeMode(value[motionModeKey].orEmpty()),
+                speed = HeikaMotion.normalizeSpeed(value[motionSpeedKey].orEmpty()),
+                glass = value[motionGlassKey] ?: true,
+                haptics = value[motionHapticsKey] ?: true,
+                turboPerformance = value[turboPerformanceKey] ?: false,
+                smartPrompts = value[smartPromptsKey] ?: true,
+                dataSaver = value[dataSaverKey] ?: false,
+                depthTransitionBlur = value[depthTransitionBlurKey] ?: false,
+            ),
+            themeSchedule = value[themeScheduleKey]?.let { raw ->
+                runCatching {
+                    val obj = JSONObject(raw)
+                    ThemeScheduleConfig(
+                        enabled = obj.optBoolean("enabled", false),
+                        darkStartHour = obj.optInt("darkStartHour", 22).coerceIn(0, 23),
+                        darkEndHour = obj.optInt("darkEndHour", 7).coerceIn(0, 23),
+                        pairReadingBackground = obj.optBoolean("pairReadingBackground", false),
+                    )
+                }.getOrDefault(ThemeScheduleConfig())
+            } ?: ThemeScheduleConfig(),
+        )
+    }.distinctUntilChanged()
 
     suspend fun setTheme(theme: String) { dataStore.edit { it[themeKey] = theme } }
     suspend fun setImageCacheMb(value: Int) { dataStore.edit { it[imageCacheKey] = value.coerceIn(256, 512) } }
@@ -303,9 +343,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun markOfflineReadable(key: String) {
         val clean = key.trim()
         if (clean.isEmpty()) return
-        dataStore.edit { prefs ->
+        val legacyRaw = dataStore.data.first()[offlineReadableKeysKey].orEmpty()
+        blobStore.edit { prefs ->
             val current = runCatching {
-                val arr = JSONArray(prefs[offlineReadableKeysKey].orEmpty())
+                val arr = JSONArray(prefs[offlineReadableKeysKey] ?: legacyRaw)
                 buildList { for (i in 0 until arr.length()) arr.optString(i).takeIf(String::isNotBlank)?.let(::add) }
             }.getOrDefault(emptyList())
             val next = (listOf(clean) + current.filterNot { it == clean }).take(20)
@@ -362,9 +403,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun addRecentSearch(value: String) {
         val term = value.trim().take(60)
         if (term.isBlank()) return
-        dataStore.edit { values ->
+        val legacyRaw = dataStore.data.first()[searchHistoryKey].orEmpty()
+        blobStore.edit { values ->
             val previous = runCatching {
-                val saved = JSONArray(values[searchHistoryKey].orEmpty())
+                val saved = JSONArray(values[searchHistoryKey] ?: legacyRaw)
                 buildList { for (index in 0 until saved.length()) add(saved.optString(index)) }
             }.getOrDefault(emptyList())
             values[searchHistoryKey] = JSONArray((listOf(term) + previous.filterNot { it.equals(term, ignoreCase = true) }).take(8)).toString()
@@ -374,15 +416,19 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     suspend fun removeRecentSearch(value: String) {
         val term = value.trim()
         if (term.isBlank()) return
-        dataStore.edit { values ->
+        val legacyRaw = dataStore.data.first()[searchHistoryKey].orEmpty()
+        blobStore.edit { values ->
             val previous = runCatching {
-                val saved = JSONArray(values[searchHistoryKey].orEmpty())
+                val saved = JSONArray(values[searchHistoryKey] ?: legacyRaw)
                 buildList { for (index in 0 until saved.length()) add(saved.optString(index)) }
             }.getOrDefault(emptyList())
             values[searchHistoryKey] = JSONArray(previous.filterNot { it.equals(term, ignoreCase = true) }).toString()
         }
     }
-    suspend fun clearRecentSearches() { dataStore.edit { it.remove(searchHistoryKey) } }
+    suspend fun clearRecentSearches() {
+        blobStore.edit { it.remove(searchHistoryKey) }
+        dataStore.edit { it.remove(searchHistoryKey) }
+    }
 
     /** 聊天装扮按账号隔离读取；未设置过返回 null，由调用方使用默认主题。 */
     suspend fun chatDecorJson(userId: String): String? {
@@ -440,11 +486,11 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
 
     /** 首页推荐位的最近一次有效配置：网络异常时用它兜底，避免首页出现空洞。 */
-    val homeBanners: Flow<String?> = dataStore.data.map { it[homeBannersKey] }
-    val homeBannersSavedAt: Flow<Long> = dataStore.data.map { it[homeBannersSavedAtKey] ?: 0L }
+    val homeBanners: Flow<String?> = blobStore.data.map { it[homeBannersKey] ?: dataStore.data.first()[homeBannersKey] }.distinctUntilChanged()
+    val homeBannersSavedAt: Flow<Long> = blobStore.data.map { it[homeBannersSavedAtKey] ?: dataStore.data.first()[homeBannersSavedAtKey] ?: 0L }.distinctUntilChanged()
 
     suspend fun saveHomeBanners(payload: String) {
-        dataStore.edit {
+        blobStore.edit {
             it[homeBannersKey] = payload
             it[homeBannersSavedAtKey] = System.currentTimeMillis()
         }
@@ -455,7 +501,9 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
      * 只存相对进度（0–1），正文改版导致长度变化时仍然落在合理位置。
      */
     suspend fun readingProgress(postId: String, userId: String?): Float? {
-        val raw = dataStore.data.map { it[readingProgressKey] }.first() ?: return null
+        val raw = blobStore.data.map { it[readingProgressKey] }.first()
+            ?: dataStore.data.map { it[readingProgressKey] }.first()
+            ?: return null
         val entry = runCatching { JSONObject(raw).optJSONObject(postId) }.getOrNull() ?: return null
         if (entry.optString("u") != (userId ?: "")) return null
         val fraction = entry.optDouble("f", -1.0)
@@ -468,9 +516,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         val key = post.cloudId.ifBlank { post.id.toString() }
         if (key.isBlank() || key == "0") return
         val excerpt = post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(92)
-        dataStore.edit { prefs ->
+        val legacyRaw = dataStore.data.first()[recentOpenedKey].orEmpty()
+        blobStore.edit { prefs ->
             val previous = runCatching {
-                val saved = JSONArray(prefs[recentOpenedKey].orEmpty())
+                val saved = JSONArray(prefs[recentOpenedKey] ?: legacyRaw)
                 (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }
             }.getOrDefault(emptyList())
             val merged = listOf(
@@ -490,8 +539,9 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
 
     suspend fun saveReadingProgress(postId: String, userId: String?, fraction: Float) {
         if (postId.isBlank()) return
-        dataStore.edit { prefs ->
-            val root = runCatching { JSONObject(prefs[readingProgressKey].orEmpty()) }.getOrDefault(JSONObject())
+        val legacyRaw = dataStore.data.first()[readingProgressKey].orEmpty()
+        blobStore.edit { prefs ->
+            val root = runCatching { JSONObject(prefs[readingProgressKey] ?: legacyRaw) }.getOrDefault(JSONObject())
             root.put(postId, JSONObject().put("u", userId ?: "").put("f", fraction.toDouble()).put("t", System.currentTimeMillis()))
             if (root.length() > 200) {
                 val keep = root.keys().asSequence().sortedByDescending { root.optJSONObject(it)?.optLong("t") ?: 0L }.take(120).toList()
@@ -505,5 +555,15 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }
 
 }
+
+data class AppRootUiPrefs(
+    val theme: String = "system",
+    val pageTransition: String = "shared",
+    val fontChoice: String = "oppo_sans",
+    val bodyTextScale: Float = 1f,
+    val titleTextScale: Float = 1f,
+    val motionSettings: HeikaMotionSettings = HeikaMotionSettings(),
+    val themeSchedule: ThemeScheduleConfig = ThemeScheduleConfig(),
+)
 
 data class NetworkNoticePreferences(val lastShownAt: Long = 0L, val disabledVersion: Int = 0)

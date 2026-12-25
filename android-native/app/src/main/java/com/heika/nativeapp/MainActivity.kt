@@ -96,14 +96,20 @@ class MainActivity : ComponentActivity() {
                 delay(3000L)
                 AppSplashStore.syncInBackground(applicationContext, BuildConfig.API_BASE_URL)
             }
-            val theme by preferences.theme.collectAsState(initial = "system")
-            val pageTransition by preferences.pageTransition.collectAsState(initial = "shared")
-            val fontChoice by preferences.fontChoice.collectAsState(initial = "oppo_sans")
-            val bodyTextScale by preferences.bodyTextScale.collectAsState(initial = 1f)
-            val titleTextScale by preferences.titleTextScale.collectAsState(initial = 1f)
+            val rootPrefs by preferences.rootUiPrefs.collectAsState(initial = com.heika.nativeapp.ui.AppRootUiPrefs())
             val loader by imageCache.loader.collectAsState()
-            val motionSettings by preferences.motionSettings.collectAsState(initial = HeikaMotionSettings())
-            val themeSchedule by preferences.themeSchedule.collectAsState(initial = com.heika.nativeapp.ui.ThemeScheduleConfig())
+            val theme = rootPrefs.theme
+            val pageTransition = rootPrefs.pageTransition
+            val fontChoice = rootPrefs.fontChoice
+            val bodyTextScale = rootPrefs.bodyTextScale
+            val titleTextScale = rootPrefs.titleTextScale
+            val motionSettings = rootPrefs.motionSettings
+            val themeSchedule = rootPrefs.themeSchedule
+            LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { reportFullyDrawn() }
+                android.util.Log.i("HEIKA_PERF", "TTID_MS=${SystemClock.uptimeMillis() - createStartUptimeMs}")
+            }
             HeikaTheme(theme, fontChoice, bodyTextScale, titleTextScale, themeSchedule) {
                 val lightSystemBars = !com.heika.nativeapp.ui.LocalHeikaDark.current
                 SideEffect {
@@ -124,7 +130,11 @@ class MainActivity : ComponentActivity() {
                 // 这样网页端应用的新主题能在 App 里自然生效，而不会闪回默认。
                 val decorViewModel: DecorViewModel = hiltViewModel()
                 val decor by decorViewModel.config.collectAsState()
-                LaunchedEffect(decorViewModel) { decorViewModel.start() }
+                LaunchedEffect(decorViewModel) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    delay(280L)
+                    decorViewModel.start()
+                }
                 val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
