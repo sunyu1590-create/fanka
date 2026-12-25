@@ -1,20 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Megaphone, RefreshCw } from "lucide-react";
+import { Megaphone } from "./admin/AdminIcons";
 import { cloudRequest } from "@/lib/cloud";
 import { userMessage } from "@/lib/user-message";
 import { ANNOUNCEMENT_CATEGORIES, ANNOUNCEMENT_CATEGORY_LABELS, announcementCategory, type AnnouncementCategory } from "@/lib/announcement";
+import { AdminTopbarActions } from "./admin/AdminUIKit";
 
 type Announcement = { title: string; body: string; active: boolean; category: AnnouncementCategory; audience: AnnouncementAudience; version: number; updated_at?: string };
 
-/** 公告受众：全域 / 仅登录用户 / 仅游客。 */
 const ANNOUNCEMENT_AUDIENCES = ["all", "logged_in", "guest"] as const;
 type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
 const ANNOUNCEMENT_AUDIENCE_LABELS: Record<AnnouncementAudience, string> = {
   all: "全域用户",
-  logged_in: "仅登录用户",
-  guest: "仅未登录访客",
+  logged_in: "仅登录",
+  guest: "仅访客",
 };
 
 const EMPTY: Announcement = { title: "", body: "", active: false, category: "official", audience: "all", version: 0 };
@@ -52,7 +52,7 @@ export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: strin
     void load();
   }, [load]);
 
-  const save = async () => {
+  const save = useCallback(async () => {
     if (!form.title.trim() || !form.body.trim()) {
       onNotice("公告标题和内容都要填写");
       return;
@@ -73,101 +73,145 @@ export default function AnnouncementAdmin({ onNotice }: { onNotice: (text: strin
     } finally {
       setSaving(false);
     }
-  };
+  }, [form, onNotice]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!saving && !loading) void save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [save, saving, loading]);
 
   return (
-    <div className="announcement-admin">
-      <div className="announcement-admin-status">
-        <Megaphone size={16} aria-hidden="true" />
-        <span>{form.active ? `已开启 · ${ANNOUNCEMENT_AUDIENCE_LABELS[form.audience]}打开时弹窗` : "已关闭 · 不打扰用户"}</span>
-        <small>{form.version ? `第 ${form.version} 版` : "尚未发布"}</small>
-      </div>
-
-      <label className="announcement-admin-field">
-        <span>公告标题</span>
-        <input
-          value={form.title}
-          maxLength={40}
-          onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
-          placeholder="例如：黑卡 2.4 版本更新"
-        />
-        <small>{form.title.length}/40</small>
-      </label>
-
-      <fieldset className="announcement-admin-category">
-        <legend>公告类型</legend>
-        <div role="group" aria-label="公告类型" className="announcement-category-options">
-          {ANNOUNCEMENT_CATEGORIES.map((category) => (
-            <button
-              key={category}
-              type="button"
-              className={form.category === category ? "selected" : ""}
-              aria-pressed={form.category === category}
-              onClick={() => setForm((current) => ({ ...current, category }))}
-            >
-              {ANNOUNCEMENT_CATEGORY_LABELS[category]}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset className="announcement-admin-category">
-        <legend>弹窗受众</legend>
-        <div role="group" aria-label="弹窗受众" className="announcement-category-options">
-          {ANNOUNCEMENT_AUDIENCES.map((audience) => (
-            <button
-              key={audience}
-              type="button"
-              className={form.audience === audience ? "selected" : ""}
-              aria-pressed={form.audience === audience}
-              onClick={() => setForm((current) => ({ ...current, audience }))}
-            >
-              {ANNOUNCEMENT_AUDIENCE_LABELS[audience]}
-            </button>
-          ))}
-        </div>
-        <small className="announcement-admin-audience-hint">
-          {form.audience === "all"
-            ? "所有访客与登录用户都会看到这条公告。"
-            : form.audience === "logged_in"
-              ? "只有已登录的用户会看到，未登录访客不会被打扰。"
-              : "只有未登录访客会看到，登录用户不会被打扰。"}
-        </small>
-      </fieldset>
-
-      <label className="announcement-admin-field">
-        <span>公告内容</span>
-        <textarea
-          value={form.body}
-          maxLength={600}
-          rows={7}
-          onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))}
-          placeholder="写清楚这次要告诉用户的事，支持换行。"
-        />
-        <small>{form.body.length}/600</small>
-      </label>
-
-      <label className="announcement-admin-switch">
-        <input
-          type="checkbox"
-          checked={form.active}
-          onChange={(event) => setForm((current) => ({ ...current, active: event.target.checked }))}
-        />
-        <span>打开时弹窗提示</span>
-      </label>
-
-      <div className="announcement-admin-actions">
-        <button type="button" className="primary-button" onClick={() => void save()} disabled={saving || loading}>
+    <div className="ap-split-form">
+      {/* 右上角动作槽：保存始终位于顶栏右上角，绝不与手机底栏重叠 */}
+      <AdminTopbarActions>
+        <button type="button" className="ap-btn ap-btn--primary" onClick={() => void save()} disabled={saving || loading}>
           {saving ? "保存中…" : "保存"}
         </button>
-        <button type="button" className="soft-button" onClick={() => void load()} disabled={saving || loading}>
-          <RefreshCw size={14} aria-hidden="true" />
-          {loading ? "读取中…" : "重新读取"}
-        </button>
+      </AdminTopbarActions>
+
+      <div className="ap-form-col">
+        <section className="ap-panel ap-panel--pad">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <span className="ap-hub-tile__icon" aria-hidden="true">
+                <Megaphone size={15} style={{ color: form.active ? "var(--ap-ok-text)" : "var(--ap-ink-3)" }} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13, fontWeight: 550, color: "var(--ap-ink)" }}>
+                  {form.active ? "打开时弹窗提示已开启" : "已关闭 · 不打扰用户"}
+                </div>
+                <div className="ap-mono" style={{ fontSize: 11, color: "var(--ap-ink-3)" }}>
+                  {form.version ? `v${form.version} · 保存后版本号自动递增` : "尚未发布"}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.active}
+              aria-label="打开时弹窗提示"
+              className={`ap-toggle${form.active ? " is-on" : ""}`}
+              onClick={() => setForm((current) => ({ ...current, active: !current.active }))}
+            />
+          </div>
+        </section>
+
+        <section className="ap-panel ap-panel--pad">
+          <div className="ap-field">
+            <div className="ap-field-head"><span>公告类型</span></div>
+            <div role="group" aria-label="公告类型" className="ap-chip-wrap">
+              {ANNOUNCEMENT_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={`ap-pill-opt${form.category === category ? " is-active" : ""}`}
+                  aria-pressed={form.category === category}
+                  onClick={() => setForm((current) => ({ ...current, category }))}
+                >
+                  {ANNOUNCEMENT_CATEGORY_LABELS[category]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="ap-field">
+            <div className="ap-field-head">
+              <span>弹窗受众</span>
+              <small>{form.audience === "all" ? "所有访客与登录用户" : form.audience === "logged_in" ? "仅已登录用户" : "仅未登录访客"}</small>
+            </div>
+            <div role="group" aria-label="弹窗受众" className="ap-seg-3">
+              {ANNOUNCEMENT_AUDIENCES.map((audience) => (
+                <button
+                  key={audience}
+                  type="button"
+                  className={form.audience === audience ? "is-active" : ""}
+                  aria-pressed={form.audience === audience}
+                  onClick={() => setForm((current) => ({ ...current, audience }))}
+                >
+                  {ANNOUNCEMENT_AUDIENCE_LABELS[audience]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="ap-panel ap-panel--pad">
+          <label className="ap-field">
+            <div className="ap-field-head">
+              <span>公告标题</span>
+              <small>{form.title.length}/40</small>
+            </div>
+            <input
+              value={form.title}
+              maxLength={40}
+              onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
+              placeholder="例如：黑卡 2.4 版本更新"
+            />
+          </label>
+
+          <label className="ap-field">
+            <div className="ap-field-head">
+              <span>公告内容</span>
+              <small>{form.body.length}/600</small>
+            </div>
+            <textarea
+              value={form.body}
+              maxLength={600}
+              rows={6}
+              onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))}
+              placeholder="写清楚这次要告诉用户的事，支持换行。"
+            />
+          </label>
+        </section>
+
+        {error ? <div className="ap-chip is-bad" style={{ alignSelf: "flex-start" }}>{error}</div> : null}
+        <p className="ap-hint">保存按钮位于页面右上角<span className="ap-desktop-only">，电脑端也可按 ⌘S / Ctrl+S 快速保存</span>；仅当版本号变化时用户端才会再次弹出。</p>
       </div>
 
-      {error && <p className="fineprint">{error}</p>}
-      <p className="fineprint">保存后版本号自动加一；用户端只在版本变化时再次弹出，不会反复打扰。</p>
+      {/* 实时预览 */}
+      <aside className="ap-panel ap-panel--pad ap-preview-sticky" aria-label="弹窗效果实时预览">
+        <div className="ap-panel__head">
+          <h2 className="ap-panel__title">用户端实时预览</h2>
+          <span className={`ap-chip ${form.active ? "is-ok" : ""}`}>{form.active ? "开启中" : "已关闭"}</span>
+        </div>
+        <div className="ap-preview-stage">
+          <div className="ap-preview-modal">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <span className="ap-chip">{ANNOUNCEMENT_CATEGORY_LABELS[form.category]}</span>
+              <span className="ap-mono" style={{ fontSize: 10.5, color: "var(--ap-ink-3)" }}>{ANNOUNCEMENT_AUDIENCE_LABELS[form.audience]}</span>
+            </div>
+            <h3>{form.title.trim() || "公告标题预览"}</h3>
+            <p>{form.body.trim() || "在这里实时查看用户打开黑卡时看到的公告正文与排版效果。"}</p>
+            <div className="ap-preview-cta">我知道了</div>
+          </div>
+        </div>
+      </aside>
     </div>
   );
 }

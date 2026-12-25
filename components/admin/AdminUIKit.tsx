@@ -1,28 +1,65 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
-import { Activity, AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronRight, Copy, HardDrive, Info, LayoutGrid, MoreHorizontal, Orbit, RefreshCw, ScrollText, Settings2, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowClockwise,
+  ArrowLeft,
+  CaretRight,
+  Check,
+  CheckCircle,
+  Copy,
+  DotsThree,
+  GearSix,
+  HardDrive,
+  House,
+  Info,
+  MagnifyingGlass,
+  Planet,
+  Pulse,
+  Scroll,
+  ShieldCheck,
+  Sparkle,
+  SquaresFour,
+  Users,
+  WarningCircle,
+  X,
+  type AdminIcon,
+} from "./AdminIcons";
 import { ackNotify, notify as dispatchNotify, subscribeNotify, type NotifyPayload } from "@/lib/notify";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
 import CommandPalette, { type CommandItem } from "../apps/CommandPalette";
+import { AreaTrend, type ChartPoint } from "./AdminCharts";
+import "@/app/admin-pro.css";
 
 export type { AdminTab } from "@/lib/admin-navigation";
+export type { ChartPoint } from "./AdminCharts";
+export { BulletGauge, AreaTrend, StackedShareBar, type ShareRow } from "./AdminCharts";
 
 export type AdminSectionMeta = { title: string; tab: AdminTab; group: string };
 
-/** 管理中心 4.0：总览 + 七个并列模块，每个功能只有一个归属与入口。 */
-export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: typeof LayoutGrid }> = [
-  { key: "overview", label: "总览", icon: LayoutGrid },
-  { key: "monitor", label: "运行监控", icon: Activity },
-  { key: "review", label: "审核中心", icon: Sparkles },
+/** 管理中心 5.0：总览 + 七个并列模块，每个功能只有一个归属与入口。 */
+export const ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: AdminIcon }> = [
+  { key: "overview", label: "总览", icon: SquaresFour },
+  { key: "monitor", label: "运行监控", icon: Pulse },
+  { key: "review", label: "审核中心", icon: Sparkle },
   { key: "access", label: "访问控制", icon: ShieldCheck },
   { key: "business", label: "用户与社区", icon: Users },
-  { key: "business-ops", label: "商业运营", icon: Orbit },
+  { key: "business-ops", label: "商业运营", icon: Planet },
   { key: "media", label: "资源与媒体", icon: HardDrive },
-  { key: "logs", label: "日志与审计", icon: ScrollText },
+  { key: "logs", label: "日志与审计", icon: Scroll },
 ];
+
+const PINNED_WORKBENCHES: Array<{ key: string; label: string; icon: AdminIcon }> = [
+  { key: "ai-review", label: "AI 审核中心", icon: Sparkle },
+  { key: "users", label: "用户管理", icon: Users },
+  { key: "system-monitor", label: "系统监控", icon: Pulse },
+  { key: "popup-announcement", label: "弹窗公告", icon: Info },
+];
+
+const PINNED_KEYS = new Set(PINNED_WORKBENCHES.map((item) => item.key));
 
 export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ title: string; items: string[] }>> = {
   monitor: [
@@ -49,13 +86,11 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "版本发布", items: ["app-download"] },
   ],
   "business-ops": [
-    { title: "商城 2.0", items: ["store-overview", "store-products", "store-orders"] },
+    { title: "商城与创作者", items: ["store-overview", "store-products", "store-orders", "store-creators"] },
     { title: "资金与结算", items: ["store-recharges", "store-refunds", "store-withdrawals", "store-reconcile", "store-settings", "store-channels", "store-audit"] },
-    { title: "创作者", items: ["store-creators"] },
     { title: "广告商业化", items: ["ads", "ads-billing", "exploration-ad"] },
     { title: "会员与商业权益", items: ["membership", "membership-benefits", "membership-sponsor", "membership-students", "membership-notices", "distribution", "cost"] },
-    { title: "客服与合规", items: ["support"] },
-    { title: "运营位管理", items: ["home-banners", "app-splash", "topic-events", "popup-announcement", "official-notices"] },
+    { title: "运营位与客服", items: ["home-banners", "app-splash", "topic-events", "popup-announcement", "official-notices", "support"] },
   ],
   media: [
     { title: "资源", items: ["storage", "trash"] },
@@ -97,7 +132,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "super-appeals": "恢复申诉",
   "super-audit": "处置审计",
   "comm-center": "安全总览",
-  "support": "客服与数据导出",
+  support: "客服与数据导出",
   "comm-events": "风险事件",
   "comm-shares": "分享管理",
   "comm-accounts": "账号风控",
@@ -166,7 +201,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "home-banners": "首页推荐位",
   "app-splash": "APP 开屏管理",
   "cover-templates": "合集封面",
-  "ads": "广告投放",
+  ads: "广告投放",
   "ads-billing": "广告结算",
 };
 
@@ -186,7 +221,6 @@ export function titleOf(section: string): string {
   return ADMIN_TITLES[section] || "控制中心";
 }
 
-/** 控制中心只在窄视口使用底部导航；电脑端不渲染它，避免与侧栏重复。 */
 function useNarrowViewport() {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -199,7 +233,23 @@ function useNarrowViewport() {
   return narrow;
 }
 
-/** 顶部标题栏 + 桌面侧栏 + 移动底栏。所有二级页面共用同一导航来源。 */
+/** 顶栏右上角动作槽 Portal：桌面端与手机端共用，绝不与手机底栏重叠。 */
+export function AdminTopbarActions({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const sync = () => {
+      setSlot(document.getElementById(mq.matches ? "ap-mobile-topbar-actions" : "ap-desktop-topbar-actions"));
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  if (!slot) return null;
+  return createPortal(children, slot);
+}
+
+/** Admin Pro 主壳层：桌面粘性瑞士窄侧栏 + 48px 面包屑顶栏 + 移动不透明底栏。 */
 export function AdminShell({
   section,
   role: _role,
@@ -225,20 +275,30 @@ export function AdminShell({
   const isHub = section !== "overview" && Boolean(ADMIN_HUB_GROUPS[tab as Exclude<AdminTab, "overview">]) && section === tab;
   const isOverview = section === "overview";
   const narrow = useNarrowViewport();
-  // 后台底栏常驻：进入任何二级页面都不卸载，避免“进去后底栏消失”；
-  // 仅在窄屏显示，桌面继续用侧栏导航。
-  const showBottomNav = narrow;
   const [moreNavOpen, setMoreNavOpen] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [expandedTabs, setExpandedTabs] = useState<Record<string, boolean>>(() => ({ [tab]: true }));
   const title = titleOf(section);
 
-  // 进入控制中心即启动全局实时通道，离开时停止；切换二级页面不会重建连接。
+  useEffect(() => {
+    if (tab !== "overview" && !PINNED_KEYS.has(section)) {
+      setExpandedTabs({ [tab]: true });
+    } else if (PINNED_KEYS.has(section) || tab === "overview") {
+      setExpandedTabs({});
+    }
+  }, [tab, section]);
+
   useEffect(() => {
     startRealtime();
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdkOpen((v) => !v);
+      }
+      if (e.key === "Escape") {
+        setTopMenuOpen(false);
+        setMoreNavOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -248,196 +308,336 @@ export function AdminShell({
     };
   }, []);
 
+  const allCommands = useMemo<CommandItem[]>(() => {
+    const items: CommandItem[] = [
+      { id: "adm-overview", label: "控制中心总览", hint: "资源指标、待处理事项与服务状态", group: "快捷跳转", icon: "home", onSelect: () => onNavigate("overview") },
+      { id: "adm-nexus", label: "HEIKA Nexus 全域控台", hint: "实时数字孪生与拓扑", group: "快捷跳转", icon: "discover", onSelect: () => onNavigate("nexus") },
+    ];
+    for (const nav of ADMIN_NAV) {
+      if (nav.key === "overview") continue;
+      for (const grp of ADMIN_HUB_GROUPS[nav.key]) {
+        for (const key of grp.items) {
+          items.push({
+            id: `adm-${key}`,
+            label: titleOf(key),
+            hint: `${nav.label} · ${grp.title}`,
+            group: nav.label,
+            icon: "admin",
+            onSelect: () => onNavigate(key),
+          });
+        }
+      }
+    }
+    return items;
+  }, [onNavigate]);
+
   const goBack = () => {
     if (isOverview) { onBack(); return; }
     if (isHub) { onNavigate("overview"); return; }
     onNavigate(tab);
   };
 
-  const navItems: Array<{ key: string; label: string; count?: number; icon?: typeof LayoutGrid }> = [];
-  for (const item of ADMIN_NAV) {
-    navItems.push({ key: item.key, label: item.label, icon: item.icon, count: item.key === "review" ? counts?.review : item.key === "monitor" ? counts?.alerts : item.key === "business-ops" ? counts?.support : undefined });
-  }
+  const tabMeta = ADMIN_NAV.find((n) => n.key === tab);
 
   return (
     <section className="admin-shell" aria-label="HEIKA 控制中心">
-      <div className="ab-layout">
-        <aside className="ab-sidebar" aria-label="控制中心导航">
-          <div className="ab-side-brand"><i aria-hidden="true" />控制中心</div>
-          {ADMIN_NAV.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button key={item.key} type="button" className={`ab-side-item${tab === item.key ? " active" : ""}`} onClick={() => onNavigate(item.key)}>
-                <Icon size={15} aria-hidden="true" />
-                <span className="ab-side-item__label">{item.label}</span>
-                {item.key === "review" ? (
-                  <>
-                    <LiveCount of="review" fallback={counts?.review} />
-                    {(counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
-                  </>
-                ) : null}
-                {item.key === "monitor" ? <LiveCount of="alerts" fallback={counts?.alerts} /> : null}
-                {item.key === "business-ops" && (counts?.support || 0) > 0 ? <span className="ab-side-item__count">{counts?.support}</span> : null}
-              </button>
-            );
-          })}
-          {tab !== "overview" && ADMIN_HUB_GROUPS[tab as Exclude<AdminTab, "overview">].map((group) => (
-            <div key={group.title}>
-              <div className="ab-side-group">{group.title}</div>
-              {group.items.map((key) => (
-                <button key={key} type="button" className={`ab-side-item${section === key ? " active" : ""}`} onClick={() => onNavigate(key)}>
-                  <span className="ab-side-item__label">{titleOf(key)}</span>
-                  {key === "content" && (counts?.content || 0) > 0 ? <span className="ab-side-item__count">{counts?.content}</span> : null}
-                  {key === "reports" && (counts?.reports || 0) > 0 ? <span className="ab-side-item__count">{counts?.reports}</span> : null}
-                  {key === "apps-center" && (counts?.["apps-center"] || 0) > 0 ? <span className="ab-side-item__count">{counts?.["apps-center"]}</span> : null}
-                  {key === "support" && (counts?.support || 0) > 0 ? <span className="ab-side-item__count">{counts?.support}</span> : null}
-                </button>
-              ))}
+      <div className="ap-layout">
+        <aside className="ap-sidebar" aria-label="控制中心导航">
+          <div className="ap-side-scroll">
+            <div className="ap-side-brand">
+              <span className="ap-side-brand-left">
+                <span>HEIKA 控制台</span>
+              </span>
+              <span className="ap-brand-tag">PRO</span>
             </div>
-          ))}
-          <div className="ab-side-foot">
-            <button type="button" className="ab-side-item" onClick={onBack}>
-              <ArrowLeft size={15} aria-hidden="true" />
-              <span className="ab-side-item__label">返回应用</span>
+
+            <button type="button" className="ap-side-search" onClick={() => setCmdkOpen(true)} aria-label="搜索后台模块">
+              <MagnifyingGlass size={14} aria-hidden="true" />
+              <span>搜索模块…</span>
+              <kbd>⌘K</kbd>
+            </button>
+
+            <div className="ap-side-label">常用工作台</div>
+            {PINNED_WORKBENCHES.map((pin) => {
+              const Icon = pin.icon;
+              return (
+                <button
+                  key={pin.key}
+                  type="button"
+                  className={`ap-side-item${section === pin.key ? " is-active" : ""}`}
+                  aria-current={section === pin.key ? "page" : undefined}
+                  onClick={() => onNavigate(pin.key)}
+                >
+                  <Icon size={15} weight={section === pin.key ? "fill" : "regular"} aria-hidden="true" />
+                  <span className="ap-side-item__label">{pin.label}</span>
+                </button>
+              );
+            })}
+
+            <div className="ap-side-label">功能域</div>
+            {ADMIN_NAV.map((item) => {
+              const Icon = item.icon;
+              const hasGroups = item.key !== "overview";
+              const isOpen = hasGroups && Boolean(expandedTabs[item.key]);
+              const isDomainActive = (item.key === "overview" && isOverview) || (tab === item.key && isHub);
+              return (
+                <div key={item.key}>
+                  <div className="ap-side-domain-row">
+                    <button
+                      type="button"
+                      className={`ap-side-item${isDomainActive ? " is-active" : ""}`}
+                      aria-current={isDomainActive ? "page" : undefined}
+                      onClick={() => onNavigate(item.key)}
+                    >
+                      <Icon size={15} weight={isDomainActive ? "fill" : "regular"} aria-hidden="true" />
+                      <span className="ap-side-item__label">{item.label}</span>
+                      {item.key === "review" ? <LiveCount of="review" fallback={counts?.review} /> : null}
+                      {item.key === "monitor" ? <LiveCount of="alerts" fallback={counts?.alerts} /> : null}
+                      {item.key === "business-ops" && (counts?.support || 0) > 0 ? <span className="ap-side-item__count">{counts?.support}</span> : null}
+                    </button>
+                    {hasGroups ? (
+                      <button
+                        type="button"
+                        className={`ap-side-chevron${isOpen ? " is-open" : ""}`}
+                        aria-label={isOpen ? `收起${item.label}` : `展开${item.label}`}
+                        aria-expanded={isOpen}
+                        onClick={() => setExpandedTabs((cur) => ({ [item.key]: !cur[item.key] }))}
+                      >
+                        <CaretRight size={13} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {hasGroups && isOpen ? (
+                    <div className="ap-side-sublist">
+                      {ADMIN_HUB_GROUPS[item.key as Exclude<AdminTab, "overview">].flatMap((g) => g.items).map((key) => {
+                        const isSubActive = section === key && !PINNED_KEYS.has(key);
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            className={`ap-side-subitem${isSubActive ? " is-active" : ""}`}
+                            aria-current={isSubActive ? "page" : undefined}
+                            onClick={() => onNavigate(key)}
+                          >
+                            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titleOf(key)}</span>
+                            {(counts?.[key] || 0) > 0 ? <span className="ap-side-item__count">{counts?.[key]}</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="ap-side-foot">
+            <button type="button" className="ap-side-item" onClick={() => onNavigate("nexus")}>
+              <Planet size={15} aria-hidden="true" />
+              <span className="ap-side-item__label">Nexus 全域控台</span>
+            </button>
+            <button type="button" className="ap-side-item" onClick={onBack}>
+              <House size={15} aria-hidden="true" />
+              <span className="ap-side-item__label">返回前台应用</span>
             </button>
           </div>
         </aside>
 
-        <main className="ab-main">
-          {/* 顶栏只保留操作：返回与刷新相邻成组；总览页不再重复「控制中心」标题
-              （底部导航已高亮「总览」），二级页保留标题作为当前位置提示。 */}
-          <header className="ab-topbar">
-            <button type="button" className="ab-iconbtn" aria-label="返回" onClick={goBack}><ArrowLeft size={19} /></button>
-            <button type="button" className="ab-iconbtn" aria-label="刷新" onClick={onRefresh} disabled={refreshing}><RefreshCw size={17} className={refreshing ? "ab-spin" : undefined} /></button>
-            <span className="ab-topbar__title">{title}</span>
-            <button type="button" className="ab-nexus-btn" onClick={() => onNavigate("nexus")} aria-label="进入 HEIKA Nexus 全域数字孪生控制中心">
-              <Orbit size={14} aria-hidden="true" /><span>Nexus</span>
+        <main className="ap-main">
+          {/* 移动端极简 48px 顶栏：L1 为主页图标 / L2-L4 为返回 + 标题 + 动作槽 + 更多 */}
+          <header className="ap-mobile-bar">
+            <button
+              type="button"
+              className="ap-btn ap-btn--icon"
+              aria-label={isOverview ? "返回前台" : "返回"}
+              onClick={goBack}
+            >
+              {isOverview ? <House size={18} aria-hidden="true" /> : <ArrowLeft size={18} aria-hidden="true" />}
             </button>
-            <LiveIndicator />
-            {isOverview ? (
-              <button type="button" className="ab-iconbtn" aria-label="控制台设置" onClick={() => window.dispatchEvent(new Event("heika:console-settings"))}><Settings2 size={17} /></button>
-            ) : null}
+            <span className="ap-mobile-bar__title">{title}</span>
+            <div id="ap-mobile-topbar-actions" className="ap-topbar-actions">{actions}</div>
+            <button
+              type="button"
+              className="ap-btn ap-btn--icon"
+              aria-label="更多操作"
+              aria-expanded={topMenuOpen}
+              onClick={() => setTopMenuOpen((v) => !v)}
+            >
+              <DotsThree size={20} weight="bold" aria-hidden="true" />
+            </button>
           </header>
 
-          <div className="ab-pagehead">
-            <div>
-              <h1 className="ab-h1">{title}</h1>
-              {isOverview ? <p className="ab-sub">{new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" })}</p> : null}
-              {isHub ? <p className="ab-sub">{ADMIN_HUB_DESC[tab as Exclude<AdminTab, "overview">]}</p> : null}
-            </div>
-            <div className="ab-pagehead__actions">
-              {actions}
-              <LiveIndicator compact />
-              {isOverview ? (
-                <button type="button" className="ab-iconbtn" aria-label="控制台设置" onClick={() => window.dispatchEvent(new Event("heika:console-settings"))} style={{ background: "var(--ab-fill)" }}><Settings2 size={16} /></button>
-              ) : null}
-              <button type="button" className="ab-iconbtn" aria-label="刷新" onClick={onRefresh} disabled={refreshing} style={{ background: "var(--ab-fill)" }}><RefreshCw size={16} className={refreshing ? "ab-spin" : undefined} /></button>
-            </div>
-          </div>
+          {narrow && topMenuOpen ? (
+            <>
+              <div className="ap-mobile-menu-backdrop" onClick={() => setTopMenuOpen(false)} />
+              <div className="ap-mobile-menu" role="menu" aria-label="控制台操作">
+                <div className="ap-mobile-menu-status">
+                  <span>连接状态</span>
+                  <LiveIndicator compact />
+                </div>
+                <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); onRefresh(); }} disabled={refreshing}>
+                  <ArrowClockwise size={15} className={refreshing ? "ap-spin" : undefined} aria-hidden="true" />
+                  <span>{refreshing ? "正在刷新…" : "刷新当前页"}</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); setCmdkOpen(true); }}>
+                  <MagnifyingGlass size={15} aria-hidden="true" />
+                  <span>搜索全部模块</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); onNavigate("nexus"); }}>
+                  <Planet size={15} aria-hidden="true" />
+                  <span>进入 Nexus 控台</span>
+                </button>
+                {isOverview ? (
+                  <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); window.dispatchEvent(new Event("heika:console-settings")); }}>
+                    <GearSix size={15} aria-hidden="true" />
+                    <span>控制台设置</span>
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
 
-          {children}
+          {/* 桌面端 48px 面包屑工作台顶栏 */}
+          <header className="ap-desktop-bar">
+            <nav className="ap-breadcrumb" aria-label="当前位置">
+              <button type="button" onClick={() => onNavigate("overview")}>控制中心</button>
+              {!isOverview && tabMeta ? (
+                <>
+                  <CaretRight size={12} aria-hidden="true" />
+                  {isHub ? (
+                    <strong>{tabMeta.label}</strong>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => onNavigate(tab)}>{tabMeta.label}</button>
+                      <CaretRight size={12} aria-hidden="true" />
+                      <strong>{title}</strong>
+                    </>
+                  )}
+                </>
+              ) : null}
+            </nav>
+            <div className="ap-desktop-bar-right">
+              <div id="ap-desktop-topbar-actions" className="ap-topbar-actions">{actions}</div>
+              <LiveIndicator compact />
+              <button type="button" className="ap-btn ap-btn--icon" aria-label="刷新" title="刷新" onClick={onRefresh} disabled={refreshing}>
+                <ArrowClockwise size={15} className={refreshing ? "ap-spin" : undefined} aria-hidden="true" />
+              </button>
+              {isOverview ? (
+                <button type="button" className="ap-btn ap-btn--icon" aria-label="控制台设置" title="控制台设置" onClick={() => window.dispatchEvent(new Event("heika:console-settings"))}>
+                  <GearSix size={15} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </header>
+
+          <div className="ap-content">
+            {children}
+          </div>
         </main>
       </div>
 
-      {showBottomNav ? (() => {
-        const primaryKeys: AdminTab[] = ["overview", "monitor", "review", "business"];
-        const primaryItems = ADMIN_NAV.filter((item) => primaryKeys.includes(item.key));
-        const extraItems = ADMIN_NAV.filter((item) => !primaryKeys.includes(item.key));
-        const extraActive = extraItems.some((item) => item.key === tab);
-        return (
-          <>
-            {moreNavOpen ? (
-              <div className="ab-morenav-backdrop" onClick={() => setMoreNavOpen(false)}>
-                <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
-                  {extraItems.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        role="menuitem"
-                        className={`ab-morenav-item${tab === item.key ? " active" : ""}`}
-                        onClick={() => {
-                          setMoreNavOpen(false);
-                          onNavigate(item.key);
-                        }}
-                      >
-                        <Icon size={17} aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-            <nav className="ab-bottomnav" aria-label="控制中心导航">
-              {primaryItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={tab === item.key ? "active" : ""}
-                    onClick={() => {
-                      setMoreNavOpen(false);
-                      onNavigate(item.key);
-                    }}
-                  >
-                    <Icon size={18} aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                className={moreNavOpen || extraActive ? "active" : ""}
-                aria-expanded={moreNavOpen}
-                aria-haspopup="menu"
-                onClick={() => setMoreNavOpen((open) => !open)}
-              >
-                <MoreHorizontal size={18} aria-hidden="true" />
-                <span>更多</span>
-              </button>
-            </nav>
-          </>
-        );
-      })() : null}
+      {showBottomNavBlock(showBottomNav(narrow), { ADMIN_NAV, tab, moreNavOpen, setMoreNavOpen, onNavigate })}
       <AdminToastHost />
-      <style>{".ab-spin{animation:ab-spin 1s linear infinite}@keyframes ab-spin{to{transform:rotate(360deg)}}"}</style>
       <CommandPalette
         open={cmdkOpen}
         onClose={() => setCmdkOpen(false)}
         enableAppSearch={false}
-        placeholder="输入管理模块或审核入口…"
-        extraCommands={([
-          { id: "adm-apps", label: "审核应用", hint: "待审核应用核验、多图预览与上架", group: "高频审核", icon: "admin", onSelect: () => onNavigate("apps-center") },
-          { id: "adm-overview", label: "控制中心总览", hint: "资源曲线、待处理事项与服务状态", group: "高频审核", icon: "home", onSelect: () => onNavigate("overview") },
-          { id: "adm-ai", label: "AI 审核中心", hint: "AI 初审与人工复审队列", group: "高频审核", icon: "admin", onSelect: () => onNavigate("ai-review") },
-          { id: "adm-content", label: "人工复审", hint: "社区作品与修改稿审核", group: "高频审核", icon: "admin", onSelect: () => onNavigate("content") },
-          { id: "adm-users", label: "用户管理", hint: "账号权限、会员与社区限制", group: "常用模块", icon: "dev", onSelect: () => onNavigate("users") },
-          { id: "adm-reports", label: "内容举报", hint: "作品与评论举报处理", group: "常用模块", icon: "admin", onSelect: () => onNavigate("reports") },
-          { id: "adm-services", label: "服务状态", hint: "实时探活与部署版本", group: "常用模块", icon: "discover", onSelect: () => onNavigate("services") },
-          { id: "adm-support", label: "客服与数据导出", hint: "工单处理、数据导出申请队列、FAQ 与快捷回复", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("support") },
-          { id: "adm-benefits", label: "权益与 AI 创作额度", hint: "配置 AI 创作额度、手动发放额度包、会员权益与灰度开关", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-benefits") },
-          { id: "adm-sponsor", label: "赞赏码与打赏墙", hint: "微信/支付宝赞赏码上传与打赏墙录入", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-sponsor") },
-          { id: "adm-students", label: "学生计划与题库", hint: "学生会员领取记录、答题记录与题库维护", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-students") },
-          { id: "adm-notices", label: "会员要闻", hint: "发布与 AI 起草会员要闻", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership-notices") },
-          { id: "adm-membership", label: "会员与卡密", hint: "卡密生成、用户会员调整、订单核验与价格减免", group: "商业与客服", icon: "admin", onSelect: () => onNavigate("membership") },
-          { id: "adm-audit", label: "操作记录", hint: "管理员审计日志", group: "常用模块", icon: "download", onSelect: () => onNavigate("audit") },
-        ] as CommandItem[])}
+        placeholder="搜索 60+ 后台模块或审核入口…"
+        extraCommands={allCommands}
       />
     </section>
   );
 }
 
-/** 环形进度仪表，value 为 0–100；颜色随阈值变化（正常/偏高/危险）。 */
+function showBottomNav(narrow: boolean) {
+  return narrow;
+}
+
+function showBottomNavBlock(
+  visible: boolean,
+  ctx: {
+    ADMIN_NAV: Array<{ key: AdminTab; label: string; icon: AdminIcon }>;
+    tab: AdminTab;
+    moreNavOpen: boolean;
+    setMoreNavOpen: (fn: boolean | ((v: boolean) => boolean)) => void;
+    onNavigate: (s: string) => void;
+  },
+) {
+  if (!visible) return null;
+  const primaryKeys: AdminTab[] = ["overview", "monitor", "review", "business"];
+  const primaryItems = ctx.ADMIN_NAV.filter((item) => primaryKeys.includes(item.key));
+  const extraItems = ctx.ADMIN_NAV.filter((item) => !primaryKeys.includes(item.key));
+  const extraActive = extraItems.some((item) => item.key === ctx.tab);
+  return (
+    <>
+      <div className="ap-bottomnav-scrim" aria-hidden="true" />
+      {ctx.moreNavOpen ? (
+        <div className="ab-morenav-backdrop" onClick={() => ctx.setMoreNavOpen(false)}>
+          <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
+            {extraItems.map((item) => {
+              const Icon = item.icon;
+              const active = ctx.tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitem"
+                  className={`ab-morenav-item${active ? " active" : ""}`}
+                  onClick={() => {
+                    ctx.setMoreNavOpen(false);
+                    ctx.onNavigate(item.key);
+                  }}
+                >
+                  <Icon size={18} weight={active ? "fill" : "regular"} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      <nav className="ab-bottomnav" aria-label="控制中心导航">
+        {primaryItems.map((item) => {
+          const Icon = item.icon;
+          const active = ctx.tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className={active ? "active" : ""}
+              aria-current={active ? "page" : undefined}
+              onClick={() => {
+                ctx.setMoreNavOpen(false);
+                ctx.onNavigate(item.key);
+              }}
+            >
+              <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={ctx.moreNavOpen || extraActive ? "active" : ""}
+          aria-expanded={ctx.moreNavOpen}
+          aria-haspopup="menu"
+          onClick={() => ctx.setMoreNavOpen((open) => !open)}
+        >
+          <DotsThree size={22} weight={ctx.moreNavOpen || extraActive ? "fill" : "bold"} aria-hidden="true" />
+          <span>更多</span>
+        </button>
+      </nav>
+    </>
+  );
+}
+
+/** 兼容旧面板导出的精简环形仪表（主控制台已全面升级为 BulletGauge 水平子弹仪表） */
 export function Ring({
   value,
-  size = 74,
-  stroke = 7,
+  size = 64,
+  stroke = 5,
   tone,
   label,
-  large,
   warnAt = 75,
   critAt = 90,
 }: {
@@ -447,49 +647,47 @@ export function Ring({
   tone?: "auto" | "gold" | "violet" | "blue" | "emerald" | "amber" | "coral";
   label?: string;
   large?: boolean;
-  /** 转琥珀的阈值。磁盘比内存更不耐满，调用方可以单独下调。 */
   warnAt?: number;
-  /** 转珊瑚红的阈值。 */
   critAt?: number;
 }) {
-  const safe = value == null || !Number.isFinite(value) ? 0 : Math.max(0, Math.min(100, value));
+  const hasValidValue = value != null && Number.isFinite(value);
+  const safe = !hasValidValue ? 0 : Math.max(0, Math.min(100, value));
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const dash = (safe / 100) * circumference;
   const resolvedTone = tone && tone !== "auto" ? tone : safe >= critAt ? "coral" : safe >= warnAt ? "amber" : "emerald";
   const color = `var(--ab-${resolvedTone})`;
   return (
-    <div className={`ab-ring${large ? " ab-ring--lg" : ""}`} style={{ width: size, height: size }}>
-      <svg width={size} height={size} aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--ab-fill-strong)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={`${dash} ${circumference - dash}`}
-          style={{ transition: "stroke-dasharray .6s cubic-bezier(.2,.7,.2,1), stroke .3s ease" }}
-        />
+    <div style={{ position: "relative", width: size, height: size, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+      <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--ap-surface-3)" strokeWidth={stroke} />
+        {hasValidValue && safe > 0 ? (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth={stroke}
+            strokeDasharray={`${dash} ${circumference - dash}`}
+            style={{ transition: "stroke-dasharray 320ms var(--ap-ease)" }}
+          />
+        ) : null}
       </svg>
-      <div className="ab-ring__value">
-        <b style={{ color }}>{value == null || !Number.isFinite(value) ? "—" : `${Math.round(safe)}%`}</b>
-        {label ? <small>{label}</small> : null}
+      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1 }}>
+        <b className="ap-mono" style={{ fontSize: 13, fontWeight: 600, color: hasValidValue ? "var(--ap-ink)" : "var(--ap-ink-3)", lineHeight: 1 }}>{!hasValidValue ? "—" : `${Math.round(safe)}%`}</b>
+        {label ? <small style={{ fontSize: 9.5, color: "var(--ap-ink-3)" }}>{label}</small> : null}
       </div>
     </div>
   );
 }
 
-export type ChartPoint = { t: number; v: number | null };
-
-/** 真实数据面积图：带纵轴刻度、时间范围、缺失值断点；无数据时显示空态。 */
+/** 兼容旧调用的 TrendChart，底层直通新 AreaTrend */
 export function TrendChart({
   points,
-  height = 132,
+  height = 128,
   unit = "",
-  color = "var(--ab-blue)",
+  color = "var(--ap-info)",
   minSpan = 60,
   yMinZero = true,
   emptyText = "该时间范围内暂无采集数据",
@@ -502,80 +700,18 @@ export function TrendChart({
   yMinZero?: boolean;
   emptyText?: string;
 }) {
-  const valid = points.filter((point) => point.v != null && Number.isFinite(point.v as number)) as Array<{ t: number; v: number }>;
-  if (valid.length < 2) return <div className="ab-chart__empty">{emptyText}</div>;
-  const width = 320;
-  // 左侧刻度右对齐到曲线左缘，标签再长也不会压住曲线；顶部多留 2px 避免最高点贴边。
-  const padL = 36;
-  const padR = 8;
-  const padT = 10;
-  const padB = 16;
-  const innerW = width - padL - padR;
-  const innerH = height - padT - padB;
-  const tMin = valid[0].t;
-  const tMax = Math.max(valid[valid.length - 1].t, tMin + minSpan * 1000);
-  const values = valid.map((point) => point.v);
-  const rawMax = Math.max(...values);
-  const rawMin = Math.min(...values);
-  const maxV = rawMax === rawMin ? rawMax + 1 : rawMax;
-  const minV = yMinZero ? 0 : rawMin - (rawMax - rawMin) * 0.15;
-  const x = (t: number) => padL + ((t - tMin) / Math.max(1, tMax - tMin)) * innerW;
-  const y = (v: number) => padT + innerH - ((v - minV) / Math.max(0.0001, maxV - minV)) * innerH;
-
-  let path = "";
-  let area = "";
-  let lastX: number | null = null;
-  for (const point of valid) {
-    const px = x(point.t);
-    const py = y(point.v);
-    if (lastX === null || px - lastX > 12) {
-      area += `${area ? " L" : "M"}${px.toFixed(1)},${height - padB} L${px.toFixed(1)},${py.toFixed(1)}`;
-      path += `${path ? " M" : "M"}${px.toFixed(1)},${py.toFixed(1)}`;
-    } else {
-      area += ` L${px.toFixed(1)},${py.toFixed(1)}`;
-      path += ` L${px.toFixed(1)},${py.toFixed(1)}`;
-    }
-    lastX = px;
-  }
-  const last = valid[valid.length - 1];
-  area += ` L${x(last.t).toFixed(1)},${height - padB} Z`;
-  const gradId = `ab-grad-${Math.abs(hashCode(`${color}-${tMin}`))}`;
-  const fmtTime = (t: number) => new Date(t).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-  const fmtValue = (v: number) => `${Math.round(v * 10) / 10}${unit}`;
-
   return (
-    <div className="ab-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`趋势图，当前 ${fmtValue(last.v)}`}>
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.26" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {[0, 0.5, 1].map((ratio) => {
-          const value = minV + (maxV - minV) * (1 - ratio);
-          const gy = padT + innerH * ratio;
-          return (
-            <g key={ratio}>
-              <line x1={padL} y1={gy} x2={width - padR} y2={gy} stroke="var(--ab-line)" strokeDasharray="3 4" strokeWidth="1" />
-              <text x={padL - 5} y={gy + 3} fontSize="8.5" fill="var(--ab-ink-3)" textAnchor="end">{fmtValue(value)}</text>
-            </g>
-          );
-        })}
-        <path d={area} fill={`url(#${gradId})`} />
-        <path d={path} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={x(last.t)} cy={y(last.v)} r="3.2" fill={color} stroke="var(--ab-surface)" strokeWidth="1.5" />
-        <text x={padL} y={height - 3} fontSize="8.5" fill="var(--ab-ink-3)">{fmtTime(tMin)}</text>
-        <text x={width - padR} y={height - 3} fontSize="8.5" fill="var(--ab-ink-3)" textAnchor="end">{fmtTime(tMax)}</text>
-      </svg>
-    </div>
+    <AreaTrend
+      points={points}
+      height={height}
+      unit={unit}
+      color={color}
+      minSpan={minSpan}
+      yMinZero={yMinZero}
+      emptyText={emptyText}
+      showStats={false}
+    />
   );
-}
-
-function hashCode(value: string) {
-  let hash = 0;
-  for (let index = 0; index < value.length; index += 1) hash = ((hash << 5) - hash + value.charCodeAt(index)) | 0;
-  return hash;
 }
 
 export function Segmented<T extends string>({
@@ -583,17 +719,20 @@ export function Segmented<T extends string>({
   options,
   onChange,
   ariaLabel,
+  variant = "pill",
 }: {
   value: T;
   options: Array<{ value: T; label: string; count?: number }>;
   onChange: (value: T) => void;
   ariaLabel?: string;
+  variant?: "pill" | "underline";
 }) {
   return (
-    <div className="ab-seg" role="tablist" aria-label={ariaLabel || "筛选"}>
+    <div className={variant === "underline" ? "ap-seg--underline" : "ap-seg"} role="tablist" aria-label={ariaLabel || "筛选"}>
       {options.map((option) => (
         <button key={option.value} type="button" role="tab" aria-selected={value === option.value} onClick={() => onChange(option.value)}>
-          {option.label}{option.count != null ? ` ${option.count}` : ""}
+          <span>{option.label}</span>
+          {option.count != null ? <span className="ap-seg-count">{option.count}</span> : null}
         </button>
       ))}
     </div>
@@ -601,7 +740,7 @@ export function Segmented<T extends string>({
 }
 
 export function Group({ children, plain }: { children: ReactNode; plain?: boolean }) {
-  return <div className={`ab-group${plain ? " ab-group--plain" : ""}`}>{children}</div>;
+  return <div className={plain ? "ap-list" : "ap-panel"}>{children}</div>;
 }
 
 export function Row({
@@ -623,25 +762,25 @@ export function Row({
 }) {
   const content = (
     <>
-      {icon ? <span className={`ab-row__icon${tone ? ` tone-${tone}` : ""}`}>{icon}</span> : null}
-      <span className="ab-row__body">
-        <span className="ab-row__title">{title}</span>
-        {meta ? <span className="ab-row__meta">{meta}</span> : null}
+      {icon ? <span className={`ap-hub-tile__icon${tone ? ` tone-${tone}` : ""}`} aria-hidden="true">{icon}</span> : null}
+      <span className="ap-row__body">
+        <span className="ap-row__title">{title}</span>
+        {meta ? <span className="ap-row__meta">{meta}</span> : null}
       </span>
-      {value != null ? <span className="ab-row__value">{value}</span> : null}
-      {chevron || onClick ? <ChevronRight size={16} className="ab-row__chev" aria-hidden="true" /> : null}
+      {value != null ? <span className="ap-row__value">{value}</span> : null}
+      {chevron || onClick ? <CaretRight size={14} className="ap-hub-tile__chev" aria-hidden="true" /> : null}
     </>
   );
   return onClick
-    ? <button type="button" className="ab-row" onClick={onClick}>{content}</button>
-    : <div className="ab-row">{content}</div>;
+    ? <button type="button" className="ap-row" onClick={onClick}>{content}</button>
+    : <div className="ap-row">{content}</div>;
 }
 
 export function Empty({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
   return (
-    <div className="ab-empty">
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, padding: "22px 16px", textAlign: "center", color: "var(--ap-ink-3)" }}>
       {icon}
-      <span>{title}</span>
+      <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--ap-ink-2)" }}>{title}</span>
       {hint ? <span style={{ fontSize: 11 }}>{hint}</span> : null}
     </div>
   );
@@ -681,7 +820,6 @@ export function fmtDuration(ms: number | null | undefined): string {
   return `${Math.floor(value / 60_000)} 分 ${Math.round((value % 60_000) / 1000)} 秒`;
 }
 
-/** 历史记录折叠容器：默认收起、展开才渲染内容，实时刷新不会改变展开状态。 */
 export function Collapse({
   title,
   count,
@@ -701,6 +839,7 @@ export function Collapse({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [touched, setTouched] = useState(defaultOpen);
+  const dotClass = tone === "emerald" ? "is-ok" : tone === "amber" ? "is-warn" : tone === "coral" ? "is-bad" : tone === "blue" ? "is-info" : "is-muted";
   return (
     <div className={`ab-fold${open ? " is-open" : ""}`}>
       <button
@@ -713,22 +852,22 @@ export function Collapse({
           if (next && !touched) { setTouched(true); onOpen?.(); }
         }}
       >
-        {tone ? <i className="ab-dot" style={{ background: `var(--ab-${tone})`, boxShadow: "none" }} aria-hidden="true" /> : null}
+        {tone ? <i className={`ap-dot ${dotClass}`} aria-hidden="true" /> : null}
         <b>{title}</b>
-        {hint ? <span className="ab-label" style={{ marginLeft: 2 }}>{hint}</span> : null}
+        {hint ? <span style={{ fontSize: 11, color: "var(--ap-ink-3)", fontWeight: 400 }}>{hint}</span> : null}
         <small>{count == null ? "" : `${count} 条`}</small>
-        <ChevronRight size={15} aria-hidden="true" />
+        <CaretRight size={14} aria-hidden="true" />
       </button>
       {open ? <div className="ab-fold__body">{touched || defaultOpen ? children : null}</div> : null}
     </div>
   );
 }
 
-/** 日粒度柱状图：null 表示未采集（画虚线占位），0 表示真实为零。 */
+/** 日粒度柱状图：null 为虚线占位（未采集），0 为真实基线 */
 export function Bars({
   items,
   unit = "",
-  color = "var(--ab-emerald)",
+  color = "var(--ap-ok)",
   height = 96,
   emptyText = "该范围内暂无数据",
 }: {
@@ -738,18 +877,39 @@ export function Bars({
   height?: number;
   emptyText?: string;
 }) {
-  if (!items.length) return <div className="ab-chart__empty">{emptyText}</div>;
+  if (!items.length) return <div className="ap-empty-inline">{emptyText}</div>;
   const max = Math.max(1, ...items.map((item) => item.value || 0));
+  const peakLabel = `${Math.round(max * 10) / 10}${unit ? ` ${unit}` : ""}`;
   const labelStep = Math.max(1, Math.ceil(items.length / 6));
   return (
-    <div className="ab-bars" style={{ height }}>
-      <div className="ab-bars__plot">
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, color: "var(--ap-ink-3)" }} className="ap-mono">
+        <span>共 {items.length} 天</span>
+        <span>峰值 <b style={{ color: "var(--ap-ink-2)", fontWeight: 500 }}>{peakLabel}</b></span>
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height, borderBottom: "1px solid var(--ap-line)", paddingBottom: 18, position: "relative" }}>
         {items.map((item, index) => {
           const ratio = item.value == null ? 0 : item.value / max;
+          const barH = item.value == null ? 2 : Math.max(3, Math.round(ratio * 100));
           return (
-            <span key={`${item.label}-${index}`} className={`ab-bars__col${item.value == null ? " is-missing" : ""}`} title={`${item.label} · ${item.value == null ? "未采集" : `${item.value}${unit}`}`}>
-              <i style={{ height: `${Math.max(item.value == null ? 2 : 3, Math.round(ratio * 100))}%`, background: item.value == null ? "transparent" : color }} />
-              {index % labelStep === 0 ? <small>{item.label.slice(5)}</small> : null}
+            <span
+              key={`${item.label}-${index}`}
+              title={`${item.label} · ${item.value == null ? "未采集" : `${item.value}${unit}`}`}
+              style={{ flex: 1, minWidth: 6, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center", position: "relative" }}
+            >
+              <i
+                style={{
+                  width: "100%",
+                  maxWidth: 26,
+                  height: `${barH}%`,
+                  borderRadius: "2px 2px 0 0",
+                  background: item.value == null ? "transparent" : color,
+                  borderBottom: item.value == null ? "1px dashed var(--ap-line-strong)" : undefined,
+                }}
+              />
+              <small className="ap-mono" style={{ position: "absolute", bottom: -16, fontSize: 9.5, color: "var(--ap-ink-3)", whiteSpace: "nowrap", visibility: index % labelStep === 0 ? "visible" : "hidden" }}>
+                {item.label.slice(5)}
+              </small>
             </span>
           );
         })}
@@ -758,10 +918,8 @@ export function Bars({
   );
 }
 
-
 type ToastItem = NotifyPayload & { id: string; leaving?: boolean };
 
-/** 统一 OLED 毛玻璃悬浮胶囊通知宿主：订阅 lib/notify.ts (heika:notify) 事件 */
 export function AdminToastHost() {
   const [items, setItems] = useState<ToastItem[]>([]);
 
@@ -808,7 +966,7 @@ export function AdminToastHost() {
             }}
           >
             <span className="ab-toast__icon" aria-hidden="true">
-              {tone === "error" ? <AlertCircle size={16} /> : tone === "success" || tone === "gold" ? <CheckCircle2 size={16} /> : <Info size={16} />}
+              {tone === "error" ? <WarningCircle size={16} /> : tone === "success" || tone === "gold" ? <CheckCircle size={16} /> : <Info size={16} />}
             </span>
             <div className="ab-toast__body">
               <span className="ab-toast__text">{item.body}</span>
@@ -823,7 +981,7 @@ export function AdminToastHost() {
                 ackNotify(item);
               }}
             >
-              <X size={13} />
+              <X size={13} aria-hidden="true" />
             </button>
           </div>
         );
@@ -832,7 +990,6 @@ export function AdminToastHost() {
   );
 }
 
-/** iOS 风格胶囊开关组件：业务功能默认翠绿 (#3FD19C)，会员/品牌项可用香槟金 (#D4B475) */
 export function ToggleSwitch({
   checked,
   onChange,
@@ -868,7 +1025,6 @@ export function ToggleSwitch({
   );
 }
 
-/** 一键复制短编号胶囊：点击复制完整 ID 并触发统一 Toast */
 export function CopyId({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const short = label || (value.length > 10 ? `${value.slice(0, 8)}…` : value);
@@ -890,19 +1046,17 @@ export function CopyId({ value, label }: { value: string; label?: string }) {
   );
 }
 
-/** 暗色微光骨架屏卡片 */
 export function SkeletonCard({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="ab-skeleton-card" aria-busy="true" aria-label="加载中">
-      <div className="ab-skeleton ab-skeleton--title" />
+    <div className="ap-panel ap-panel--pad" aria-busy="true" aria-label="加载中">
+      <div className="ab-skel" style={{ height: 14, width: "36%" }} />
       {Array.from({ length: rows }).map((_, idx) => (
-        <div key={idx} className="ab-skeleton ab-skeleton--line" style={{ width: `${92 - (idx % 3) * 14}%` }} />
+        <div key={idx} className="ab-skel" style={{ height: 12, width: `${92 - (idx % 3) * 14}%` }} />
       ))}
     </div>
   );
 }
 
-/** 将页面局部 notice/error 状态自动桥接到统一 OLED Toast 通知库 */
 export function useAdminToastSync(notice?: string | null, error?: string | null) {
   useEffect(() => {
     const text = (notice || "").trim();

@@ -84,10 +84,11 @@ export function topicHref(name: string) {
 }
 
 export function normalizeTopicParam(raw: string) {
+  const spaced = (raw || "").replace(/\+/g, " ");
   try {
-    return decodeURIComponent(raw || "").trim().replace(/^#+/, "").slice(0, 64);
+    return decodeURIComponent(spaced).trim().replace(/^#+/, "").replace(/\s+/g, " ").slice(0, 64);
   } catch {
-    return (raw || "").trim().replace(/^#+/, "").slice(0, 64);
+    return spaced.trim().replace(/^#+/, "").replace(/\s+/g, " ").slice(0, 64);
   }
 }
 

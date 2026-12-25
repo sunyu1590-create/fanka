@@ -158,7 +158,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     setTopicEventBusy(true); setError("");
     try {
       const result = await cloudRequest("/api/v1/admin/topic-events") as { items: TopicEventAdmin[]; topics: TopicTag[] };
-      setTopicEvents(result.items || []); setTopicTags(result.topics || []);
+      setTopicEvents(result?.items || []); setTopicTags(result?.topics || []);
       if (!eventTopic && result.topics?.[0]) setEventTopic(String(result.topics[0].id));
     } catch (e) { setError(e instanceof Error ? e.message : "共创活动加载失败"); }
     finally { setTopicEventBusy(false); }
@@ -207,7 +207,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     setExplorationAdSearchBusy(true); setError("");
     try {
       const result = await cloudRequest(`/api/v1/admin/exploration-ad/posts?q=${encodeURIComponent(explorationAdQuery.trim())}`) as { items: ExplorationAdCandidate[] };
-      setExplorationAdCandidates(result.items || []);
+      setExplorationAdCandidates(result?.items || []);
     } catch (e) { setError(userMessage(e, "作品搜索失败，请重试")); }
     finally { setExplorationAdSearchBusy(false); }
   };
@@ -270,14 +270,14 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
         role === "admin" ? cloudRequest("/api/v1/admin/users?limit=1") as Promise<{ total: number }> : Promise.resolve({ total: 0 }),
         cloudRequest("/api/v1/admin/message-reports") as Promise<DmReport[]>,
       ]);
-      setReports(reportData.items || []);
-      if (status === "open") setPendingReportTotal(reportData.total || 0);
-      setSubmissions(contentData.items || []);
-      setSubmissionTotal(contentData.total || 0);
-      setUserTotal(accountSummary.total || 0);
+      setReports(reportData?.items || []);
+      if (status === "open") setPendingReportTotal(reportData?.total || 0);
+      setSubmissions(contentData?.items || []);
+      setSubmissionTotal(contentData?.total || 0);
+      setUserTotal(accountSummary?.total || 0);
       setMessageReports(dmReportData || []);
       cloudRequest("/api/v1/admin/reports/overview").then((result) => setReportOverview(result as { counts: Record<string, { total: number; open: number }>; recent: { source: string; id: string; status: string; reason: string; created_at: string; target: string }[] })).catch(() => {});
-      cloudRequest("/api/v1/admin/ai-tasks").then((result) => setReviewCount(((result as { reviewItems?: unknown[] }).reviewItems || []).length)).catch(() => {});
+      cloudRequest("/api/v1/admin/ai-tasks").then((result) => setReviewCount(((result as { reviewItems?: unknown[] } | null)?.reviewItems || []).length)).catch(() => {});
       cloudRequest("/api/v1/admin/apps").then((result) => setPendingAppsCount(((result as { pendingRevisions?: unknown[] }).pendingRevisions || []).length)).catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "审核队列加载失败");
@@ -290,7 +290,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     setUsersLoading(true); setError("");
     try {
       const result = await cloudRequest(`/api/v1/admin/users?limit=50${appliedUserQuery ? `&query=${encodeURIComponent(appliedUserQuery)}` : ""}`) as { items: AdminUser[]; total: number };
-      setUsers(result.items || []);
+      setUsers(result?.items || []);
     } catch (e) { setError(e instanceof Error ? e.message : "账号列表加载失败"); }
     finally { setUsersLoading(false); }
   }, [appliedUserQuery]);

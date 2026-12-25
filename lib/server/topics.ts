@@ -181,7 +181,14 @@ export async function loadTopicsList(
 }
 
 export async function resolveTopicRecord(db: SupabaseClient, rawKey: string): Promise<TopicRow | null> {
-  const cleaned = decodeURIComponent(rawKey || "").trim().replace(/^#+/, "");
+  const normalizedRaw = (rawKey || "").replace(/\+/g, " ");
+  let decoded = normalizedRaw;
+  try {
+    decoded = decodeURIComponent(normalizedRaw);
+  } catch {
+    decoded = normalizedRaw;
+  }
+  const cleaned = decoded.trim().replace(/^#+/, "").replace(/\s+/g, " ");
   if (!cleaned) return null;
 
   if (/^\d+$/.test(cleaned)) {

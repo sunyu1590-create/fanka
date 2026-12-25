@@ -22,11 +22,13 @@ export default function LiveIndicator({ compact = false }: { compact?: boolean }
     return () => window.clearInterval(timer);
   }, []);
 
+  const dotTone = badge.tone === "ok" ? "is-ok" : badge.tone === "warn" ? "is-warn" : badge.tone === "bad" ? "is-bad" : "is-muted";
+
   return (
-    <span className={`ab-live tone-${badge.tone}`} title={state.error || "管理员实时数据通道"}>
-      <i className="ab-dot" aria-hidden="true" />
-      <b>{badge.text}</b>
-      {compact ? null :       <small>{clock(state.lastUpdated)}</small>}
+    <span className={`ap-chip ${dotTone === "is-muted" ? "" : dotTone}`} title={state.error || "管理员实时数据通道"}>
+      <i className={`ap-dot ${dotTone}`} aria-hidden="true" />
+      <span>{badge.text}</span>
+      {compact ? null : <small className="ap-mono">{clock(state.lastUpdated)}</small>}
     </span>
   );
 }
@@ -36,5 +38,5 @@ export function LiveCount({ of, fallback = 0 }: { of: "review" | "report" | "ale
   const state = useRealtime();
   const value = state.snapshot?.counts?.[of] ?? fallback;
   if (!value) return null;
-  return <span className="ab-side-item__count">{value}</span>;
+  return <span className="ap-side-item__count">{value}</span>;
 }

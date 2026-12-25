@@ -566,7 +566,6 @@ export default function Community({
   }, [discoverSettingsOpen]);
   const [discoverNavCollapsed, setDiscoverNavCollapsed] = useState(false);
   const [mineCollections, setMineCollections] = useState<{ id: string; title: string; kind: string; publishedCount?: number }[]>([]);
-  const [discoverSearchOpen, setDiscoverSearchOpen] = useState(false);
   const [detailTransition, setDetailTransition] = useState<"image-zoom" | "blur-rise" | "ghost-handoff">("blur-rise");
   const [detailTransitionLoaded, setDetailTransitionLoaded] = useState(false);
   const [motionSettings, setMotionSettings] = useState<MotionSettingsValue>(readMotionSettings);
@@ -6391,7 +6390,7 @@ export default function Community({
             <button type="button" className={tab === "messages" ? "active" : ""} aria-current={tab === "messages" ? "page" : undefined} onClick={() => leaveDetailThen(() => setTab("messages"))}>消息<InboxBadge enabled={state.notifications.messages} inAppEnabled={tab !== "messages"} onNotice={toast} onOpenConversationPeer={(peerId) => { setMessagePeer(peerId); setTab("messages"); }} /></button>
             <button type="button" onClick={() => { window.location.assign("/apps"); }}>应用</button>
           </nav>
-          <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; const returnTab = tab === "discover" ? "discover" : "today"; setSearchReturnTab(returnTab); leaveDetailThen(() => { submitSearch(value); setTab("search", { searchReturnTab: returnTab }); }); }}>
+          <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; const returnTab = tab === "discover" ? "discover" : "today"; const nextScope = tab === "discover" && discoverChannel === "ai" ? "ai" : "all"; setSearchReturnTab(returnTab); setSearchScope(nextScope); leaveDetailThen(() => { submitSearch(value); setTab("search", { searchReturnTab: returnTab }); }); }}>
             <Search size={16} aria-hidden="true" />
             <input value={desktopSearch} onChange={(event) => setDesktopSearch(event.target.value)} placeholder="搜索内容、话题或用户" maxLength={60} aria-label="搜索内容、话题或用户" />
             {desktopSearch.trim() && <button type="submit" aria-label="开始搜索">搜索</button>}
@@ -6539,17 +6538,10 @@ export default function Community({
         onOpenPost={(cloudId, source) => void openSearchPost(cloudId, source)}
         onOpenSeries={(seriesId) => openCollection(seriesId)}
         onOpenPerson={(personId) => setAuthorProfile(personId)}
-        onOpenTopic={(name) => { setSearchDraft(name); submitSearch(name); }}
+        onOpenTopic={(name) => openTopic(name)}
       />}
       {tab === "discover" && (
         <section className="page editorial-home discover-page">
-          
-          {discoverSearchOpen && <form className="discover-inline-search" role="search" onSubmit={(event) => { event.preventDefault(); setSearchReturnTab("discover"); setSearchScope("all"); submitSearch(searchDraft); setDiscoverSearchOpen(false); setTab("search", { searchReturnTab: "discover" }); }}>
-            <Search size={17} aria-hidden="true" />
-            <input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="搜索标题、作者或内容" aria-label="搜索内容或用户" autoFocus maxLength={60} />
-            {searchDraft && <button type="button" aria-label="清除搜索内容" onClick={() => setSearchDraft("")}><X size={15}/></button>}
-            <button type="submit" className="discover-inline-search-submit" disabled={!searchDraft.trim()}>搜索</button>
-          </form>}
           <div className={`discover-channel-content${discoverChannelPhase ? ` is-${discoverChannelPhase}` : ""}`}>
           <div className={`discover-community-channel discover-channel-panel${discoverChannel === "community" ? " is-active" : ""}${outgoingDiscoverChannel === "community" ? " is-outgoing" : ""}`} hidden={discoverChannel !== "community" && outgoingDiscoverChannel !== "community"}>
           <AdSlot slot="AD-01" surface="web" variant="banner" />
@@ -6582,8 +6574,8 @@ export default function Community({
           </div>
           <div className="discover-bar-actions">
 <div className="discover-top-actions discover-bar-group" data-discover-settings="true">
-            <button type="button" className={`topline-action${discoverSearchOpen ? " selected" : ""}`} aria-label={discoverSearchOpen ? "关闭搜索" : "搜索内容或用户"} aria-expanded={discoverSearchOpen} onClick={() => { setSearchDraft(searchTerm); setDiscoverSearchOpen((open) => !open); setDiscoverSettingsOpen(false); }}><Search size={19} strokeWidth={1.8}/></button>
-            <button type="button" className={`topline-action${discoverSettingsOpen ? " selected" : ""}`} aria-label="更多" aria-expanded={discoverSettingsOpen} aria-controls="discover-quick-settings" onClick={() => { setDiscoverSettingsOpen((open) => !open); setDiscoverSearchOpen(false); }}><MoreHorizontal size={21} strokeWidth={1.8}/></button>
+            <button type="button" className="topline-action" aria-label="搜索内容、话题或用户" onClick={() => { setSearchReturnTab("discover"); setSearchScope("all"); setDiscoverSettingsOpen(false); setTab("search", { searchReturnTab: "discover" }); }}><Search size={19} strokeWidth={1.8}/></button>
+            <button type="button" className={`topline-action${discoverSettingsOpen ? " selected" : ""}`} aria-label="更多" aria-expanded={discoverSettingsOpen} aria-controls="discover-quick-settings" onClick={() => { setDiscoverSettingsOpen((open) => !open); }}><MoreHorizontal size={21} strokeWidth={1.8}/></button>
             {discoverSettingsOpen && <div className="discover-quick-settings" id="discover-quick-settings" role="group" aria-label="发现页浏览设置">
               <div className="discover-settings-section">
                 <div className="discover-settings-head"><span>浏览方式</span></div>

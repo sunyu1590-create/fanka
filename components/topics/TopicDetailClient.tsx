@@ -509,71 +509,74 @@ export default function TopicDetailClient({
         const preset = TOPIC_COVER_PRESETS.find((item) => item.id === topic.coverTemplateId);
         return (
           <div className="hk-topic-ambient-wrap">
-            <div
-              className="hk-topic-ambient-bg"
-              style={{
-                background: topic.coverUrl
-                  ? undefined
-                  : preset
-                    ? preset.gradient
-                    : `radial-gradient(ellipse 90% 100% at 18% 0%, ${accentHex}38 0%, transparent 62%), radial-gradient(ellipse 75% 90% at 88% 12%, ${accentHex}24 0%, transparent 60%)`,
-              }}
-            >
-              {topic.coverUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={topic.coverUrl} alt="" />
-              )}
-            </div>
-            <div className="hk-topic-ambient-scrim" />
-            <div className="hk-topic-container">
-              <section className="hk-topic-hero hk-topic-hero--ambient" aria-label="话题信息">
-                <div className="hk-topic-hero-main">
-                  <TopicIcon name={topic.name} iconKey={topic.iconKey} size="hero" variant="badge" />
-                  <div className="hk-topic-hero-copy">
-                    <div className="hk-topic-hero-title-row">
-                      <h1>{topic.name}</h1>
-                      {topic.isCustom && <span className="hk-topic-tag-chip">自定义</span>}
-                    </div>
-                    {topic.description ? (
-                      <p className="hk-topic-hero-desc">{topic.description}</p>
-                    ) : null}
-                    <div className="hk-topic-stats">
-                      <span>
-                        <strong>{formatTopicCount(topic.postCount)}</strong>篇内容
-                      </span>
-                      <span>
-                        <strong>{formatTopicCount(topic.participantCount)}</strong>位创作者
-                      </span>
-                      <span>
-                        <strong>{formatTopicCount(topic.followerCount)}</strong>人订阅
-                      </span>
+            <div className="hk-topic-container hk-topic-hero-container">
+              <section className="hk-topic-hero hk-topic-hero--card" aria-label="话题信息">
+                <div
+                  className="hk-topic-ambient-bg"
+                  style={{
+                    background: topic.coverUrl
+                      ? undefined
+                      : preset
+                        ? preset.gradient
+                        : `radial-gradient(ellipse 85% 95% at 12% 0%, ${accentHex}40 0%, transparent 62%), radial-gradient(ellipse 70% 85% at 92% 10%, ${accentHex}24 0%, transparent 60%)`,
+                  }}
+                >
+                  {topic.coverUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={topic.coverUrl} alt="" />
+                  )}
+                </div>
+                <div className="hk-topic-ambient-scrim" />
+                <div className="hk-topic-hero-inner">
+                  <div className="hk-topic-hero-main">
+                    <TopicIcon name={topic.name} iconKey={topic.iconKey} size="hero" variant="badge" />
+                    <div className="hk-topic-hero-copy">
+                      <div className="hk-topic-hero-title-row">
+                        <h1>{topic.name}</h1>
+                        {topic.isCustom && <span className="hk-topic-tag-chip">自定义</span>}
+                      </div>
+                      {topic.description ? (
+                        <p className="hk-topic-hero-desc">{topic.description}</p>
+                      ) : null}
+                      <div className="hk-topic-stats">
+                        <span>
+                          <strong>{formatTopicCount(topic.postCount)}</strong>篇内容
+                        </span>
+                        <span>
+                          <strong>{formatTopicCount(topic.participantCount)}</strong>位创作者
+                        </span>
+                        <span>
+                          <strong>{formatTopicCount(topic.followerCount)}</strong>人订阅
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="hk-topic-hero-actions">
-                  <button
-                    type="button"
-                    className={`hk-topic-btn${topic.following ? "" : " hk-topic-btn--primary"}`}
-                    aria-pressed={topic.following}
-                    disabled={followBusy}
-                    onClick={() => void toggleFollow()}
-                  >
-                    {topic.following ? <BellRing size={15} /> : <Bell size={15} />}
-                    <span>{topic.following ? "已订阅" : "订阅"}</span>
-                  </button>
-                  <Link href={composeHref} className="hk-topic-btn">
-                    <PenSquare size={15} />
-                    <span>参与发布</span>
-                  </Link>
-                  <button
-                    type="button"
-                    className="hk-topic-btn"
-                    onClick={() => setPosterOpen(true)}
-                  >
-                    <ImagePlus size={15} />
-                    <span>海报</span>
-                  </button>
+                  <div className="hk-topic-hero-actions">
+                    <button
+                      type="button"
+                      className={`hk-topic-btn${topic.following ? "" : " hk-topic-btn--primary"}`}
+                      aria-pressed={topic.following}
+                      disabled={followBusy}
+                      onClick={() => void toggleFollow()}
+                    >
+                      {topic.following ? <BellRing size={14} /> : <Bell size={14} />}
+                      <span>{topic.following ? "已订阅" : "订阅"}</span>
+                    </button>
+                    <Link href={composeHref} className="hk-topic-btn">
+                      <PenSquare size={14} />
+                      <span>参与发布</span>
+                    </Link>
+                    <button
+                      type="button"
+                      className="hk-topic-btn hk-topic-btn--icon"
+                      aria-label="生成海报"
+                      title="生成海报"
+                      onClick={() => setPosterOpen(true)}
+                    >
+                      <ImagePlus size={15} />
+                    </button>
+                  </div>
                 </div>
               </section>
             </div>

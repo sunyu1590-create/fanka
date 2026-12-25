@@ -1,0 +1,46 @@
+/* HEIKA 专属话题棱切徽标基础样式（随 TopicIcon 全局引入，避免任何页面漏引导致 SVG 撑满） */
+
+.hk-topic-brand-svg {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+.hk-topic-badge {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--ink);
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.hk-topic-badge--xs { width: 20px; height: 20px; }
+.hk-topic-badge--sm { width: 26px; height: 26px; }
+.hk-topic-badge--md { width: 34px; height: 34px; }
+.hk-topic-badge--lg { width: 44px; height: 44px; }
+.hk-topic-badge--hero { width: 52px; height: 52px; }
+
+.hk-topic-badge-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.hk-topic-badge-glyph {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.hk-topic-badge--hero .hk-topic-badge-frame path {
+  fill-opacity: 0.09;
+  stroke-opacity: 0.34;
+}

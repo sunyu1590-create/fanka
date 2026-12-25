@@ -1,0 +1,86 @@
+"use client";
+
+/**
+ * HEIKA Admin Pro 统一图标出口（唯一图标族：@phosphor-icons/react）
+ * 规范：
+ * - 侧栏/列表/面包屑/Hub：16px regular
+ * - 工具栏/表单按钮：15px regular
+ * - 手机底栏：20px regular（未选中）/ fill（选中）
+ * - 空态插图：24-28px regular
+ * - 装饰性图标统一 aria-hidden="true"
+ */
+
+export {
+  Archive,
+  ArrowClockwise,
+  ArrowLeft,
+  ArrowsCounterClockwise,
+  Bell,
+  CaretLeft,
+  CaretRight,
+  ChartBar,
+  ChatCenteredText,
+  Check,
+  CheckCircle,
+  Copy,
+  Cpu,
+  CreditCard,
+  Crown,
+  Cube,
+  Database,
+  DotsThree,
+  DownloadSimple,
+  FileCode,
+  FileText,
+  FilmStrip,
+  Flag,
+  Folder,
+  Gauge,
+  GearSix,
+  Gift,
+  Globe,
+  Graph,
+  HardDrive,
+  HardDrives,
+  Headphones,
+  Heart,
+  House,
+  Image,
+  Info,
+  Key,
+  LockKey,
+  MagnifyingGlass,
+  Megaphone,
+  Package,
+  Palette,
+  PencilSimple,
+  Planet,
+  Pulse,
+  Receipt,
+  RocketLaunch,
+  Scales,
+  Scroll,
+  ShareNetwork,
+  ShieldCheck,
+  ShieldWarning,
+  ShoppingBag,
+  Sparkle,
+  SquaresFour,
+  Stack,
+  Storefront,
+  Trash,
+  TrendUp,
+  UploadSimple,
+  UserCheck,
+  UserGear,
+  Users,
+  VideoCamera,
+  Wallet,
+  Warning,
+  WarningCircle,
+  Wrench,
+  X,
+  GraduationCap,
+} from "@phosphor-icons/react";
+
+export type { Icon as AdminIcon } from "@phosphor-icons/react";

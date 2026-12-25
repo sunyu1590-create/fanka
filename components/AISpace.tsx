@@ -141,7 +141,6 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
   const [contentType, setContentType] = useState("");
   const [searchDraft, setSearchDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [sortMode, setSortMode] = useState<"latest" | "popular" | "featured">("latest");
   const [list, setList] = useState<Post[]>([]);
@@ -326,13 +325,9 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
           {resourceTypes.map((item) => <button type="button" role="tab" key={item.resource_type} aria-selected={contentType === item.resource_type} className={`ai-space-chip${contentType === item.resource_type ? " selected" : ""}`} onClick={() => { setContentType(item.resource_type); setCategoryId(null); setSearchTerm(""); setSearchDraft(""); }}>{item.label}</button>)}
           <button type="button" className="ai-space-chip ai-space-chip-more" onClick={openCategories}><Compass size={13}/>全部分类</button>
         </div>
-        <button type="button" className={`ai-space-nav-icon${searchOpen ? " active" : ""}`} aria-label="搜索 AI 内容" aria-expanded={searchOpen} onClick={() => { if (onOpenUnifiedSearch) { onOpenUnifiedSearch(searchDraft.trim(), "ai"); return; } setSearchOpen((value) => !value); setFilterOpen(false); }}><Search size={18}/></button>
-        <button type="button" className={`ai-space-nav-icon${filterOpen ? " active" : ""}`} aria-label="筛选 AI 内容" aria-expanded={filterOpen} onClick={() => { setFilterOpen((value) => !value); setSearchOpen(false); }}><SlidersHorizontal size={18}/></button>
+        <button type="button" className="ai-space-nav-icon" aria-label="搜索 AI 内容" onClick={() => { onOpenUnifiedSearch?.(searchDraft.trim(), "ai"); }}><Search size={18}/></button>
+        <button type="button" className={`ai-space-nav-icon${filterOpen ? " active" : ""}`} aria-label="筛选 AI 内容" aria-expanded={filterOpen} onClick={() => { setFilterOpen((value) => !value); }}><SlidersHorizontal size={18}/></button>
       </div>
-      {searchOpen && <form className="ai-space-search-panel" role="search" onSubmit={(event) => { submitSearch(event); setSearchOpen(false); }}>
-        <div className="ai-space-search-panel-field"><Search size={15}/><input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="搜索 AI 内容" maxLength={60} autoFocus/><button type="submit" className="ai-space-search-panel-go" disabled={!searchDraft.trim()}>搜索</button></div>
-        {searchSuggestions.length > 0 && <div className="ai-space-suggestion-chips" aria-label="快捷搜索">{searchSuggestions.map((term) => <button type="button" key={term} onClick={() => { searchFor(term); setSearchOpen(false); }}>{term}</button>)}</div>}
-      </form>}
       {filterOpen && <div className="ai-space-filter-panel" role="group" aria-label="筛选条件">
         <div className="ai-space-filter-row"><span>排序</span>{([["latest", "最新"], ["popular", "最热"], ["featured", "精选"]] as const).map(([key, label]) => <button type="button" key={key} className={sortMode === key ? "selected" : ""} onClick={() => setSortMode(key)}>{label}</button>)}</div>
         <div className="ai-space-filter-row"><span>类型</span><button type="button" className={!contentType ? "selected" : ""} onClick={() => setContentType("")}>全部</button>{resourceTypes.map((item) => <button type="button" key={item.resource_type} className={contentType === item.resource_type ? "selected" : ""} onClick={() => setContentType(item.resource_type)}>{item.label}</button>)}</div>

@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getTopicIconKey, type TopicIconKey } from "@/lib/topics";
+import "./TopicIcon.css";
 
 /**
  * HEIKA 专属话题棱切徽标 SVG 路径（与 Android Compose Vector 共享同一几何基准）。

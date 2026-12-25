@@ -1,16 +1,15 @@
 "use client";
 
 /**
- * 系统监控：Apple Health 风格的真实指标呈现。
- * 数据全部来自 fanka-metrics 采集器写入的 system_metrics / system_alerts
- * 与进程内请求指标；无数据时显示空态，不生成任何模拟曲线。
+ * 系统监控 — Swiss Minimal OLED 仪表台
+ * 全部指标来自 fanka-metrics 采集器与统一实时快照；无数据时显示折叠空态，不生成模拟曲线。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Server } from "lucide-react";
+import { CaretRight, HardDrives } from "./admin/AdminIcons";
 import { cloudRequest } from "@/lib/cloud";
 import { useRealtime } from "@/lib/admin-live";
-import { Empty, fmtBytes, fmtNum, fmtTime, Group, Ring, Segmented, TrendChart } from "./admin/AdminUIKit";
+import { AreaTrend, BulletGauge, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented } from "./admin/AdminUIKit";
 
 type MetricRow = {
   captured_at: string;
@@ -41,11 +40,11 @@ export default function AdminSystemMonitor({ onNavigate }: { onNavigate?: (secti
   const loadCurrent = useCallback(async (initial: boolean) => {
     if (initial) setLoading(true);
     try {
-      const result = await cloudRequest("/api/v1/admin/metrics") as { current: MetricRow | null; live_requests: Live; open_alerts: AlertRow[]; has_history: boolean };
+      const result = await cloudRequest("/api/v1/admin/metrics") as { current?: MetricRow | null; live_requests?: Live; open_alerts?: AlertRow[]; has_history?: boolean } | null;
       if (!mounted.current) return;
-      setCurrent(result.current);
-      setLive(result.live_requests || {});
-      setAlerts(result.open_alerts || []);
+      setCurrent(result?.current ?? null);
+      setLive(result?.live_requests || {});
+      setAlerts(result?.open_alerts || []);
       setError("");
       setStale(false);
     } catch (e) {
@@ -60,8 +59,8 @@ export default function AdminSystemMonitor({ onNavigate }: { onNavigate?: (secti
   const loadRange = useCallback(async (next: Range) => {
     setChartLoading(true);
     try {
-      const result = await cloudRequest(`/api/v1/admin/metrics?range=${next}`) as { points: MetricRow[] };
-      if (mounted.current) setPoints(result.points || []);
+      const result = await cloudRequest(`/api/v1/admin/metrics?range=${next}`) as { points?: MetricRow[] } | null;
+      if (mounted.current) setPoints(result?.points || []);
     } catch { /* 趋势失败不影响实时卡片 */ }
     finally { if (mounted.current) setChartLoading(false); }
   }, []);
@@ -87,18 +86,18 @@ export default function AdminSystemMonitor({ onNavigate }: { onNavigate?: (secti
   const series = useMemo(() => ({
     cpu: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.cpu_percent })),
     mem: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.mem_percent })),
-    api: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.api_p95_ms })),
-    net: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.net_rx_rate == null ? null : Math.round((row.net_rx_rate / 1024) * 10) / 10 })),
+    apiAvg: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.api_avg_ms })),
+    apiP95: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.api_p95_ms })),
+    netRx: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.net_rx_rate == null ? null : Math.round((row.net_rx_rate / 1024) * 10) / 10 })),
+    netTx: points.map((row) => ({ t: Date.parse(row.captured_at), v: row.net_tx_rate == null ? null : Math.round((row.net_tx_rate / 1024) * 10) / 10 })),
   }), [points]);
 
-  const cpuMax = useMemo(() => Math.max(0, ...series.cpu.map((point) => point.v || 0)), [series.cpu]);
-  const cpuAvg = useMemo(() => {
-    const values = series.cpu.map((point) => point.v).filter((value): value is number => value != null);
-    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  const cpuStats = useMemo(() => {
+    const vals = series.cpu.map((p) => p.v).filter((v): v is number => v != null && Number.isFinite(v));
+    if (!vals.length) return { max: null as number | null, avg: null as number | null };
+    return { max: Math.max(...vals), avg: vals.reduce((s, v) => s + v, 0) / vals.length };
   }, [series.cpu]);
 
-  // 实时卡片与总览页「系统健康」共用同一份快照：快照 1 秒一刷，metrics 的
-  // 20 秒轮询只负责历史趋势与告警，避免同一指标在两个页面出现不同数字。
   const feed = useRealtime();
   const rt = feed.snapshot?.server ?? null;
   const rtLive = feed.snapshot?.live;
@@ -124,115 +123,156 @@ export default function AdminSystemMonitor({ onNavigate }: { onNavigate?: (secti
   const hasLive = Boolean(current || rt);
 
   if (loading && !current) {
-    return <div style={{ marginTop: 16 }}><div className="ab-skel" style={{ height: 220, borderRadius: 20 }} /><div className="ab-skel" style={{ height: 160, marginTop: 12, borderRadius: 20 }} /></div>;
+    return (
+      <div className="ap-stack" aria-busy="true" aria-label="正在采集主机指标">
+        <div className="ap-panel ap-panel--pad" style={{ gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ap-ink-2)" }}>
+            <i className="ap-dot is-warn" aria-hidden="true" />
+            <span>正在采集主机指标…</span>
+          </div>
+          <div className="ab-skel" style={{ height: 52 }} />
+        </div>
+        <div className="ab-skel" style={{ height: 140 }} />
+      </div>
+    );
   }
 
   return (
-    <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className="ap-stack">
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <span className={`ab-chip ${error ? "bad" : hasLive ? "ok" : "warn"}`}><i className={`ab-dot ${error ? "bad" : hasLive ? "" : "warn"}`} aria-hidden="true" />{error ? "监控连接中断" : hasLive ? "采集正常" : "等待采集"}</span>
-        {rt ? <span className="ab-chip info" title="采集器每 15 秒采样一次，页面每秒对齐最新样本">实时 · 每秒对齐</span> : null}
-        <span className="ab-label">最后更新 {fmtTime(liveAt)}</span>
-        {stale ? <span className="ab-chip warn">数据可能过期</span> : null}
+        <span className={`ap-chip ${error ? "is-bad" : hasLive ? "is-ok" : "is-warn"}`}>
+          <i className={`ap-dot ${error ? "is-bad" : hasLive ? "is-ok" : "is-warn"}`} aria-hidden="true" />
+          {error ? "监控连接中断" : hasLive ? "采集正常" : "等待采集"}
+        </span>
+        {rt ? <span className="ap-chip is-info">实时 · 每秒对齐</span> : null}
+        <span className="ap-mono" style={{ fontSize: 11, color: "var(--ap-ink-3)" }}>更新于 {fmtTime(liveAt)}</span>
+        {stale ? <span className="ap-chip is-warn">数据可能过期</span> : null}
       </div>
-      {error ? <p className="ab-sub" style={{ color: "var(--ab-coral)" }}>{error}</p> : null}
+      {error ? <div className="ap-chip is-bad" style={{ alignSelf: "flex-start" }}>{error}</div> : null}
 
       {hasLive ? (
         <>
-          <div className="ab-bento">
-            <div className="ab-card ab-c2 ab-m4" style={{ alignItems: "center", gap: 8 }}>
-              <Ring value={cpu} size={96} stroke={9} label="CPU" large warnAt={80} critAt={92} />
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 12.5, color: "var(--ab-ink-2)" }}>系统负载 <b style={{ fontVariantNumeric: "tabular-nums" }}>{load1 != null ? load1.toFixed(2) : "—"}</b></div>
-                <div className="ab-label" style={{ marginTop: 2 }}>{RANGE_LABEL[range]}最高 {cpuMax ? `${Math.round(cpuMax)}%` : "—"} · 均值 {cpuAvg != null ? `${Math.round(cpuAvg)}%` : "—"}</div>
-              </div>
+          {/* 3-col Horizontal BulletGauges (replaces bloated rings) */}
+          <section className="ap-panel ap-panel--pad" aria-label="核心资源水位">
+            <div className="ap-grid-3">
+              <BulletGauge
+                label="CPU"
+                value={cpu}
+                peak={cpuStats.max}
+                warnAt={80}
+                critAt={92}
+                subLeft={`负载 ${load1 != null ? load1.toFixed(2) : "—"}`}
+                subRight={cpuStats.max != null ? `${RANGE_LABEL[range]}峰值 ${Math.round(cpuStats.max)}% · 均值 ${Math.round(cpuStats.avg || 0)}%` : undefined}
+              />
+              <BulletGauge
+                label="内存"
+                value={mem}
+                warnAt={80}
+                critAt={92}
+                subLeft={`${fmtBytes(memUsed)} / ${fmtBytes(memTotal)}`}
+                subRight={memAvailable != null ? `可用 ${fmtBytes(memAvailable)}` : undefined}
+              />
+              <BulletGauge
+                label="磁盘"
+                value={disk}
+                warnAt={70}
+                critAt={85}
+                subLeft={`${fmtBytes(diskUsed)} / ${fmtBytes(diskTotal)}`}
+                subRight={diskFree != null ? `剩 ${fmtBytes(diskFree)}` : undefined}
+              />
             </div>
-            <div className="ab-card ab-c2 ab-m4" style={{ alignItems: "center", gap: 8 }}>
-              <Ring value={mem} size={96} stroke={9} label="内存" large warnAt={80} critAt={92} />
-              <div style={{ textAlign: "center", fontSize: 12.5, color: "var(--ab-ink-2)" }}>
-                <div>已用 <b>{fmtBytes(memUsed)}</b> / {fmtBytes(memTotal)}</div>
-                <div className="ab-label" style={{ marginTop: 2 }}>{memAvailable != null ? `可用 ${fmtBytes(memAvailable)}（MemAvailable）` : "可用内存以采集器采样为准"}</div>
-              </div>
-            </div>
-            <div className="ab-card ab-c2 ab-m4" style={{ alignItems: "center", gap: 8 }}>
-              <Ring value={disk} size={96} stroke={9} label="磁盘" large warnAt={70} critAt={85} />
-              <div style={{ textAlign: "center", fontSize: 12.5, color: "var(--ab-ink-2)" }}>
-                <div>已用 <b>{fmtBytes(diskUsed)}</b> / {fmtBytes(diskTotal)}</div>
-                <div className="ab-label" style={{ marginTop: 2 }}>剩余 {fmtBytes(diskFree)}{(disk || 0) >= 85 ? " · 容量紧张" : ""}</div>
-              </div>
-            </div>
+          </section>
 
-            <div className="ab-card ab-c2 ab-m6" style={{ gap: 8 }}>
-              <div className="ab-card__head"><span className="ab-card__title">网络速率</span><span className="ab-card__badge">实时</span></div>
-              <div style={{ display: "flex", gap: 24 }}>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{fmtBytes(netRx)}/s</b><div className="ab-label">入站</div></div>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{fmtBytes(netTx)}/s</b><div className="ab-label">出站</div></div>
+          {/* 2-col Live Network + API Performance */}
+          <div className="ap-grid-2">
+            <section className="ap-panel ap-panel--pad">
+              <div className="ap-panel__head">
+                <h2 className="ap-panel__title">网络速率</h2>
+                <span className="ap-panel__meta">实时</span>
               </div>
-              <TrendChart points={series.net} unit=" KB/s" color="var(--ab-cyan)" height={88} emptyText="暂无网络采样" />
-            </div>
-            <div className="ab-card ab-c2 ab-m6" style={{ gap: 8 }}>
-              <div className="ab-card__head"><span className="ab-card__title">API 性能</span><span className="ab-card__badge">5 分钟窗口</span></div>
-              <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{liveApi.avg_ms != null ? `${Math.round(liveApi.avg_ms)} ms` : <span style={{ fontSize: 13, fontWeight: 550, color: "var(--ab-ink-3)" }}>暂无</span>}</b><div className="ab-label">平均响应</div></div>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{liveApi.p95_ms != null ? `${Math.round(liveApi.p95_ms)} ms` : <span style={{ fontSize: 13, fontWeight: 550, color: "var(--ab-ink-3)" }}>暂无</span>}</b><div className="ab-label">P95</div></div>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{fmtNum(liveApi.requests)}</b><div className="ab-label">请求数</div></div>
-                <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums", color: (liveApi.error_rate || 0) > 0.02 ? "var(--ab-coral)" : undefined }}>{liveApi.error_rate != null ? `${(liveApi.error_rate * 100).toFixed(1)}%` : <span style={{ fontSize: 13, fontWeight: 550, color: "var(--ab-ink-3)" }}>暂无</span>}</b><div className="ab-label">错误率</div></div>
+              <div className="ap-kpi-matrix ap-kpi-matrix--2">
+                <div className="ap-kpi-cell">
+                  <span className="ap-kpi-cell__label">入站</span>
+                  <b className="ap-kpi-cell__val">{fmtBytes(netRx)}/s</b>
+                </div>
+                <div className="ap-kpi-cell">
+                  <span className="ap-kpi-cell__label">出站</span>
+                  <b className="ap-kpi-cell__val">{fmtBytes(netTx)}/s</b>
+                </div>
               </div>
-              <TrendChart points={series.api} unit=" ms" color="var(--ab-blue)" height={88} emptyText="暂无 API 采样" />
-            </div>
+              <AreaTrend points={series.netRx} secondary={series.netTx} primaryLabel="入站" secondaryLabel="出站" unit=" KB/s" color="var(--ap-cyan)" secondaryColor="var(--ap-ink-3)" height={112} emptyText="暂无网络采样" />
+            </section>
+
+            <section className="ap-panel ap-panel--pad">
+              <div className="ap-panel__head">
+                <h2 className="ap-panel__title">API 性能</h2>
+                <span className="ap-panel__meta">5m 窗口</span>
+              </div>
+              <div className="ap-health-inline">
+                <div><span>平均响应</span><b>{liveApi.avg_ms != null ? `${Math.round(liveApi.avg_ms)}ms` : "—"}</b></div>
+                <div><span>P95</span><b>{liveApi.p95_ms != null ? `${Math.round(liveApi.p95_ms)}ms` : "—"}</b></div>
+                <div><span>请求数</span><b>{fmtNum(liveApi.requests)}</b></div>
+                <div><span>错误率</span><b style={{ color: (liveApi.error_rate || 0) > 0.02 ? "var(--ap-bad-text)" : undefined }}>{liveApi.error_rate != null ? `${(liveApi.error_rate * 100).toFixed(2)}%` : "—"}</b></div>
+              </div>
+              <AreaTrend points={series.apiP95} secondary={series.apiAvg} primaryLabel="P95" secondaryLabel="平均" unit="ms" color="var(--ap-warn)" secondaryColor="var(--ap-info)" height={112} emptyText="暂无 API 采样" />
+            </section>
           </div>
 
+          {/* Historical Trends */}
           <div>
-            <div className="ab-section__head">
-              <h2 className="ab-section__title">历史趋势</h2>
-              <span className="ab-section__meta">{RANGE_LABEL[range]} · {points.length} 个采样点</span>
-            </div>
-            <div style={{ marginBottom: 10 }}>
+            <div className="ap-section-head" style={{ flexWrap: "wrap" }}>
+              <h2>历史趋势 · {RANGE_LABEL[range]}（{points.length} 点）</h2>
               <Segmented value={range} ariaLabel="时间范围" onChange={setRange} options={[{ value: "1h", label: "1 小时" }, { value: "24h", label: "24 小时" }, { value: "7d", label: "7 天" }]} />
             </div>
-            {chartLoading && !points.length ? <div className="ab-skel" style={{ height: 150, borderRadius: 16 }} /> : (
-              <div className="ab-bento">
-                <div className="ab-card ab-c2 ab-m6" style={{ gap: 6 }}>
-                  <div className="ab-card__head"><span className="ab-card__title">CPU 使用率</span><span className="ab-card__badge">%</span></div>
-                  <TrendChart points={series.cpu} unit="%" color="var(--ab-blue)" emptyText="该时间范围暂无 CPU 数据" />
-                </div>
-                <div className="ab-card ab-c2 ab-m6" style={{ gap: 6 }}>
-                  <div className="ab-card__head"><span className="ab-card__title">内存使用率</span><span className="ab-card__badge">%</span></div>
-                  <TrendChart points={series.mem} unit="%" color="var(--ab-violet)" emptyText="该时间范围暂无内存数据" />
-                </div>
-                <div className="ab-card ab-c2 ab-m6" style={{ gap: 6 }}>
-                  <div className="ab-card__head"><span className="ab-card__title">API P95 响应</span><span className="ab-card__badge">ms</span></div>
-                  <TrendChart points={series.api} unit=" ms" color="var(--ab-amber)" emptyText="该时间范围暂无 API 数据" />
-                </div>
-                <div className="ab-card ab-c2 ab-m6" style={{ gap: 6 }}>
-                  <div className="ab-card__head"><span className="ab-card__title">入站带宽</span><span className="ab-card__badge">KB/s</span></div>
-                  <TrendChart points={series.net} unit=" KB/s" color="var(--ab-cyan)" emptyText="该时间范围暂无网络数据" />
-                </div>
+            {chartLoading && !points.length ? <div className="ab-skel" style={{ height: 150 }} /> : (
+              <div className="ap-grid-2">
+                <section className="ap-panel ap-panel--pad">
+                  <div className="ap-panel__head"><h3 className="ap-panel__title">CPU 使用率</h3><span className="ap-panel__meta">%</span></div>
+                  <AreaTrend points={series.cpu} unit="%" color="var(--ap-ok)" height={122} emptyText="该时间范围暂无 CPU 数据" />
+                </section>
+                <section className="ap-panel ap-panel--pad">
+                  <div className="ap-panel__head"><h3 className="ap-panel__title">内存使用率</h3><span className="ap-panel__meta">%</span></div>
+                  <AreaTrend points={series.mem} unit="%" color="var(--ap-violet)" height={122} emptyText="该时间范围暂无内存数据" />
+                </section>
+                <section className="ap-panel ap-panel--pad">
+                  <div className="ap-panel__head"><h3 className="ap-panel__title">API P95 与平均延迟</h3><span className="ap-panel__meta">ms</span></div>
+                  <AreaTrend points={series.apiP95} secondary={series.apiAvg} primaryLabel="P95" secondaryLabel="平均" unit="ms" color="var(--ap-warn)" secondaryColor="var(--ap-info)" height={122} emptyText="该时间范围暂无 API 数据" />
+                </section>
+                <section className="ap-panel ap-panel--pad">
+                  <div className="ap-panel__head"><h3 className="ap-panel__title">入站与出站带宽</h3><span className="ap-panel__meta">KB/s</span></div>
+                  <AreaTrend points={series.netRx} secondary={series.netTx} primaryLabel="入站" secondaryLabel="出站" unit=" KB/s" color="var(--ap-cyan)" secondaryColor="var(--ap-ink-3)" height={122} emptyText="该时间范围暂无网络数据" />
+                </section>
               </div>
             )}
           </div>
 
+          {/* Alerts */}
           <div>
-            <div className="ab-section__head">
-              <h2 className="ab-section__title">当前告警</h2>
-              <button type="button" className="ab-label" style={{ border: 0, background: "none", color: "var(--ab-blue)", display: "inline-flex", alignItems: "center" }} onClick={() => onNavigate?.("alerts")}>全部记录<ChevronRight size={13} /></button>
+            <div className="ap-section-head">
+              <h2>当前告警</h2>
+              <button type="button" className="ap-panel__link" onClick={() => onNavigate?.("alerts")}>
+                <span>全部记录</span>
+                <CaretRight size={13} aria-hidden="true" />
+              </button>
             </div>
             <Group>
               {alerts.length ? alerts.slice(0, 5).map((alert) => (
-                <div key={alert.id} className="ab-row">
-                  <span className={`ab-row__icon ${alert.level === "critical" ? "tone-coral" : "tone-amber"}`}><Server size={15} /></span>
-                  <span className="ab-row__body">
-                    <span className="ab-row__title">{alert.title}</span>
-                    <span className="ab-row__meta">{alert.detail} · {fmtTime(alert.last_seen_at)} · 出现 {alert.occurrences} 次</span>
+                <div key={alert.id} className="ap-row">
+                  <span className="ap-hub-tile__icon" aria-hidden="true"><HardDrives size={15} /></span>
+                  <span className="ap-row__body">
+                    <span className="ap-row__title">{alert.title}</span>
+                    <span className="ap-row__meta">{alert.detail} · {fmtTime(alert.last_seen_at)} · 出现 {alert.occurrences} 次</span>
                   </span>
-                  <span className={`ab-chip ${alert.level === "critical" ? "bad" : "warn"}`}>{alert.level === "critical" ? "严重" : "警告"}</span>
+                  <span className={`ap-chip ${alert.level === "critical" ? "is-bad" : "is-warn"}`}>{alert.level === "critical" ? "严重" : "警告"}</span>
                 </div>
               )) : <Empty title="当前没有未恢复告警" hint="告警恢复后会自动关闭并归入历史。" />}
             </Group>
           </div>
         </>
       ) : (
-        <Empty icon={<Server size={22} />} title="监控采集器尚未上报数据" hint="采集器每 20 秒采样一次；没有数据时不显示任何推测数值。" />
+        <Group>
+          <Empty icon={<HardDrives size={26} aria-hidden="true" />} title="监控采集器尚未上报数据" hint="采集器每 20 秒采样一次；没有数据时不显示任何推测数值。" />
+        </Group>
       )}
     </div>
   );

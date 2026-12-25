@@ -462,31 +462,31 @@ fun TopicDetailScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // 主按钮（冷银克制对比，统一 40.dp 等高全胶囊 + 单按钮按压膨大）
-                        val primaryBg = if (topic?.following == true) (if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color(0xFFF2F3F5) else Color(0xFF1C1C1E))
-                        val primaryFg = if (topic?.following == true) onBg else (if (dark) Color(0xFF0B0C0F) else Color.White)
+                        // 主按钮（紧凑自适应宽度 36.dp 全胶囊，冷银曜白克制高对比）
+                        val primaryBg = if (topic?.following == true) (if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)) else (if (dark) Color(0xFFECEEF2) else Color(0xFF14161B))
+                        val primaryFg = if (topic?.following == true) onBg else (if (dark) Color(0xFF0E1014) else Color.White)
                         val followInteraction = remember { MutableInteractionSource() }
                         val followPressed by followInteraction.collectIsPressedAsState()
                         val publishInteraction = remember { MutableInteractionSource() }
                         val publishPressed by publishInteraction.collectIsPressedAsState()
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
+                                .height(36.dp)
                                 .heikaElasticPress(followPressed && topic != null, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.075f)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(primaryBg)
                                 .border(0.6.dp, if (topic?.following == true) hairline else Color.Transparent, RoundedCornerShape(999.dp))
-                                .clickable(interactionSource = followInteraction, indication = null, enabled = topic != null) { viewModel.toggleFollow() },
+                                .clickable(interactionSource = followInteraction, indication = null, enabled = topic != null) { viewModel.toggleFollow() }
+                                .padding(horizontal = 18.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (topic?.following == true) "已订阅" else "订阅话题",
                                 color = primaryFg,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -494,12 +494,11 @@ fun TopicDetailScreen(
                             hazeState = hazeState,
                             tier = LiquidGlassTier.Navigation,
                             shape = RoundedCornerShape(999.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp),
                             contentAlignment = Alignment.Center,
                             shadowElevation = 0.dp,
                             modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
+                                .height(36.dp)
                                 .heikaElasticPress(publishPressed, inflateOnPress = true, glowShape = RoundedCornerShape(999.dp), inflateAmount = 0.075f)
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(interactionSource = publishInteraction, indication = null) { onPublishWithTopic(displayTitle) },
@@ -507,7 +506,7 @@ fun TopicDetailScreen(
                             Text(
                                 text = "参与发布",
                                 color = onBg,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -707,19 +706,48 @@ fun TopicDetailScreen(
                 }
             } else if (state.error != null && state.items.isEmpty()) {
                 item(key = "error") {
+                    val rawErr = state.error.orEmpty()
+                    val friendlyMsg = if (rawErr.contains("404") || rawErr.contains("不存在")) {
+                        "暂时找不到这个话题，可能尚未创建或已被合并"
+                    } else {
+                        "内容加载遇到一点问题，请稍后重试"
+                    }
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 20.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cardBg)
+                            .border(0.6.dp, hairline, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 20.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(state.error ?: "加载失败", color = muted, fontSize = 13.sp)
-                        Text(
-                            "重试",
-                            color = onBg,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(cardBg).clickable { viewModel.load(topicName) }.padding(horizontal = 16.dp, vertical = 7.dp),
-                        )
+                        Text(friendlyMsg, color = muted, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (dark) Color(0xFFECEEF2) else Color(0xFF14161B))
+                                    .clickable { viewModel.load(topicName) }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("重新加载", color = if (dark) Color(0xFF0E1014) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .border(0.6.dp, hairline, RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onBack)
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("返回上一页", color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
                     }
                 }
             } else if (state.items.isEmpty()) {

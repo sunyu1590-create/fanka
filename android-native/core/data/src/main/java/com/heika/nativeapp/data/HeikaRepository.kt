@@ -1368,7 +1368,7 @@ class HeikaRepository @Inject constructor(
         page: Int = 1,
         limit: Int = 12,
     ): TopicDetailData = withContext(Dispatchers.IO) {
-        val encoded = encode(key.trim())
+        val encoded = encodePathSegment(key.trim())
         val path = "/api/v1/topics/$encoded?sort=${encode(sort)}&channel=${encode(channel)}&page=$page&limit=$limit"
         val res = request(path, includeSession = true) as? JSONObject
             ?: throw IOException("话题加载失败")
@@ -2405,6 +2405,9 @@ class HeikaRepository @Inject constructor(
     }.getOrDefault(emptyList())
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun encodePathSegment(value: String): String =
+        java.net.URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     private fun isUuid(value: String): Boolean = value.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
 

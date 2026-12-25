@@ -1,50 +1,17 @@
-/* HEIKA 专属话题图标 + 话题广场 + 话题详情页（冷金属极简 · 双模式 · 桌面居中） */
-
-.hk-topic-brand-svg {
-  display: inline-block;
-  flex: none;
-  vertical-align: middle;
-}
-
-.hk-topic-badge {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  color: var(--ink);
-  user-select: none;
-}
-
-.hk-topic-badge--xs { width: 20px; height: 20px; }
-.hk-topic-badge--sm { width: 26px; height: 26px; }
-.hk-topic-badge--md { width: 34px; height: 34px; }
-.hk-topic-badge--lg { width: 44px; height: 44px; }
-.hk-topic-badge--hero { width: 60px; height: 60px; }
-
-.hk-topic-badge-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.hk-topic-badge-glyph {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hk-topic-badge--hero .hk-topic-badge-frame path {
-  fill-opacity: 0.09;
-  stroke-opacity: 0.34;
-}
+/* HEIKA 话题广场 + 专属话题页（曜黑冷银 · 收窄居中 · 统一圆角家族） */
+/* 徽标基础样式已抽离至 components/TopicIcon.css 全局随组件引入 */
 
 /* ── 页面壳与居中容器 ─────────────────────────────────────────── */
 
 .hk-topic-shell {
+  --tpc-r-card: 16px;
+  --tpc-r-inner: 12px;
+  --tpc-r-pill: 999px;
+  --tpc-surface-1: color-mix(in srgb, var(--bg) 93%, var(--ink) 7%);
+  --tpc-surface-2: color-mix(in srgb, var(--bg) 86%, var(--ink) 14%);
+  --tpc-rim: color-mix(in srgb, var(--ink) 10%, var(--line));
+  --tpc-highlight: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+
   position: relative;
   min-height: 100dvh;
   background: var(--bg);
@@ -54,8 +21,22 @@
 
 .hk-topic-ambient-wrap {
   position: relative;
+  padding: 16px 0 6px;
+}
+
+.hk-topic-hero-container {
+  padding-bottom: 0 !important;
+}
+
+.hk-topic-hero.hk-topic-hero--card {
+  position: relative;
   overflow: hidden;
-  border-bottom: 1px solid var(--line);
+  display: block;
+  padding: 20px 22px;
+  border-radius: var(--tpc-r-card);
+  border: 1px solid var(--tpc-rim);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
 }
 
 .hk-topic-ambient-bg {
@@ -69,8 +50,8 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(18px) saturate(1.15);
-  transform: scale(1.08);
+  filter: blur(22px) saturate(1.12);
+  transform: scale(1.1);
   opacity: 0.42;
 }
 
@@ -81,21 +62,19 @@
   z-index: 0;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--bg) 35%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 78%, transparent) 68%,
-    var(--bg) 100%
+    color-mix(in srgb, var(--tpc-surface-1) 30%, transparent) 0%,
+    color-mix(in srgb, var(--tpc-surface-1) 76%, transparent) 72%,
+    color-mix(in srgb, var(--tpc-surface-1) 94%, transparent) 100%
   );
 }
 
-.hk-topic-ambient-wrap > .hk-topic-container {
+.hk-topic-hero-inner {
   position: relative;
   z-index: 1;
-  padding-bottom: 0;
-}
-
-.hk-topic-hero--ambient {
-  border-bottom: 0;
-  padding: 26px 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
 }
 
 .hk-topic-cover-sheet-backdrop {
@@ -177,9 +156,9 @@
 
 .hk-topic-container {
   width: 100%;
-  max-width: 1120px;
+  max-width: 860px;
   margin-inline: auto;
-  padding: 0 20px 80px;
+  padding: 0 18px 80px;
   box-sizing: border-box;
 }
 
@@ -189,18 +168,18 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
 }
 
 .hk-topic-topbar-inner {
   width: 100%;
-  max-width: 1120px;
-  height: 56px;
+  max-width: 860px;
+  height: 54px;
   margin-inline: auto;
-  padding-inline: 16px;
+  padding-inline: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -218,12 +197,13 @@
 .hk-topic-back {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
+  padding: 0 12px;
+  border: 1px solid var(--tpc-rim);
+  border-radius: var(--tpc-r-pill);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
   color: var(--ink);
   font-size: 13px;
   font-weight: 500;
@@ -406,9 +386,10 @@
   justify-content: space-between;
   gap: 16px;
   padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid var(--tpc-rim);
+  border-radius: var(--tpc-r-card);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
 }
 
 .hk-topic-event-copy {
@@ -526,10 +507,10 @@
   gap: 5px;
   flex: none;
   height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
+  padding: 0 11px;
+  border: 1px solid var(--tpc-rim);
+  border-radius: var(--tpc-r-pill);
+  background: var(--tpc-surface-1);
   color: var(--ink);
   font-size: 12px;
   text-decoration: none;
@@ -562,9 +543,10 @@
   align-items: center;
   gap: 3px;
   padding: 3px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border-radius: var(--tpc-r-pill);
+  border: 1px solid var(--tpc-rim);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
 }
 
 .hk-topic-tab {
@@ -630,9 +612,10 @@
 .hk-topic-post-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid var(--tpc-rim);
+  border-radius: var(--tpc-r-card);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
   overflow: hidden;
   text-decoration: none;
   color: var(--ink);
@@ -805,9 +788,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 1px solid var(--tpc-rim);
+  border-radius: var(--tpc-r-card);
+  background: var(--tpc-surface-1);
+  box-shadow: var(--tpc-highlight);
   transition: border-color 0.16s ease, transform 0.16s ease;
 }
 
@@ -890,9 +874,10 @@
   .hk-topics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .hk-topic-hero {
+  .hk-topic-hero-inner {
     flex-direction: column;
     align-items: stretch;
+    gap: 14px;
   }
   .hk-topic-meta-strip {
     grid-template-columns: 1fr;

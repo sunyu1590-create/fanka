@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import { useRealtime } from "@/lib/admin-live";
-import { fmtBytes, fmtNum, fmtPct, fmtTime, Ring } from "./AdminUIKit";
+import { BulletGauge, fmtBytes, fmtNum, fmtPct, fmtTime } from "./AdminUIKit";
 import ConsoleChart, { type ConsolePoint } from "./ConsoleChart";
 
 /* ========================================================================== */
@@ -456,7 +456,7 @@ export default function ControlCenter2({
                     <div className="admin-health-strip" aria-label="全站服务健康与慢接口看板">
                       <div><span>数据库延迟</span><strong>{healthData.dbLatencyMs} ms</strong></div>
                       <div><span>API P95</span><strong>{healthData.apiP95Ms} ms</strong></div>
-                      <div><span>缓存命中率</span><strong style={{ color: "#34D399" }}>{healthData.cacheHitRatePct}%</strong></div>
+                      <div><span>缓存命中率</span><strong style={{ color: "var(--ap-ok-text)" }}>{healthData.cacheHitRatePct}%</strong></div>
                       <div><span>托管存储</span><strong>{healthData.totalHostedMb} MB</strong></div>
                       <div><span>运行内存</span><strong>{healthData.runtimeMemoryMb} MB</strong></div>
                     </div>
@@ -640,26 +640,35 @@ function ResourcePanel({
 
   return (
     <>
-      <div className="cc2-rings">
-        <div className="cc2-ring">
-          <Ring value={cpu} label="CPU" size={92} stroke={7} warnAt={80} critAt={92} />
-          <span className="cc2-ring__cap">负载 <b>{server?.load1 != null ? server.load1.toFixed(2) : "—"}</b></span>
-        </div>
-        <div className="cc2-ring">
-          <Ring value={mem} label="内存" size={92} stroke={7} warnAt={80} critAt={92} />
-          <span className="cc2-ring__cap">{memPair}</span>
-        </div>
-        <div className="cc2-ring">
-          <Ring value={disk} label="磁盘" size={92} stroke={7} warnAt={70} critAt={85} />
-          <span className="cc2-ring__cap">{diskPair}</span>
-        </div>
+      <div className="ap-grid-3" aria-label="核心资源水位">
+        <BulletGauge
+          label="CPU"
+          value={cpu}
+          warnAt={80}
+          critAt={92}
+          subLeft={`负载 ${server?.load1 != null ? server.load1.toFixed(2) : "—"}`}
+        />
+        <BulletGauge
+          label="内存"
+          value={mem}
+          warnAt={80}
+          critAt={92}
+          subLeft={memPair}
+        />
+        <BulletGauge
+          label="磁盘"
+          value={disk}
+          warnAt={70}
+          critAt={85}
+          subLeft={diskPair}
+        />
       </div>
 
       {/* 内存/磁盘用量已在环形下方标注，这里改列负载、网络与请求指标，避免同一数字出现两次。 */}
       <div className="cc2-metrics">
         <Metric label="负载" value={server?.load1 != null ? server.load1.toFixed(2) : "—"} hint="1 分钟平均" />
         <Metric label="API 延迟" value={latency != null ? `${Math.round(latency)} ms` : "—"} hint={p95 != null ? `P95 ${Math.round(p95)} ms` : undefined} />
-        <Metric label="错误率" value={errorRate != null ? `${(Number(errorRate) * 100).toFixed(1)}%` : "—"} tone={errorRate != null && errorRate > 0.02 ? "warn" : undefined} />
+        <Metric label="错误率" value={errorRate != null ? `${(Number(errorRate) * 100).toFixed(1)}%` : "—"} hint="5 分钟滚动" tone={errorRate != null && errorRate > 0.02 ? "warn" : undefined} />
         <Metric label="TCP 连接" value={tcpTotal != null ? fmtNum(tcpTotal) : "—"} hint={tcp?.available === false ? "采集器未上报" : tcp?.stale ? "快照已过期" : tcp?.captured_at ? `采集 ${fmtTime(tcp.captured_at)}` : undefined} />
         <Metric label="在线用户" value={online != null ? fmtNum(online) : "—"} hint="5 分钟内活跃登录" />
         <Metric label="入站速率" value={server?.net_rx_rate != null ? `${fmtBytes(server.net_rx_rate)}/s` : "—"} hint={server?.net_tx_rate != null ? `出站 ${fmtBytes(server.net_tx_rate)}/s` : undefined} />

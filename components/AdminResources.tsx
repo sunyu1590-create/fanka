@@ -6,11 +6,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, ChevronLeft, ChevronRight, Copy, FileText, Film, HardDrive, Image as ImageIcon, Package, Search, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, CaretLeft, CaretRight, Copy, FileText, FilmStrip, HardDrive, Image as ImageIcon, MagnifyingGlass, Package, ShieldWarning, Sparkle, Trash } from "./admin/AdminIcons";
 import { cloudRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { useRealtime } from "@/lib/admin-live";
-import { Collapse, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented , useAdminToastSync } from "./admin/AdminUIKit";
+import { Collapse, Empty, fmtBytes, fmtNum, fmtTime, Group, Segmented, StackedShareBar, useAdminToastSync } from "./admin/AdminUIKit";
 import ChoiceSelect from "./ChoiceSelect";
 
 type Kind = "image" | "document" | "ai" | "archive" | "app" | "media" | "other";
@@ -37,7 +37,7 @@ type Health = {
 type RankItem = { path: string; kind: Kind; requests: number; bytes: number; downloads: number; bucket: string | null; size: number; post_id: string | null; title: string | null };
 
 const KIND_LABEL: Record<Kind, string> = { image: "图片", document: "文档", ai: "AI 资源", archive: "压缩包", app: "应用安装包", media: "视频音频", other: "其他" };
-const KIND_COLOR: Record<Kind, string> = { image: "var(--ab-blue)", document: "var(--ab-violet)", ai: "var(--ab-indigo)", archive: "var(--ab-amber)", app: "var(--ab-emerald)", media: "var(--ab-cyan)", other: "var(--ab-ink-3)" };
+const KIND_COLOR: Record<Kind, string> = { image: "var(--ap-info)", document: "var(--ap-violet)", ai: "#818cf8", archive: "var(--ap-warn)", app: "var(--ap-ok)", media: "var(--ap-cyan)", other: "var(--ap-ink-3)" };
 const STATE_LABEL: Record<string, { text: string; tone: string }> = {
   referenced: { text: "使用中", tone: "ok" },
   pending: { text: "任务引用", tone: "warn" },
@@ -47,7 +47,7 @@ const STATE_LABEL: Record<string, { text: string; tone: string }> = {
 const BUCKET_LABEL: Record<string, string> = {
   "post-covers": "作品图片", "post-attachments": "作品附件", "post-videos": "视频", "heika-avatars": "头像", "heika-decor": "装扮资源", "heika-chat": "私信图片",
 };
-const iconOf = (kind: Kind) => kind === "image" ? ImageIcon : kind === "media" ? Film : kind === "archive" ? Archive : kind === "app" ? Package : kind === "ai" ? Sparkles : FileText;
+const iconOf = (kind: Kind) => kind === "image" ? ImageIcon : kind === "media" ? FilmStrip : kind === "archive" ? Archive : kind === "app" ? Package : kind === "ai" ? Sparkle : FileText;
 
 function dayOffset(days: number) {
   const date = new Date();
@@ -55,7 +55,7 @@ function dayOffset(days: number) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
-export default function AdminResources({ refreshKey = 0, initialTab = "overview" }: { refreshKey?: number; initialTab?: "overview" | "list" | "health" | "rankings" }) {
+export default function AdminResources({ refreshKey = 0, initialTab = "overview", nested = false }: { refreshKey?: number; initialTab?: "overview" | "list" | "health" | "rankings"; nested?: boolean }) {
   const live = useRealtime();
   const [tab, setTab] = useState<"overview" | "list" | "health" | "rankings">(initialTab);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -197,6 +197,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
             value={tab}
             ariaLabel="资源管理视图"
             onChange={setTab}
+            variant={nested ? "underline" : "pill"}
             options={[
               { value: "overview", label: "概览" },
               { value: "list", label: "资源列表" },
@@ -209,52 +210,56 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
 
           {tab === "overview" ? (
             <>
-              <div className="ab-card">
-                <div className="ab-card__head"><span className="ab-card__title">实际占用</span><span className="ab-card__badge">对象存储</span></div>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 20, flexWrap: "wrap" }}>
-                  <div><b style={{ fontSize: 34, fontWeight: 720, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>{summary ? fmtBytes(total) : "—"}</b><div className="ab-label">物理对象总容量</div></div>
-                  <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{fmtNum(summary?.objects)}</b><div className="ab-label">物理文件数</div></div>
-                  <div><b style={{ fontSize: 20, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{fmtNum(sortedKinds.length)}</b><div className="ab-label">资源分类</div></div>
+              <div className="ap-kpi-matrix ap-kpi-matrix--3">
+                <div className="ap-kpi-cell">
+                  <span className="ap-kpi-cell__label">物理对象总容量</span>
+                  <b className="ap-kpi-cell__val ap-kpi-cell__val--lg">{summary ? fmtBytes(total) : "—"}</b>
                 </div>
-                <div className="ab-stack" style={{ marginTop: 4 }}>
-                  {sortedKinds.map((row) => <i key={row.kind} style={{ width: `${Math.max(1, (row.bytes / Math.max(1, total)) * 100)}%`, background: KIND_COLOR[row.kind] }} title={`${KIND_LABEL[row.kind]} ${fmtBytes(row.bytes)}`} />)}
+                <div className="ap-kpi-cell">
+                  <span className="ap-kpi-cell__label">物理文件数</span>
+                  <b className="ap-kpi-cell__val ap-kpi-cell__val--lg">{fmtNum(summary?.objects)}</b>
                 </div>
-                <div className="ab-legend">
-                  {sortedKinds.map((row) => <span key={row.kind}><i style={{ background: KIND_COLOR[row.kind] }} />{KIND_LABEL[row.kind]} {fmtBytes(row.bytes)} · {fmtNum(row.objects)} 个</span>)}
+                <div className="ap-kpi-cell">
+                  <span className="ap-kpi-cell__label">资源分类</span>
+                  <b className="ap-kpi-cell__val ap-kpi-cell__val--lg">{fmtNum(sortedKinds.length)}</b>
                 </div>
-                <p className="ab-label" style={{ margin: 0 }}>按物理对象统计，同一文件被多篇作品引用只计一次；对象存储没有固定容量上限，不显示虚构的容量百分比。</p>
               </div>
 
-              <Group>
-                {sortedKinds.map((row) => {
-                  const Icon = iconOf(row.kind);
-                  const ratio = total ? row.bytes / total : 0;
-                  return (
-                    <button key={row.kind} type="button" className="ab-row" onClick={() => { setKind(row.kind); setState("all"); setOffset(0); setTab("list"); }}>
-                      <span className="ab-row__icon tone-blue"><Icon size={14} /></span>
-                      <span className="ab-row__body">
-                        <span className="ab-row__title">{KIND_LABEL[row.kind]}</span>
-                        <span className="ab-row__meta">{fmtNum(row.objects)} 个 · 占总量 {(ratio * 100).toFixed(1)}%</span>
-                        <span className="ab-bar" style={{ marginTop: 5 }}><i style={{ width: `${Math.max(2, Math.round(ratio * 100))}%`, background: KIND_COLOR[row.kind] }} /></span>
-                      </span>
-                      <span className="ab-row__value"><b>{fmtBytes(row.bytes)}</b></span>
-                      <ChevronRight size={15} className="ab-row__chev" />
-                    </button>
-                  );
-                })}
-              </Group>
+              <section className="ap-panel ap-panel--pad">
+                <div className="ap-panel__head">
+                  <h2 className="ap-panel__title">容量构成分布</h2>
+                  <span className="ap-panel__meta">对象存储 · 点击分类查看明细</span>
+                </div>
+                <StackedShareBar
+                  rows={sortedKinds.map((row) => ({
+                    key: row.kind,
+                    label: KIND_LABEL[row.kind],
+                    bytes: row.bytes,
+                    countLabel: `${fmtNum(row.objects)} 个`,
+                    color: KIND_COLOR[row.kind],
+                    onClick: () => { setKind(row.kind); setState("all"); setOffset(0); setTab("list"); },
+                  }))}
+                  total={total}
+                  fmtValue={fmtBytes}
+                  emptyText="暂无对象存储分布数据"
+                />
+                <p className="ap-hint">按物理对象统计，同一文件被多篇作品引用只计一次；对象存储无固定上限，不显示虚构容量百分比。</p>
+              </section>
 
               <div>
-                <div className="ab-section__head"><h2 className="ab-section__title">存储位置</h2><span className="ab-section__meta">{summary?.captured_at ? `读取于 ${fmtTime(summary.captured_at)}` : ""}</span></div>
+                <div className="ap-section-head">
+                  <h2>存储位置</h2>
+                  <span>{summary?.captured_at ? `读取于 ${fmtTime(summary.captured_at)}` : ""}</span>
+                </div>
                 <Group>
                   {(summary?.by_bucket || []).map((row) => (
-                    <div key={row.bucket} className="ab-row">
-                      <span className="ab-row__icon tone-blue"><HardDrive size={14} /></span>
-                      <span className="ab-row__body">
-                        <span className="ab-row__title">{BUCKET_LABEL[row.bucket] || row.bucket}</span>
-                        <span className="ab-row__meta">{fmtNum(row.objects)} 个对象</span>
+                    <div key={row.bucket} className="ap-row">
+                      <span className="ap-hub-tile__icon" aria-hidden="true"><HardDrive size={15} /></span>
+                      <span className="ap-row__body">
+                        <span className="ap-row__title">{BUCKET_LABEL[row.bucket] || row.bucket}</span>
+                        <span className="ap-row__meta ap-mono">{fmtNum(row.objects)} 个对象</span>
                       </span>
-                      <span className="ab-row__value"><b>{fmtBytes(row.bytes)}</b></span>
+                      <span className="ap-row__value">{fmtBytes(row.bytes)}</span>
                     </div>
                   ))}
                 </Group>
@@ -287,7 +292,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                 <ChoiceSelect label="排序方式" value={`${sort}-${desc ? "desc" : "asc"}`} onChange={(value) => { const [nextSort, dir] = value.split("-"); setSort(nextSort as "created" | "size" | "name"); setDesc(dir === "desc"); setOffset(0); }} options={[{value:"created-desc",label:"按上传时间"},{value:"size-desc",label:"按容量从大到小"},{value:"size-asc",label:"按容量从小到大"},{value:"name-asc",label:"按文件名"}]}/>
               </div>
               <form className="ab-search" onSubmit={(event) => { event.preventDefault(); setApplied(query.trim()); setOffset(0); }}>
-                <Search size={15} aria-hidden="true" />
+                <MagnifyingGlass size={15} aria-hidden="true" />
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索文件名" aria-label="搜索资源" />
               </form>
               <Group>
@@ -316,8 +321,8 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                 <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "space-between" }}>
                   <span className="ab-label">共 {fmtNum(page.total)} 个 · 当前 {page.items.length} 个 · {fmtBytes(page.bytes)}</span>
                   <span style={{ display: "flex", gap: 6 }}>
-                    <button type="button" className="ab-iconbtn" aria-label="上一页" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 24))}><ChevronLeft size={16} /></button>
-                    <button type="button" className="ab-iconbtn" aria-label="下一页" disabled={offset + 24 >= page.total} onClick={() => setOffset(offset + 24)}><ChevronRight size={16} /></button>
+                    <button type="button" className="ap-btn ap-btn--icon" aria-label="上一页" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 24))}><CaretLeft size={15} aria-hidden="true" /></button>
+                    <button type="button" className="ap-btn ap-btn--icon" aria-label="下一页" disabled={offset + 24 >= page.total} onClick={() => setOffset(offset + 24)}><CaretRight size={15} aria-hidden="true" /></button>
                   </span>
                 </div>
               ) : null}
@@ -368,7 +373,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                         ) : null}
                       </Group>
                       <div style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        <button type="button" className="ab-chip bad" style={{ border: 0, padding: "8px 12px" }} disabled={!selected.length || busy === "cleanup"} onClick={() => void cleanup()}><Trash2 size={12} /> 清理所选（{selected.length}）</button>
+                        <button type="button" className="ap-btn ap-btn--danger" disabled={!selected.length || busy === "cleanup"} onClick={() => void cleanup()}><Trash size={12} aria-hidden="true" /> 清理所选（{selected.length}）</button>
                         <span className="ab-label">清理前会再次检查引用与保留期；仍被引用或未满 7 天的对象会被跳过。</span>
                       </div>
                     </div>
@@ -393,7 +398,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                     <Group plain>
                       {health.missing.slice(0, missingLimit).map((row) => (
                         <div key={row.path} className="ab-row">
-                          <span className="ab-row__icon tone-amber"><ShieldAlert size={14} /></span>
+                          <span className="ap-hub-tile__icon" aria-hidden="true"><ShieldWarning size={14} /></span>
                           <span className="ab-row__body"><span className="ab-row__title" style={{ fontSize: 11.5 }}>{row.path}</span><span className="ab-row__meta">{row.post_id ? `作品 ${row.post_id.slice(0, 8)}` : "无作品关联"}</span></span>
                         </div>
                       ))}
@@ -406,7 +411,7 @@ export default function AdminResources({ refreshKey = 0, initialTab = "overview"
                   </Collapse>
                 </>
               ) : (
-                <Empty icon={<ShieldAlert size={20} />} title="正在读取健康度" hint="首次进入会自动计算一次，也可以点「重新检测」。" />
+                <Empty icon={<ShieldWarning size={22} aria-hidden="true" />} title="正在读取健康度" hint="首次进入会自动计算一次，也可以点「重新检测」。" />
               )}
             </>
           ) : null}

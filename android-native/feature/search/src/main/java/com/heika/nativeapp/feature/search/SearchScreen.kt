@@ -504,6 +504,8 @@ fun SearchScreen(
             val submitEnabled = state.query.isNotBlank() && !state.loading
             val submitInt = remember { MutableInteractionSource() }
             val submitPressed by submitInt.collectIsPressedAsState()
+            val submitBg = if (submitEnabled) (if (dark) Color(0xFFECEEF2) else Color(0xFF14161B)) else (if (dark) Color(0xFF1A1D24) else Color(0xFFECEEF2))
+            val submitFg = if (submitEnabled) (if (dark) Color(0xFF0E1014) else Color.White) else muted.copy(alpha = 0.55f)
             HeikaLiquidGlassBox(
                 hazeState = searchHaze,
                 modifier = Modifier
@@ -511,9 +513,9 @@ fun SearchScreen(
                     .heikaElasticPress(submitPressed, pressedScale = 0.94f),
                 tier = LiquidGlassTier.Navigation,
                 shape = RoundedCornerShape(999.dp),
-                glassColor = if (submitEnabled) MaterialTheme.colorScheme.primary else (if (dark) Color(0xFF1A1C23) else Color(0xFFEBECEE)),
-                tintAlpha = if (submitEnabled) 0.92f else 0.65f,
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                glassColor = submitBg,
+                tintAlpha = if (submitEnabled) 0.96f else 0.72f,
+                contentPadding = PaddingValues(horizontal = 15.dp),
                 contentAlignment = Alignment.Center,
                 shadowElevation = 0.dp,
             ) {
@@ -529,7 +531,7 @@ fun SearchScreen(
                 ) {
                     Text(
                         "搜索",
-                        color = if (submitEnabled) (if (dark) Color(0xFF14120C) else Color.White) else muted.copy(alpha = 0.55f),
+                        color = submitFg,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -936,76 +938,53 @@ private fun SearchInstantPanel(
             }
         }
 
-        // 即时直达结果卡（点一下直接进详情/应用/视频/合集/话题）
+        // 即时直达结果（纯文字紧凑行，无图标/封面占位）
         if (state.directHits.isNotEmpty()) {
             item(key = "direct-head") {
-                Text("直达结果", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+                Text("直达", color = muted, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
             }
             items(state.directHits, key = { "direct-${it.type}-${it.id}" }) { hit ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(if (dark) Color(0xFF15171E) else Color.White)
-                        .border(0.6.dp, hairline, RoundedCornerShape(13.dp))
-                        .clickable { onDirectHit(hit) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val coverUrl = hit.cover?.takeIf { it.isNotBlank() && it != "null" }
-                    val isCircle = hit.type == "people"
-                    val thumbShape = if (isCircle) CircleShape else RoundedCornerShape(9.dp)
-                    Box(
+                val typeTag = when (hit.type) {
+                    "app" -> "应用"
+                    "video" -> "视频"
+                    "series" -> "合集"
+                    "people" -> "用户"
+                    "topic" -> "话题"
+                    else -> "作品"
+                }
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
                         Modifier
-                            .size(40.dp)
-                            .clip(thumbShape)
-                            .background(if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onDirectHit(hit) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
                     ) {
-                        var thumbFailed by remember(coverUrl, hit.id) { mutableStateOf(false) }
-                        if (coverUrl != null && !thumbFailed) {
-                            AsyncImage(
-                                model = coverUrl,
-                                contentDescription = hit.label,
-                                imageLoader = LocalHeikaImageLoader.current,
-                                contentScale = ContentScale.Crop,
-                                onError = { thumbFailed = true },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                when (hit.type) {
-                                    "app" -> HeikaIcons.Blocks
-                                    "video" -> HeikaIcons.Play
-                                    "series" -> HeikaIcons.Album
-                                    "people" -> HeikaIcons.Profile
-                                    "topic" -> HeikaIcons.Tag
-                                    else -> HeikaIcons.Sparkles
-                                },
-                                contentDescription = null,
-                                tint = gold.copy(alpha = 0.9f),
-                                modifier = Modifier.size(17.dp),
-                            )
+                        Text(
+                            typeTag,
+                            color = if (dark) Color(0xFFDCE1EA) else Color(0xFF2B303A),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                                .border(0.5.dp, hairline, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(hit.label, color = onBg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (hit.subtitle.isNotBlank()) {
+                                Text(hit.subtitle, color = muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(hit.label, color = onBg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (hit.subtitle.isNotBlank()) {
-                            Text(hit.subtitle, color = muted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hit.hint.isNotBlank()) {
+                            Text(hit.hint, color = muted.copy(alpha = 0.8f), fontSize = 10.5.sp, maxLines = 1)
                         }
+                        Icon(HeikaIcons.Forward, contentDescription = null, tint = muted.copy(alpha = 0.65f), modifier = Modifier.size(13.dp))
                     }
-                    Text(
-                        hit.hint.ifBlank { "查看" },
-                        color = if (hit.type == "app" || hit.type == "video") gold else muted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (hit.type == "app" || hit.type == "video") gold.copy(alpha = 0.12f) else (if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = hairline)
                 }
             }
         }

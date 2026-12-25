@@ -357,37 +357,39 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
           ))}
         </div>}
         {suggestions.directHits.length > 0 && <div className="search-suggest-group">
-          <div className="search-suggest-group-title">直达结果</div>
-          {suggestions.directHits.slice(0, 6).map((item) => (
-            <button key={`dh-${item.type}-${item.id}`} type="button" className="search-suggest-item" onClick={() => {
-              setSuggestOpen(false);
-              if (item.type === "app") {
-                void trackSearchClick(query || draft, "app", item.id);
-                window.location.href = `/apps/${encodeURIComponent(item.slug || item.id)}`;
-              } else if (item.type === "video") {
-                void trackSearchClick(query || draft, "post", item.id);
-                window.location.href = `/videos?start=${encodeURIComponent(item.id)}`;
-              } else if (item.type === "post") {
-                void trackSearchClick(query || draft, "post", item.id);
-                onOpenPost(item.id, null);
-              } else if (item.type === "series") {
-                onOpenSeries(item.id);
-              } else if (item.type === "people") {
-                onOpenPerson(item.id);
-              } else {
-                onOpenTopic(item.label);
-              }
-            }}>
-              <span className={`search-suggest-thumb${item.type === "people" ? " is-circle" : ""}`}>
-                {item.cover ? <img src={item.cover} alt="" loading="lazy" /> : item.type === "video" ? <Play size={13} /> : item.type === "series" ? <Layers size={13} /> : item.type === "people" ? <UserRound size={13} /> : item.type === "topic" ? <Hash size={13} /> : <BookOpen size={13} />}
-              </span>
-              <span className="search-suggest-copy">
-                <strong>{item.label}</strong>
-                {item.subtitle && <em>{item.subtitle}</em>}
-              </span>
-              <small>{item.hint}</small>
-            </button>
-          ))}
+          <div className="search-suggest-group-title">直达</div>
+          {suggestions.directHits.slice(0, 6).map((item) => {
+            const typeLabel = item.type === "app" ? "应用" : item.type === "video" ? "视频" : item.type === "series" ? "合集" : item.type === "people" ? "用户" : item.type === "topic" ? "话题" : "作品";
+            return (
+              <button key={`dh-${item.type}-${item.id}`} type="button" className="search-suggest-item is-text-only" onClick={() => {
+                setSuggestOpen(false);
+                if (item.type === "app") {
+                  void trackSearchClick(query || draft, "app", item.id);
+                  window.location.href = `/apps/${encodeURIComponent(item.slug || item.id)}`;
+                } else if (item.type === "video") {
+                  void trackSearchClick(query || draft, "post", item.id);
+                  window.location.href = `/videos?start=${encodeURIComponent(item.id)}`;
+                } else if (item.type === "post") {
+                  void trackSearchClick(query || draft, "post", item.id);
+                  onOpenPost(item.id, null);
+                } else if (item.type === "series") {
+                  onOpenSeries(item.id);
+                } else if (item.type === "people") {
+                  onOpenPerson(item.id);
+                } else {
+                  onOpenTopic(item.label);
+                }
+              }}>
+                <span className="search-suggest-tag">{typeLabel}</span>
+                <span className="search-suggest-copy">
+                  <strong>{item.label}</strong>
+                  {item.subtitle && <em>{item.subtitle}</em>}
+                </span>
+                {item.hint && <small>{item.hint}</small>}
+                <ChevronRight size={13} className="search-suggest-arrow" aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>}
       </div>}
     </div>
@@ -500,7 +502,7 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
           <div className="search-v3-section-head">
             <strong>应用</strong>
             <button type="button" onClick={() => rerun("apps", sort)}>
-              {payload.counts.apps ?? payload.apps?.length ?? 0} 款 · 查看全部
+              {payload.counts.apps ?? payload.apps?.length ?? 0} 款 · 查看全部 ›
             </button>
           </div>
           <div className="search-v3-list">
@@ -512,9 +514,9 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
                 style={{ textDecoration: "none", color: "inherit" }}
                 onClick={() => { void trackSearchClick(query, "app", app.id); }}
               >
-                <span className="search-v3-thumb" style={{ borderRadius: 11, overflow: "hidden" }}>
+                <span className="search-v3-thumb search-v3-thumb--app">
                   {app.iconUrl ? (
-                    <img src={app.iconUrl} alt="" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                    <img src={app.iconUrl} alt="" loading="lazy" decoding="async" />
                   ) : (
                     <Sparkles size={16} />
                   )}
@@ -537,145 +539,169 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
         <div className="search-v3-section">
           <div className="search-v3-section-head">
             <strong>话题</strong>
-            <button type="button" onClick={() => rerun("topics", sort)}>{payload.topics.length} 条 · 查看全部</button>
+            <button type="button" onClick={() => rerun("topics", sort)}>{payload.topics.length} 条 · 查看全部 ›</button>
           </div>
           <div className="search-v3-topic-list">
-            {payload.topics.slice(0, 3).map((topic) => (
+            {payload.topics.slice(0, 3).map((topic, index) => (
               <button type="button" key={topic.id} className="search-v3-topic-row" onClick={() => onOpenTopic(topic.name)}>
+                <span className={`search-v3-topic-rank${index < 3 ? " is-top" : ""}`}>{String(index + 1).padStart(2, "0")}</span>
                 <TopicIcon name={topic.name} size="sm" variant="badge" />
                 <span className="search-v3-topic-copy">
                   <strong>{topic.name}</strong>
-                  {topic.count > 0 && <small>{topic.count} 篇内容</small>}
+                  {topic.count > 0 && <small>{topic.count} 篇</small>}
                 </span>
-                <ChevronRight size={14} />
+                <ChevronRight size={14} className="search-v3-row-chevron" aria-hidden="true" />
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {payload && tab !== "people" && tab !== "topics" && tab !== "apps" && <>
-        {viewMode === "list" ? (
-          <div className="search-v3-list">
-            {resultItems.map((item) => item.type === "series"
-              ? <button key={`series-${item.id}`} type="button" className="search-v3-row" onClick={() => openSeries(item)}>
-                <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={16} />}</span>
-                <span className="search-v3-row-copy">
-                  <strong>{item.title}</strong>
-                  <small>{KIND[item.kind] || "合集"} · {item.chapters} 篇 · {item.author?.name || "创作者"} · {relative(item.updatedAt)}</small>
-                </span>
-                <span className="search-v3-badge">合集</span>
-              </button>
-              : <button key={`post-${item.id}`} type="button" className="search-v3-row" onClick={(event) => openPost(item, event.currentTarget)}>
-                <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={16} />}</span>
-                <span className="search-v3-row-copy">
-                  <strong>{item.title}</strong>
-                  <small>{item.author?.name || "创作者"} · {item.tag || (item.channel === "ai" ? "AI" : "作品")} · {relative(item.createdAt)}</small>
-                </span>
-                <span className="search-v3-badge">{item.channel === "ai" ? "AI" : "作品"}</span>
-              </button>)}
-          </div>
-        ) : (
-          <div className="search-v3-grid">
-            {resultItems.map((item) => item.type === "series"
-              ? <button key={`series-${item.id}`} type="button" className="search-v3-card" onClick={() => openSeries(item)}>
-                <span className="search-v3-card-media">
-                  {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={18} />}
-                  <span className="search-v3-card-pill">合集</span>
-                </span>
-                <span className="search-v3-card-body">
-                  <strong>{item.title}</strong>
-                  <small>{item.chapters} 篇 · {item.author?.name || "创作者"}</small>
-                </span>
-              </button>
-              : <button key={`post-${item.id}`} type="button" className="search-v3-card" onClick={(event) => openPost(item, event.currentTarget)}>
-                <span className="search-v3-card-media">
-                  {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : <BookOpen size={18} />}
-                  <span className="search-v3-card-pill">{item.isVideo ? "视频" : item.tag || (item.channel === "ai" ? "AI" : "作品")}</span>
-                </span>
-                <span className="search-v3-card-body">
-                  <strong>{item.title}</strong>
-                  <small>{item.author?.name || "创作者"} · {relative(item.createdAt)}</small>
-                </span>
-              </button>)}
-          </div>
-        )}
-        {!loading && !resultItems.length && !(tab === "all" && ((payload.apps?.length ?? 0) > 0 || payload.topics.length > 0)) && <div className="search-state">
-          <span>没有找到「{query}」相关内容。</span>
-          {(payload.correction || payload.didYouMean) ? (
-            <button
-              type="button"
-              onClick={() => {
-                const fix = payload.correction || payload.didYouMean || "";
-                if (fix) { setDraft(fix); submit(fix); }
-              }}
-            >
-              你是不是想找：{payload.correction || payload.didYouMean}
-            </button>
-          ) : (
-            <small>试试更短的关键词、拼音，或切换到应用 / 视频 / 合集 / 用户。</small>
+      {payload && tab !== "people" && tab !== "topics" && tab !== "apps" && (resultItems.length > 0 ? (
+        <div className={tab === "all" ? "search-v3-section" : "search-v3-plain-section"}>
+          {tab === "all" && (
+            <div className="search-v3-section-head">
+              <strong>{resultItems.some((item) => item.type === "series") ? "内容与合集" : "内容"}</strong>
+              <span>{resultItems.length} 项</span>
+            </div>
           )}
-        </div>}
-        {payload.hasMore && <button type="button" className="search-more-button" disabled={loading} onClick={() => { const next = page + 1; setPage(next); void load({ page: next, append: true, tab, sort, term: query }); }}>{loading ? "正在加载…" : "加载更多结果"}</button>}
-      </>}
+          {viewMode === "list" ? (
+            <div className="search-v3-list">
+              {resultItems.map((item) => item.type === "series"
+                ? <button key={`series-${item.id}`} type="button" className="search-v3-row" onClick={() => openSeries(item)}>
+                  <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={16} />}</span>
+                  <span className="search-v3-row-copy">
+                    <strong>{item.title}</strong>
+                    <small>{KIND[item.kind] || "合集"} · {item.chapters} 篇 · {item.author?.name || "创作者"} · {relative(item.updatedAt)}</small>
+                  </span>
+                  <span className="search-v3-badge">合集</span>
+                </button>
+                : <button key={`post-${item.id}`} type="button" className="search-v3-row" onClick={(event) => openPost(item, event.currentTarget)}>
+                  <span className="search-v3-thumb">{item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : item.isVideo ? <Play size={16} /> : <BookOpen size={16} />}</span>
+                  <span className="search-v3-row-copy">
+                    <strong>{item.title}</strong>
+                    <small>{item.author?.name || "创作者"} · {item.tag || (item.isVideo ? "视频" : item.channel === "ai" ? "AI" : "作品")} · {relative(item.createdAt)}</small>
+                  </span>
+                  <span className="search-v3-badge">{item.isVideo ? "视频" : item.channel === "ai" ? "AI" : "作品"}</span>
+                </button>)}
+            </div>
+          ) : (
+            <div className="search-v3-grid">
+              {resultItems.map((item) => item.type === "series"
+                ? <button key={`series-${item.id}`} type="button" className="search-v3-card" onClick={() => openSeries(item)}>
+                  <span className="search-v3-card-media">
+                    {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" /> : <Layers size={18} />}
+                    <span className="search-v3-card-pill">合集</span>
+                  </span>
+                  <span className="search-v3-card-body">
+                    <strong>{item.title}</strong>
+                    <small>{item.chapters} 篇 · {item.author?.name || "创作者"}</small>
+                  </span>
+                </button>
+                : <button key={`post-${item.id}`} type="button" className="search-v3-card" onClick={(event) => openPost(item, event.currentTarget)}>
+                  <span className="search-v3-card-media">
+                    {item.cover ? <img src={item.cover} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : item.isVideo ? <Play size={18} /> : <BookOpen size={18} />}
+                    <span className="search-v3-card-pill">{item.isVideo ? "视频" : item.tag || (item.channel === "ai" ? "AI" : "作品")}</span>
+                  </span>
+                  <span className="search-v3-card-body">
+                    <strong>{item.title}</strong>
+                    <small>{item.author?.name || "创作者"} · {relative(item.createdAt)}</small>
+                  </span>
+                </button>)}
+            </div>
+          )}
+        </div>
+      ) : null)}
+      {payload && tab !== "people" && tab !== "topics" && tab !== "apps" && !loading && !resultItems.length && !(tab === "all" && ((payload.apps?.length ?? 0) > 0 || payload.topics.length > 0)) && <div className="search-state search-v3-empty-card">
+        <span>没有找到「{query}」相关内容</span>
+        {(payload.correction || payload.didYouMean) ? (
+          <button
+            type="button"
+            className="search-v3-fix-btn"
+            onClick={() => {
+              const fix = payload.correction || payload.didYouMean || "";
+              if (fix) { setDraft(fix); submit(fix); }
+            }}
+          >
+            你是不是想找：{payload.correction || payload.didYouMean}
+          </button>
+        ) : (
+          <small>试试更短的关键词、拼音，或切换到应用 / 视频 / 合集 / 用户</small>
+        )}
+      </div>}
+      {payload && tab !== "people" && tab !== "topics" && tab !== "apps" && payload.hasMore && <button type="button" className="search-more-button search-v3-more-btn" disabled={loading} onClick={() => { const next = page + 1; setPage(next); void load({ page: next, append: true, tab, sort, term: query }); }}>{loading ? "正在加载…" : "加载更多结果"}</button>}
 
       {payload && tab === "apps" && (
-        <div className="search-v3-list">
-          <a
-            href={`/apps/discover?q=${encodeURIComponent(query)}`}
-            className="search-v3-row"
-            style={{ textDecoration: "none", color: "inherit", borderColor: "rgba(244,211,94,0.38)" }}
-          >
-            <span className="search-v3-thumb" style={{ borderRadius: 11 }}><Sparkles size={16} /></span>
-            <span className="search-v3-row-copy">
-              <strong>在 HEIKA APPS 应用中心查看更多</strong>
-              <small>按平台、开源协议、分类筛选「{query}」相关应用</small>
-            </span>
-            <ChevronRight size={15} />
-          </a>
-          {(payload.apps || []).map((app) => (
+        <div className="search-v3-section">
+          <div className="search-v3-list">
             <a
-              key={`tab-app-${app.id}`}
-              href={`/apps/${encodeURIComponent(app.slug)}`}
-              className="search-v3-row"
+              href={`/apps/discover?q=${encodeURIComponent(query)}`}
+              className="search-v3-row search-v3-apps-portal"
               style={{ textDecoration: "none", color: "inherit" }}
-              onClick={() => { void trackSearchClick(query, "app", app.id); }}
             >
-              <span className="search-v3-thumb" style={{ borderRadius: 11, overflow: "hidden" }}>
-                {app.iconUrl ? (
-                  <img src={app.iconUrl} alt="" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                ) : (
-                  <Sparkles size={16} />
-                )}
-              </span>
+              <span className="search-v3-thumb"><Sparkles size={16} /></span>
               <span className="search-v3-row-copy">
-                <strong>{app.name}</strong>
-                <small>
-                  {app.tagline || app.categoryName || "独立应用"}
-                  {app.license ? ` · ${app.license}` : app.isOpenSource ? " · 开源" : ""}
-                </small>
+                <strong>在 HEIKA APPS 应用中心查看更多</strong>
+                <small>按平台、开源协议、分类筛选「{query}」相关应用</small>
               </span>
-              <span className="search-v3-badge">{app.categoryName || "应用"}</span>
+              <ChevronRight size={15} className="search-v3-row-chevron" aria-hidden="true" />
             </a>
-          ))}
-          {!(payload.apps?.length) && <div className="search-state">没有找到相关应用。</div>}
+            {(payload.apps || []).map((app) => (
+              <a
+                key={`tab-app-${app.id}`}
+                href={`/apps/${encodeURIComponent(app.slug)}`}
+                className="search-v3-row"
+                style={{ textDecoration: "none", color: "inherit" }}
+                onClick={() => { void trackSearchClick(query, "app", app.id); }}
+              >
+                <span className="search-v3-thumb search-v3-thumb--app">
+                  {app.iconUrl ? (
+                    <img src={app.iconUrl} alt="" loading="lazy" decoding="async" />
+                  ) : (
+                    <Sparkles size={16} />
+                  )}
+                </span>
+                <span className="search-v3-row-copy">
+                  <strong>{app.name}</strong>
+                  <small>
+                    {app.tagline || app.categoryName || "独立应用"}
+                    {app.license ? ` · ${app.license}` : app.isOpenSource ? " · 开源" : ""}
+                  </small>
+                </span>
+                <span className="search-v3-badge">{app.categoryName || "应用"}</span>
+              </a>
+            ))}
+          </div>
+          {!(payload.apps?.length) && <div className="search-state">没有找到相关应用</div>}
         </div>
       )}
 
-      {payload && tab === "people" && <div className="search-people-results">
-        {payload.people.map((person) => <button type="button" className="search-person-result" key={person.id} onClick={() => { void trackSearchClick(query, "people", person.id); onOpenPerson(person.id); }}>
-          <span className="search-person-avatar"><span>{(person.nickname || "探").slice(0, 1)}</span>{person.avatar && <img src={person.avatar} alt="" loading="lazy" />}</span>
-          <span className="search-person-copy"><strong>{person.nickname || "探索者"}</strong><small>{person.bio || "还没有填写简介"}</small></span>
-          <ChevronRight size={17} />
-        </button>)}
-        {!payload.people.length && <div className="search-state">没有找到相关用户。</div>}
+      {payload && tab === "people" && <div className="search-v3-section">
+        <div className="search-people-results">
+          {payload.people.map((person) => <button type="button" className="search-person-result search-v3-person-row" key={person.id} onClick={() => { void trackSearchClick(query, "people", person.id); onOpenPerson(person.id); }}>
+            <span className="search-person-avatar"><span>{(person.nickname || "探").slice(0, 1)}</span>{person.avatar && <img src={person.avatar} alt="" loading="lazy" />}</span>
+            <span className="search-person-copy"><strong>{person.nickname || "探索者"}</strong><small>{person.bio || "还没有填写简介"}</small></span>
+            <ChevronRight size={15} className="search-v3-row-chevron" aria-hidden="true" />
+          </button>)}
+        </div>
+        {!payload.people.length && <div className="search-state">没有找到相关用户</div>}
       </div>}
 
-      {payload && tab === "topics" && <div className="search-topic-results">
-        {payload.topics.map((topic) => <button type="button" key={topic.id} className="search-topic-row" onClick={() => onOpenTopic(topic.name)}>
-          <TopicIcon name={topic.name} size="sm" variant="badge" /><span>{topic.name}</span><small>{topic.count ? `${topic.count} 篇内容` : ""}</small><ChevronRight size={15} />
-        </button>)}
-        {!payload.topics.length && <div className="search-state">没有找到相关话题。</div>}
+      {payload && tab === "topics" && <div className="search-v3-section">
+        <div className="search-v3-topic-list">
+          {payload.topics.map((topic, index) => (
+            <button type="button" key={topic.id} className="search-v3-topic-row" onClick={() => onOpenTopic(topic.name)}>
+              <span className={`search-v3-topic-rank${index < 3 ? " is-top" : ""}`}>{String(index + 1).padStart(2, "0")}</span>
+              <TopicIcon name={topic.name} size="sm" variant="badge" />
+              <span className="search-v3-topic-copy">
+                <strong>{topic.name}</strong>
+                {topic.count > 0 && <small>{topic.count} 篇内容</small>}
+              </span>
+              <ChevronRight size={14} className="search-v3-row-chevron" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        {!payload.topics.length && <div className="search-state">没有找到相关话题</div>}
       </div>}
 
       {payload?.mode === "empty" && <div className="search-empty-hint"><Clock3 size={14} /><span>搜索只覆盖已发布且你有权查看的内容。</span></div>}
