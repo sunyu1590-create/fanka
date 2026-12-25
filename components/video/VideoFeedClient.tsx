@@ -61,18 +61,28 @@ type CommentRow = {
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
 const POS_STORAGE_KEY = "heika-video-pos";
 const STREAM_PREFS_KEY = "heika-stream-prefs-v1";
+const PACE_HISTORY_KEY = "heika-reading-pace-v1";
 type StreamMode = "video" | "mixed" | "article";
-type StreamPrefs = { mode: StreamMode; videoRatio: number };
+type StreamPrefs = { mode: StreamMode; videoRatio: number; pacePredict?: boolean };
+type ReadingPace = "fast" | "normal" | "slow";
+type PaceSample = {
+  skippedFast: boolean;
+  lingeredBottom: boolean;
+  interacted: boolean;
+  readMs: number;
+  chars: number;
+  ts: number;
+};
 
 function readStreamPrefs(): StreamPrefs | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STREAM_PREFS_KEY);
     if (!raw) return null;
-    const p = JSON.parse(raw) as { mode?: string; videoRatio?: number };
+    const p = JSON.parse(raw) as { mode?: string; videoRatio?: number; pacePredict?: boolean };
     const mode: StreamMode = p.mode === "article" ? "article" : p.mode === "mixed" ? "mixed" : "video";
     const videoRatio = Number.isFinite(Number(p.videoRatio)) ? Math.max(0, Math.min(100, Math.round(Number(p.videoRatio)))) : 60;
-    return { mode, videoRatio };
+    return { mode, videoRatio, pacePredict: p.pacePredict !== false };
   } catch {
     return null;
   }
@@ -82,6 +92,40 @@ function saveStreamPrefs(prefs: StreamPrefs) {
   try {
     window.localStorage.setItem(STREAM_PREFS_KEY, JSON.stringify(prefs));
   } catch { /* ignore */ }
+}
+
+function readPaceSamples(): PaceSample[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PACE_HISTORY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(-12) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordPaceSample(sample: PaceSample): PaceSample[] {
+  const next = [...readPaceSamples(), sample].slice(-12);
+  try {
+    window.localStorage.setItem(PACE_HISTORY_KEY, JSON.stringify(next));
+  } catch { /* ignore */ }
+  return next;
+}
+
+function predictReadingPace(samples: PaceSample[]): ReadingPace {
+  if (samples.length < 2) return "normal";
+  const last3 = samples.slice(-3);
+  if (last3.length === 3 && last3.every((s) => s.skippedFast && !s.interacted)) {
+    return "fast";
+  }
+  const recent = samples.slice(-6);
+  const deepCount = recent.filter((s) => {
+    const expectedSec = Math.max(1, s.chars / 6);
+    return s.lingeredBottom || s.interacted || s.readMs / 1000 / expectedSec >= 0.45;
+  }).length;
+  if (deepCount >= 3) return "slow";
+  return "normal";
 }
 
 function plainArticleExcerpt(body: string, max = 140): string {
@@ -627,15 +671,29 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
-  const [streamPrefs, setStreamPrefs] = useState<StreamPrefs>({ mode: "video", videoRatio: 60 });
+  const [streamPrefs, setStreamPrefs] = useState<StreamPrefs>({ mode: "video", videoRatio: 60, pacePredict: true });
   const [streamPrefsReady, setStreamPrefsReady] = useState(false);
   const [streamPrefsOpen, setStreamPrefsOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<StreamMode>("mixed");
   const [draftRatio, setDraftRatio] = useState<number>(60);
+  const [draftPacePredict, setDraftPacePredict] = useState<boolean>(true);
+  const [predictedPace, setPredictedPace] = useState<ReadingPace>("normal");
+  const [endPromptMap, setEndPromptMap] = useState<Record<string, boolean>>({});
   const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const articleCarouselRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const articleTouchYRef = useRef<number | null>(null);
+  const articleTapRef = useRef<{ id: string; time: number } | null>(null);
+  const articleEnterRef = useRef<{
+    id: string;
+    at: number;
+    chars: number;
+    interacted: boolean;
+    hitBottomAt: number | null;
+    lingered: boolean;
+    bufferedOnce: boolean;
+  } | null>(null);
+  const endPromptTimerRef = useRef<number | null>(null);
   const [streamAd, setStreamAd] = useState<ServedAd | null>(null);
 
   useEffect(() => {
@@ -644,11 +702,75 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setStreamPrefs(saved);
       setDraftMode(saved.mode);
       setDraftRatio(saved.videoRatio);
+      setDraftPacePredict(saved.pacePredict !== false);
     } else {
       setStreamPrefsOpen(true);
     }
+    setPredictedPace(predictReadingPace(readPaceSamples()));
     setStreamPrefsReady(true);
   }, []);
+
+  const scheduleEndPrompt = useCallback((itemId: string) => {
+    if (streamPrefs.pacePredict === false) return;
+    if (endPromptTimerRef.current !== null) window.clearTimeout(endPromptTimerRef.current);
+    const delay = predictedPace === "slow" ? 1000 : 1800;
+    endPromptTimerRef.current = window.setTimeout(() => {
+      endPromptTimerRef.current = null;
+      if (articleEnterRef.current?.id === itemId) {
+        articleEnterRef.current.lingered = true;
+      }
+      setEndPromptMap((prev) => (prev[itemId] ? prev : { ...prev, [itemId]: true }));
+    }, delay);
+  }, [streamPrefs.pacePredict, predictedPace]);
+
+  useEffect(() => {
+    if (endPromptTimerRef.current !== null) {
+      window.clearTimeout(endPromptTimerRef.current);
+      endPromptTimerRef.current = null;
+    }
+    const prev = articleEnterRef.current;
+    if (prev) {
+      const readMs = Math.max(0, Date.now() - prev.at);
+      const samples = recordPaceSample({
+        skippedFast: readMs < 3500 && !prev.interacted && !prev.lingered,
+        lingeredBottom: prev.lingered,
+        interacted: prev.interacted,
+        readMs,
+        chars: prev.chars,
+        ts: Date.now(),
+      });
+      setPredictedPace(predictReadingPace(samples));
+    }
+    const cur = items[activeIndex];
+    if (cur && cur.itemKind === "article") {
+      articleEnterRef.current = {
+        id: cur.id,
+        at: Date.now(),
+        chars: Math.max(20, (cur.body || cur.title || "").length),
+        interacted: false,
+        hitBottomAt: null,
+        lingered: false,
+        bufferedOnce: false,
+      };
+      if (streamPrefs.pacePredict !== false && (cur.body || "").length < 360) {
+        endPromptTimerRef.current = window.setTimeout(() => {
+          endPromptTimerRef.current = null;
+          if (articleEnterRef.current?.id === cur.id) {
+            articleEnterRef.current.lingered = true;
+            setEndPromptMap((p) => (p[cur.id] ? p : { ...p, [cur.id]: true }));
+          }
+        }, 2200);
+      }
+    } else {
+      articleEnterRef.current = null;
+    }
+    return () => {
+      if (endPromptTimerRef.current !== null) {
+        window.clearTimeout(endPromptTimerRef.current);
+        endPromptTimerRef.current = null;
+      }
+    };
+  }, [activeIndex, items, streamPrefs.pacePredict]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -1522,6 +1644,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 e.stopPropagation();
                 setDraftMode(streamPrefs.mode);
                 setDraftRatio(streamPrefs.videoRatio);
+                setDraftPacePredict(streamPrefs.pacePredict !== false);
                 setStreamPrefsOpen(true);
               }}
             >
@@ -1680,9 +1803,36 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
                     el.classList.toggle("has-top", hasTop);
                     el.classList.toggle("has-more", hasMore);
+                    if (!hasMore && idx === activeIndex && streamPrefs.pacePredict !== false) {
+                      if (articleEnterRef.current?.id === item.id && !articleEnterRef.current.hitBottomAt) {
+                        articleEnterRef.current.hitBottomAt = Date.now();
+                      }
+                      if (!liked && !saved) scheduleEndPrompt(item.id);
+                    }
                   };
+                  const handleArticleDoubleTap = (e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest("a, button, audio, input, label")) return;
+                    const now = Date.now();
+                    const prev = articleTapRef.current;
+                    if (prev && prev.id === item.id && now - prev.time < 320) {
+                      articleTapRef.current = null;
+                      if (articleEnterRef.current?.id === item.id) articleEnterRef.current.interacted = true;
+                      setHeartPulseKey({ id: item.id, seq: now });
+                      if (!likedMap[item.id]) void handleToggleLike(item);
+                      return;
+                    }
+                    articleTapRef.current = { id: item.id, time: now };
+                  };
+                  const showPaceBar = streamPrefs.pacePredict !== false && Boolean(endPromptMap[item.id]) && (!liked || !saved);
                   return (
-                    <div className={`vf-article-stage${imgs.length ? "" : " is-text-only"}`}>
+                    <div className={`vf-article-stage${imgs.length ? "" : " is-text-only"}`} onClick={handleArticleDoubleTap}>
+                      {heartPulseKey?.id === item.id && (
+                        <span key={heartPulseKey.seq} className="vf-dbl-heart" aria-hidden="true">
+                          <Heart size={64} fill="currentColor" strokeWidth={0} />
+                        </span>
+                      )}
                       {imgs.length > 0 && (
                         <div className="vf-article-gallery-wrap">
                           <div
@@ -1746,7 +1896,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                         </div>
                       )}
 
-                      <div className="vf-article-lower" onClick={(e) => e.stopPropagation()}>
+                      <div className="vf-article-lower" onClick={handleArticleDoubleTap}>
                         <div className="vf-article-head">
                           <div className="vf-article-meta-line">
                             <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
@@ -1799,14 +1949,32 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                             }}
                             onTouchMove={(e) => {
                               const el = e.currentTarget;
-                              if (el.scrollHeight <= el.clientHeight + 2) return;
                               const startY = articleTouchYRef.current;
                               const curY = e.touches[0]?.clientY;
                               if (startY === null || curY === undefined) return;
                               const dy = curY - startY;
+                              const scrollable = el.scrollHeight > el.clientHeight + 2;
                               const atTop = el.scrollTop <= 2;
                               const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-                              if ((dy < 0 && !atBottom) || (dy > 0 && !atTop) || (!atTop && !atBottom)) {
+                              if (scrollable && ((dy < 0 && !atBottom) || (dy > 0 && !atTop) || (!atTop && !atBottom))) {
+                                e.stopPropagation();
+                                return;
+                              }
+                              // 慢看预测模式：到达文末且未点赞/收藏时，首次轻拉先微缓冲并提示互动，第二次继续下滑直接切条
+                              if (
+                                atBottom &&
+                                dy < -10 &&
+                                streamPrefs.pacePredict !== false &&
+                                predictedPace === "slow" &&
+                                !liked &&
+                                !saved &&
+                                articleEnterRef.current?.id === item.id &&
+                                !articleEnterRef.current.bufferedOnce &&
+                                (!articleEnterRef.current.hitBottomAt || Date.now() - articleEnterRef.current.hitBottomAt < 900)
+                              ) {
+                                articleEnterRef.current.bufferedOnce = true;
+                                articleEnterRef.current.lingered = true;
+                                setEndPromptMap((prev) => ({ ...prev, [item.id]: true }));
                                 e.stopPropagation();
                               }
                             }}
@@ -1865,6 +2033,47 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                             </div>
                           </div>
                         </div>
+
+                        {showPaceBar && (
+                          <div className="vf-pace-bar" role="status" aria-live="polite">
+                            <span className="vf-pace-label">
+                              {predictedPace === "slow" ? "慢慢看 · 觉得不错？" : predictedPace === "fast" ? "快刷模式" : "已读完 · 留个反馈？"}
+                            </span>
+                            <div className="vf-pace-actions">
+                              {!liked && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (articleEnterRef.current?.id === item.id) articleEnterRef.current.interacted = true;
+                                    void handleToggleLike(item);
+                                  }}
+                                >
+                                  <Heart size={12} /> 点赞
+                                </button>
+                              )}
+                              {!saved && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (articleEnterRef.current?.id === item.id) articleEnterRef.current.interacted = true;
+                                    void handleToggleSave(item);
+                                  }}
+                                >
+                                  <Bookmark size={12} /> 收藏
+                                </button>
+                              )}
+                              {idx < items.length - 1 && (
+                                <button
+                                  type="button"
+                                  className="is-next"
+                                  onClick={() => scrollToIndex(idx + 1)}
+                                >
+                                  下一条 ↓
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -2761,11 +2970,29 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 />
               </div>
             )}
+            <label className="vf-prefs-toggle">
+              <span>
+                <strong>智能阅读节奏预测</strong>
+                <small>
+                  根据停留与下滑速度，动态调节文末翻页与互动提示
+                  {predictedPace !== "normal" ? `（当前倾向：${predictedPace === "slow" ? "慢看沉浸" : "快刷"}）` : ""}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={draftPacePredict}
+                onChange={(e) => setDraftPacePredict(e.target.checked)}
+              />
+            </label>
             <button
               type="button"
               className="vf-prefs-save"
               onClick={() => {
-                const next = { mode: draftMode, videoRatio: draftMode === "mixed" ? draftRatio : draftMode === "video" ? 100 : 0 };
+                const next = {
+                  mode: draftMode,
+                  videoRatio: draftMode === "mixed" ? draftRatio : draftMode === "video" ? 100 : 0,
+                  pacePredict: draftPacePredict,
+                };
                 setStreamPrefs(next);
                 saveStreamPrefs(next);
                 setStreamPrefsOpen(false);

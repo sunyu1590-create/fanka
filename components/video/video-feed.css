@@ -1446,7 +1446,7 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding-top: max(62px, calc(env(safe-area-inset-top) + 52px));
+  padding-top: max(88px, calc(env(safe-area-inset-top) + 72px));
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -1464,7 +1464,7 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 }
 .vf-article-carousel {
   width: 100%;
-  max-height: 42vh;
+  max-height: 39vh;
   border-radius: 16px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1482,7 +1482,7 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 .vf-article-slide-btn {
   flex: 0 0 100%;
   width: 100%;
-  max-height: 42vh;
+  max-height: 39vh;
   scroll-snap-align: start;
   scroll-snap-stop: always;
   padding: 0;
@@ -1495,7 +1495,7 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 }
 .vf-article-img {
   width: 100%;
-  max-height: 42vh;
+  max-height: 39vh;
   object-fit: contain;
   display: block;
 }
@@ -1543,13 +1543,13 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 68px max(22px, env(safe-area-inset-bottom)) 16px;
+  padding: 16px 68px max(22px, env(safe-area-inset-bottom)) 16px;
   box-sizing: border-box;
   gap: 8px;
   color: #fff;
 }
 .vf-article-stage.is-text-only .vf-article-lower {
-  padding-top: 18px;
+  padding-top: 22px;
 }
 .vf-article-head {
   flex: none;
@@ -1748,5 +1748,89 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   cursor: pointer;
 }
 @media (max-width: 520px) {
-  .vf-article-lower { padding: 10px 68px max(20px, env(safe-area-inset-bottom)) 14px; }
+  .vf-article-lower { padding: 14px 68px max(20px, env(safe-area-inset-bottom)) 14px; }
+}
+
+/* v2.91.2 文末阅读节奏预测轻条 + 弹窗开关 */
+.vf-article-stage .vf-dbl-heart {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  color: #ff5b6e;
+  pointer-events: none;
+}
+.vf-pace-bar {
+  flex: none;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(24, 28, 36, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+}
+.vf-pace-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+}
+.vf-pace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vf-pace-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.vf-pace-actions button.is-next {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0b0d11;
+}
+.vf-prefs-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+.vf-prefs-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.vf-prefs-toggle strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+.vf-prefs-toggle small {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 1.4;
+}
+.vf-prefs-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #fff;
+  flex: none;
 }

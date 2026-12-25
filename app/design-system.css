@@ -8903,11 +8903,11 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .card-back-ambient {
   position: absolute; inset: -18%; width: 136%; height: 136%;
   object-fit: cover; object-position: center;
-  filter: blur(18px) saturate(1.12) brightness(0.56);
-  transform: translateZ(0); pointer-events: none; opacity: 0.92 !important;
+  filter: blur(22px) saturate(1.16) brightness(0.78);
+  transform: translateZ(0); pointer-events: none; opacity: 0.96 !important;
 }
 :root[data-theme="light"] .card-back-ambient {
-  filter: blur(18px) saturate(1.06) brightness(0.68);
+  filter: blur(22px) saturate(1.08) brightness(0.88);
 }
 .card-back-media .progressive-image-stack,
 .card-back-media .card-back-progressive {
@@ -8949,7 +8949,28 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
 .card-back-media img[data-state="failed"] { display: none; }
 .card-back-scrim {
   position: absolute; inset: 0; pointer-events: none; z-index: 2;
-  background: linear-gradient(180deg, rgba(10,12,16,0.12) 0%, rgba(10,12,16,0.06) 44%, rgba(10,12,16,0.68) 74%, rgba(10,12,16,0.92) 100%);
+  background: linear-gradient(180deg, rgba(10,12,16,0) 0%, rgba(10,12,16,0) 56%, rgba(10,12,16,0.34) 76%, rgba(10,12,16,0.58) 100%);
+}
+.card-flip-back.is-light-cover .card-back-scrim {
+  background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0) 54%, rgba(248,249,252,0.56) 74%, rgba(248,249,252,0.88) 100%);
+}
+.card-flip-back.is-light-cover .card-back-meta small {
+  color: rgba(20,23,28,0.86); text-shadow: none;
+}
+.card-flip-back.is-light-cover .card-back-title {
+  color: #14171c; text-shadow: none;
+}
+.card-flip-back.is-light-cover .card-back-rating {
+  color: #9a6d14; text-shadow: none;
+}
+.card-flip-back.is-light-cover .card-back-rating.is-pending {
+  color: rgba(20,23,28,0.72);
+}
+.card-flip-back.is-light-cover .card-back-cta {
+  color: rgba(20,23,28,0.82); text-shadow: none;
+}
+.card-flip-back .candidate-rarity-chip {
+  z-index: 4;
 }
 .card-back-app-chip {
   background: rgba(255,255,255,0.18) !important;
@@ -9123,7 +9144,7 @@ a.discovery-read:focus-visible { outline: 2px solid var(--action); outline-offse
   .reader-bgm-pill.is-playing .reader-bgm-disc { animation: none; }
 }
 .card-back-body {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
   display: flex; flex-direction: column; gap: 5px;
   padding: 13px 13px 14px; text-align: left; min-width: 0;
 }

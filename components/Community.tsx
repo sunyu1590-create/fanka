@@ -730,6 +730,7 @@ export default function Community({
   const [collectionView, setCollectionView] = useState<"compact" | "card">("compact");
   const [seriesCreateOpen, setSeriesCreateOpen] = useState(false);
   const [mineWorksFilter, setMineWorksFilter] = useState<"all" | "article" | "video" | "apps">("all");
+  const [mineWorksSearch, setMineWorksSearch] = useState("");
   const [mineFavFilter, setMineFavFilter] = useState<"posts" | "collections" | "apps">("posts");
   const [mineColFilter, setMineColFilter] = useState<"created" | "saved">("created");
   const [favVisMenuOpen, setFavVisMenuOpen] = useState(false);
@@ -7117,12 +7118,17 @@ export default function Community({
           <div id="mine-category-panel" className="mine-category-panel" role="tabpanel" aria-labelledby={`mine-tab-${mineSection}`} key={mineSection}>
             {mineSection === "works" && (() => {
               const pinnedPostRank = new Map(pinnedItems.filter((i) => i.type === "post").map((i, idx) => [i.id, idx]));
+              const worksQuery = mineWorksSearch.trim().toLowerCase();
+              const articleWorksCount = visibleOwnWorks.filter((p) => !Boolean(p.video || p.videos?.length)).length;
+              const videoWorksCount = visibleOwnWorks.length - articleWorksCount;
               const filteredWorks = [...visibleOwnWorks]
                 .filter((post) => {
                   const hasVideo = Boolean(post.video || post.videos?.length);
-                  if (mineWorksFilter === "video") return hasVideo;
-                  if (mineWorksFilter === "article") return !hasVideo;
-                  return true;
+                  if (mineWorksFilter === "video" && !hasVideo) return false;
+                  if (mineWorksFilter === "article" && hasVideo) return false;
+                  if (!worksQuery) return true;
+                  const hay = `${post.title || ""} ${post.tag || ""} ${(post.topics || []).join(" ")}`.toLowerCase();
+                  return hay.includes(worksQuery);
                 })
                 .sort((a, b) => {
                   const ra = a.cloudId ? pinnedPostRank.get(a.cloudId) : undefined;
@@ -7132,33 +7138,43 @@ export default function Community({
                   if (rb !== undefined) return 1;
                   return 0;
                 });
+              const filteredPublishedApps = worksQuery
+                ? minePublishedApps.filter((a) => `${a.name} ${a.tagline || ""} ${a.slug}`.toLowerCase().includes(worksQuery))
+                : minePublishedApps;
               const pinnedAppSet = new Set(pinnedItems.filter((i) => i.type === "app").map((i) => i.id));
               return (
               <div className="mine-tab-content">
-                <div className="mine-works-heading">
-                  <div><span>共 {visibleOwnWorks.length} 篇作品{minePublishedApps.length ? ` · ${minePublishedApps.length} 个应用` : ""} · 置顶 {pinnedItems.length}/3</span></div>
-                  <button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button>
+                {/* Row 1: 与「我的收藏」完全一致的下划线分段 + 右侧轻量圆钮 */}
+                <div className="mine-fav-top-bar">
+                  <div className="mine-fav-tabs" role="tablist" aria-label="作品筛选">
+                    <button type="button" role="tab" aria-selected={mineWorksFilter === "all"} className={mineWorksFilter === "all" ? "is-active" : ""} onClick={() => setMineWorksFilter("all")}>全部 <b>{visibleOwnWorks.length}</b></button>
+                    <button type="button" role="tab" aria-selected={mineWorksFilter === "article"} className={mineWorksFilter === "article" ? "is-active" : ""} onClick={() => setMineWorksFilter("article")}>图文 <b>{articleWorksCount}</b></button>
+                    <button type="button" role="tab" aria-selected={mineWorksFilter === "video"} className={mineWorksFilter === "video" ? "is-active" : ""} onClick={() => setMineWorksFilter("video")}>视频 <b>{videoWorksCount}</b></button>
+                    <button type="button" role="tab" aria-selected={mineWorksFilter === "apps"} className={mineWorksFilter === "apps" ? "is-active" : ""} onClick={() => setMineWorksFilter("apps")}>应用 <b>{minePublishedApps.length}</b></button>
+                  </div>
+                  <button type="button" className="mine-vis-trigger" onClick={() => openMyContent("mine")}>
+                    <span>作品管理</span>
+                    <ChevronRight size={13} />
+                  </button>
                 </div>
-                <div className="mine-subfilter-row" role="group" aria-label="作品筛选">
-                  {([
-                    ["all", "全部"],
-                    ["article", "图文"],
-                    ["video", "视频"],
-                    ["apps", `发布的应用 (${minePublishedApps.length})`],
-                  ] as const).map(([key, label]) => (
-                    <button key={key} type="button" className={mineWorksFilter === key ? "is-active" : ""} onClick={() => setMineWorksFilter(key)}>{label}</button>
-                  ))}
+                {/* Row 2: 统一无边框圆角搜索栏 */}
+                <div className="mine-fav-search-row">
+                  <label className="collection-search">
+                    <Search size={15}/>
+                    <input aria-label="搜索作品" placeholder="搜标题、分类或话题" value={mineWorksSearch} onChange={(event) => setMineWorksSearch(event.target.value)}/>
+                    {mineWorksSearch && <button type="button" aria-label="清空搜索" onClick={() => setMineWorksSearch("")}><X size={14}/></button>}
+                  </label>
                 </div>
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
                 {mineWorksFilter === "apps" ? (
-                  minePublishedApps.length ? (
+                  filteredPublishedApps.length ? (
                     <ProfileAppGrid
-                      apps={minePublishedApps}
+                      apps={filteredPublishedApps}
                       pinnedIds={pinnedAppSet}
                       canManage
                       onTogglePin={(app, isPinned) => void togglePinItem("app", app.id, isPinned)}
                     />
-                  ) : <div className="empty">还没有发布应用，可在上方「应用中心 → 发布应用」上架。</div>
+                  ) : <div className="empty">{worksQuery ? "没有匹配的应用。" : "还没有发布应用，可在上方「应用中心 → 发布应用」上架。"}</div>
                 ) : filteredWorks.length ? <MasonryFeed items={filteredWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => {
                   const isPinned = Boolean(post.cloudId && pinnedPostRank.has(post.cloudId));
                   const visOverride = post.cloudId ? postVisOverrides[post.cloudId] : undefined;
