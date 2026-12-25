@@ -7,6 +7,17 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.91.0",
+    date: "2026.12.25",
+    notes: [
+      { category: "体验优化", text: "翻卡封面改为完整比例展示（不裁切文字）+ 同图模糊垫底，同步覆盖首页小卡片与翻开大图弹窗" },
+      { category: "新功能", text: "翻卡支持混入应用中心应用，采用 Wilson 评分置信下界 + 对数互动分 + 重力衰减算法排序，翻卡页硬性禁投广告" },
+      { category: "新功能", text: "个人中心支持作品/合集/应用置顶（上限 3 项）与 4 档可见度（公开 / 互关好友 / 指定部分人 / 仅自己），补齐发布的应用、收藏的应用与收藏的合集展示" },
+      { category: "新功能", text: "视频流升级为「视频 + 图文」混刷模式（首次进入可选偏好与比例滑块，随时可调）；文章支持上传背景音乐（≤200MB/10分钟，端侧自动压缩至 ≤15MB），上传触发手输「我已知晓并同意」版权确认留痕" },
+      { category: "新功能", text: "升级可扩展原生广告系统（保留克制「推广」标识），覆盖搜索页、详情页更多推荐、应用中心伪装应用卡与信息流/混刷流；管理后台补齐全局开关、扩展位管理、素材多形态预览、翻卡应用策略与音频版权一键下架" },
+    ],
+  },
+  {
     version: "2.90.35",
     date: "2026.12.25",
     notes: [

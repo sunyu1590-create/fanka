@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
+import AdSlot from "@/components/AdSlot";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
 import { AppImage } from "./AppImage";
@@ -573,10 +574,15 @@ export default function AppsHomeClient() {
               </section>
             )}
 
-            {remainingSections.map((sec) => {
+            {remainingSections.map((sec, secIdx) => {
               const isListSection = sec.section_key === "latest" || sec.section_key === "trending";
               return (
                 <section key={sec.section_key} className="apps-home-section">
+                  {secIdx === 0 && (
+                    <div style={{ marginBottom: 12 }}>
+                      <AdSlot slot="apps.native" surface="web" variant="app-card" />
+                    </div>
+                  )}
                   <div className="apps-editorial-head">
                     <h2 className="apps-section-title">{sec.title}</h2>
                     <Link

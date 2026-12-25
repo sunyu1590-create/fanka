@@ -11,6 +11,15 @@ export type ServedAd = {
   body: string | null;
   image: string | null;
   landingUrl: string | null;
+  extraMeta?: {
+    iconUrl?: string;
+    tagline?: string;
+    categoryName?: string;
+    ctaLabel?: string;
+    ratingDisplay?: string;
+    downloadsDisplay?: string;
+    targetAppSlug?: string;
+  };
   isSponsored?: boolean;
   fallback?: boolean;
 };

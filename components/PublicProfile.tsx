@@ -10,6 +10,7 @@ import ProfileHeader from "./ProfileHeader";
 import MasonryFeed from "./MasonryFeed";
 import type { CoverMeta } from "./CoverEditor";
 import { estimateContentCardHeight } from "@/lib/masonry";
+import { ProfileAppGrid, type ProfileAppCard, type SavedCollectionCard } from "./MineContentControls";
 
 type PublicInfo = {
   nickname: string | null;
@@ -18,6 +19,8 @@ type PublicInfo = {
   cover_url?: string | null;
   cover_meta?: Partial<CoverMeta> | null;
   show_bookmarks: boolean;
+  bookmarks_visibility?: "public" | "mutual" | "private";
+  likes_visibility?: "public" | "mutual" | "private";
 };
 type PublicAttribute = { attribute: "gender" | "mbti" | "birthday" | "hobbies"; value: string };
 type ApiPost = {
@@ -121,6 +124,14 @@ export default function PublicProfile({
   const [bookmarks, setBookmarks] = useState<ApiPost[]>([]);
   const [likes, setLikes] = useState<ApiPost[]>([]);
   const [collections, setCollections] = useState<ProfileCollection[]>([]);
+  const [publishedApps, setPublishedApps] = useState<ProfileAppCard[]>([]);
+  const [favoriteApps, setFavoriteApps] = useState<ProfileAppCard[]>([]);
+  const [savedCollections, setSavedCollections] = useState<SavedCollectionCard[]>([]);
+  const [canSeeBookmarksFlag, setCanSeeBookmarksFlag] = useState(false);
+  const [canSeeLikesFlag, setCanSeeLikesFlag] = useState(false);
+  const [postSubFilter, setPostSubFilter] = useState<"all" | "apps">("all");
+  const [favSubFilter, setFavSubFilter] = useState<"posts" | "collections" | "apps">("posts");
+  const [colSubFilter, setColSubFilter] = useState<"created" | "saved">("created");
   const [following, setFollowing] = useState(false);
   const [followerCount, setFollowerCount] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
@@ -165,6 +176,11 @@ export default function PublicProfile({
         setPosts((payload?.data?.posts || []) as ApiPost[]);
         setBookmarks((payload?.data?.bookmarks || []) as ApiPost[]);
         setLikes((payload?.data?.likes || []) as ApiPost[]);
+        setPublishedApps((payload?.data?.publishedApps || []) as ProfileAppCard[]);
+        setFavoriteApps((payload?.data?.favoriteApps || []) as ProfileAppCard[]);
+        setSavedCollections((payload?.data?.savedCollections || []) as SavedCollectionCard[]);
+        setCanSeeBookmarksFlag(Boolean(payload?.data?.canSeeBookmarks ?? info.show_bookmarks));
+        setCanSeeLikesFlag(Boolean(payload?.data?.canSeeLikes ?? info.show_bookmarks));
         if (followResponse.ok) {
           const followData = await followResponse.json();
           if (!alive) return;
@@ -197,7 +213,8 @@ export default function PublicProfile({
   }, [moreOpen]);
 
   const isOwnProfile = accountReady && currentUserId === id;
-  const canSeeSaved = Boolean(profile?.show_bookmarks);
+  const canSeeSaved = canSeeBookmarksFlag;
+  const canSeeLikes = canSeeLikesFlag;
 
   const toggleFollow = async () => {
     if (followBusy || isOwnProfile) return;
@@ -251,10 +268,10 @@ export default function PublicProfile({
   const capped = (count: number) => count >= 30 ? "30+" : String(count);
 
   const tabCount = (key: Section) => {
-    if (key === "posts") return capped(posts.length);
-    if (key === "collections") return collections.length ? String(collections.length) : "";
-    if (key === "bookmarks") return canSeeSaved ? capped(bookmarks.length) : "";
-    return canSeeSaved ? capped(likes.length) : "";
+    if (key === "posts") return capped(posts.length + publishedApps.length);
+    if (key === "collections") return (collections.length + savedCollections.length) ? String(collections.length + savedCollections.length) : "";
+    if (key === "bookmarks") return canSeeSaved ? capped(bookmarks.length + favoriteApps.length) : "";
+    return canSeeLikes ? capped(likes.length) : "";
   };
 
   const currentList = section === "posts" ? posts : section === "bookmarks" ? bookmarks : section === "likes" ? likes : [];
@@ -350,7 +367,7 @@ export default function PublicProfile({
               <div className="public-profile-tabs" role="tablist" aria-label="主页内容分类">
                 {(["posts", "collections", "bookmarks", "likes"] as Section[]).map((key) => {
                   const label = key === "posts" ? "作品" : key === "collections" ? "合集" : key === "bookmarks" ? "收藏" : "点赞";
-                  const locked = (key === "bookmarks" || key === "likes") && !canSeeSaved;
+                  const locked = (key === "bookmarks" && !canSeeSaved) || (key === "likes" && !canSeeLikes);
                   return <button
                     key={key}
                     type="button"
@@ -366,25 +383,106 @@ export default function PublicProfile({
                 })}
               </div>
               <div className="public-profile-panel" role="tabpanel" id="public-profile-panel" aria-labelledby={`public-profile-tab-${section}`}>
-                {error ? <AnimatedNotice message={error} /> : (section === "bookmarks" || section === "likes") && !canSeeSaved ? (
+                {error ? <AnimatedNotice message={error} /> : (section === "bookmarks" && !canSeeSaved) || (section === "likes" && !canSeeLikes) ? (
                   <div className="public-profile-private">
                     <LockKeyhole size={19} />
                     <strong>{section === "bookmarks" ? "收藏" : "点赞"}暂未公开</strong>
-                    <span>对方选择了仅自己查看这些内容。</span>
+                    <span>对方选择了仅自己或互关好友查看这些内容。</span>
                   </div>
-                ) : section === "collections" ? (
-                  collections.length ? (
-                    <div className="public-profile-collection-row">
-                      {collections.map((item) => <button type="button" className="public-profile-collection" key={item.id} onClick={() => onOpenCollection?.(item.id)}>
-                        <span className={`public-profile-collection-cover${item.coverUrl ? " has-cover" : ""}`} style={item.coverUrl ? { backgroundImage: `url(${item.coverUrl})` } : undefined} aria-hidden="true" />
-                        <span className="public-profile-collection-copy">
-                          <strong>{item.title}</strong>
-                          <small>{item.publishedCount || 0} 章 · {item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</small>
-                        </span>
-                        <ChevronRight size={15} className="public-profile-collection-arrow" aria-hidden="true" />
-                      </button>)}
+                ) : section === "posts" ? (
+                  <>
+                    {publishedApps.length > 0 && (
+                      <div className="mine-subfilter-row" role="group" aria-label="作品子分类">
+                        <button type="button" className={postSubFilter === "all" ? "is-active" : ""} onClick={() => setPostSubFilter("all")}>作品 ({posts.length})</button>
+                        <button type="button" className={postSubFilter === "apps" ? "is-active" : ""} onClick={() => setPostSubFilter("apps")}>发布的应用 ({publishedApps.length})</button>
+                      </div>
+                    )}
+                    {postSubFilter === "apps" ? (
+                      publishedApps.length ? <ProfileAppGrid apps={publishedApps} /> : <div className="public-profile-empty">还没有发布应用。</div>
+                    ) : currentList.length ? (
+                      layout === "masonry" ? <MasonryFeed
+                        items={currentList}
+                        getKey={(post) => `${section}-${post.id}`}
+                        estimateHeight={estimateContentCardHeight}
+                        responsive
+                        columns={2}
+                        ariaLabel={`${profile.nickname || "用户"}的作品`}
+                        className="public-profile-grid profile-layout-masonry"
+                        render={renderProfilePost}
+                      /> : <div className="public-profile-grid profile-layout-list">
+                        {currentList.map(renderProfilePost)}
+                      </div>
+                    ) : <div className="public-profile-empty">{emptyText}</div>}
+                  </>
+                ) : section === "bookmarks" ? (
+                  <>
+                    <div className="mine-subfilter-row" role="group" aria-label="收藏子分类">
+                      <button type="button" className={favSubFilter === "posts" ? "is-active" : ""} onClick={() => setFavSubFilter("posts")}>图文·视频 ({bookmarks.length})</button>
+                      <button type="button" className={favSubFilter === "collections" ? "is-active" : ""} onClick={() => setFavSubFilter("collections")}>合集 ({savedCollections.length})</button>
+                      <button type="button" className={favSubFilter === "apps" ? "is-active" : ""} onClick={() => setFavSubFilter("apps")}>应用 ({favoriteApps.length})</button>
                     </div>
-                  ) : <div className="public-profile-empty">{emptyText}</div>
+                    {favSubFilter === "apps" ? (
+                      favoriteApps.length ? <ProfileAppGrid apps={favoriteApps} /> : <div className="public-profile-empty">还没有收藏应用。</div>
+                    ) : favSubFilter === "collections" ? (
+                      savedCollections.length ? (
+                        <div className="public-profile-collection-row">
+                          {savedCollections.map((item) => <button type="button" className="public-profile-collection" key={item.id} onClick={() => onOpenCollection?.(item.id)}>
+                            <span className={`public-profile-collection-cover${item.coverUrl ? " has-cover" : ""}`} style={item.coverUrl ? { backgroundImage: `url(${item.coverUrl})` } : undefined} aria-hidden="true" />
+                            <span className="public-profile-collection-copy">
+                              <strong>{item.title}</strong>
+                              <small>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"} · 已收藏</small>
+                            </span>
+                            <ChevronRight size={15} className="public-profile-collection-arrow" aria-hidden="true" />
+                          </button>)}
+                        </div>
+                      ) : <div className="public-profile-empty">还没有收藏合集。</div>
+                    ) : currentList.length ? (
+                      layout === "masonry" ? <MasonryFeed
+                        items={currentList}
+                        getKey={(post) => `${section}-${post.id}`}
+                        estimateHeight={estimateContentCardHeight}
+                        responsive
+                        columns={2}
+                        ariaLabel={`${profile.nickname || "用户"}的收藏`}
+                        className="public-profile-grid profile-layout-masonry"
+                        render={renderProfilePost}
+                      /> : <div className="public-profile-grid profile-layout-list">
+                        {currentList.map(renderProfilePost)}
+                      </div>
+                    ) : <div className="public-profile-empty">{emptyText}</div>}
+                  </>
+                ) : section === "collections" ? (
+                  <>
+                    <div className="mine-subfilter-row" role="group" aria-label="合集子分类">
+                      <button type="button" className={colSubFilter === "created" ? "is-active" : ""} onClick={() => setColSubFilter("created")}>创建的 ({collections.length})</button>
+                      <button type="button" className={colSubFilter === "saved" ? "is-active" : ""} onClick={() => setColSubFilter("saved")}>收藏的 ({savedCollections.length})</button>
+                    </div>
+                    {colSubFilter === "saved" ? (
+                      savedCollections.length ? (
+                        <div className="public-profile-collection-row">
+                          {savedCollections.map((item) => <button type="button" className="public-profile-collection" key={item.id} onClick={() => onOpenCollection?.(item.id)}>
+                            <span className={`public-profile-collection-cover${item.coverUrl ? " has-cover" : ""}`} style={item.coverUrl ? { backgroundImage: `url(${item.coverUrl})` } : undefined} aria-hidden="true" />
+                            <span className="public-profile-collection-copy">
+                              <strong>{item.title}</strong>
+                              <small>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"} · 已收藏</small>
+                            </span>
+                            <ChevronRight size={15} className="public-profile-collection-arrow" aria-hidden="true" />
+                          </button>)}
+                        </div>
+                      ) : <div className="public-profile-empty">还没有收藏合集。</div>
+                    ) : collections.length ? (
+                      <div className="public-profile-collection-row">
+                        {collections.map((item) => <button type="button" className="public-profile-collection" key={item.id} onClick={() => onOpenCollection?.(item.id)}>
+                          <span className={`public-profile-collection-cover${item.coverUrl ? " has-cover" : ""}`} style={item.coverUrl ? { backgroundImage: `url(${item.coverUrl})` } : undefined} aria-hidden="true" />
+                          <span className="public-profile-collection-copy">
+                            <strong>{item.title}</strong>
+                            <small>{item.publishedCount || 0} 章 · {item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</small>
+                          </span>
+                          <ChevronRight size={15} className="public-profile-collection-arrow" aria-hidden="true" />
+                        </button>)}
+                      </div>
+                    ) : <div className="public-profile-empty">{emptyText}</div>}
+                  </>
                 ) : currentList.length ? (
                   layout === "masonry" ? <MasonryFeed
                     items={currentList}
@@ -392,7 +490,7 @@ export default function PublicProfile({
                     estimateHeight={estimateContentCardHeight}
                     responsive
                     columns={2}
-                    ariaLabel={`${profile.nickname || "用户"}的${section === "posts" ? "作品" : section === "bookmarks" ? "收藏" : "点赞"}`}
+                    ariaLabel={`${profile.nickname || "用户"}的点赞`}
                     className="public-profile-grid profile-layout-masonry"
                     render={renderProfilePost}
                   /> : <div className="public-profile-grid profile-layout-list">

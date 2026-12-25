@@ -21,7 +21,10 @@ type Variant =
   | "sidebar"
   | "native-comment"
   | "product-card"
-  | "sponsored";
+  | "sponsored"
+  | "app-card"
+  | "recommend-card"
+  | "stream-card";
 
 type Props = {
   slot: string;
@@ -41,6 +44,9 @@ const MIN_HEIGHT: Record<Variant, number> = {
   "native-comment": 96,
   "product-card": 96,
   sponsored: 120,
+  "app-card": 68,
+  "recommend-card": 76,
+  "stream-card": 140,
 };
 
 const REPORT_REASONS = ["虚假宣传", "诱导点击", "低俗内容", "违法违禁", "侵犯隐私", "其他"];
@@ -136,7 +142,7 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
   }
 
   const isCommercial = !ad.fallback;
-  const label = !isCommercial ? "黑卡 · 推荐" : variant === "sponsored" ? "赞助" : "广告";
+  const label = !isCommercial ? "黑卡 · 推荐" : "推广";
 
   const openLanding = () => {
     if (isCommercial && ad.placementId) {
@@ -292,6 +298,59 @@ export default function AdSlot({ slot, surface, variant, className, collapseWhen
           </span>
         </button>
         <button type="button" className="ad-slot__cta ad-slot__cta--inline" onClick={openLanding}>查看详情</button>
+        {menu}
+      </div>
+    );
+  }
+
+  if (variant === "app-card") {
+    const meta = ad.extraMeta || {};
+    const iconSrc = meta.iconUrl || ad.image;
+    const tagline = meta.tagline || ad.body || "";
+    const cat = meta.categoryName || "精选";
+    const cta = meta.ctaLabel || "获取";
+    return (
+      <div ref={rootRef} className={`ad-slot ad-slot--app-card${className ? ` ${className}` : ""}`}>
+        <button type="button" className="ad-slot__app-row" onClick={openLanding} aria-label={`${label}：${ad.title}`}>
+          <span className="ad-slot__app-icon">
+            {iconSrc ? <img src={iconSrc} alt="" loading="lazy" decoding="async" onError={(e) => { e.currentTarget.remove(); }} /> : ad.title.slice(0, 1)}
+          </span>
+          <span className="ad-slot__app-copy">
+            <span className="ad-slot__app-title-line">
+              <strong>{ad.title}</strong>
+              <i className="ad-slot__promo-tag">{label}</i>
+            </span>
+            {tagline ? <small>{tagline}</small> : null}
+            <span className="ad-slot__app-meta">
+              {cat}
+              {meta.ratingDisplay ? ` · ★ ${meta.ratingDisplay}` : ""}
+              {meta.downloadsDisplay ? ` · ${meta.downloadsDisplay}` : ""}
+            </span>
+          </span>
+          <span className="ad-slot__app-cta">{cta}</span>
+        </button>
+        {menu}
+      </div>
+    );
+  }
+
+  if (variant === "recommend-card") {
+    return (
+      <div ref={rootRef} className={`ad-slot ad-slot--recommend-card drp-card${className ? ` ${className}` : ""}`}>
+        <button type="button" className="ad-slot__rec-row" onClick={openLanding} aria-label={`${label}：${ad.title}`}>
+          <span className="drp-card-cover ad-slot__rec-cover">
+            {ad.image ? <img src={ad.image} alt="" loading="lazy" decoding="async" onError={(e) => { e.currentTarget.remove(); }} /> : <span className="drp-no-cover" />}
+          </span>
+          <span className="drp-card-body ad-slot__rec-body">
+            <span className="drp-card-title">
+              {ad.title}
+            </span>
+            <span className="drp-card-reason">
+              <i className="ad-slot__promo-tag">{label}</i>
+              {ad.body ? ` ${ad.body}` : ""}
+            </span>
+          </span>
+        </button>
         {menu}
       </div>
     );

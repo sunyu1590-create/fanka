@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BookOpen, Hash, User, Flame, Compass, Users, Star, Loader2, ChevronRight } from "lucide-react";
 import ProgressiveImage from "./ProgressiveImage";
+import AdSlot from "./AdSlot";
 
 interface RecItem {
   id: string;
@@ -70,6 +71,9 @@ export default function DetailRecommendPanel({ postId, className = "" }: { postI
   return (
     <div className={`detail-recommend-panel ${className}`}>
       <h3 className="drp-title">更多推荐</h3>
+      <div className="drp-ad-wrap" style={{ marginBottom: 10 }}>
+        <AdSlot slot="recommendation.native" surface="web" variant="recommend-card" />
+      </div>
       {Object.entries(data.modules).map(([key, items]) => {
         const meta = moduleMeta[key] || { label: key, icon: <Star size={14} />, color: "#888" };
         const isExpanded = expanded.has(key) || items.length <= 3;

@@ -15,6 +15,7 @@ type Config = {
   recommend: { interest: number; hot: number; fresh: number; collection: number; explore: number; maxPerAuthor: number; maxPerCategory: number; freshHours: number };
   search: { minUsersForHot: number; ttlMinutes: number };
   series: { minChapters: number; featuredLimit: number; trendingLimit: number };
+  flipApps?: { enabled: boolean; maxPerDeck: number; ratioPercent: number; gravity: number; freshBoostDays: number };
 };
 type RankingRow = { key: string; label: string; computedAt: string; staleAfterMinutes: number; hasSignal: boolean; count: number; top: { type: string; id: string; title: string; score: number; rank: number }[] };
 type SeriesRow = { id: string; title: string; author: string; chapters: number; follows: number; hot: number; featured: boolean; featuredRank: number };
@@ -171,6 +172,27 @@ export default function AdminDistribution() {
         <label><span>榜单缓存（分钟）</span><input type="number" min={1} max={180} value={draft.ranking.ttlMinutes} onChange={(event) => patch((current) => { current.ranking.ttlMinutes = clamp(Number(event.target.value), 1, 180); return current; })} /></label>
         <label><span>长期榜缓存（分钟）</span><input type="number" min={30} max={720} value={draft.ranking.longTtlMinutes} onChange={(event) => patch((current) => { current.ranking.longTtlMinutes = clamp(Number(event.target.value), 30, 720); return current; })} /></label>
         <label><span>热搜最低人数</span><input type="number" min={1} max={50} value={draft.search.minUsersForHot} onChange={(event) => patch((current) => { current.search.minUsersForHot = clamp(Number(event.target.value), 1, 50); return current; })} /></label>
+      </div>
+    </Group>
+
+    <Group>
+      <div className="ab-dist-group-head"><div><h3><Star size={15} /> 翻卡混入应用（Wilson + 重力衰减）</h3><p>按热度与评分置信下界排序，控制单周期翻卡中出现的比例；翻卡页硬性禁投广告。</p></div></div>
+      <div className="ab-dist-fields">
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={draft.flipApps?.enabled ?? true}
+            onChange={(event) => patch((current) => {
+              current.flipApps = { enabled: event.target.checked, maxPerDeck: current.flipApps?.maxPerDeck ?? 3, ratioPercent: current.flipApps?.ratioPercent ?? 15, gravity: current.flipApps?.gravity ?? 0.45, freshBoostDays: current.flipApps?.freshBoostDays ?? 14 };
+              return current;
+            })}
+          />
+          <span>启用翻卡出应用</span>
+        </label>
+        <label><span>每周期最多应用数</span><input type="number" min={0} max={10} value={draft.flipApps?.maxPerDeck ?? 3} onChange={(event) => patch((current) => { current.flipApps = { ...(current.flipApps || { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 }), maxPerDeck: clamp(Number(event.target.value), 0, 10) }; return current; })} /></label>
+        <label><span>翻卡占比 (%)</span><input type="number" min={0} max={50} value={draft.flipApps?.ratioPercent ?? 15} onChange={(event) => patch((current) => { current.flipApps = { ...(current.flipApps || { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 }), ratioPercent: clamp(Number(event.target.value), 0, 50) }; return current; })} /></label>
+        <label><span>重力衰减系数</span><input type="number" min={0.05} max={2} step={0.05} value={draft.flipApps?.gravity ?? 0.45} onChange={(event) => patch((current) => { current.flipApps = { ...(current.flipApps || { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 }), gravity: clamp(Number(event.target.value), 0.05, 2) }; return current; })} /></label>
+        <label><span>新应用加权天数</span><input type="number" min={0} max={60} value={draft.flipApps?.freshBoostDays ?? 14} onChange={(event) => patch((current) => { current.flipApps = { ...(current.flipApps || { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 }), freshBoostDays: clamp(Number(event.target.value), 0, 60) }; return current; })} /></label>
       </div>
     </Group>
 

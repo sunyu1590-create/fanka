@@ -72,3 +72,116 @@ export function openDailyCard(opened:number[], id:number, limit=5):number[]{
  if(opened.includes(id)||opened.length>=limit)return opened;
  return [...opened,id];
 }
+
+export const APP_FLIP_CARD_ID_MIN = 900_000_000;
+
+export function isAppFlipCardId(id:number):boolean{
+ return Number.isSafeInteger(id) && id >= APP_FLIP_CARD_ID_MIN;
+}
+
+export type FlipAppHeatSignal = {
+ id: string;
+ flipCardId: number;
+ acquisitionCount?: number;
+ favoriteCount?: number;
+ viewCount?: number;
+ ratingSum?: number;
+ ratingCount?: number;
+ featured?: boolean;
+ createdAt?: string;
+ updatedAt?: string;
+};
+
+export type FlipAppHeatOptions = {
+ gravity?: number;
+ freshBoostDays?: number;
+};
+
+/**
+ * Wilson score lower bound (z = 1.645, ~95% one-sided / 90% two-sided)
+ * for normalized 1..5 star ratings mapped to [0, 1].
+ */
+export function wilsonRatingLowerBound(ratingSum = 0, ratingCount = 0, z = 1.645): number {
+ const n = Math.max(0, ratingCount);
+ if (n <= 0) return 0.35;
+ const avg = Math.max(1, Math.min(5, ratingSum / n));
+ const phat = (avg - 1) / 4;
+ const z2 = z * z;
+ const denom = 1 + z2 / n;
+ const center = phat + z2 / (2 * n);
+ const margin = z * Math.sqrt((phat * (1 - phat) + z2 / (4 * n)) / n);
+ return Math.max(0, Math.min(1, (center - margin) / denom));
+}
+
+/**
+ * 翻卡应用热度评分：
+ * Wilson 评分置信下界 + 对数互动分（获取/收藏/浏览） + HN/Reddit 重力时间衰减 + 新应用冷启动加权。
+ */
+export function scoreFlipAppHeat(
+ app: FlipAppHeatSignal,
+ now = Date.now(),
+ opts: FlipAppHeatOptions = {},
+): number {
+ const gravity = Math.max(0.05, Math.min(2.0, Number(opts.gravity) || 0.45));
+ const freshBoostDays = Math.max(0, Math.min(60, Number(opts.freshBoostDays) || 14));
+ const acq = Math.max(0, Number(app.acquisitionCount) || 0);
+ const fav = Math.max(0, Number(app.favoriteCount) || 0);
+ const views = Math.max(0, Number(app.viewCount) || 0);
+ const engagement =
+  Math.log1p(acq) * 1.45 +
+  Math.log1p(fav) * 1.15 +
+  Math.log1p(views) * 0.25;
+ const quality = wilsonRatingLowerBound(app.ratingSum, app.ratingCount) * 2.8;
+ const featuredBoost = app.featured ? 1.2 : 0;
+
+ const refTime = Date.parse(app.updatedAt || app.createdAt || '') || now;
+ const ageDays = Math.max(0, (now - refTime) / 86_400_000);
+ const decay = Math.pow(ageDays + 2, gravity);
+
+ const createdMs = Date.parse(app.createdAt || '') || now;
+ const appAgeDays = Math.max(0, (now - createdMs) / 86_400_000);
+ const freshBoost = freshBoostDays > 0 && appAgeDays <= freshBoostDays
+  ? (1 - appAgeDays / freshBoostDays) * 1.1
+  : 0;
+
+ return Number((((engagement + quality + featuredBoost + freshBoost) / decay) * 10).toFixed(4));
+}
+
+/**
+ * 按占比与上限将已排序应用交错插入翻卡候选池，避免连续扎堆。
+ */
+export function interleaveDailyApps(
+ postIds: number[],
+ appFlipIds: number[],
+ options: { maxPerDeck?: number; ratioPercent?: number; limit?: number; seed?: string } = {},
+): number[] {
+ const limit = Math.max(1, options.limit ?? 50);
+ const maxPerDeck = Math.max(0, Math.min(10, options.maxPerDeck ?? 3));
+ const ratioPercent = Math.max(0, Math.min(50, options.ratioPercent ?? 15));
+ if (maxPerDeck === 0 || ratioPercent === 0 || !appFlipIds.length) {
+  return postIds.slice(0, limit);
+ }
+ const uniqueApps = [...new Set(appFlipIds.filter(isAppFlipCardId))];
+ const targetCount = Math.min(
+  maxPerDeck,
+  uniqueApps.length,
+  Math.max(1, Math.round((Math.min(limit, postIds.length + uniqueApps.length) * ratioPercent) / 100)),
+ );
+ if (targetCount <= 0) return postIds.slice(0, limit);
+ const selectedApps = uniqueApps.slice(0, targetCount);
+ const basePosts = postIds.slice(0, Math.max(0, limit - selectedApps.length));
+ const result: number[] = [];
+ const step = Math.max(2, Math.floor(basePosts.length / (selectedApps.length + 1)));
+ const offset = options.seed ? (seededRank(7, options.seed) % Math.min(3, step)) : 0;
+ let appIdx = 0;
+ for (let i = 0; i < basePosts.length; i++) {
+  result.push(basePosts[i]);
+  if (appIdx < selectedApps.length && i >= offset && (i - offset) % step === Math.min(step - 1, 2)) {
+   result.push(selectedApps[appIdx++]);
+  }
+ }
+ while (appIdx < selectedApps.length && result.length < limit) {
+  result.push(selectedApps[appIdx++]);
+ }
+ return result.slice(0, limit);
+}

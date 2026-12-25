@@ -91,10 +91,22 @@ const imagePaths = (path: string) => {
   const [, folder, basename] = match;
   return { original: path, thumbnail: `${folder}${basename}-480.webp`, retina: `${folder}${basename}-960.webp` };
 };
-const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster))?\.(?:jpg|png|webp|gif|mp4|webm)$/i;
+const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster))?\.(?:jpg|png|webp|gif|mp4|webm|m4a|mp3|aac|ogg|wav)$/i;
 
 async function findMedia(db: Awaited<ReturnType<typeof context>>["db"], path: string, publishedOnly = false) {
   if (!validMediaPath.test(path)) throw new ApiError(400, "媒体路径无效");
+  if (/\.(?:m4a|mp3|aac|ogg|wav)$/i.test(path)) {
+    const admin = adminClient();
+    const { data: postAudio } = await admin.from("posts").select("id,status,bgm_disabled").eq("bgm_path", path).limit(1).maybeSingle();
+    if (postAudio && !postAudio.bgm_disabled && (!publishedOnly || postAudio.status === "published")) {
+      return { post_id: postAudio.id, posts: { status: postAudio.status } };
+    }
+    if (!publishedOnly) {
+      const { data: assets } = await db.from("media_assets").select("storage_path").eq("storage_path", path).limit(1);
+      if (assets && assets.length) return { post_id: assets[0].storage_path, posts: { status: "staging" } };
+    }
+    return null;
+  }
   let query = db.from("post_media")
     .select("post_id,posts!inner(status)")
     .or(`storage_path.eq.${path},thumbnail_path.eq.${path},retina_thumbnail_path.eq.${path}`)

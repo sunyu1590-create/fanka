@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Bookmark,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
@@ -22,6 +23,7 @@ import {
   MessageCircle,
   Minimize2,
   MoreHorizontal,
+  Music,
   Pause,
   PictureInPicture2,
   Pin,
@@ -29,12 +31,14 @@ import {
   Plus,
   RotateCcw,
   Share2,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from "lucide-react";
 import SharePanel from "@/components/SharePanel";
+import { adClickUrl, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
 import { openMediaViewer } from "@/lib/media-viewer";
 import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
 import type { VideoFeedItem, VideoLinkedApp } from "@/app/api/v1/posts/video-feed/route";
@@ -56,6 +60,40 @@ type CommentRow = {
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
 const POS_STORAGE_KEY = "heika-video-pos";
+const STREAM_PREFS_KEY = "heika-stream-prefs-v1";
+type StreamMode = "video" | "mixed" | "article";
+type StreamPrefs = { mode: StreamMode; videoRatio: number };
+
+function readStreamPrefs(): StreamPrefs | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STREAM_PREFS_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as { mode?: string; videoRatio?: number };
+    const mode: StreamMode = p.mode === "article" ? "article" : p.mode === "mixed" ? "mixed" : "video";
+    const videoRatio = Number.isFinite(Number(p.videoRatio)) ? Math.max(0, Math.min(100, Math.round(Number(p.videoRatio)))) : 60;
+    return { mode, videoRatio };
+  } catch {
+    return null;
+  }
+}
+
+function saveStreamPrefs(prefs: StreamPrefs) {
+  try {
+    window.localStorage.setItem(STREAM_PREFS_KEY, JSON.stringify(prefs));
+  } catch { /* ignore */ }
+}
+
+function plainArticleExcerpt(body: string, max = 140): string {
+  const txt = (body || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#>*_`~]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return txt.length > max ? `${txt.slice(0, max)}…` : txt;
+}
 
 function readSavedPositions(): Record<string, number> {
   try {
@@ -572,6 +610,34 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
+  const [streamPrefs, setStreamPrefs] = useState<StreamPrefs>({ mode: "video", videoRatio: 60 });
+  const [streamPrefsReady, setStreamPrefsReady] = useState(false);
+  const [streamPrefsOpen, setStreamPrefsOpen] = useState(false);
+  const [draftMode, setDraftMode] = useState<StreamMode>("mixed");
+  const [draftRatio, setDraftRatio] = useState<number>(60);
+  const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
+  const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const [streamAd, setStreamAd] = useState<ServedAd | null>(null);
+
+  useEffect(() => {
+    const saved = readStreamPrefs();
+    if (saved) {
+      setStreamPrefs(saved);
+      setDraftMode(saved.mode);
+      setDraftRatio(saved.videoRatio);
+    } else {
+      setStreamPrefsOpen(true);
+    }
+    setStreamPrefsReady(true);
+  }, []);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void serveAd("stream.feed", "web", ac.signal).then((ad) => {
+      if (!ac.signal.aborted && ad && !ad.fallback) setStreamAd(ad);
+    });
+    return () => ac.abort();
+  }, []);
 
   // 真实后端态：点赞 / 收藏 / 关注（按 id 或 authorId 同步）
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
@@ -742,17 +808,22 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [fromPage, router]);
 
   useEffect(() => {
+    if (!streamPrefsReady) return;
     let alive = true;
-    const qs = startId ? `?startId=${encodeURIComponent(startId)}` : "";
-    void publicRequest<{ items?: VideoFeedItem[]; viewerId?: string | null }>(`/api/v1/posts/video-feed${qs}`)
+    const params = new URLSearchParams();
+    if (startId) params.set("startId", startId);
+    params.set("mode", streamPrefs.mode);
+    params.set("videoRatio", String(streamPrefs.videoRatio));
+    setLoading(true);
+    void publicRequest<{ items?: VideoFeedItem[]; viewerId?: string | null }>(`/api/v1/posts/video-feed?${params.toString()}`)
       .then((res) => {
         if (!alive) return;
         setViewerId(res?.viewerId ?? null);
         const list = res?.items || [];
-        if (list.length > 0) {
-          setItems(list);
-          hydrateFromFeed(list);
-        }
+        setItems(list);
+        if (list.length > 0) hydrateFromFeed(list);
+        setActiveIndex(0);
+        if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
       })
       .catch(() => {})
       .finally(() => {
@@ -761,7 +832,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     return () => {
       alive = false;
     };
-  }, [startId, hydrateFromFeed]);
+  }, [startId, streamPrefsReady, streamPrefs.mode, streamPrefs.videoRatio, hydrateFromFeed]);
 
   const handleScroll = useCallback(() => {
     const el = scrollerRef.current;
@@ -777,23 +848,38 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   useEffect(() => {
     items.forEach((item, idx) => {
       const el = videoRefs.current[item.id];
-      if (!el) return;
-      if (idx === activeIndex && !pausedMap[item.id]) {
-        el.muted = muted;
-        el.volume = volume > 0 ? volume : 0.85;
-        el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
-        void el.play().catch(() => {
-          // 浏览器策略阻止有声自动播放时，同步降级 React muted 状态，避免按钮与实际音频状态脱节
-          el.muted = true;
-          setMuted(true);
-          if (!autoMutedToastShownRef.current) {
-            autoMutedToastShownRef.current = true;
-            showToast("浏览器限制自动播放声音，点右上角喇叭开启");
-          }
-          void el.play().catch(() => {});
-        });
-      } else {
-        el.pause();
+      const audioEl = audioRefs.current[item.id];
+      if (el) {
+        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind !== "article") {
+          el.muted = muted;
+          el.volume = volume > 0 ? volume : 0.85;
+          el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
+          void el.play().catch(() => {
+            el.muted = true;
+            setMuted(true);
+            if (!autoMutedToastShownRef.current) {
+              autoMutedToastShownRef.current = true;
+              showToast("浏览器限制自动播放声音，点右上角喇叭开启");
+            }
+            void el.play().catch(() => {});
+          });
+        } else {
+          el.pause();
+        }
+      }
+      if (audioEl) {
+        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind === "article" && item.bgmUrl) {
+          audioEl.muted = muted;
+          audioEl.volume = volume > 0 ? volume : 0.7;
+          void audioEl.play().catch(() => {
+            if (!autoMutedToastShownRef.current) {
+              autoMutedToastShownRef.current = true;
+              showToast("点一下屏幕或右上角喇叭开启背景音乐");
+            }
+          });
+        } else {
+          audioEl.pause();
+        }
       }
     });
   }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, showToast]);
@@ -1406,11 +1492,23 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           <ArrowLeft size={18} />
         </button>
         {!isFullscreen && (
-          <div className="vf-topbar-pill" role="navigation" aria-label="视频模式切换">
+          <div className="vf-topbar-pill" role="navigation" aria-label="内容模式切换">
             <Link href={activeArticleHref} className="vf-topbar-tab" onClick={(e) => e.stopPropagation()}>
               文章详情
             </Link>
-            <span className="vf-topbar-tab is-active">视频</span>
+            <button
+              type="button"
+              className="vf-topbar-tab is-active"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDraftMode(streamPrefs.mode);
+                setDraftRatio(streamPrefs.videoRatio);
+                setStreamPrefsOpen(true);
+              }}
+            >
+              <SlidersHorizontal size={12} style={{ marginRight: 4, verticalAlign: "-1px" }} aria-hidden="true" />
+              {streamPrefs.mode === "mixed" ? `混刷 ${streamPrefs.videoRatio}:${100 - streamPrefs.videoRatio}` : streamPrefs.mode === "article" ? "图文" : "视频"}
+            </button>
           </div>
         )}
         <div className="vf-topbar-right">
@@ -1628,7 +1726,61 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     }, 230);
                   }}
                 >
-                  {shouldMountVideo ? (
+                  {item.itemKind === "article" ? (
+                    <div className="vf-article-stage">
+                      {(() => {
+                        const imgs = (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : []));
+                        const imgIdx = (articleImgIdxMap[item.id] || 0) % Math.max(1, imgs.length);
+                        const currentImg = imgs[imgIdx] || null;
+                        return (
+                          <>
+                            {currentImg ? (
+                              <div className="vf-article-media">
+                                <img src={currentImg} alt={item.title} className="vf-article-img" loading="lazy" decoding="async" />
+                                {imgs.length > 1 && (
+                                  <div className="vf-article-dots" onClick={(e) => e.stopPropagation()}>
+                                    {imgs.map((_u, i) => (
+                                      <button
+                                        key={i}
+                                        type="button"
+                                        className={i === imgIdx ? "is-active" : ""}
+                                        aria-label={`第 ${i + 1} 张`}
+                                        onClick={() => setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: i }))}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : null}
+                            <div className="vf-article-card-copy" onClick={(e) => e.stopPropagation()}>
+                              <span className="vf-article-badge">
+                                <BookOpen size={11} aria-hidden="true" /> 图文
+                              </span>
+                              <h2>{item.title}</h2>
+                              <p>{plainArticleExcerpt(item.body, currentImg ? 110 : 240)}</p>
+                              {item.bgmUrl && (
+                                <>
+                                  <audio
+                                    ref={(el) => { audioRefs.current[item.id] = el; }}
+                                    src={item.bgmUrl}
+                                    loop
+                                    preload="metadata"
+                                  />
+                                  <div className="vf-article-bgm">
+                                    <Music size={12} aria-hidden="true" />
+                                    <span>{item.bgmTitle || "背景音乐"}</span>
+                                  </div>
+                                </>
+                              )}
+                              <Link href={articleHref} className="vf-article-read-btn">
+                                阅读全文 ↗
+                              </Link>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  ) : shouldMountVideo ? (
                     <>
                       {item.posterUrl && (
                         <img src={item.posterUrl} alt="" className="vf-video vf-poster-under" aria-hidden="true" />
@@ -1799,7 +1951,33 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             );
           })}
 
-          {/* 末尾占位页：滑到最后一个视频后继续滑动 → 提示「当前已刷完」 */}
+          {/* 末尾占位页：滑到最后一个内容后继续滑动 → 提示「当前已刷完」 */}
+          {streamAd && (
+            <section className="vf-slide vf-ad-slide" aria-label="推广内容">
+              <div className="vf-ad-card">
+                <span className="vf-ad-tag">推广</span>
+                {streamAd.image && <img src={streamAd.image} alt="" className="vf-ad-cover" />}
+                <h3>{streamAd.title}</h3>
+                {streamAd.body && <p>{streamAd.body}</p>}
+                {streamAd.landingUrl && (
+                  <button
+                    type="button"
+                    className="vf-article-read-btn"
+                    onClick={() => {
+                      if (streamAd.placementId && streamAd.creativeId) {
+                        void trackAdEvent({ placementId: streamAd.placementId, creativeId: streamAd.creativeId, slot: "stream.feed", kind: "click", surface: "web" });
+                        window.open(adClickUrl(streamAd.placementId, "web"), "_blank", "noopener,noreferrer");
+                      } else {
+                        window.open(streamAd.landingUrl!, "_blank", "noopener,noreferrer");
+                      }
+                    }}
+                  >
+                    了解详情 ↗
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           <section className="vf-slide vf-end-slide" aria-label="当前已刷完">
             <div className="vf-end-card">
               <span className="vf-end-badge" aria-hidden="true">
@@ -2358,6 +2536,73 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             onClose={closeShare}
             onNotice={showToast}
           />
+        </div>,
+        document.body,
+      )}
+
+      {streamPrefsOpen && typeof document !== "undefined" && createPortal(
+        <div
+          className="vf-drawer-backdrop"
+          style={{ zIndex: 520, alignItems: "center" }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="内容流偏好设置"
+          onClick={(e) => { if (e.target === e.currentTarget) setStreamPrefsOpen(false); }}
+        >
+          <div className="vf-prefs-modal">
+            <header className="vf-prefs-head">
+              <strong>选择你想刷的内容</strong>
+              <button type="button" className="vf-glass-circle" aria-label="关闭" onClick={() => setStreamPrefsOpen(false)}><X size={16} /></button>
+            </header>
+            <div className="vf-prefs-modes" role="radiogroup" aria-label="浏览模式">
+              {([
+                ["mixed", "视频 + 图文混刷", "两边都能刷到，比例自己定"],
+                ["video", "只看视频", "纯粹的短视频沉浸流"],
+                ["article", "只看图文", "翻卡片式阅读精选文章"],
+              ] as const).map(([key, label, hint]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={draftMode === key}
+                  className={`vf-prefs-mode${draftMode === key ? " is-active" : ""}`}
+                  onClick={() => setDraftMode(key)}
+                >
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </button>
+              ))}
+            </div>
+            {draftMode === "mixed" && (
+              <div className="vf-prefs-ratio">
+                <div>
+                  <span>视频 {draftRatio}%</span>
+                  <span>图文 {100 - draftRatio}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={90}
+                  step={10}
+                  value={draftRatio}
+                  aria-label="视频和图文比例"
+                  onChange={(e) => setDraftRatio(Number(e.target.value))}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              className="vf-prefs-save"
+              onClick={() => {
+                const next = { mode: draftMode, videoRatio: draftMode === "mixed" ? draftRatio : draftMode === "video" ? 100 : 0 };
+                setStreamPrefs(next);
+                saveStreamPrefs(next);
+                setStreamPrefsOpen(false);
+              }}
+            >
+              开始浏览
+            </button>
+          </div>
         </div>,
         document.body,
       )}

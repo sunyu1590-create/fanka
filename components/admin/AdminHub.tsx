@@ -97,6 +97,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "home-banners": "首页图片视频轮播与运营数据",
   "app-splash": "APP 开屏配置、安全区预览与频控",
   "cover-templates": "官方封面模板与历史补齐",
+  "audio-consents": "背景音乐版权签署留痕与一键下架",
   tcp: "连接状态、端口与进程归属",
   ips: "独立 IP、请求量与归属分析",
   "network-notice": "服务区域说明与网络检测阈值",

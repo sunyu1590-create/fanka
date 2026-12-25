@@ -42,6 +42,12 @@ export type LibraryRow = {
   help_resolved_at?: string | null;
   help_delete_at?: string | null;
   help_expired_at?: string | null;
+  bgm_path?: string | null;
+  bgm_title?: string | null;
+  bgm_duration_sec?: number | null;
+  bgm_disabled?: boolean | null;
+  visibility?: "public" | "mutual" | "custom" | "private" | null;
+  visible_to_user_ids?: string[] | null;
   interest_tags: { name: string } | null;
   profiles: { nickname: string; avatar_url?: string | null; bio?: string | null } | null;
   post_media?: PostMediaRow[];
@@ -50,9 +56,9 @@ export type LibraryRow = {
 };
 
 export const libraryFields =
-  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,visible_to_user_ids,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 export const libraryFeedFields =
-  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 
 export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partial = false) {
   const media = (row.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order);
@@ -138,6 +144,12 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     helpResolvedAt: row.help_resolved_at || null,
     helpDeleteAt: row.help_delete_at || null,
     helpExpiredAt: row.help_expired_at || null,
+    bgmUrl: row.bgm_path && !row.bgm_disabled ? mediaRoute(row.bgm_path) : null,
+    bgmTitle: row.bgm_path && !row.bgm_disabled ? (row.bgm_title || "背景音乐") : null,
+    bgmDurationSec: row.bgm_path && !row.bgm_disabled ? (row.bgm_duration_sec ?? null) : null,
+    bgmDisabled: Boolean(row.bgm_disabled),
+    visibility: row.visibility || "public",
+    visibleToUserIds: Array.isArray(row.visible_to_user_ids) ? row.visible_to_user_ids : [],
   };
 }
 

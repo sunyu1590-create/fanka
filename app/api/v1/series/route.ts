@@ -2,16 +2,18 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { plainText } from "@/lib/text";
+import { canViewerAccessContent, isMutualFollow } from "@/lib/server/content-visibility";
 
 const KINDS = ["serial", "tutorial", "resource"] as const;
 const CHANNELS = ["community", "ai"] as const;
 const STATUSES = ["ongoing", "completed"] as const;
 const safeText = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
-const publicFields = "id,creator_id,title,description,cover_url,kind,channel,category_id,status,is_public,review_status,review_note,pending_public,updated_at,created_at";
+const publicFields = "id,creator_id,title,description,cover_url,kind,channel,category_id,status,is_public,visibility,visible_to_user_ids,review_status,review_note,pending_public,updated_at,created_at";
 
 type SeriesRow = {
   id: string; creator_id: string; title: string; description: string; cover_url: string | null;
   kind: string; channel: string; category_id: number | null; status: string; is_public: boolean;
+  visibility?: string; visible_to_user_ids?: string[];
   review_status: string; review_note: string | null; pending_public: Record<string, unknown> | null;
   updated_at: string; created_at: string;
 };
@@ -28,6 +30,8 @@ function presentSeries(row: SeriesRow, extra: Record<string, unknown> = {}) {
     categoryId: row.category_id,
     status: row.status,
     isPublic: row.is_public,
+    visibility: row.visibility || "public",
+    visibleToUserIds: row.visible_to_user_ids || [],
     reviewStatus: row.review_status,
     reviewNote: row.review_note,
     pendingPublic: row.pending_public,
@@ -56,7 +60,15 @@ export async function GET(req: NextRequest) {
       const series = await loadSeries(uuid(id, "合集"));
       if (!series) throw new ApiError(404, "合集不存在");
       const isOwner = !!user && user.id === series.creator_id;
-      if (!isOwner && (series.review_status !== "approved" || !series.is_public)) throw new ApiError(404, "合集暂不可见");
+      if (!isOwner) {
+        if (series.review_status !== "approved" || !series.is_public) throw new ApiError(404, "合集暂不可见");
+        if (series.visibility && series.visibility !== "public") {
+          const isMutual = user ? await isMutualFollow(db, user.id, series.creator_id) : false;
+          if (!canViewerAccessContent({ visibility: series.visibility, visibleToUserIds: series.visible_to_user_ids, authorId: series.creator_id, viewerId: user?.id, isMutual })) {
+            throw new ApiError(404, "合集暂不可见");
+          }
+        }
+      }
       let itemQuery = db.from("posts")
         .select("id,client_id,title,body,image_url,status,series_order,created_at,author_id")
         .eq("series_id", series.id)
@@ -168,7 +180,17 @@ export async function GET(req: NextRequest) {
     if (!isSelf) query = query.eq("review_status", "approved").eq("is_public", true);
     const { data, error } = await query;
     dbError(error);
-    const rows = (data || []) as SeriesRow[];
+    const rowsRaw = (data || []) as SeriesRow[];
+    const isMutual = !isSelf && user ? await isMutualFollow(db, user.id, creatorId) : false;
+    const rows = isSelf
+      ? rowsRaw
+      : rowsRaw.filter((row) => canViewerAccessContent({
+          visibility: row.visibility,
+          visibleToUserIds: row.visible_to_user_ids,
+          authorId: creatorId,
+          viewerId: user?.id,
+          isMutual,
+        }));
     const ids = rows.map((row) => row.id);
     const counts = ids.length
       ? await db.from("posts").select("series_id,status").in("series_id", ids).eq("status", "published")

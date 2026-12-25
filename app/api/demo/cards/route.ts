@@ -10,6 +10,8 @@ import { attachAuthorBadges, libraryFields, libraryFeedFields, presentMany, pres
 import { cardRarityTier } from "@/lib/progression";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { enforceGuestFlipQuota, guestDailyFlipQuota } from "@/lib/server/guest-flip-quota";
+import { isAppFlipCardId } from "@/lib/daily";
+import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
 export async function GET(req: NextRequest) {
   const response = await respond(async () => {
     const { db, user } = await context(req, false);
@@ -148,51 +150,64 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(body.ids)) {
       const ids = [...new Set(body.ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 100);
       if (!ids.length) return { items: [] };
-      const { data, error } = await db
-        .from("posts")
-        .select(libraryFields)
-        .eq("status", "published")
-        .in("client_id", ids);
-      dbError(error);
-      const rows = (data || []) as unknown as LibraryRow[];
-      if (!rows.length) return { items: [] };
-      const { data: stats, error: statsError } = await db
-        .from("post_rating_stats")
-        .select("post_id,rating_count,rating_sum")
-        .in("post_id", rows.map((row) => row.id));
-      dbError(statsError);
-      const { data: likes, error: likesError } = await db
-        .from("post_like_stats")
-        .select("post_id,like_count")
-        .in("post_id", rows.map((row) => row.id));
-      dbError(likesError);
-      const byPost = new Map((stats || []).map((stat) => [stat.post_id, stat]));
-      const likesByPost = new Map((likes || []).map((stat) => [stat.post_id, stat.like_count]));
-      const presentations = await attachAuthorBadges(db, await presentMany(db, rows));
-      const items = rows.map((row, index) => {
-        const stat = byPost.get(row.id);
-        const count = stat?.rating_count || 0;
-        const average = count ? stat!.rating_sum / count : 0;
-        return {
-          ...presentations[index],
-          rarityTier: cardRarityTier(average, count),
-          ratingAverage: average,
-          ratingCount: count,
-          likeCount: likesByPost.get(row.id) || 0,
-        };
-      });
-      const byClientId = new Map(items.map((item) => [item.id, item]));
+      const appIds = ids.filter(isAppFlipCardId);
+      const postIds = ids.filter((id) => !isAppFlipCardId(id));
+      const [appItems, postRes] = await Promise.all([
+        appIds.length ? presentFlipAppsByCardIds(db, appIds) : Promise.resolve([]),
+        postIds.length
+          ? db.from("posts").select(libraryFields).eq("status", "published").eq("visibility", "public").in("client_id", postIds)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      dbError(postRes.error);
+      const rows = (postRes.data || []) as unknown as LibraryRow[];
+      let postItems: Array<Record<string, unknown>> = [];
+      if (rows.length) {
+        const { data: stats, error: statsError } = await db
+          .from("post_rating_stats")
+          .select("post_id,rating_count,rating_sum")
+          .in("post_id", rows.map((row) => row.id));
+        dbError(statsError);
+        const { data: likes, error: likesError } = await db
+          .from("post_like_stats")
+          .select("post_id,like_count")
+          .in("post_id", rows.map((row) => row.id));
+        dbError(likesError);
+        const byPost = new Map((stats || []).map((stat) => [stat.post_id, stat]));
+        const likesByPost = new Map((likes || []).map((stat) => [stat.post_id, stat.like_count]));
+        const presentations = await attachAuthorBadges(db, await presentMany(db, rows));
+        postItems = rows.map((row, index) => {
+          const stat = byPost.get(row.id);
+          const count = stat?.rating_count || 0;
+          const average = count ? stat!.rating_sum / count : 0;
+          return {
+            ...presentations[index],
+            rarityTier: cardRarityTier(average, count),
+            ratingAverage: average,
+            ratingCount: count,
+            likeCount: likesByPost.get(row.id) || 0,
+          };
+        });
+      }
+      const byClientId = new Map<number, Record<string, unknown>>();
+      for (const item of postItems) byClientId.set(Number(item.id), item);
+      for (const item of appItems) byClientId.set(Number(item.id), item);
       return { items: ids.flatMap((id) => byClientId.has(id) ? [byClientId.get(id)!] : []) };
     }
     const id = Number(body.id);
     if (!Number.isSafeInteger(id)) throw new ApiError(400, "卡片无效");
     // 游客翻卡配额：超额的直接拒绝，并提示登录解锁
     if (!user) await enforceGuestFlipQuota(req);
+    if (isAppFlipCardId(id)) {
+      const apps = await presentFlipAppsByCardIds(db, [id]);
+      if (!apps.length) throw new ApiError(404, "应用卡片已下架");
+      return apps[0];
+    }
     const { data, error } = await db
       .from("posts")
       .select(libraryFields)
       .eq("client_id", id)
       .eq("status", "published")
+      .eq("visibility", "public")
       .single();
     dbError(error);
     const post = data as unknown as LibraryRow;

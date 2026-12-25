@@ -6,6 +6,7 @@ import { cloudFetch, publicRequest } from "@/lib/cloud";
 import { splitHighlightSegments, type SearchIntent } from "@/lib/search-core";
 import { trackSearchClick } from "@/lib/track";
 import { TopicIcon } from "./TopicIcon";
+import AdSlot from "./AdSlot";
 import "./search-v3.css";
 
 type PostHit = {
@@ -496,6 +497,12 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
       {error && <div className="search-state search-error"><span>{error}</span><button type="button" onClick={() => void load({ page: 1, append: false, tab, sort, term: query })}><RotateCcw size={13} />重试</button></div>}
 
       {loading && !payload && <div className="search-skeleton-list"><i /><i /><i /><i /></div>}
+
+      {payload && (
+        <div className="search-v3-ad-wrap" style={{ margin: "6px 0 12px" }}>
+          <AdSlot slot="search.native" surface="web" variant="native-card" />
+        </div>
+      )}
 
       {payload && tab === "all" && (payload.apps?.length ?? 0) > 0 && (
         <div className="search-v3-section">

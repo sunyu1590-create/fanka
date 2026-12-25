@@ -94,7 +94,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   ],
   media: [
     { title: "资源", items: ["storage", "trash"] },
-    { title: "传输与封面", items: ["media-service", "cover-templates"] },
+    { title: "传输与封面", items: ["media-service", "cover-templates", "audio-consents"] },
   ],
   logs: [
     { title: "日志与审计", items: ["access-logs", "audit"] },
@@ -201,6 +201,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   "home-banners": "首页推荐位",
   "app-splash": "APP 开屏管理",
   "cover-templates": "合集封面",
+  "audio-consents": "音频版权与下架",
   ads: "广告投放",
   "ads-billing": "广告结算",
 };

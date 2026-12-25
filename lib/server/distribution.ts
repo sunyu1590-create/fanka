@@ -29,6 +29,8 @@ export type DistributionConfig = {
   briefing: { enabled: boolean; postsPerSection: number; rotateHours: number };
   /** 全站去重：同一会话内已展示过的内容在后续推荐中排除 */
   dedup: { enabled: boolean; sessionWindowMinutes: number; maxHistorySize: number };
+  /** 翻卡混入应用策略（Wilson + 重力衰减热度排序） */
+  flipApps: { enabled: boolean; maxPerDeck: number; ratioPercent: number; gravity: number; freshBoostDays: number };
 };
 
 export const DEFAULT_CONFIG: DistributionConfig = {
@@ -42,6 +44,7 @@ export const DEFAULT_CONFIG: DistributionConfig = {
   trending: { windowHours: 24, minEventCount: 5, topN: 10, ttlMinutes: 15 },
   briefing: { enabled: true, postsPerSection: 3, rotateHours: 6 },
   dedup: { enabled: true, sessionWindowMinutes: 30, maxHistorySize: 200 },
+  flipApps: { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 },
 };
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) => {
@@ -70,6 +73,7 @@ export function normalizeConfig(raw: unknown): DistributionConfig {
   const ts = nested(source, "trending");
   const bf = nested(source, "briefing");
   const dd = nested(source, "dedup");
+  const fa = nested(source, "flipApps");
 
   const weights = {} as Record<EventKind, number>;
   for (const kind of ["like", "bookmark", "share", "read", "complete", "follow"] as EventKind[]) {
@@ -147,6 +151,13 @@ export function normalizeConfig(raw: unknown): DistributionConfig {
       enabled: dd.enabled !== undefined ? Boolean(dd.enabled) : DEFAULT_CONFIG.dedup.enabled,
       sessionWindowMinutes: clamp(dd.sessionWindowMinutes, 5, 1440, DEFAULT_CONFIG.dedup.sessionWindowMinutes),
       maxHistorySize: clamp(dd.maxHistorySize, 20, 1000, DEFAULT_CONFIG.dedup.maxHistorySize),
+    },
+    flipApps: {
+      enabled: fa.enabled !== undefined ? Boolean(fa.enabled) : DEFAULT_CONFIG.flipApps.enabled,
+      maxPerDeck: clamp(fa.maxPerDeck, 0, 10, DEFAULT_CONFIG.flipApps.maxPerDeck),
+      ratioPercent: clamp(fa.ratioPercent, 0, 50, DEFAULT_CONFIG.flipApps.ratioPercent),
+      gravity: clamp(fa.gravity, 0.05, 2, DEFAULT_CONFIG.flipApps.gravity),
+      freshBoostDays: clamp(fa.freshBoostDays, 0, 60, DEFAULT_CONFIG.flipApps.freshBoostDays),
     },
   };
 }

@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { context, dbError, respond } from "@/lib/server/api";
-import { rankBalancedDailyCandidates } from "@/lib/daily";
+import { interleaveDailyApps, rankBalancedDailyCandidates } from "@/lib/daily";
+import { loadConfig } from "@/lib/server/distribution";
+import { loadRankedFlipAppIds } from "@/lib/server/flip-apps";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -8,10 +10,11 @@ export const revalidate = 0;
 export async function GET(req: NextRequest) {
   const response = await respond(async () => {
     const { db, user } = await context(req, false);
-    const [postsResult, interestsResult, interactionsResult, profileResult] = await Promise.all([
+    const [postsResult, interestsResult, interactionsResult, profileResult, distConfig] = await Promise.all([
       db.from("posts")
         .select("id,client_id,channel,created_at,featured_at,view_count,interest_tags!posts_tag_id_fkey(name)")
         .eq("status", "published")
+        .eq("visibility", "public")
         .in("channel", ["community", "ai"])
         .order("created_at", { ascending: false })
         .limit(1000),
@@ -24,6 +27,7 @@ export async function GET(req: NextRequest) {
             .limit(5000)
         : Promise.resolve({ data: [], error: null }),
       user ? db.from("profiles").select("timezone").eq("id", user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      loadConfig(db).catch(() => null),
     ]);
     dbError(postsResult.error);
     dbError(interestsResult.error);
@@ -67,7 +71,7 @@ export async function GET(req: NextRequest) {
         timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
       }).format(new Date());
     }
-    const ids = rankBalancedDailyCandidates(posts.map((post) => {
+    const postIds = rankBalancedDailyCandidates(posts.map((post) => {
       const rating = ratingsById.get(post.id);
       const count = Number(rating?.rating_count || 0);
       return {
@@ -81,7 +85,23 @@ export async function GET(req: NextRequest) {
         ratingCount: count,
       };
     }), interestNames, recentIds.filter(Number.isSafeInteger), 50, seed);
-    return ids.map((id) => ({ id }));
+    const flipCfg = distConfig?.config?.flipApps;
+    const mixedIds = (!flipCfg || flipCfg.enabled)
+      ? interleaveDailyApps(
+          postIds,
+          await loadRankedFlipAppIds(user?.id || null, {
+            gravity: flipCfg?.gravity ?? 0.45,
+            freshBoostDays: flipCfg?.freshBoostDays ?? 14,
+          }),
+          {
+            maxPerDeck: flipCfg?.maxPerDeck ?? 3,
+            ratioPercent: flipCfg?.ratioPercent ?? 15,
+            limit: 50,
+            seed,
+          },
+        )
+      : postIds;
+    return mixedIds.map((id) => ({ id }));
   });
   if (response.ok) response.headers.set("Cache-Control", "private, no-store");
   return response;

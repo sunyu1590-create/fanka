@@ -22,6 +22,8 @@ import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-cl
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 import { adminClient } from "@/lib/server/admin-client";
+import { isAppFlipCardId } from "@/lib/daily";
+import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
 const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
@@ -224,6 +226,77 @@ export async function POST(req: NextRequest) {
       const idempotencyKey = action === "flip"
         ? textField(b.idempotencyKey, "翻卡请求编号", 1, 120)
         : `legacy:${clientId}`;
+      if (isAppFlipCardId(clientId)) {
+        const admin = adminClient();
+        const apps = await presentFlipAppsByCardIds(db, [clientId]);
+        if (!apps.length) throw new ApiError(404, "应用卡片不存在或已下架");
+        const appItem = apps[0];
+        const appId = String(appItem.cloudId || "");
+        const flipStateRes = await db.rpc("get_daily_flip_state");
+        const rawState = (flipStateRes.data && typeof flipStateRes.data === "object")
+          ? (flipStateRes.data as Record<string, unknown>)
+          : {};
+        const localDate = String(rawState.localDate || new Date().toISOString().slice(0, 10));
+        const allowance = Number(rawState.allowance) || 12;
+        const { data: existingOpen } = await admin
+          .from("app_flip_opens")
+          .select("id")
+          .eq("user_id", user!.id)
+          .eq("idempotency_key", idempotencyKey)
+          .maybeSingle();
+        let idempotent = Boolean(existingOpen);
+        if (!existingOpen) {
+          const { data: todayAppOpens } = await admin
+            .from("app_flip_opens")
+            .select("flip_card_id")
+            .eq("user_id", user!.id)
+            .eq("local_date", localDate);
+          const openedPostIds = Array.isArray(rawState.openedIds)
+            ? (rawState.openedIds as unknown[]).map(Number).filter((v) => Number.isSafeInteger(v) && v > 0)
+            : [];
+          const openedAppIds = ((todayAppOpens || []) as { flip_card_id: number }[]).map((r) => Number(r.flip_card_id));
+          const mergedSet = new Set([...openedPostIds, ...openedAppIds]);
+          if (!mergedSet.has(clientId) && mergedSet.size >= allowance) {
+            throw new ApiError(409, "今天的翻卡次数已用完");
+          }
+          const ins = await admin.from("app_flip_opens").insert({
+            user_id: user!.id,
+            app_id: appId,
+            flip_card_id: clientId,
+            local_date: localDate,
+            idempotency_key: idempotencyKey,
+          });
+          if (ins.error && !ins.error.message.includes("duplicate")) {
+            dbError(ins.error);
+          }
+          idempotent = Boolean(ins.error?.message.includes("duplicate"));
+        }
+        const { data: allTodayApps } = await admin
+          .from("app_flip_opens")
+          .select("flip_card_id")
+          .eq("user_id", user!.id)
+          .eq("local_date", localDate);
+        const existingOpenedIds = Array.isArray(rawState.openedIds)
+          ? (rawState.openedIds as unknown[]).map(Number).filter((v) => Number.isSafeInteger(v) && v > 0)
+          : [];
+        const mergedIds = [...new Set([
+          ...existingOpenedIds,
+          ...((allTodayApps || []) as { flip_card_id: number }[]).map((r) => Number(r.flip_card_id)),
+          clientId,
+        ])];
+        return {
+          post: appItem,
+          flipState: {
+            ...rawState,
+            localDate,
+            allowance,
+            openedIds: mergedIds,
+            idempotent,
+            bonusAwarded: 0,
+          },
+          experience: null,
+        };
+      }
       const { data: post, error: postError } = await db
         .from("posts")
         .select(libraryFields)
@@ -231,6 +304,7 @@ export async function POST(req: NextRequest) {
         // 每日卡池已合并社区与 AI 两个渠道，翻开时不再只认社区内容。
         .in("channel", ["community", "ai"])
         .eq("status", "published")
+        .eq("visibility", "public")
         .maybeSingle();
       dbError(postError);
       if (!post) throw new ApiError(404, "卡片内容不存在或已不可用");
@@ -397,7 +471,17 @@ export async function POST(req: NextRequest) {
       dbError(existingError);
       if (clientId !== null && !existing) throw new ApiError(404, "草稿不存在或已不能编辑");
       const attachments = await postAttachments(b.attachments, user!.id, existing?.resource_data);
-      const values: Record<string, unknown> = { author_id: user!.id, tag_id: tag!.id, title, body, series_id: seriesId, resource_data: withPostAttachments(existing?.resource_data, attachments), status: existing?.status || "draft", ...(b.postKind === "help" ? { post_kind: "help" } : b.postKind === "normal" ? { post_kind: "normal" } : {}), updated_at: new Date().toISOString() };
+      const bgmPath = typeof b.bgmPath === "string" && b.bgmPath.startsWith(`${user!.id}/`) && /\.(m4a|mp3|aac|ogg|wav|webm)$/i.test(b.bgmPath) ? b.bgmPath : (b.bgmPath === null ? null : undefined);
+      const bgmTitle = typeof b.bgmTitle === "string" ? b.bgmTitle.trim().slice(0, 60) : (b.bgmTitle === null ? null : undefined);
+      const bgmDurationSec = typeof b.bgmDurationSec === "number" && Number.isFinite(b.bgmDurationSec) ? Math.max(0, Math.min(600, Math.round(b.bgmDurationSec))) : (b.bgmDurationSec === null ? null : undefined);
+      const values: Record<string, unknown> = {
+        author_id: user!.id, tag_id: tag!.id, title, body, series_id: seriesId,
+        resource_data: withPostAttachments(existing?.resource_data, attachments),
+        status: existing?.status || "draft",
+        ...(b.postKind === "help" ? { post_kind: "help" } : b.postKind === "normal" ? { post_kind: "normal" } : {}),
+        ...(bgmPath !== undefined ? { bgm_path: bgmPath, bgm_title: bgmPath ? (bgmTitle || "背景音乐") : null, bgm_duration_sec: bgmPath ? (bgmDurationSec ?? null) : null, bgm_disabled: false } : {}),
+        updated_at: new Date().toISOString(),
+      };
       if (typeof b.coverUrl === "string") {
         try { const url = new URL(b.coverUrl); values.image_url = ["https:", "http:"].includes(url.protocol) ? url.toString() : null; }
         catch { throw new ApiError(400, "封面图片地址无效"); }
@@ -550,6 +634,9 @@ export async function POST(req: NextRequest) {
         const signedByPath = new Map((signed.data || []).flatMap((item) => item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : []));
         return { ...presented, pendingRevision: { status: revision.data.status, reviewNote: revision.data.review_note, payload: { ...payload, images: [...(coverUrl ? [coverUrl] : []), ...mediaPaths.flatMap((path) => !/\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : [])], videos: mediaPaths.flatMap((path) => /\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : []) } } };
       }
+      const pubBgmPath = typeof b.bgmPath === "string" && b.bgmPath.startsWith(`${user!.id}/`) && /\.(m4a|mp3|aac|ogg|wav|webm)$/i.test(b.bgmPath) ? b.bgmPath : (b.bgmPath === null ? null : undefined);
+      const pubBgmTitle = typeof b.bgmTitle === "string" ? b.bgmTitle.trim().slice(0, 60) : (b.bgmTitle === null ? null : undefined);
+      const pubBgmDur = typeof b.bgmDurationSec === "number" && Number.isFinite(b.bgmDurationSec) ? Math.max(0, Math.min(600, Math.round(b.bgmDurationSec))) : (b.bgmDurationSec === null ? null : undefined);
       const values = {
         author_id: user!.id,
         tag_id: tag!.id,
@@ -560,6 +647,7 @@ export async function POST(req: NextRequest) {
         post_kind: b.postKind === "help" ? "help" : "normal",
         image_url: typeof b.coverUrl === "string" ? (() => { try { const url = new URL(b.coverUrl); return ["https:", "http:"].includes(url.protocol) ? url.toString() : null; } catch { return null; } })() : null,
         resource_data: resourceData,
+        ...(pubBgmPath !== undefined ? { bgm_path: pubBgmPath, bgm_title: pubBgmPath ? (pubBgmTitle || "背景音乐") : null, bgm_duration_sec: pubBgmPath ? (pubBgmDur ?? null) : null, bgm_disabled: false } : {}),
         ...(typeof b.scheduledAt === "string" && b.scheduledAt && !Number.isNaN(Date.parse(b.scheduledAt))
           ? { scheduled_at: new Date(b.scheduledAt).toISOString() }
           : {}),
@@ -591,6 +679,10 @@ export async function POST(req: NextRequest) {
       }
       dbError(saved.error);
       const postId = (saved.data as { id: string }).id;
+      if (pubBgmPath) {
+        const adm = adminClient();
+        await adm.from("audio_copyright_consents").update({ post_id: postId }).eq("user_id", user!.id).eq("storage_path", pubBgmPath).is("post_id", null);
+      }
       if (Array.isArray(b.topics)) await replaceTopics(db, postId, b.topics);
       await replacePoll(db, postId, b.poll);
       if (Array.isArray(b.mediaPaths)) {

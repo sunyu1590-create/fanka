@@ -57,7 +57,24 @@ import {
   FileText,
   ListTree,
   Video,
+  Pin,
+  Eye,
+  Music,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
+import {
+  LIST_VISIBILITY_OPTIONS,
+  ProfileAppGrid,
+  VISIBILITY_META,
+  VisibilityPickerModal,
+  type ListVisibilityLevel,
+  type PinnedItem,
+  type ProfileAppCard,
+  type SavedCollectionCard,
+  type VisibilityLevel,
+} from "./MineContentControls";
+import AudioCopyrightModal from "./AudioCopyrightModal";
 import dynamic from "next/dynamic";
 const AnnouncementAdmin = dynamic(() => import("./AnnouncementAdmin"), { loading: () => <div className="empty">正在加载公告管理…</div> });
 import NetworkAccessNotice from "./NetworkAccessNotice";
@@ -712,6 +729,27 @@ export default function Community({
   const [creatorSeries, setCreatorSeries] = useState<PostSeries[]>([]);
   const [collectionView, setCollectionView] = useState<"compact" | "card">("compact");
   const [seriesCreateOpen, setSeriesCreateOpen] = useState(false);
+  const [mineWorksFilter, setMineWorksFilter] = useState<"all" | "article" | "video" | "apps">("all");
+  const [mineFavFilter, setMineFavFilter] = useState<"posts" | "collections" | "apps">("posts");
+  const [mineColFilter, setMineColFilter] = useState<"created" | "saved">("created");
+  const [pinnedItems, setPinnedItems] = useState<PinnedItem[]>([]);
+  const [bookmarksVisibility, setBookmarksVisibility] = useState<ListVisibilityLevel>("public");
+  const [likesVisibility, setLikesVisibility] = useState<ListVisibilityLevel>("public");
+  const [minePublishedApps, setMinePublishedApps] = useState<ProfileAppCard[]>([]);
+  const [mineFavoriteApps, setMineFavoriteApps] = useState<ProfileAppCard[]>([]);
+  const [mineSavedCollections, setMineSavedCollections] = useState<SavedCollectionCard[]>([]);
+  const [visTarget, setVisTarget] = useState<{ itemType: "post" | "series"; itemId: string; title: string; visibility: VisibilityLevel; visibleToUserIds: string[] } | null>(null);
+  const [postVisOverrides, setPostVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
+  const [seriesVisOverrides, setSeriesVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
+  // 文章背景音乐（发帖编辑 + 详情播放）
+  const [composerBgm, setComposerBgm] = useState<{ path: string; url: string; title: string; durationSec: number; originalBytes: number; finalBytes: number } | null>(null);
+  const [composerBgmBusy, setComposerBgmBusy] = useState(false);
+  const [composerBgmPct, setComposerBgmPct] = useState(0);
+  const [audioCopyrightOpen, setAudioCopyrightOpen] = useState(false);
+  const [audioConsentInfo, setAudioConsentInfo] = useState<{ text: string; version: string } | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const detailBgmRef = useRef<HTMLAudioElement | null>(null);
+  const [detailBgmPlaying, setDetailBgmPlaying] = useState(false);
   useEffect(() => {
     try {
       if (localStorage.getItem("heika-collection-view") === "card") setCollectionView("card");
@@ -2492,6 +2530,14 @@ export default function Community({
       !candidate
     )
       return;
+    // 翻卡应用卡：直达应用详情页
+    if (candidate.cardKind === "app" && candidate.appSlug) {
+      if (viewerId !== null) closeViewer();
+      if (typeof window !== "undefined") {
+        window.location.assign(`/apps/${encodeURIComponent(candidate.appSlug)}`);
+      }
+      return;
+    }
     // 纯视频作品（有视频且无配图）默认直接进入黑卡沉浸视频模式（抖音式上下滑）
     // 当显式携带 ?view=article（例如从视频页点击「详情」）时保留文章结构
     const forceArticle = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "article";
@@ -3801,7 +3847,10 @@ export default function Community({
   /** 清空编辑区（结果页「再写一篇 / 完成」时调用），图片 objectURL 在此时才释放。 */
   const resetComposer = () => {
     composerImages.forEach((image) => { if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url); });
-    cancelComposerVideo();
+    setComposerVideo(null);
+    setComposerBgm(null);
+    setComposerBgmPct(0);
+    setComposerBgmBusy(false);
     setVideoGateOpen(false);
     preuploadRef.current.clear();
     setComposerImages([]);
@@ -4007,7 +4056,7 @@ export default function Community({
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "submitting_content", step: "正在提交内容" });
       const item = channel === "ai"
         ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
-        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi });
+        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi, ...(composerBgm ? { bgmPath: composerBgm.path, bgmTitle: composerBgm.title, bgmDurationSec: composerBgm.durationSec } : {}) });
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
@@ -4801,7 +4850,7 @@ export default function Community({
     return () => { window.removeEventListener("scroll", onScroll); if (frame) window.cancelAnimationFrame(frame); };
   }, []);
   useEffect(() => {
-    if (tab !== "mine" || !accountId) { setMineCollections([]); return; }
+    if (tab !== "mine" || !accountId) { setMineCollections([]); setMinePublishedApps([]); setMineFavoriteApps([]); setMineSavedCollections([]); return; }
     let alive = true;
     void cloudRequest("/api/v1/series?scope=following")
       .then((data) => {
@@ -4809,8 +4858,60 @@ export default function Community({
         if (alive) setMineCollections(Array.isArray(items) ? items : []);
       })
       .catch(() => { if (alive) setMineCollections([]); });
+    void cloudRequest("/api/v1/me/content-controls")
+      .then((data) => {
+        if (!alive || !data) return;
+        const d = data as {
+          pinnedItems?: PinnedItem[];
+          bookmarksVisibility?: ListVisibilityLevel;
+          likesVisibility?: ListVisibilityLevel;
+          publishedApps?: ProfileAppCard[];
+          favoriteApps?: ProfileAppCard[];
+          savedCollections?: SavedCollectionCard[];
+        };
+        if (Array.isArray(d.pinnedItems)) setPinnedItems(d.pinnedItems);
+        if (d.bookmarksVisibility) setBookmarksVisibility(d.bookmarksVisibility);
+        if (d.likesVisibility) setLikesVisibility(d.likesVisibility);
+        if (Array.isArray(d.publishedApps)) setMinePublishedApps(d.publishedApps);
+        if (Array.isArray(d.favoriteApps)) setMineFavoriteApps(d.favoriteApps);
+        if (Array.isArray(d.savedCollections)) setMineSavedCollections(d.savedCollections);
+      })
+      .catch(() => {});
     return () => { alive = false; };
   }, [tab, accountId]);
+
+  const togglePinItem = async (itemType: "post" | "series" | "app", itemId: string, currentlyPinned: boolean) => {
+    if (!accountId) return toast("请先登录");
+    try {
+      const res = await cloudRequest("/api/v1/me/content-controls", {
+        action: currentlyPinned ? "unpin" : "pin",
+        itemType,
+        itemId,
+      }, "PATCH") as { pinnedItems?: PinnedItem[] } | null;
+      if (Array.isArray(res?.pinnedItems)) setPinnedItems(res.pinnedItems);
+      toast(currentlyPinned ? "已取消置顶" : "已置顶（最多 3 项）");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "置顶操作失败");
+    }
+  };
+
+  const updateListVisibility = async (kind: "bookmarks" | "likes", value: ListVisibilityLevel) => {
+    if (!accountId) return toast("请先登录");
+    const prev = kind === "bookmarks" ? bookmarksVisibility : likesVisibility;
+    if (kind === "bookmarks") setBookmarksVisibility(value);
+    else setLikesVisibility(value);
+    try {
+      await cloudRequest("/api/v1/me/content-controls", {
+        action: "profile_privacy",
+        ...(kind === "bookmarks" ? { bookmarksVisibility: value } : { likesVisibility: value }),
+      }, "PATCH");
+      toast(`${kind === "bookmarks" ? "收藏" : "点赞"}列表已设为「${LIST_VISIBILITY_OPTIONS.find((o) => o.value === value)?.label || value}」`);
+    } catch (e) {
+      if (kind === "bookmarks") setBookmarksVisibility(prev);
+      else setLikesVisibility(prev);
+      toast(e instanceof Error ? e.message : "设置失败");
+    }
+  };
   const openCollection = (id: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}) => {
     if (!id) return;
     setCollectionReturnTab(tab);
@@ -5621,6 +5722,7 @@ export default function Community({
           className={`stable-editorial-feed${state.discoverLayout === "single" ? " single-column" : ""}`}
           render={(item, index) => <Fragment>
             {index === 5 ? <AdSlot slot="AD-03" surface="web" variant="native-card" /> : null}
+            {index > 0 && index % 10 === 0 ? <AdSlot slot="discover.feed" surface="web" variant="native-card" /> : null}
             {postCard(item, "discover", false, true, index < 2)}
           </Fragment>}
         />
@@ -6474,8 +6576,7 @@ export default function Community({
             onOpenPost={(cloudId) => void openSearchPost(cloudId, null)}
             onOpenSeries={(seriesId) => openCollection(seriesId)}
           />
-          {/* 首页商业横幅：额度下方、卡池上方；未投放或无填充时自动折叠，不消耗翻卡额度 */}
-          <AdSlot slot="home.banner" surface="web" variant="banner" />
+          {/* 翻卡页硬性禁投广告（按产品要求永久移除 home.banner） */}
           {state.homeMode === "waterfall" ? (
             <>
               <div className="candidate-feed waterfall-card-feed" data-tour="today-feed">
@@ -7010,18 +7111,69 @@ export default function Community({
             </div>
           </div>
           <div id="mine-category-panel" className="mine-category-panel" role="tabpanel" aria-labelledby={`mine-tab-${mineSection}`} key={mineSection}>
-            {mineSection === "works" && (
+            {mineSection === "works" && (() => {
+              const pinnedPostRank = new Map(pinnedItems.filter((i) => i.type === "post").map((i, idx) => [i.id, idx]));
+              const filteredWorks = [...visibleOwnWorks]
+                .filter((post) => {
+                  const hasVideo = Boolean(post.video || post.videos?.length);
+                  if (mineWorksFilter === "video") return hasVideo;
+                  if (mineWorksFilter === "article") return !hasVideo;
+                  return true;
+                })
+                .sort((a, b) => {
+                  const ra = a.cloudId ? pinnedPostRank.get(a.cloudId) : undefined;
+                  const rb = b.cloudId ? pinnedPostRank.get(b.cloudId) : undefined;
+                  if (ra !== undefined && rb !== undefined) return ra - rb;
+                  if (ra !== undefined) return -1;
+                  if (rb !== undefined) return 1;
+                  return 0;
+                });
+              const pinnedAppSet = new Set(pinnedItems.filter((i) => i.type === "app").map((i) => i.id));
+              return (
               <div className="mine-tab-content">
-                <div className="mine-works-heading"><div><span>共 {visibleOwnWorks.length} 篇作品</span></div><button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button></div>
+                <div className="mine-works-heading">
+                  <div><span>共 {visibleOwnWorks.length} 篇作品{minePublishedApps.length ? ` · ${minePublishedApps.length} 个应用` : ""} · 置顶 {pinnedItems.length}/3</span></div>
+                  <button type="button" className="mine-works-manage-button" onClick={() => openMyContent("mine")}>作品管理 <ChevronRight size={15}/></button>
+                </div>
+                <div className="mine-subfilter-row" role="group" aria-label="作品筛选">
+                  {([
+                    ["all", "全部"],
+                    ["article", "图文"],
+                    ["video", "视频"],
+                    ["apps", `发布的应用 (${minePublishedApps.length})`],
+                  ] as const).map(([key, label]) => (
+                    <button key={key} type="button" className={mineWorksFilter === key ? "is-active" : ""} onClick={() => setMineWorksFilter(key)}>{label}</button>
+                  ))}
+                </div>
                 {selectedSeriesId && <button type="button" className="series-filter-reset" onClick={() => setSelectedSeriesId("")}>查看全部作品</button>}
-                {visibleOwnWorks.length ? <MasonryFeed items={visibleOwnWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => <article className="mine-work-card" key={post.id}>
+                {mineWorksFilter === "apps" ? (
+                  minePublishedApps.length ? (
+                    <ProfileAppGrid
+                      apps={minePublishedApps}
+                      pinnedIds={pinnedAppSet}
+                      canManage
+                      onTogglePin={(app, isPinned) => void togglePinItem("app", app.id, isPinned)}
+                    />
+                  ) : <div className="empty">还没有发布应用，可在上方「应用中心 → 发布应用」上架。</div>
+                ) : filteredWorks.length ? <MasonryFeed items={filteredWorks} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} responsive columns={2} ariaLabel="我的作品" className="mine-works-masonry" render={(post) => {
+                  const isPinned = Boolean(post.cloudId && pinnedPostRank.has(post.cloudId));
+                  const visOverride = post.cloudId ? postVisOverrides[post.cloudId] : undefined;
+                  const visLevel = (visOverride?.visibility || post.visibility || "public") as VisibilityLevel;
+                  return <article className="mine-work-card" key={post.id}>
+                  {(isPinned || visLevel !== "public") && (
+                    <div className="mine-work-badges">
+                      {isPinned && <span className="mine-pin-badge"><Pin size={10} />置顶</span>}
+                      {visLevel !== "public" && <span className="mine-vis-badge"><Eye size={10} />{VISIBILITY_META[visLevel].short}</span>}
+                    </div>
+                  )}
                   {postCard(post, "discover", true, false, false, true, () => setMineWorkMenuPost(post))}
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，点右下角「⋯」重新编辑。</>
                       : <>审核服务暂时异常，系统将自动重试；原有作品不受影响。</>}
                   </p> : null}
-                </article>} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
+                </article>;
+                }} /> : <div className="empty">{selectedSeriesId ? "这个系列还没有内容，发布时可以从系列菜单加入。" : "你发布的内容会以瀑布流卡片显示在这里。"}</div>}
                 {mineWorkMenuPost && typeof document !== "undefined" && createPortal(
                   <div className="hk-poster-backdrop" style={{ zIndex: 9400 }} role="dialog" aria-modal="true" aria-label="作品操作" onClick={(e) => { if (e.target === e.currentTarget) setMineWorkMenuPost(null); }}>
                     <div className="hk-poster-sheet hk-jelly-expand" style={{ maxWidth: 380 }}>
@@ -7034,6 +7186,22 @@ export default function Community({
                           <span style={{ opacity: 0.7 }}>当前状态</span>
                           <span className={`mine-work-status is-${revisionStateTone(mineWorkMenuPost)}`}>{revisionStateText(mineWorkMenuPost)}</span>
                         </div>
+                        {mineWorkMenuPost.cloudId && (() => {
+                          const cid = mineWorkMenuPost.cloudId!;
+                          const isPinned = pinnedItems.some((i) => i.type === "post" && i.id === cid);
+                          const currentVis = (postVisOverrides[cid]?.visibility || mineWorkMenuPost.visibility || "public") as VisibilityLevel;
+                          const currentIds = postVisOverrides[cid]?.visibleToUserIds || mineWorkMenuPost.visibleToUserIds || [];
+                          return (
+                            <>
+                              <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { setMineWorkMenuPost(null); void togglePinItem("post", cid, isPinned); }}>
+                                <Pin size={15} /> {isPinned ? "取消置顶" : `置顶到主页顶部 (${pinnedItems.length}/3)`}
+                              </button>
+                              <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setVisTarget({ itemType: "post", itemId: cid, title: t, visibility: currentVis, visibleToUserIds: currentIds }); }}>
+                                <Eye size={15} /> 可见范围（当前：{VISIBILITY_META[currentVis].short}）
+                              </button>
+                            </>
+                          );
+                        })()}
                         {mineWorkMenuPost.status === "hidden" && (
                           <button type="button" className="soft-button" style={{ justifyContent: "flex-start", gap: 8 }} onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openRejectionDialog(target); }}>
                             <Flag size={15} /> 查看驳回意见
@@ -7051,16 +7219,50 @@ export default function Community({
                   document.body,
                 )}
               </div>
-            )}
+              );
+            })()}
             {mineSection === "favorites" && (
               <div className="mine-tab-content mine-favorites-tab">
                 <div className="mine-works-heading mine-panel-heading favorite-panel-head">
-                  <div className="favorite-panel-count"><span>共 {favoritePostsForView.length} 篇收藏</span></div>
-                  <div className="favorite-source-pills" role="group" aria-label="收藏来源">
-                    {["全部", "今日翻卡", "发现"].map((source) => (
-                      <button key={source} type="button" className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
+                  <div className="favorite-panel-count"><span>共 {favoritePostsForView.length} 篇作品 · {mineSavedCollections.length || mineCollections.length} 个合集 · {mineFavoriteApps.length} 个应用</span></div>
+                  <div className="mine-privacy-pills" role="group" aria-label="收藏可见范围">
+                    {LIST_VISIBILITY_OPTIONS.map((opt) => (
+                      <button key={opt.value} type="button" className={bookmarksVisibility === opt.value ? "is-active" : ""} onClick={() => void updateListVisibility("bookmarks", opt.value)}>{opt.label}</button>
                     ))}
                   </div>
+                </div>
+                <div className="mine-subfilter-row" role="group" aria-label="收藏分类">
+                  <button type="button" className={mineFavFilter === "posts" ? "is-active" : ""} onClick={() => setMineFavFilter("posts")}>图文·视频 ({favoritePostsForView.length})</button>
+                  <button type="button" className={mineFavFilter === "collections" ? "is-active" : ""} onClick={() => setMineFavFilter("collections")}>收藏的合集 ({mineSavedCollections.length || mineCollections.length})</button>
+                  <button type="button" className={mineFavFilter === "apps" ? "is-active" : ""} onClick={() => setMineFavFilter("apps")}>收藏的应用 ({mineFavoriteApps.length})</button>
+                </div>
+                {mineFavFilter === "apps" ? (
+                  mineFavoriteApps.length ? <ProfileAppGrid apps={mineFavoriteApps} /> : <div className="empty">还没有收藏应用，去应用中心逛逛吧。</div>
+                ) : mineFavFilter === "collections" ? (
+                  (mineSavedCollections.length ? mineSavedCollections : mineCollections.map((c) => ({ ...c, coverUrl: null }))).length ? (
+                    <div className={`heika-collection-list is-${collectionView} is-saved`}>
+                      {(mineSavedCollections.length ? mineSavedCollections : mineCollections.map((c) => ({ ...c, coverUrl: null }))).map((item) => (
+                        <article key={item.id} className="heika-collection-item">
+                          <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
+                            <span className="heika-collection-cover">
+                              {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
+                            </span>
+                            <span className="heika-collection-copy">
+                              <strong>{item.title}</strong>
+                              <small>{item.publishedCount || 0} 章 · 已收藏</small>
+                            </span>
+                          </button>
+                          <button type="button" className="heika-collection-manage" onClick={() => openCollection(item.id)} aria-label={`查看合集 ${item.title}`}><ChevronRight size={15}/></button>
+                        </article>
+                      ))}
+                    </div>
+                  ) : <div className="empty">还没有收藏合集。</div>
+                ) : (
+                  <>
+                <div className="favorite-source-pills" role="group" aria-label="收藏来源" style={{ marginBottom: 8 }}>
+                  {["全部", "今日翻卡", "发现"].map((source) => (
+                    <button key={source} type="button" className={favoriteSource === source ? "selected" : ""} aria-pressed={favoriteSource === source} onClick={() => setFavoriteSource(source)}>{source}</button>
+                  ))}
                 </div>
                 <div className="collection-toolbar-v2">
                   <label className="collection-search">
@@ -7091,12 +7293,18 @@ export default function Community({
                   </div>
                 )}
                 {organizedFavoritePosts.length ? <MasonryFeed items={organizedFavoritePosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我的收藏" className={`mine-saved-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => <div className="organized-favorite-card" key={post.id}>{postCard(post, state.revealed[post.id] ? "today" : "discover")}{state.saved.includes(post.id) ? <div className="collection-assignment"><span>整理到</span><ChoiceSelect label={`整理《${post.title}》到收藏夹`} value={bookmarkMembership[post.cloudId || ""] || ""} disabled={!accountId || !post.cloudId} onChange={(value) => void assignBookmarkCollection(post, value)} placeholder="未分类" options={[{value:"",label:"未分类"},...bookmarkCollections.map((collection) => ({value:collection.id,label:collection.name}))]}/></div> : <small className="collection-assignment shared-bookmark-note">朋友也收藏了这份灵感</small>}</div>} /> : <div className="empty">{favoritePostsForView.length ? "没有符合搜索条件的收藏。" : favoriteCollection !== "all" && favoriteCollection !== "uncategorized" ? "这个协作收藏夹还没有内容。" : "收藏的内容会集中保存在这里。"}</div>}
+                  </>
+                )}
               </div>
             )}
-            {mineSection === "collections" && (
+            {mineSection === "collections" && (() => {
+              const pinnedSeriesSet = new Set(pinnedItems.filter((i) => i.type === "series").map((i) => i.id));
+              const orderedSeries = [...creatorSeries].sort((a, b) => Number(pinnedSeriesSet.has(b.id)) - Number(pinnedSeriesSet.has(a.id)));
+              const savedCols = mineSavedCollections.length ? mineSavedCollections : mineCollections.map((c) => ({ ...c, coverUrl: null }));
+              return (
               <div className="mine-tab-content">
                 <div className="mine-works-heading collection-list-heading">
-                  <div><span>共 {creatorSeries.length} 个合集</span></div>
+                  <div><span>创建 {creatorSeries.length} · 收藏 {savedCols.length}</span></div>
                   <div className="collection-list-tools">
                     <div className="collection-view-toggle" role="group" aria-label="合集列表样式">
                       <button type="button" className={collectionView === "compact" ? "selected" : ""} aria-pressed={collectionView === "compact"} onClick={() => switchCollectionView("compact")}>紧凑</button>
@@ -7105,32 +7313,49 @@ export default function Community({
                     <button type="button" className="collection-new-button" onClick={() => setSeriesCreateOpen(true)}><Plus size={15}/>新建合集</button>
                   </div>
                 </div>
-                {creatorSeries.length ? <div className={`heika-collection-list is-${collectionView}`}>{creatorSeries.map((series) => <article key={series.id} className="heika-collection-item">
-                  <button type="button" className="heika-collection-main" onClick={() => openCollection(series.id)}>
-                    <span className="heika-collection-cover">
-                      {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教程" : series.kind === "resource" ? "资源" : "连载"}</em>}
-                    </span>
-                    <span className="heika-collection-copy">
-                      <strong>{series.title}</strong>
-                      <span>{series.description || "持续更新中"}</span>
-                      <small>{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}</small>
-                    </span>
-                  </button>
-                  <button type="button" className="heika-collection-manage" onClick={() => openCollection(series.id)} aria-label={`管理合集 ${series.title}`}>管理<ChevronRight size={14}/></button>
-                </article>)}</div> : <div className="empty">还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。</div>}
-                {mineCollections.length > 0 && <section className="mine-collections" aria-label="我收藏的合集">
-                  <div className="mine-collections-head"><strong>我收藏的合集</strong><small>{mineCollections.length} 个</small></div>
-                  <div className={`heika-collection-list is-${collectionView} is-saved`}>{mineCollections.map((item) => <article key={item.id} className="heika-collection-item">
-                    <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
-                      <span className="heika-collection-cover"><em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em></span>
+                <div className="mine-subfilter-row" role="group" aria-label="合集分组">
+                  <button type="button" className={mineColFilter === "created" ? "is-active" : ""} onClick={() => setMineColFilter("created")}>我创建的 ({creatorSeries.length})</button>
+                  <button type="button" className={mineColFilter === "saved" ? "is-active" : ""} onClick={() => setMineColFilter("saved")}>我收藏的 ({savedCols.length})</button>
+                </div>
+                {mineColFilter === "created" ? (
+                  orderedSeries.length ? <div className={`heika-collection-list is-${collectionView}`}>{orderedSeries.map((series) => {
+                    const isPinned = pinnedSeriesSet.has(series.id);
+                    const sVis = (seriesVisOverrides[series.id]?.visibility || (series as { visibility?: VisibilityLevel }).visibility || "public") as VisibilityLevel;
+                    const sIds = seriesVisOverrides[series.id]?.visibleToUserIds || (series as { visibleToUserIds?: string[] }).visibleToUserIds || [];
+                    return <article key={series.id} className="heika-collection-item">
+                    <button type="button" className="heika-collection-main" onClick={() => openCollection(series.id)}>
+                      <span className="heika-collection-cover">
+                        {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教程" : series.kind === "resource" ? "资源" : "连载"}</em>}
+                      </span>
                       <span className="heika-collection-copy">
-                        <strong>{item.title}</strong>
-                        <small>{item.publishedCount || 0} 章 · 已收藏</small>
+                        <strong>{series.title}{isPinned ? <i className="mine-pin-badge" style={{ marginLeft: 6 }}><Pin size={10} />置顶</i> : null}</strong>
+                        <span>{series.description || "持续更新中"}</span>
+                        <small>{series.postCount || 0} 篇 · {series.status === "completed" ? "已完结" : "连载中"}{sVis !== "public" ? ` · ${VISIBILITY_META[sVis].short}` : ""}</small>
                       </span>
                     </button>
-                    <button type="button" className="heika-collection-manage" onClick={() => openCollection(item.id)} aria-label={`查看合集 ${item.title}`}><ChevronRight size={15}/></button>
-                  </article>)}</div>
-                </section>}
+                    <div className="heika-collection-actions-mini">
+                      <button type="button" className={`mine-inline-ctrl${isPinned ? " is-active" : ""}`} title={isPinned ? "取消置顶" : "置顶合集"} onClick={() => void togglePinItem("series", series.id, isPinned)}><Pin size={13}/></button>
+                      <button type="button" className="mine-inline-ctrl" title="设置可见范围" onClick={() => setVisTarget({ itemType: "series", itemId: series.id, title: series.title, visibility: sVis, visibleToUserIds: sIds })}><Eye size={13}/></button>
+                      <button type="button" className="heika-collection-manage" onClick={() => openCollection(series.id)} aria-label={`管理合集 ${series.title}`}>管理<ChevronRight size={14}/></button>
+                    </div>
+                  </article>;
+                  })}</div> : <div className="empty">还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。</div>
+                ) : (
+                  savedCols.length ? (
+                    <div className={`heika-collection-list is-${collectionView} is-saved`}>{savedCols.map((item) => <article key={item.id} className="heika-collection-item">
+                      <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
+                        <span className="heika-collection-cover">
+                          {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
+                        </span>
+                        <span className="heika-collection-copy">
+                          <strong>{item.title}</strong>
+                          <small>{item.publishedCount || 0} 章 · 已收藏</small>
+                        </span>
+                      </button>
+                      <button type="button" className="heika-collection-manage" onClick={() => openCollection(item.id)} aria-label={`查看合集 ${item.title}`}><ChevronRight size={15}/></button>
+                    </article>)}</div>
+                  ) : <div className="empty">还没有收藏合集。</div>
+                )}
                 {seriesCreateOpen && <div className="collection-dialog-backdrop" role="dialog" aria-modal="true" aria-label="新建合集" onClick={() => setSeriesCreateOpen(false)}>
                   <div className="collection-dialog" onClick={(event) => event.stopPropagation()}>
                     <div className="collection-dialog-head"><strong>新建合集</strong><button type="button" aria-label="关闭" onClick={() => setSeriesCreateOpen(false)}><X size={16}/></button></div>
@@ -7147,14 +7372,41 @@ export default function Community({
                   </div>
                 </div>}
               </div>
-            )}
+              );
+            })()}
             {mineSection === "liked" && (
               <div className="mine-tab-content">
-                <div className="mine-works-heading mine-panel-heading"><div><span>共 {likedPosts.length} 篇点赞</span></div></div>
+                <div className="mine-works-heading mine-panel-heading">
+                  <div><span>共 {likedPosts.length} 篇点赞</span></div>
+                  <div className="mine-privacy-pills" role="group" aria-label="点赞可见范围">
+                    {LIST_VISIBILITY_OPTIONS.map((opt) => (
+                      <button key={opt.value} type="button" className={likesVisibility === opt.value ? "is-active" : ""} onClick={() => void updateListVisibility("likes", opt.value)}>{opt.label}</button>
+                    ))}
+                  </div>
+                </div>
                 {likedPosts.length ? <MasonryFeed items={likedPosts} getKey={(post) => String(post.id)} estimateHeight={estimateContentCardHeight} columns={state.discoverLayout === "single" ? 1 : 2} responsive={state.discoverLayout !== "single"} ariaLabel="我点赞的内容" className={`mine-liked-masonry${state.discoverLayout === "single" ? " single-column" : ""}`} render={(post) => postCard(post, state.revealed[post.id] ? "today" : "discover")} /> : <div className="empty">点过赞的内容会显示在这里。</div>}
               </div>
             )}
           </div>
+          {visTarget && (
+            <VisibilityPickerModal
+              open={Boolean(visTarget)}
+              title={visTarget.title}
+              itemType={visTarget.itemType}
+              itemId={visTarget.itemId}
+              initialVisibility={visTarget.visibility}
+              initialUserIds={visTarget.visibleToUserIds}
+              onClose={() => setVisTarget(null)}
+              onNotice={toast}
+              onSaved={(nextVis, nextIds) => {
+                if (visTarget.itemType === "post") {
+                  setPostVisOverrides((prev) => ({ ...prev, [visTarget.itemId]: { visibility: nextVis, visibleToUserIds: nextIds } }));
+                } else {
+                  setSeriesVisOverrides((prev) => ({ ...prev, [visTarget.itemId]: { visibility: nextVis, visibleToUserIds: nextIds } }));
+                }
+              }}
+            />
+          )}
         </section>
       )}
       {quietModeActive ? (
@@ -7490,35 +7742,61 @@ export default function Community({
                     )}
                   </div>
                   <div
-                    className={`flip-face flip-back flip-window-revealed${hasRevealImage ? " has-image" : " no-image"}${viewerRevealPhase === "rarity" ? " is-rarity-reveal" : ""}`}
+                    className={`flip-face flip-back flip-window-revealed${hasRevealImage || revealed?.appIcon ? " has-image" : " no-image"}${revealed?.cardKind === "app" ? " is-app-card" : ""}${viewerRevealPhase === "rarity" ? " is-rarity-reveal" : ""}`}
                     data-window-card-id={viewerId}
                   >
-                    {hasRevealImage && (
-                      <img
-                        src={revealImage || ""}
-                        alt=""
-                        onError={(e) => {
-                          e.currentTarget.dataset.failed = "true";
-                        }}
-                      />
-                    )}
-                    {hasRevealImage && <span className="flip-window-image-error" role="status">封面暂时无法加载</span>}
+                    {(() => {
+                      const stageImg = revealImage || revealed?.appIcon || "";
+                      if (!stageImg) return null;
+                      return (
+                        <>
+                          <img className="flip-window-ambient" src={stageImg} alt="" aria-hidden="true" />
+                          <img
+                            className="flip-window-main-img"
+                            src={stageImg}
+                            alt=""
+                            onError={(e) => {
+                              e.currentTarget.dataset.failed = "true";
+                            }}
+                          />
+                          <span className="flip-window-scrim" aria-hidden="true" />
+                        </>
+                      );
+                    })()}
+                    {(hasRevealImage || revealed?.appIcon) && <span className="flip-window-image-error" role="status">封面暂时无法加载</span>}
                     {viewerRevealPhase === "rarity" && (
                       <div className={`flip-rarity-reveal rarity-tier-${rarityTier}`} aria-live="polite">
-                        <small>卡片稀有度</small>
-                        <strong>{rarityGrade}</strong>
-                        <span>{rarityLabel}</span>
+                        <small>{revealed?.cardKind === "app" ? "精选应用" : "卡片稀有度"}</small>
+                        <strong>{revealed?.cardKind === "app" ? "APP" : rarityGrade}</strong>
+                        <span>{revealed?.cardKind === "app" ? (revealed.tag || "应用推荐") : rarityLabel}</span>
                       </div>
                     )}
-                    <div className={`window-reveal-copy${hasRevealImage ? " has-image" : " no-image"}${viewerRevealPhase === "rarity" ? " is-rarity-hidden" : ""}`} aria-hidden={viewerRevealPhase === "rarity" || undefined}>
-                      <div className="window-reveal-meta"><small>{revealed?.tag || "HEIKA"}</small><i className={`rarity-inline-chip rarity-tier-${rarityTier}`}>{rarityTier === "ordinary" ? "普通" : rarityTier === "pending" ? "待评级" : rarityTier}</i></div>
-                      <h2>{revealed?.title || ""}</h2>
+                    <div className={`window-reveal-copy${hasRevealImage || revealed?.appIcon ? " has-image" : " no-image"}${viewerRevealPhase === "rarity" ? " is-rarity-hidden" : ""}`} aria-hidden={viewerRevealPhase === "rarity" || undefined}>
+                      <div className="window-reveal-meta">
+                        <small>{revealed?.tag || "HEIKA"}</small>
+                        {revealed?.cardKind === "app" ? (
+                          <i className="flip-window-app-badge">应用</i>
+                        ) : (
+                          <i className={`rarity-inline-chip rarity-tier-${rarityTier}`}>{rarityTier === "ordinary" ? "普通" : rarityTier === "pending" ? "待评级" : rarityTier}</i>
+                        )}
+                      </div>
+                      {revealed?.cardKind === "app" ? (
+                        <div className="flip-window-app-row">
+                          {revealed.appIcon && <img className="flip-window-app-icon" src={revealed.appIcon} alt="" />}
+                          <div>
+                            <h2>{revealed?.title || ""}</h2>
+                            {revealed.appTagline && <p className="flip-window-app-tagline">{revealed.appTagline}</p>}
+                          </div>
+                        </div>
+                      ) : (
+                        <h2>{revealed?.title || ""}</h2>
+                      )}
                       <button
                         className="window-more"
                         disabled={!viewerFlipped || viewerPhase !== null || viewerRevealPhase === "rarity"}
                         onClick={(event) => openPost(viewerId, "today", event.currentTarget)}
                       >
-                        {isShortTextOnly ? "查看详情" : "查看更多"} <ArrowRight size={17} />
+                        {revealed?.cardKind === "app" ? "查看应用" : isShortTextOnly ? "查看详情" : "查看更多"} <ArrowRight size={17} />
                       </button>
                     </div>
                   </div>
@@ -7805,6 +8083,33 @@ export default function Community({
                     <button className="detail-reading-setting" onClick={() => setModal("reading")}>
                       阅读模式 · {{ standard: "标准", focus: "专注", night: "夜间" }[state.readingMode]} <ChevronRight size={14} />
                     </button>
+                    {post.bgmUrl && (
+                      <div className="reader-bgm-wrap">
+                        <audio
+                          ref={detailBgmRef}
+                          src={post.bgmUrl}
+                          loop
+                          preload="none"
+                          onPlay={() => setDetailBgmPlaying(true)}
+                          onPause={() => setDetailBgmPlaying(false)}
+                        />
+                        <button
+                          type="button"
+                          className={`reader-bgm-pill${detailBgmPlaying ? " is-playing" : ""}`}
+                          aria-label={detailBgmPlaying ? "暂停背景音乐" : "播放背景音乐"}
+                          onClick={() => {
+                            const el = detailBgmRef.current;
+                            if (!el) return;
+                            if (el.paused) void el.play().catch(() => toast("请再次点击以播放音乐"));
+                            else el.pause();
+                          }}
+                        >
+                          <Music size={14} className="reader-bgm-disc" aria-hidden="true" />
+                          <span>{post.bgmTitle || "背景音乐"}</span>
+                          {detailBgmPlaying ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
+                        </button>
+                      </div>
+                    )}
                     {post.seriesId && post.cloudId ? <SeriesChapterNav
                       slot="head"
                       seriesId={post.seriesId}
@@ -8515,7 +8820,129 @@ export default function Community({
                     </button>
                   )}
                   <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{helpPost && writeChannel === "community" ? " · 求助帖" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
+                  {writeChannel === "community" && (
+                    <div className="composer-bgm-section">
+                      <input
+                        ref={audioInputRef}
+                        type="file"
+                        accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.webm"
+                        hidden
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!f || !audioConsentInfo) return;
+                          void (async () => {
+                            if (!accountId) { toast("请先登录后再上传背景音乐"); return; }
+                            setComposerBgmBusy(true);
+                            setComposerBgmPct(2);
+                            try {
+                              const { precompressAudioInBrowser } = await import("@/lib/client/audio-precompress");
+                              const compressed = await precompressAudioInBrowser(f, {
+                                onProgress: (pct) => setComposerBgmPct(Math.max(2, Math.min(55, Math.round(pct * 0.55)))),
+                              });
+                              const db = await browserDb();
+                              const { data: sessionData } = await db.auth.getSession();
+                              const token = sessionData.session?.access_token;
+                              if (!token) throw new Error("登录状态已失效，请重新登录");
+                              const uploadId = crypto.randomUUID();
+                              const initRes = await fetch("/api/v1/media/audio-upload/init", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                body: JSON.stringify({
+                                  upload_id: uploadId,
+                                  file_name: compressed.file.name,
+                                  file_size: compressed.file.size,
+                                  duration_sec: compressed.durationSec,
+                                  consent_text: audioConsentInfo.text,
+                                }),
+                              });
+                              const initJson = (await initRes.json().catch(() => ({}))) as { data?: { path?: string; upload_url?: string; mime_type?: string }; error?: { message?: string } | string };
+                              if (!initRes.ok || !initJson.data?.upload_url || !initJson.data?.path) {
+                                throw new Error(typeof initJson.error === "string" ? initJson.error : initJson.error?.message || "获取音频上传地址失败");
+                              }
+                              setComposerBgmPct(68);
+                              const putRes = await fetch(initJson.data.upload_url, {
+                                method: "PUT",
+                                headers: { "Content-Type": initJson.data.mime_type || "audio/mp4", "x-upsert": "true" },
+                                body: compressed.file,
+                              });
+                              if (!putRes.ok) throw new Error(`音频直传失败 (${putRes.status})`);
+                              setComposerBgmPct(90);
+                              const commitRes = await fetch("/api/v1/media/audio-upload/commit", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                                body: JSON.stringify({
+                                  upload_id: uploadId,
+                                  path: initJson.data.path,
+                                  file_name: f.name,
+                                  duration_sec: compressed.durationSec,
+                                  original_bytes: compressed.originalBytes,
+                                  consent_text: audioConsentInfo.text,
+                                  terms_version: audioConsentInfo.version,
+                                }),
+                              });
+                              const commitJson = (await commitRes.json().catch(() => ({}))) as { data?: { path?: string; url?: string; title?: string; duration_sec?: number; byte_size?: number }; error?: { message?: string } | string };
+                              if (!commitRes.ok || !commitJson.data?.path) {
+                                throw new Error(typeof commitJson.error === "string" ? commitJson.error : commitJson.error?.message || "音频登记失败");
+                              }
+                              setComposerBgm({
+                                path: commitJson.data.path,
+                                url: commitJson.data.url || "",
+                                title: commitJson.data.title || f.name.replace(/\.[^.]+$/, ""),
+                                durationSec: commitJson.data.duration_sec || compressed.durationSec,
+                                originalBytes: compressed.originalBytes,
+                                finalBytes: commitJson.data.byte_size || compressed.finalBytes,
+                              });
+                              setComposerBgmPct(100);
+                              toast(`背景音乐已就绪（${(compressed.originalBytes / 1048576).toFixed(1)}MB → ${((commitJson.data.byte_size || compressed.finalBytes) / 1048576).toFixed(1)}MB）`);
+                            } catch (err) {
+                              toast(err instanceof Error ? err.message : "背景音乐上传失败");
+                            } finally {
+                              setComposerBgmBusy(false);
+                              setAudioConsentInfo(null);
+                            }
+                          })();
+                        }}
+                      />
+                      {composerBgm ? (
+                        <div className="bgm-composer-card">
+                          <Music size={16} aria-hidden="true" />
+                          <div className="bgm-composer-copy">
+                            <strong>{composerBgm.title}</strong>
+                            <small>{composerBgm.durationSec ? `${Math.floor(composerBgm.durationSec / 60)}:${String(composerBgm.durationSec % 60).padStart(2, "0")} · ` : ""}{(composerBgm.originalBytes / 1048576).toFixed(1)}MB → {(composerBgm.finalBytes / 1048576).toFixed(1)}MB</small>
+                          </div>
+                          <button type="button" className="text-button" onClick={() => setComposerBgm(null)}>移除</button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="composer-setting-row"
+                          disabled={composerBgmBusy}
+                          onClick={() => {
+                            if (!accountId) { toast("请先登录后再上传背景音乐"); return; }
+                            setAudioCopyrightOpen(true);
+                          }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <Music size={15} aria-hidden="true" />
+                            背景音乐
+                          </span>
+                          <small>{composerBgmBusy ? `压缩上传中 ${composerBgmPct}%` : "上传音频（≤200MB/10分钟）"}</small>
+                          <ChevronRight size={16} />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
+                <AudioCopyrightModal
+                  open={audioCopyrightOpen}
+                  onClose={() => setAudioCopyrightOpen(false)}
+                  onConfirmed={(consent) => {
+                    setAudioCopyrightOpen(false);
+                    setAudioConsentInfo(consent);
+                    window.setTimeout(() => audioInputRef.current?.click(), 50);
+                  }}
+                />
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 </div>
                 </div>

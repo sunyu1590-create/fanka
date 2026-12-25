@@ -62,7 +62,7 @@ type SlotRow = {
 
 type PlacementRow = {
   id: string; weight: number; priority: number; slot_id: string;
-  creative: { id: string; kind: string; title: string; body: string | null; image_path: string | null; landing_url: string | null } | null;
+  creative: { id: string; kind: string; title: string; body: string | null; image_path: string | null; landing_url: string | null; extra_meta?: Record<string, unknown> | null } | null;
   campaign: { id: string; status: string } | null;
 };
 
@@ -129,7 +129,11 @@ export async function GET(req: NextRequest) {
 
     const rawSlots = (params.get("slots") || params.get("slot") || "")
       .split(",").map((s) => s.trim()).filter(Boolean);
-    const slots = Array.from(new Set(rawSlots)).filter((s) => SLOT_RE.test(s)).slice(0, MAX_SLOTS);
+    const slots = Array.from(new Set(rawSlots))
+      .filter((s) => SLOT_RE.test(s))
+      // 翻卡页硬性禁投：绝不允许 home.banner 或 flip.* 返回商业广告
+      .filter((s) => s !== "home.banner" && !s.startsWith("flip."))
+      .slice(0, MAX_SLOTS);
     if (!slots.length) return empty();
 
     const { db, user } = await context(req, false);
@@ -162,6 +166,7 @@ export async function GET(req: NextRequest) {
 
     // 4. 场景 / 格式 / 设备开关过滤
     const usable = slotRows.filter((row) => {
+      if (row.scene_group === "flip" || row.code === "home.banner" || row.code.startsWith("flip.")) return false;
       if (row.surface !== "both" && row.surface !== surface) return false;
       if (row.devices && row.devices.length && !row.devices.includes(device)) return false;
       const sceneSwitch = SCENE_SWITCH[row.scene_group || "legacy"];
@@ -204,7 +209,7 @@ export async function GET(req: NextRequest) {
     // 6. 有效 placement 批量读取（启用 + 时间窗 + 计划 running + 素材 approved）
     const now = new Date().toISOString();
     const plRes = await svc.from("ad_placements")
-      .select("id,weight,priority,slot_id,creative:ad_creatives!inner(id,kind,title,body,image_path,landing_url,review_status),campaign:ad_campaigns!inner(id,status)")
+      .select("id,weight,priority,slot_id,creative:ad_creatives!inner(id,kind,title,body,image_path,landing_url,extra_meta,review_status),campaign:ad_campaigns!inner(id,status)")
       .in("slot_id", eligible.map((r) => r.id)).eq("enabled", true)
       .lte("starts_at", now).gte("ends_at", now)
       .eq("ad_creatives.review_status", "approved")
@@ -272,11 +277,12 @@ export async function GET(req: NextRequest) {
         body: c.body,
         image: c.image_path,
         landingUrl: c.landing_url,
+        extraMeta: c.extra_meta && typeof c.extra_meta === "object" ? c.extra_meta : undefined,
         isSponsored: true,
       };
     });
 
-    return NextResponse.json({ data, configVersion: settings.config_version }, noStore);
+    return NextResponse.json({ data, feedInterval: settings.feed_interval, configVersion: settings.config_version }, noStore);
   } catch (error) {
     console.error("[ads/serve]", error);
     return empty();

@@ -67,7 +67,7 @@ const SECTIONS_BY_TAB: Record<AdminTab, readonly string[]> = {
     "store-overview", "store-products", "store-orders", "store-recharges", "store-refunds",
     "store-creators", "store-withdrawals", "store-channels", "store-settings", "store-reconcile", "store-audit",
   ],
-  media: ["media", "storage", "trash", "media-service", "cover-templates"],
+  media: ["media", "storage", "trash", "media-service", "cover-templates", "audio-consents"],
   logs: ["logs", "access-logs", "audit"],
 };
 

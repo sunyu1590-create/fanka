@@ -120,16 +120,29 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
     );
   }
 
-  const hasImage = Boolean(image) && imageState !== "failed";
-  const excerpt = plainExcerpt(post.body);
+  const isAppCard = post.cardKind === "app";
+  const displayImage = isAppCard ? (post.image || post.appIcon || undefined) : image;
+  const hasImage = Boolean(displayImage) && imageState !== "failed";
+  const excerpt = isAppCard ? (post.appTagline || plainExcerpt(post.body, 72)) : plainExcerpt(post.body);
   const rating = ratingText(post);
+  const ambientSrc = displayImage ? (feedImageSource(displayImage) || displayImage) : undefined;
   return (
-    <span className={`card-flip-face card-flip-back${hasImage ? " has-image" : " is-text"}`}>
+    <span className={`card-flip-face card-flip-back${hasImage ? " has-image" : " is-text"}${isAppCard ? " is-app-card" : ""}`}>
       {hasImage && (
         <span className="card-back-media">
+          {ambientSrc && (
+            <img
+              className="card-back-ambient"
+              src={ambientSrc}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+            />
+          )}
           <ProgressiveImage
-            src={image!}
-            lowSrc={feedImageSource(image)}
+            src={displayImage!}
+            lowSrc={feedImageSource(displayImage)}
             alt=""
             fallbackRatio={0.75}
             priority={false}
@@ -141,15 +154,22 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
           <span className="card-back-scrim" aria-hidden="true" />
         </span>
       )}
-      {rarityLabel && <i className={`candidate-rarity-chip rarity-tier-${rarityTier}`} aria-label={`${rarityLabel}稀有卡`}>{rarityLabel}</i>}
+      {!isAppCard && rarityLabel && <i className={`candidate-rarity-chip rarity-tier-${rarityTier}`} aria-label={`${rarityLabel}稀有卡`}>{rarityLabel}</i>}
+      {isAppCard && <i className="candidate-rarity-chip card-back-app-chip" aria-label="应用推荐">应用</i>}
       <span className="card-back-body" ref={bodyRef}>
         <span className="card-back-meta">
-          <small>{post.tag || "黑卡内容"}</small>
-          {post.contentType && post.contentType !== "community_post" && <small className="card-back-kind">AI</small>}
+          <small>{isAppCard ? (post.tag || "应用") : (post.tag || "黑卡内容")}</small>
+          {!isAppCard && post.contentType && post.contentType !== "community_post" && <small className="card-back-kind">AI</small>}
+          {isAppCard && post.appIsOpenSource && <small className="card-back-kind">开源</small>}
         </span>
-        <strong className="card-back-title">{post.title || "未命名内容"}</strong>
-        {!hasImage && excerpt && (
-          <span className="card-back-excerpt" ref={excerptRef} style={{ "--card-excerpt-lines": excerptLines } as CSSProperties}>{excerpt}</span>
+        <span className={isAppCard ? "card-back-app-head" : undefined}>
+          {isAppCard && post.appIcon && (
+            <img className="card-back-app-icon" src={post.appIcon} alt="" loading="lazy" decoding="async" />
+          )}
+          <strong className="card-back-title">{post.title || "未命名内容"}</strong>
+        </span>
+        {(!hasImage || isAppCard) && excerpt && (
+          <span className="card-back-excerpt" ref={excerptRef} style={{ "--card-excerpt-lines": isAppCard ? 2 : excerptLines } as CSSProperties}>{excerpt}</span>
         )}
         <span className="card-back-foot">
           {rating ? (
@@ -157,10 +177,12 @@ export default function CardBackFace({ post, state, rarityLabel, rarityTier, onR
               <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M8 1.6l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.4 4.2 13.4l.7-4.3-3.1-3 4.3-.6z" /></svg>
               {rating}
             </span>
+          ) : isAppCard && (post.appAcquisitionCount || 0) > 0 ? (
+            <span className="card-back-rating is-pending">{post.appAcquisitionCount} 获取</span>
           ) : (
-            <span className="card-back-rating is-pending">待评级</span>
+            <span className="card-back-rating is-pending">{isAppCard ? "新应用" : "待评级"}</span>
           )}
-          <span className="card-back-cta">阅读 ↗</span>
+          <span className="card-back-cta">{isAppCard ? "查看应用 ↗" : "阅读 ↗"}</span>
         </span>
       </span>
     </span>
