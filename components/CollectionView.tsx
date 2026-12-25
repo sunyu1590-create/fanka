@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownUp, Image, BookOpen, Bookmark, Check, ChevronDown, ChevronUp, Layers, ListOrdered, Loader2, Pencil, Plus, Share2, ShieldCheck, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownUp, Image, BookOpen, Bookmark, Check, ChevronDown, ChevronUp, Layers, LayoutGrid, List, ListOrdered, Loader2, MoreHorizontal, Pencil, Plus, Share2, ShieldCheck, Trash2, X } from "lucide-react";
 import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "./ChoiceSelect";
@@ -43,6 +43,45 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
   const [form, setForm] = useState({ title: "", description: "", coverUrl: "", kind: "serial", status: "ongoing" });
   const [tocOrder, setTocOrder] = useState<"asc" | "desc">("asc");
   const [tocLimit, setTocLimit] = useState(12);
+  const [tocView, setTocView] = useState<"feed" | "list">("feed");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("heika-collection-toc-view");
+      if (saved === "list" || saved === "feed") setTocView(saved);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
+  const changeTocView = (next: "feed" | "list") => {
+    setTocView(next);
+    try {
+      window.localStorage.setItem("heika-collection-toc-view", next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -320,12 +359,42 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
       {nextChapter && <button type="button" className="collection-primary book-primary" onClick={() => openChapter(nextChapter)}>
         <BookOpen size={16} />{readCount ? "继续阅读" : "开始阅读"}
       </button>}
-      <button type="button" className={`collection-ghost${series.following ? " active" : ""}`} onClick={() => void toggleFollow()} disabled={busy}>
-        <Bookmark size={15} fill={series.following ? "currentColor" : "none"} />{series.following ? "已收藏" : "收藏合集"}
+      <button type="button" className={`collection-ghost book-follow-btn${series.following ? " active" : ""}`} onClick={() => void toggleFollow()} disabled={busy}>
+        <Bookmark size={15} fill={series.following ? "currentColor" : "none"} />{series.following ? "已收藏" : "收藏"}
       </button>
-      <button type="button" className="collection-ghost" onClick={() => void share()}><Share2 size={15} />分享</button>
-      {series.isOwner && <button type="button" className="collection-ghost collection-manage-entry" onClick={() => setMode("manage")}><Pencil size={15} />管理</button>}
-      {series.isOwner && <a className="collection-ghost" href={`/series/${series.id}/cover`}><Image size={15} />封面</a>}
+      <div className="book-more-wrap" ref={moreRef}>
+        <button
+          type="button"
+          className={`collection-ghost book-more-trigger${moreOpen ? " active" : ""}`}
+          aria-label="更多操作"
+          aria-expanded={moreOpen}
+          aria-haspopup="menu"
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <MoreHorizontal size={18} />
+        </button>
+        {moreOpen && (
+          <div className="book-more-menu" role="menu" aria-label="合集更多操作">
+            <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void share(); }}>
+              <Share2 size={15} />
+              <span>分享合集</span>
+            </button>
+            {series.isOwner && (
+              <>
+                <span className="book-more-divider" aria-hidden="true" />
+                <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setMode("manage"); }}>
+                  <Pencil size={15} />
+                  <span>管理章节与信息</span>
+                </button>
+                <a role="menuitem" href={`/series/${series.id}/cover`} onClick={() => setMoreOpen(false)}>
+                  <Image size={15} />
+                  <span>自定义封面</span>
+                </a>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </div>
 
     {series.following && <label className="collection-notify">
@@ -342,31 +411,74 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
     <section className="book-toc">
       <div className="book-toc-head">
         <div><h2><ListOrdered size={16} /> 目录</h2><small>{series.publishedCount} 篇 · {readCount} 篇已读</small></div>
-        <button type="button" className="book-order" onClick={() => setTocOrder((current) => current === "asc" ? "desc" : "asc")}>
-          <ArrowDownUp size={14} />{tocOrder === "asc" ? "正序" : "倒序"}
-        </button>
+        <div className="book-toc-controls">
+          <div className="book-view-toggle" role="group" aria-label="目录视图模式">
+            <button type="button" className={tocView === "feed" ? "active" : ""} aria-pressed={tocView === "feed"} aria-label="信息流模式" onClick={() => changeTocView("feed")}>
+              <LayoutGrid size={13} />
+              <span>信息流</span>
+            </button>
+            <button type="button" className={tocView === "list" ? "active" : ""} aria-pressed={tocView === "list"} aria-label="列表模式" onClick={() => changeTocView("list")}>
+              <List size={13} />
+              <span>列表</span>
+            </button>
+          </div>
+          <button type="button" className="book-order" onClick={() => setTocOrder((current) => current === "asc" ? "desc" : "asc")}>
+            <ArrowDownUp size={13} />{tocOrder === "asc" ? "正序" : "倒序"}
+          </button>
+        </div>
       </div>
       {publishedChapters.length ? <>
-        <ol className="book-chapters">
-          {visibleChapters.map((chapter) => {
-            const absoluteIndex = publishedChapters.findIndex((item) => item.id === chapter.id) + 1;
-            const isCurrent = series.progressPostId === chapter.id;
-            return <li key={chapter.id} className={`${chapter.read ? "is-read" : ""}${isCurrent ? " is-current" : ""}`}>
-              <button type="button" className="book-chapter" onClick={() => openChapter(chapter)}>
-                <span className="book-chapter-index">{String(absoluteIndex).padStart(2, "0")}</span>
-                <span className="book-chapter-copy">
-                  <strong>{chapter.title}</strong>
-                  <small>{chapter.date}{chapter.excerpt ? ` · ${chapter.excerpt}` : ""}</small>
-                </span>
-                {chapter.read ? <span className="book-chapter-state is-read"><Check size={12} />已读</span>
-                  : isCurrent ? <span className="book-chapter-state is-current">正在读</span>
-                    : chapter.status === "published" ? null : <span className="book-chapter-state">未发布</span>}
-              </button>
-            </li>;
-          })}
-        </ol>
+        {tocView === "feed" ? (
+          <ol className="book-chapters-feed">
+            {visibleChapters.map((chapter) => {
+              const absoluteIndex = publishedChapters.findIndex((item) => item.id === chapter.id) + 1;
+              const isCurrent = series.progressPostId === chapter.id;
+              return (
+                <li key={chapter.id} className={`${chapter.read ? "is-read" : ""}${isCurrent ? " is-current" : ""}`}>
+                  <button type="button" className={`book-feed-card${chapter.image ? " has-media" : ""}`} onClick={() => openChapter(chapter)}>
+                    {chapter.image && (
+                      <span className="book-feed-media">
+                        <img src={chapter.image} alt="" loading="lazy" decoding="async" />
+                      </span>
+                    )}
+                    <span className="book-feed-body">
+                      <span className="book-feed-meta">
+                        <span className="book-chapter-index">#{String(absoluteIndex).padStart(2, "0")}</span>
+                        {chapter.date && <small>{chapter.date}</small>}
+                        {chapter.read ? <span className="book-chapter-state is-read"><Check size={11} />已读</span>
+                          : isCurrent ? <span className="book-chapter-state is-current">正在读</span>
+                            : chapter.status === "published" ? null : <span className="book-chapter-state">未发布</span>}
+                      </span>
+                      <strong>{chapter.title}</strong>
+                      {chapter.excerpt && <p>{chapter.excerpt}</p>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <ol className="book-chapters">
+            {visibleChapters.map((chapter) => {
+              const absoluteIndex = publishedChapters.findIndex((item) => item.id === chapter.id) + 1;
+              const isCurrent = series.progressPostId === chapter.id;
+              return <li key={chapter.id} className={`${chapter.read ? "is-read" : ""}${isCurrent ? " is-current" : ""}`}>
+                <button type="button" className="book-chapter" onClick={() => openChapter(chapter)}>
+                  <span className="book-chapter-index">{String(absoluteIndex).padStart(2, "0")}</span>
+                  <span className="book-chapter-copy">
+                    <strong>{chapter.title}</strong>
+                    <small>{chapter.date}{chapter.excerpt ? ` · ${chapter.excerpt}` : ""}</small>
+                  </span>
+                  {chapter.read ? <span className="book-chapter-state is-read"><Check size={12} />已读</span>
+                    : isCurrent ? <span className="book-chapter-state is-current">正在读</span>
+                      : chapter.status === "published" ? null : <span className="book-chapter-state">未发布</span>}
+                </button>
+              </li>;
+            })}
+          </ol>
+        )}
         {sortedChapters.length > visibleChapters.length && <button type="button" className="book-more" onClick={() => setTocLimit((current) => current + 20)}>展开更多（还有 {sortedChapters.length - visibleChapters.length} 篇）</button>}
-      </> : <div className="collection-empty"><Layers size={18} /> 合集还没有章节{series.isOwner ? "，去「管理」里添加一篇已有作品。" : "。"}</div>}
+      </> : <div className="collection-empty"><Layers size={18} /> 合集还没有章节{series.isOwner ? "，去「更多 → 管理章节与信息」里添加已有作品。" : "。"}</div>}
       {chapters.length > publishedChapters.length && <p className="book-toc-note">另有 {chapters.length - publishedChapters.length} 篇未发布的章节，仅作者可见。</p>}
     </section>
     <SharePanel

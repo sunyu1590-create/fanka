@@ -115,16 +115,17 @@ internal fun RiskNotice(
     }
 
     var expanded by rememberSaveable(eventKey ?: "risk-$normalized-$label") { mutableStateOf(false) }
-    val accent = MaterialTheme.colorScheme.error
-    val surface = if (normalized >= 3) accent.copy(alpha = .12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    val accent = if (normalized >= 3) {
+        if (dark) Color(0xFFE58A7E) else Color(0xFFB44234)
+    } else {
+        if (dark) Color(0xFFCBB17A) else Color(0xFF8A6C2E)
+    }
+    val muted = if (dark) Color.White.copy(alpha = 0.56f) else Color(0xFF5D626E)
 
     Column(
         modifier
             .padding(top = 4.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(surface)
-            .padding(horizontal = 9.dp, vertical = 7.dp)
             .then(
                 if (normalized >= 3) {
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -132,65 +133,88 @@ internal fun RiskNotice(
                     Modifier
                 },
             ),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Top) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
-                HeikaIcons.Warning,
+                if (normalized >= 3) HeikaIcons.Warning else HeikaIcons.Shield,
                 contentDescription = null,
-                tint = accent,
-                modifier = Modifier.padding(top = 1.dp).size(13.dp),
+                tint = accent.copy(alpha = 0.9f),
+                modifier = Modifier.size(12.dp),
             )
             Text(
                 buildString {
-                    append(riskHeadline(normalized))
+                    append(if (normalized >= 3) "注意安全" else "官方提示")
                     if (label.isNotBlank()) append(" · ").append(label)
                 },
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.SemiBold,
+                color = muted,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (expanded) "收起" else "处理 ›",
+                color = accent,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
             )
         }
         if (expanded) {
-            Text(
-                riskDefaultDetail(normalized),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (expanded) "收起" else "查看说明",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp,
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-            )
-            if (onReport != null) {
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (dark) Color.White.copy(alpha = 0.055f) else Color.Black.copy(alpha = 0.04f))
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    "举报这条消息",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onReport() }
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                    riskDefaultDetail(normalized),
+                    color = muted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.5.sp,
                 )
-            }
-            if (onBlock != null) {
-                Text(
-                    "屏蔽对方",
-                    color = accent,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onBlock() }
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onReport != null) {
+                        Text(
+                            "举报消息",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (dark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f))
+                                .clickable { onReport() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (onBlock != null) {
+                        Text(
+                            "屏蔽对方",
+                            color = accent,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accent.copy(alpha = 0.12f))
+                                .clickable { onBlock() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
         }
     }

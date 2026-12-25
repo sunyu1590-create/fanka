@@ -7,6 +7,16 @@ import { HISTORICAL_RELEASES } from "./release-history";
 // are added here so the UI and version metadata stay centralized.
 export const RELEASES: Release[] = [
   {
+    version: "2.90.34",
+    date: "2026.12.25",
+    notes: [
+      { category: "体验优化", text: "AI 中心移除重复「内容分类」列表；精选顶栏「更多」菜单重构为黑卡液态玻璃浮层（分段视图切换 + 精致热门话题 + 外部点击关闭）" },
+      { category: "体验优化", text: "网页端与安卓端合集页同步减项并新增目录「信息流 / 列表」双模式（默认信息流、记忆偏好、清晰分割线与底栏防遮挡）" },
+      { category: "问题修复", text: "修复点赞/取消点赞快速切换时重复刷出大量通知的问题（数据库 24 小时防刷去重 + 客户端 400ms 防抖 + 历史通知折叠）" },
+      { category: "问题修复", text: "修复安卓详情页多图滑动时套用第 1 张缩略图、推荐卡封面加载失败露灰块问题；升级全局顶部渐进模糊防穿模护盾、私聊状态栏沉浸延伸与克制版安全提示，合集频道「继续阅读」升级为右上角「全部 ›」竖排清单" },
+    ],
+  },
+  {
     version: "2.90.29",
     date: "2026.12.24",
     notes: [

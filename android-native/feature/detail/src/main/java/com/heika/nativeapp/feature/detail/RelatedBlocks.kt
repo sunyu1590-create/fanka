@@ -242,7 +242,8 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                     !url.contains("text-cover", ignoreCase = true) &&
                     !url.endsWith(".svg", ignoreCase = true)
             }
-            if (cover != null) {
+            var imageFailed by remember(cover, post.id) { androidx.compose.runtime.mutableStateOf(false) }
+            if (cover != null && !imageFailed) {
                 val context = LocalContext.current
                 val request = androidx.compose.runtime.remember(context, cover, post.id) {
                     heikaSmallCoverRequest(context, cover, post.id, "related-cover")
@@ -252,21 +253,22 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                     contentDescription = null,
                     imageLoader = LocalHeikaImageLoader.current,
                     contentScale = ContentScale.Crop,
+                    onError = { imageFailed = true },
                     modifier = Modifier.fillMaxWidth().height(94.dp),
                 )
             } else {
-                // 无图卡片适配：对齐网页端无图封面质感，柔和渐变底 + 精致暗金纹线，避免文字/标签重叠与标题重复
+                // 无图或封面加载失败：统一渲染黑卡暗金质感文摘封面，杜绝死灰空白块
                 val noImgBrush = if (isDark) {
                     Brush.linearGradient(
-                        0f to Color(0xFF1E2028),
+                        0f to Color(0xFF22242E),
                         0.55f to Color(0xFF171920),
-                        1f to Color(0xFF231F18),
+                        1f to Color(0xFF262016),
                     )
                 } else {
                     Brush.linearGradient(
-                        0f to Color(0xFFF6F2EA),
+                        0f to Color(0xFFF8F4EC),
                         0.55f to Color(0xFFEEE8DC),
-                        1f to Color(0xFFE7DFCF),
+                        1f to Color(0xFFE5DCC8),
                     )
                 }
                 Box(
@@ -276,6 +278,21 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                         .background(noImgBrush)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
+                    // 极克制的角落纹线装饰
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        (if (isDark) Color(0xFFD6B77A) else Color(0xFF9C7C38)).copy(alpha = 0.14f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                     Column(
                         modifier = Modifier.align(Alignment.BottomStart),
                         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -285,13 +302,13 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                                 .width(22.dp)
                                 .height(1.5.dp)
                                 .background(
-                                    if (isDark) Color(0x99D6B77A) else Color(0x999C7C38),
+                                    if (isDark) Color(0xB3D6B77A) else Color(0xB39C7C38),
                                     RoundedCornerShape(999.dp),
                                 ),
                         )
                         Text(
                             text = "HEIKA · 文摘",
-                            color = if (isDark) Color(0x99D6B77A) else Color(0xAA7A6230),
+                            color = if (isDark) Color(0xB3D6B77A) else Color(0xBB7A6230),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = 1.1.sp,

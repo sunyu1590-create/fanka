@@ -7400,7 +7400,7 @@ html[data-lite="1"] .flip-cold-wave { display:none !important; }
 .ai-space-secondary { animation: ai-space-enter .22s ease both; }
 @keyframes ai-space-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-.ai-resource-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin: 14px 0 6px; }
+.ai-resource-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin: 14px 0 24px; }
 .ai-resource-type-tile { display: flex; flex-direction: column; gap: 7px; align-items: flex-start; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: border-color .18s ease, transform .18s ease; }
 .ai-resource-type-tile:hover { transform: translateY(-2px); border-color: var(--metal); }
 .ai-resource-type-tile.selected { border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
@@ -7604,9 +7604,144 @@ html[data-lite="1"] .flip-cold-wave { display:none !important; }
 .discover-bar-actions { display:flex; flex:none; align-items:center; gap:5px; }
 .discover-bar-actions .topline-action { width:36px; height:36px; border:1px solid var(--line); border-radius:999px; background:color-mix(in srgb,var(--surface) 80%,transparent); }
 .discover-bar-actions .discover-top-actions { position:relative; display:flex; align-items:center; gap:5px; }
-.discover-quick-topics { display:flex; flex-wrap:wrap; gap:5px; padding-bottom:4px; }
-.discover-quick-topics button { padding:4px 9px; border:1px solid var(--line); border-radius:999px; background:transparent; color:var(--muted); font-size:10.5px; }
-.discover-quick-topics button small { margin-left:4px; color:var(--action); font-size:9px; }
+@keyframes heika-popover-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.discover-quick-settings {
+  width: min(304px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, var(--line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .44), inset 0 1px 0 rgba(255, 255, 255, .08);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+  transform-origin: top right;
+  animation: heika-popover-in 180ms cubic-bezier(.32, .72, 0, 1) both;
+}
+.discover-settings-section { display: grid; gap: 8px; }
+.discover-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+.discover-settings-head > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .02em;
+}
+.discover-settings-divider {
+  height: 1px;
+  margin: 11px 0;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
+}
+.discover-layout-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.discover-layout-segment button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+.discover-layout-segment button:hover { color: var(--ink); }
+.discover-layout-segment button.selected {
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+.discover-all-topics-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.discover-all-topics-link:hover,
+.discover-all-topics-link:active {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  text-decoration: none;
+}
+.discover-quick-topics { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 2px; }
+.discover-quick-topics button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: color-mix(in srgb, var(--ink) 88%, var(--muted));
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+.discover-quick-topics button:hover,
+.discover-quick-topics button:active {
+  border-color: color-mix(in srgb, var(--ink) 20%, var(--line));
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+}
+.discover-quick-topics button small {
+  margin-left: 1px;
+  color: color-mix(in srgb, var(--muted) 72%, transparent);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.discover-quick-settings .recommendation-controls {
+  margin: 11px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-bottom: 0;
+}
+.discover-quick-settings .recommendation-controls-toggle {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  border-radius: 9px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 88%, var(--muted));
+}
+.discover-quick-settings .recommendation-controls-toggle:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.discover-quick-settings .recommendation-controls-toggle > small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10.5px;
+}
 
 /* ===== 无图卡片：独立渲染，不占图片位、不做灰封面、高度自然 ===== */
 .discovery-cover.is-text-only { background: transparent; height: auto; }

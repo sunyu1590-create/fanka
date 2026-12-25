@@ -30,10 +30,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +80,7 @@ private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "update
  * 合集频道：分类 → 本周精选 → 继续阅读（无记录隐藏）→ 近期热门 → 最近更新 → 为你推荐 → 全部合集。
  * 每个分区只在有真实数据时渲染，数量不足时整块消失，不做占位假卡片。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SeriesChannelPane(
     onOpenSeries: (String) -> Unit,
@@ -217,20 +220,23 @@ fun SeriesChannelPane(
             }
         }
 
-        // 继续阅读固定排在近期热门之后；默认展示前 3 个，其余折叠；没有阅读记录时整块不渲染。
+        // 继续阅读固定排在近期热门之后：精简横滑 + 右上角「全部 N ›」弹出竖排清单（方案 B）
         if (data.continueReading.isNotEmpty()) {
             item(key = "continue") {
-                var continueExpanded by remember { mutableStateOf(false) }
-                val visibleContinue = if (continueExpanded) data.continueReading else data.continueReading.take(3)
-                val hiddenCount = (data.continueReading.size - visibleContinue.size).coerceAtLeast(0)
+                var showAllContinue by remember { mutableStateOf(false) }
                 Column(Modifier.padding(top = 16.dp)) {
                     SeriesSectionDivider()
-                    SeriesSectionHead(kicker = "接着上次", title = "继续阅读", trailing = "${data.continueReading.size} 个合集")
+                    SeriesSectionHead(
+                        kicker = "接着上次",
+                        title = "继续阅读",
+                        trailing = "全部 ${data.continueReading.size} ›",
+                        onTrailingClick = { showAllContinue = true },
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(visibleContinue, key = { "continue-${it.id}" }) { card ->
+                        items(data.continueReading.take(6), key = { "continue-${it.id}" }) { card ->
                             ContinueSeriesCard(
                                 card,
                                 sharedTransitionScope = sharedTransitionScope,
@@ -245,24 +251,64 @@ fun SeriesChannelPane(
                             }
                         }
                     }
-                    if (data.continueReading.size > 3) {
-                        Box(
-                            modifier = Modifier
+                }
+                if (showAllContinue) {
+                    ModalBottomSheet(
+                        onDismissRequest = { showAllContinue = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        Column(
+                            Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp)
-                                .padding(top = 10.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                                .clickable { continueExpanded = !continueExpanded }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
+                                .padding(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = if (continueExpanded) "收起 ▴" else "展开其余 $hiddenCount 个合集 ▾",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("继续阅读", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${data.continueReading.size} 个合集", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                            HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                items(data.continueReading, key = { "sheet-continue-${it.id}" }) { card ->
+                                    Column {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    showAllContinue = false
+                                                    HeikaSharedSourceTracker.selectSeries(card.id, "series-continue")
+                                                    HeikaSharedSourceTracker.putSeriesPreview(
+                                                        HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                                    )
+                                                    onOpenSeries(card.id)
+                                                }
+                                                .padding(vertical = 9.dp, horizontal = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SeriesCover(card, Modifier.width(44.dp).aspectRatio(0.75f), compact = true, sourceTag = "series-continue-sheet")
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                    Text("${card.progressPercent}%", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Box(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                                    Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary))
+                                                }
+                                            }
+                                            Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                                        }
+                                        HorizontalDivider(Modifier.padding(start = 56.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -413,7 +459,12 @@ fun SeriesChannelPane(
 /* --------------------------------- 组件 --------------------------------- */
 
 @Composable
-private fun SeriesSectionHead(kicker: String, title: String, trailing: String?) {
+private fun SeriesSectionHead(
+    kicker: String,
+    title: String,
+    trailing: String?,
+    onTrailingClick: (() -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 10.dp),
         verticalAlignment = Alignment.Bottom,
@@ -422,7 +473,22 @@ private fun SeriesSectionHead(kicker: String, title: String, trailing: String?) 
             Text(kicker, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp, letterSpacing = 1.sp)
             Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (trailing != null) Text(trailing, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
+        if (trailing != null) {
+            if (onTrailingClick != null) {
+                Text(
+                    trailing,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onTrailingClick)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            } else {
+                Text(trailing, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
+            }
+        }
     }
 }
 

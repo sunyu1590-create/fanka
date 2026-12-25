@@ -370,14 +370,6 @@ export default function AISpace({ accountId, onOpen, onLogin, onNotice, hidden =
           </button>;
         })}
       </div>
-      <div className="ai-space-category-list">
-        <h3>内容分类</h3>
-        <button type="button" className={`ai-space-category-row${!categoryId ? " selected" : ""}`} onClick={() => changeCategory(null)}><span className="ai-space-category-icon"><Sparkles size={17}/></span><span><strong>全部分类</strong><small>浏览所有分类的最新发布</small></span><ChevronRight size={16}/></button>
-        {categoriesByRoot.map((item, index) => {
-          const Icon = [Sparkles, Code2, FileText, Compass, Wrench, ExternalLink][index % 6];
-          return <button type="button" className={`ai-space-category-row${categoryId === item.id ? " selected" : ""}`} key={item.id} onClick={() => changeCategory(item.id)}><span className="ai-space-category-icon"><Icon size={17}/></span><span><strong>{item.name}</strong><small>{item.description || "知识文章、工具与实用资源"}</small></span><ChevronRight size={16}/></button>;
-        })}
-      </div>
     </section>}
 
     {view === "feed" && <section className="ai-space-secondary ai-space-results-view" aria-labelledby="ai-space-feed-title">

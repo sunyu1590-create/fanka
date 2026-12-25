@@ -32,7 +32,17 @@ export async function GET(req: NextRequest) {
     dbError(profiles.error); dbError(posts.error);
     const profileById = new Map((profiles.data || []).map((item) => [item.id, item]));
     const postById = new Map((posts.data || []).map((item) => [item.id, present(item as unknown as LibraryRow)]));
-    const socialItems = rows.map((row) => ({ ...row, actor: row.actor_id ? profileById.get(row.actor_id) || null : null, post: row.post_id ? postById.get(row.post_id) || null : null }));
+    const rawSocialItems = rows.map((row) => ({ ...row, actor: row.actor_id ? profileById.get(row.actor_id) || null : null, post: row.post_id ? postById.get(row.post_id) || null : null }));
+    const seenEngagement = new Set<string>();
+    const socialItems = rawSocialItems.filter((item) => {
+      if ((item.notification_type === "like" || item.notification_type === "bookmark") && item.actor_id && item.post_id) {
+        const day = String(item.created_at || "").slice(0, 10);
+        const dedupKey = `${item.notification_type}:${item.actor_id}:${item.post_id}:${day}`;
+        if (seenEngagement.has(dedupKey)) return false;
+        seenEngagement.add(dedupKey);
+      }
+      return true;
+    });
     const systemItems = visibleNotices.map((notice) => ({
       id: officialNotificationId(notice.id),
       actor_id: null,

@@ -299,7 +299,7 @@ fun MessagesScreen(
             },
             label = "chat_depth_pane",
         ) { paneKey ->
-        Box(Modifier.fillMaxSize().then(if (paneKey == "inbox") Modifier else Modifier.statusBarsPadding())) {
+        Box(Modifier.fillMaxSize().then(if (paneKey.startsWith("overlay:")) Modifier.statusBarsPadding() else Modifier)) {
         if (paneKey.startsWith("overlay:")) {
             val activeOverlay = runCatching { ChatOverlay.valueOf(paneKey.removePrefix("overlay:")) }.getOrNull() ?: overlay
             when (activeOverlay) {
@@ -693,11 +693,12 @@ fun MessagesScreen(
             } else {
                 Box(Modifier.matchParentSize().background(chatThemeBackground))
             }
+            val chatStatusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier.fillMaxSize(),
                 reverseLayout = false,
-                contentPadding = PaddingValues(start = 14.dp, top = 68.dp, end = 14.dp, bottom = 92.dp),
+                contentPadding = PaddingValues(start = 14.dp, top = chatStatusBarTop + 66.dp, end = 14.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (state.sending) {
@@ -1061,10 +1062,10 @@ fun MessagesScreen(
             HeikaProgressiveTopBackdrop(
                 hazeState = chatHaze,
                 visible = chatScrolled,
-                height = 128.dp,
+                height = maxOf(chatStatusBarTop + 104.dp, 144.dp),
                 modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
             )
-            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f)) {
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().zIndex(2f).statusBarsPadding()) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -1443,72 +1444,92 @@ private fun SessionRiskBanner(
     onToggle: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val gold = Color(0xFFD4AF37)
+    val dark = LocalHeikaDark.current
+    val accent = if (level >= 3) {
+        if (dark) Color(0xFFE58A7E) else Color(0xFFB44234)
+    } else {
+        if (dark) Color(0xFFD6B77A) else Color(0xFF8A6C2E)
+    }
+    val textColor = if (dark) Color.White.copy(alpha = 0.84f) else Color(0xFF23262E)
+    val muted = if (dark) Color.White.copy(alpha = 0.56f) else Color(0xFF5D626E)
     HeikaLiquidGlassBox(
         hazeState = hazeState,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+        modifier = Modifier.fillMaxWidth(),
         tier = LiquidGlassTier.Navigation,
-        shape = RoundedCornerShape(12.dp),
-        glassColor = Color(0xFF2A2210),
-        tintAlpha = 0.58f,
-        borderColor = gold.copy(alpha = 0.22f),
+        shape = RoundedCornerShape(14.dp),
+        glassColor = if (dark) Color(0xFF14161C) else Color(0xFFF6F4EF),
+        tintAlpha = if (dark) 0.78f else 0.86f,
+        borderColor = accent.copy(alpha = 0.24f),
         rimWidth = 0.6.dp,
         shadowElevation = 4.dp,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 11.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(HeikaIcons.Shield, null, Modifier.size(14.dp), tint = gold)
-                Text(
-                    "当前会话存在 $count 处敏感信息风险，注意保护隐私",
-                    Modifier.weight(1f),
-                    color = Color(0xFFE8D9A8),
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Visible,
+                Icon(
+                    if (level >= 3) HeikaIcons.Warning else HeikaIcons.Shield,
+                    null,
+                    Modifier.size(13.5.dp),
+                    tint = accent,
                 )
                 Text(
-                    if (expanded) "收起 ⌃" else "详情 ⌄",
-                    color = gold,
-                    fontSize = 11.sp,
+                    "检测到 $count 处隐私风险",
+                    Modifier.weight(1f),
+                    color = textColor,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onToggle).padding(horizontal = 5.dp, vertical = 6.dp),
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (expanded) "收起" else "详情",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent.copy(alpha = 0.11f))
+                        .clickable(onClick = onToggle)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
                 Icon(
                     HeikaIcons.Close,
                     "关闭提醒",
-                    Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable(onClick = onDismiss).padding(4.dp),
-                    tint = Color(0xFFA1A1AA),
+                    Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onDismiss).padding(5.dp),
+                    tint = muted,
                 )
             }
             if (expanded) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 11.dp)
+                        .padding(bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    HorizontalDivider(color = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f), thickness = 0.5.dp)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         (categories.ifEmpty { listOf("综合风险") }).forEach { category ->
                             Text(
                                 riskCategoryLabel(category),
-                                color = gold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp))
-                                    .background(gold.copy(alpha = .10f))
-                                    .border(.5.dp, gold.copy(alpha = .22f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                color = accent,
+                                fontSize = 10.5.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(accent.copy(alpha = 0.10f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
                     }
                     Text(
-                        "该提示由服务端风险事件聚合，仅统计真实命中的消息；人工复核为误报后会自动消失。",
-                        color = Color(0xFF71717A),
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
+                        "提示由服务端安全检测生成，核实为误报后会自动清除。",
+                        color = muted,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
                     )
                 }
             }
@@ -2528,10 +2549,15 @@ private fun WeChatChatLinkCard(
             Text(siteLabel, color = mutedColor, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(thumbBg),
+            Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(thumbBg),
             contentAlignment = Alignment.Center,
         ) {
-            Text(headline.take(1), color = mutedColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Icon(
+                HeikaIcons.OpenExternal,
+                contentDescription = null,
+                tint = mutedColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -176,8 +177,19 @@ fun NotificationsScreen(
         if (!granted) openNotificationSettings(context)
     }
 
-    val filteredItems = remember(state.items, selectedFilter) {
-        state.items.filter { it.matchesFilter(selectedFilter) }
+    val dedupedItems = remember(state.items) {
+        val seen = HashSet<String>()
+        state.items.filter { item ->
+            if ((item.type == "like" || item.type == "bookmark") && !item.actorId.isNullOrBlank() && !item.postId.isNullOrBlank()) {
+                val key = "${item.type}:${item.actorId}:${item.postId}:${notificationDayLabel(item.createdAt)}"
+                seen.add(key)
+            } else {
+                true
+            }
+        }
+    }
+    val filteredItems = remember(dedupedItems, selectedFilter) {
+        dedupedItems.filter { it.matchesFilter(selectedFilter) }
     }
     val groupedItems = remember(filteredItems) {
         val groups = LinkedHashMap<String, MutableList<HeikaNotification>>()
@@ -186,9 +198,9 @@ fun NotificationsScreen(
         }
         groups.entries.map { it.key to it.value }
     }
-    val counts = remember(state.items) {
+    val counts = remember(dedupedItems) {
         NOTIFICATION_FILTERS.associate { filter ->
-            filter.key to state.items.count { it.matchesFilter(filter.key) }
+            filter.key to dedupedItems.count { it.matchesFilter(filter.key) }
         }
     }
 
@@ -397,14 +409,14 @@ fun NotificationsScreen(
         HeikaProgressiveTopBackdrop(
             hazeState = hazeState,
             visible = notifScrolled,
-            height = 132.dp,
-            modifier = Modifier.align(Alignment.TopCenter),
+            height = 148.dp,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
         )
         BackHeader(
             "通知中心",
             onBack,
             hazeState = hazeState,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
         ) {
             HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
                 Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))

@@ -163,7 +163,7 @@ fun CollectionScreen(
     var headerScrolled by remember { mutableStateOf(false) }
     LaunchedEffect(manageMode) { if (manageMode) headerScrolled = false }
     val topInsetPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HeikaSpacing.headerHeight + 6.dp
-    val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+    val bottomInsetPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 118.dp
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
@@ -251,8 +251,8 @@ fun CollectionScreen(
                 shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 glassColor = glassTint,
-                tintAlpha = if (dark) 0.52f else 0.72f,
-                shadowElevation = 8.dp,
+                tintAlpha = if (dark) 0.72f else 0.84f,
+                shadowElevation = 10.dp,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -502,13 +502,18 @@ private fun ReadBody(
         snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
             .collect(onScrolledChange)
     }
-    // 目录顺序与展开量只影响展示：服务端返回的章节顺序永远是真实阅读顺序。
+    // 目录顺序、视图模式与展开量只影响展示：服务端返回的章节顺序永远是真实阅读顺序。
+    val context = LocalContext.current
+    val dark = LocalHeikaDark.current
+    val tocPrefs = remember(context) { context.getSharedPreferences("heika_collection_prefs", android.content.Context.MODE_PRIVATE) }
     var descending by rememberSaveable(collection.id) { mutableStateOf(false) }
     var tocLimit by rememberSaveable(collection.id) { mutableIntStateOf(12) }
+    var feedMode by remember { mutableStateOf(tocPrefs.getString("toc_view", "feed") != "list") }
     val ordered = remember(collection.chapters, descending) {
         if (descending) collection.chapters.reversed() else collection.chapters
     }
     val visible = ordered.take(tocLimit)
+    val dividerColor = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.09f)
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -531,25 +536,70 @@ private fun ReadBody(
             item { ReviewStrip(note.title, note.text, note.tone) }
         }
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("目录", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(6.dp))
-                Text("${collection.publishedCount} 章 · 已读 ${collection.readCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                Spacer(Modifier.weight(1f))
-                if (collection.status == "completed") Text("已完结", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp)
-                if (collection.chapters.size > 1) {
-                    Spacer(Modifier.width(8.dp))
-                    Row(
-                        Modifier.clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .42f))
-                            .clickable { descending = !descending }
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(if (descending) "倒序 ↓" else "正序 ↑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("目录", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        if (collection.status == "completed") {
+                            Text(
+                                "已完结",
+                                Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Text("${collection.publishedCount} 章 · 已读 ${collection.readCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (dark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f))
+                        .border(0.6.dp, dividerColor, RoundedCornerShape(999.dp))
+                        .padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(true to "信息流", false to "列表").forEach { (isFeed, label) ->
+                        val active = feedMode == isFeed
+                        Text(
+                            label,
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) (if (dark) Color.White.copy(alpha = 0.16f) else Color.White) else Color.Transparent)
+                                .clickable {
+                                    feedMode = isFeed
+                                    tocPrefs.edit().putString("toc_view", if (isFeed) "feed" else "list").apply()
+                                }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        )
                     }
                 }
+                if (collection.chapters.size > 1) {
+                    Text(
+                        if (descending) "倒序 ↓" else "正序 ↑",
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(0.6.dp, dividerColor, RoundedCornerShape(999.dp))
+                            .clickable { descending = !descending }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.5.sp,
+                    )
+                }
+            }
+            if (!feedMode) {
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), thickness = 0.6.dp, color = dividerColor)
             }
         }
         if (collection.chapters.isEmpty()) {
@@ -564,25 +614,36 @@ private fun ReadBody(
         }
         items(visible.size, key = { visible[it].id }) { index ->
             val chapter = visible[index]
-            if (index > 0) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+            val active = chapter.id == collection.progressPostId
+            if (feedMode) {
+                ChapterFeedCard(
+                    chapter = chapter,
+                    active = active,
+                    dark = dark,
+                    imageLoader = imageLoader,
+                    onClick = { onOpenChapter(chapter) },
+                )
+            } else {
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 52.dp, end = 20.dp),
+                        thickness = 0.6.dp,
+                        color = dividerColor,
+                    )
+                }
+                ChapterRow(
+                    chapter = chapter,
+                    active = active,
+                    expanded = false,
+                    owner = false,
+                    canMoveUp = false,
+                    canMoveDown = false,
+                    onClick = { onOpenChapter(chapter) },
+                    onToggleMenu = {},
+                    onMove = {},
+                    onRemove = {},
                 )
             }
-            ChapterRow(
-                chapter = chapter,
-                active = chapter.id == collection.progressPostId,
-                expanded = false,
-                owner = false,
-                canMoveUp = false,
-                canMoveDown = false,
-                onClick = { onOpenChapter(chapter) },
-                onToggleMenu = {},
-                onMove = {},
-                onRemove = {},
-            )
         }
         if (ordered.size > tocLimit) {
             item {
@@ -1133,6 +1194,127 @@ private fun ManageGroup(title: String, content: @Composable ColumnScope.() -> Un
                 .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), RoundedCornerShape(HeikaRadii.group)),
             content = content,
         )
+    }
+}
+
+@Composable
+private fun ChapterFeedCard(
+    chapter: HeikaChapter,
+    active: Boolean,
+    dark: Boolean,
+    imageLoader: coil3.ImageLoader,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val cardBg = when {
+        active -> if (dark) Color(0xFF1F1C15) else Color(0xFFFBF7EE)
+        dark -> Color(0xFF15171D)
+        else -> Color.White
+    }
+    val borderColor = when {
+        active -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        dark -> Color.White.copy(alpha = 0.09f)
+        else -> Color.Black.copy(alpha = 0.08f)
+    }
+    var mediaFailed by remember(chapter.image, chapter.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 5.dp)
+            .clip(shape)
+            .background(cardBg)
+            .border(0.7.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val coverUrl = chapter.image?.takeIf { it.isNotBlank() && it != "null" }
+        if (coverUrl != null && !mediaFailed) {
+            val req = remember(context, coverUrl, chapter.id) {
+                heikaSmallCoverRequest(context, coverUrl, chapter.id, "collection-chapter-feed")
+            }
+            AsyncImage(
+                model = req,
+                contentDescription = chapter.title,
+                imageLoader = imageLoader,
+                contentScale = ContentScale.Crop,
+                onError = { mediaFailed = true },
+                modifier = Modifier
+                    .width(82.dp)
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(
+                    "#%02d".format(chapter.chapter),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (chapter.date.isNotBlank()) {
+                    Text(
+                        chapter.date,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        fontSize = 10.sp,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                when {
+                    !chapter.published -> Text(
+                        chapter.statusLabel.ifBlank { "未发布" },
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.sp,
+                    )
+                    active -> Text(
+                        "读到这",
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    chapter.read -> Text(
+                        "已读",
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 9.sp,
+                    )
+                }
+            }
+            Text(
+                chapter.title,
+                color = if (chapter.read && !active) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 19.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (chapter.excerpt.isNotBlank()) {
+                Text(
+                    chapter.excerpt,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

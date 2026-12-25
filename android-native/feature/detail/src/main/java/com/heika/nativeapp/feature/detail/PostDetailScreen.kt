@@ -413,7 +413,8 @@ fun PostDetailScreen(
                                         } else Modifier
                                         DetailImage(
                                             url = item.images[page],
-                                            thumbUrl = item.thumbnail,
+                                            // 严禁把第 1 张封面缩略图传给后续分页，避免滑动时套用或闪烁上一张图片
+                                            thumbUrl = if (page == 0) item.thumbnail else null,
                                             postId = item.cloudId,
                                             index = page,
                                             contentDescription = "${item.title}，第 ${page + 1} 张",
@@ -1609,9 +1610,14 @@ private fun DetailImage(
     val fullRequest = remember(context, url, postId, index, attempt) {
         heikaDetailImageRequest(context, url, fullKey, crossfadeMs = 0)
     }
-    val thumbRequest = remember(context, thumbUrl, postId) {
-        thumbUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
-            heikaThumbnailRequest(context, thumb, postId, "feed-thumb", crossfadeMs = 0)
+    // 仅第 1 张且缩略图有效时才复用首页预览图；第 2 张及以后必须直接加载自身真实图片 URL，绝不串图。
+    val thumbRequest = remember(context, thumbUrl, postId, index) {
+        if (index == 0) {
+            thumbUrl?.takeIf { it.isNotBlank() }?.let { thumb ->
+                heikaThumbnailRequest(context, thumb, postId, "feed-thumb", crossfadeMs = 0)
+            }
+        } else {
+            null
         }
     }
 

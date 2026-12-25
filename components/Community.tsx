@@ -547,6 +547,23 @@ export default function Community({
     return () => query.removeEventListener("change", sync);
   }, []);
   const [discoverSettingsOpen, setDiscoverSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!discoverSettingsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest("[data-discover-settings]")) return;
+      setDiscoverSettingsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDiscoverSettingsOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [discoverSettingsOpen]);
   const [discoverNavCollapsed, setDiscoverNavCollapsed] = useState(false);
   const [mineCollections, setMineCollections] = useState<{ id: string; title: string; kind: string; publishedCount?: number }[]>([]);
   const [discoverSearchOpen, setDiscoverSearchOpen] = useState(false);
@@ -6562,15 +6579,33 @@ export default function Community({
             <Link href="/videos" className="discover-category-more" aria-label="进入视频模式">视频</Link>
           </div>
           <div className="discover-bar-actions">
-<div className="discover-top-actions discover-bar-group">
+<div className="discover-top-actions discover-bar-group" data-discover-settings="true">
             <button type="button" className={`topline-action${discoverSearchOpen ? " selected" : ""}`} aria-label={discoverSearchOpen ? "关闭搜索" : "搜索内容或用户"} aria-expanded={discoverSearchOpen} onClick={() => { setSearchDraft(searchTerm); setDiscoverSearchOpen((open) => !open); setDiscoverSettingsOpen(false); }}><Search size={19} strokeWidth={1.8}/></button>
             <button type="button" className={`topline-action${discoverSettingsOpen ? " selected" : ""}`} aria-label="更多" aria-expanded={discoverSettingsOpen} aria-controls="discover-quick-settings" onClick={() => { setDiscoverSettingsOpen((open) => !open); setDiscoverSearchOpen(false); }}><MoreHorizontal size={21} strokeWidth={1.8}/></button>
             {discoverSettingsOpen && <div className="discover-quick-settings" id="discover-quick-settings" role="group" aria-label="发现页浏览设置">
-              <span>话题</span>
-            <div className="discover-quick-topics">{topicChoices.slice(0, 8).map((topic) => <button key={topic.id} type="button" onClick={() => { setDiscoverSettingsOpen(false); openTopic(topic.name); }}><TopicIcon name={topic.name} size="xs" variant="inline" />{topic.name}<small>{topic.postCount}</small></button>)}<Link href={TOPICS_HUB_HREF} onClick={() => setDiscoverSettingsOpen(false)}>全部话题 →</Link></div>
-            <span>浏览方式</span>
-              <button type="button" aria-pressed={state.discoverLayout === "waterfall"} className={state.discoverLayout === "waterfall" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "waterfall" })); setDiscoverSettingsOpen(false); }}><LayoutGrid size={16}/><span>双列瀑布流</span></button>
-              <button type="button" aria-pressed={state.discoverLayout === "single"} className={state.discoverLayout === "single" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "single" })); setDiscoverSettingsOpen(false); }}><List size={16}/><span>单列浏览</span></button>
+              <div className="discover-settings-section">
+                <div className="discover-settings-head"><span>浏览方式</span></div>
+                <div className="discover-layout-segment" role="group" aria-label="切换浏览方式">
+                  <button type="button" aria-pressed={state.discoverLayout === "waterfall"} className={state.discoverLayout === "waterfall" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "waterfall" })); setDiscoverSettingsOpen(false); }}><LayoutGrid size={14}/><span>双列瀑布流</span></button>
+                  <button type="button" aria-pressed={state.discoverLayout === "single"} className={state.discoverLayout === "single" ? "selected" : ""} onClick={() => { update((current) => ({ ...current, discoverLayout: "single" })); setDiscoverSettingsOpen(false); }}><List size={14}/><span>单列浏览</span></button>
+                </div>
+              </div>
+              <div className="discover-settings-divider" aria-hidden="true" />
+              <div className="discover-settings-section">
+                <div className="discover-settings-head">
+                  <span>热门话题</span>
+                  <Link href={TOPICS_HUB_HREF} className="discover-all-topics-link" onClick={() => setDiscoverSettingsOpen(false)}>全部 <ArrowRight size={12} aria-hidden="true" /></Link>
+                </div>
+                <div className="discover-quick-topics">
+                  {topicChoices.slice(0, 8).map((topic) => (
+                    <button key={topic.id} type="button" onClick={() => { setDiscoverSettingsOpen(false); openTopic(topic.name); }}>
+                      <TopicIcon name={topic.name} size="xs" variant="inline" />
+                      <span>{topic.name}</span>
+                      <small>{topic.postCount}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
               <RecommendationControls accountId={accountId} onLogin={() => { setDiscoverSettingsOpen(false); setTab("messages"); }} onNotice={toast} onChange={() => void loadPublicFeed(1, true, category)} />
             </div>}
         </div>

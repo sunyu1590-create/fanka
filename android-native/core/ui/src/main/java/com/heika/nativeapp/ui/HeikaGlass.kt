@@ -212,13 +212,14 @@ fun HeikaProgressiveTopBackdrop(
     val glassConfig = LocalHeikaGlassConfig.current
     val reduced = rememberMotionReduced()
     val resolvedBase = baseColor ?: if (dark) Color(0xFF0A0B0F) else Color(0xFFFDFCF9)
-    // 顶部渐进模糊：在状态栏与顶栏高度维持充足模糊与柔和暗化，再平滑衰减到透明
+    // 全局顶部渐进模糊防穿模护盾：保留充足最低模糊与高强度顶部暗化，确保滚动文字绝不穿模到状态栏/胶囊按钮底下
+    val effectiveHeight = maxOf(height, 140.dp)
     val effectiveBlur = when {
         motion.turboPerformance -> 0.dp
-        !glassConfig.shadersEnabled -> 16.dp
+        !glassConfig.shadersEnabled -> 26.dp
         else -> {
-            val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 32f)
-            if (userBlur <= 0.5f) 14.dp else minOf(blurRadius.value, userBlur.coerceIn(14f, 24f)).coerceIn(14f, 24f).dp
+            val userBlur = glassConfig.blurRadiusDp.coerceIn(0f, 44f)
+            maxOf(blurRadius.value, userBlur, 24f).coerceIn(22f, 36f).dp
         }
     }
     val targetAlpha = if (visible) 1f else 0f
@@ -232,27 +233,30 @@ fun HeikaProgressiveTopBackdrop(
 
     val useRealProgressiveBlur = !reduced &&
         motion.glass &&
+        !motion.turboPerformance &&
         hazeState != null &&
         effectiveBlur > 0.5.dp &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     val topScrimBrush = Brush.verticalGradient(
-        0.0f to resolvedBase.copy(alpha = if (dark) 0.62f else 0.68f),
-        0.54f to resolvedBase.copy(alpha = if (dark) 0.34f else 0.40f),
-        0.82f to resolvedBase.copy(alpha = if (dark) 0.12f else 0.16f),
+        0.0f to resolvedBase.copy(alpha = if (dark) 0.90f else 0.92f),
+        0.38f to resolvedBase.copy(alpha = if (dark) 0.72f else 0.76f),
+        0.68f to resolvedBase.copy(alpha = if (dark) 0.34f else 0.38f),
+        0.88f to resolvedBase.copy(alpha = if (dark) 0.09f else 0.12f),
         1.0f to Color.Transparent,
     )
 
     val fallbackScrimBrush = Brush.verticalGradient(
-        0.0f to resolvedBase.copy(alpha = if (dark) 0.94f else 0.95f),
-        0.60f to resolvedBase.copy(alpha = if (dark) 0.68f else 0.72f),
+        0.0f to resolvedBase.copy(alpha = if (dark) 0.96f else 0.97f),
+        0.52f to resolvedBase.copy(alpha = if (dark) 0.80f else 0.84f),
+        0.80f to resolvedBase.copy(alpha = if (dark) 0.38f else 0.42f),
         1.0f to Color.Transparent,
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .height(effectiveHeight)
             .graphicsLayer { this.alpha = alpha }
             .then(
                 if (useRealProgressiveBlur) {
@@ -260,11 +264,11 @@ fun HeikaProgressiveTopBackdrop(
                         .hazeEffect(
                             state = hazeState,
                             style = HazeStyle(
-                                backgroundColor = Color.Transparent,
-                                tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.36f else 0.44f)),
+                                backgroundColor = resolvedBase.copy(alpha = if (dark) 0.48f else 0.56f),
+                                tint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.58f else 0.64f)),
                                 blurRadius = effectiveBlur,
                                 noiseFactor = 0f,
-                                fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.90f else 0.92f)),
+                                fallbackTint = HazeTint(resolvedBase.copy(alpha = if (dark) 0.94f else 0.95f)),
                             ),
                         ) {
                             blurEnabled = true
@@ -272,7 +276,7 @@ fun HeikaProgressiveTopBackdrop(
                                 easing = FastOutSlowInEasing,
                                 startIntensity = 1f,
                                 endIntensity = 0f,
-                                preferPerformance = true,
+                                preferPerformance = false,
                             )
                         }
                         .background(topScrimBrush)

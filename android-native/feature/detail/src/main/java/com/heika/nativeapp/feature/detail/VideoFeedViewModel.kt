@@ -10,6 +10,8 @@ import com.heika.nativeapp.ui.HeikaNoticeKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -70,6 +72,8 @@ class VideoFeedViewModel @Inject constructor(
     private val _state = MutableStateFlow(VideoFeedUiState())
     val state = _state.asStateFlow()
     private var apiBase: String = "https://heika.cloud"
+    private val likeDebounceJobs = mutableMapOf<String, Job>()
+    private val likeCommittedState = mutableMapOf<String, Boolean>()
 
     private fun absUrl(raw: String?): String? {
         val u = raw?.takeIf { it.isNotBlank() && it != "null" } ?: return null
@@ -166,6 +170,8 @@ class VideoFeedViewModel @Inject constructor(
                         list.indexOfFirst { it.id == startId || (it.clientId > 0 && it.clientId.toString() == startId) }
                             .coerceAtLeast(0)
                     } else 0
+                    likeCommittedState.clear()
+                    list.forEach { entry -> likeCommittedState[entry.id] = entry.id in liked }
                     _state.update {
                         it.copy(
                             items = list,
@@ -191,19 +197,36 @@ class VideoFeedViewModel @Inject constructor(
         }
         val wasLiked = entry.id in _state.value.likedIds
         val next = !wasLiked
+        if (entry.id !in likeCommittedState) likeCommittedState[entry.id] = wasLiked
         _state.update {
             it.copy(
                 likedIds = if (next) it.likedIds + entry.id else it.likedIds - entry.id,
                 likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) + if (next) 1 else -1)),
             )
         }
-        viewModelScope.launch(HeikaCoroutineGuard) {
-            runCatching { repository.setPostInteraction(entry.clientId, "like", next) }
+        // 400ms 防抖：快速点赞/取消只把最终状态同步到服务端，避免狂发通知与请求抖动。
+        likeDebounceJobs.remove(entry.id)?.cancel()
+        likeDebounceJobs[entry.id] = viewModelScope.launch(HeikaCoroutineGuard) {
+            delay(400L)
+            val targetLiked = entry.id in _state.value.likedIds
+            val committed = likeCommittedState[entry.id]
+            if (committed == targetLiked) return@launch
+            runCatching { repository.setPostInteraction(entry.clientId, "like", targetLiked) }
+                .onSuccess {
+                    likeCommittedState[entry.id] = targetLiked
+                }
                 .onFailure { err ->
+                    val fallback = committed ?: false
                     _state.update {
+                        val current = entry.id in it.likedIds
+                        val deltaFix = when {
+                            current == fallback -> 0
+                            fallback -> 1
+                            else -> -1
+                        }
                         it.copy(
-                            likedIds = if (wasLiked) it.likedIds + entry.id else it.likedIds - entry.id,
-                            likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) - if (next) 1 else -1)),
+                            likedIds = if (fallback) it.likedIds + entry.id else it.likedIds - entry.id,
+                            likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) + deltaFix)),
                         )
                     }
                     HeikaNoticeBus.show(err.message ?: "请先登录后再点赞", HeikaNoticeKind.ERROR)
