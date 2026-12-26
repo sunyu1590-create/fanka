@@ -161,6 +161,8 @@ const PublicProfile = dynamic(() => import("./PublicProfile"), { loading: () => 
 const MessagingPreferences = dynamic(() => import("./MessagingPreferences"), { loading: () => <div className="empty">正在加载…</div> });
 const InboxBadge = dynamic(() => import("./InboxBadge"));
 const DailyMissions = dynamic(() => import("./DailyMissions"), { loading: () => <div className="daily-missions-loading" aria-hidden="true" /> });
+const CreatorFeedbackCard = dynamic(() => import("./growth/CreatorFeedbackCard"), { ssr: false });
+import { SmilingStarSeal } from "./growth/GrowthSealIcon";
 const NotificationCenter = dynamic(() => import("./NotificationCenter"), { loading: () => <div className="empty">正在加载…</div> });
 const CoExplore = dynamic(() => import("./CoExplore"), { loading: () => <div className="empty">正在加载…</div> });
 const SharedCollection = dynamic(() => import("./SharedCollection"), { loading: () => <div className="empty">正在加载…</div> });
@@ -274,6 +276,7 @@ type Comment = {
   id: number;
   cloudId?: string;
   authorId?: string;
+  isAuthor?: boolean;
   name?: string;
   avatar?: string;
   post: number;
@@ -283,6 +286,7 @@ type Comment = {
   time: number;
   likes: number;
   liked?: boolean;
+  authorLiked?: boolean;
   /** 作者置顶（服务端鉴权，每篇最多 1 条） */
   pinned?: boolean;
   /** 已删除占位：保留位置，正文不再展示 */
@@ -7065,6 +7069,19 @@ export default function Community({
               </button>
             </div>
             <DailyMissions accountId={accountId} onNotice={toast} hideToggle open={missionsOpen} onOpenChange={setMissionsOpen} onSummary={setMissionSummary} />
+            <Link href="/atlas" className="growth-atlas-banner" aria-label="进入翻卡成就与图鉴">
+              <div className="growth-atlas-banner-left">
+                <SmilingStarSeal size={28} />
+                <div className="growth-atlas-banner-copy">
+                  <strong>
+                    翻卡成就与图鉴
+                    {streak >= 3 ? <span className="growth-streak-chip">连续 {streak} 天</span> : null}
+                  </strong>
+                  <small>已解锁 {openedIds.length} 张卡片 · 点亮纪念印章与回顾海报</small>
+                </div>
+              </div>
+              <span className="growth-atlas-banner-go">进入 <ChevronRight size={14} /></span>
+            </Link>
           </section>
           <section className="mine-apps-card" aria-label="应用中心">
             <div className="mine-apps-card-head">
@@ -7145,6 +7162,12 @@ export default function Community({
               const pinnedAppSet = new Set(pinnedItems.filter((i) => i.type === "app").map((i) => i.id));
               return (
               <div className="mine-tab-content">
+                <CreatorFeedbackCard
+                  accountId={accountId}
+                  compact
+                  onOpenPost={(cid) => openPost(cid, "discover")}
+                  onOpenSeries={(sid) => openCollection(sid)}
+                />
                 {/* Row 1: 与「我的收藏」完全一致的下划线分段 + 右侧轻量圆钮 */}
                 <div className="mine-fav-top-bar">
                   <div className="mine-fav-tabs" role="tablist" aria-label="作品筛选">
@@ -7508,6 +7531,17 @@ export default function Community({
             </span>
           </Link>
 
+          <Link href="/atlas" className="growth-atlas-banner" aria-label="进入翻卡成就与图鉴">
+            <div className="growth-atlas-banner-left">
+              <SmilingStarSeal size={30} />
+              <div className="growth-atlas-banner-copy">
+                <strong>翻卡成就与图鉴</strong>
+                <small>收藏进度、成就印章墙与一键生成黑卡回顾海报</small>
+              </div>
+            </div>
+            <span className="growth-atlas-banner-go">进入 <ChevronRight size={15} /></span>
+          </Link>
+
           <div className="explore-feature-grid" aria-label="探索功能">
             <button type="button" className="explore-feature-card is-primary" onClick={() => openMineFeature("card-chain", "exploration-center")}>
               <span className="explore-feature-icon"><GitBranch size={19} /></span>
@@ -7656,7 +7690,7 @@ export default function Community({
           </section>
         </section>
       )}
-      {tab === "monthly-recap" && <ExplorationRecap opened={state.opened} rarityTiers={state.rarityTiers} posts={all} onNotice={toast} onBack={returnToSecondaryTab} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
+      {tab === "monthly-recap" && <ExplorationRecap accountId={accountId} opened={state.opened} rarityTiers={state.rarityTiers} posts={all} onNotice={toast} onBack={returnToSecondaryTab} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
       {tab === "card-chain" && <CardChainPanel accountId={accountId} posts={all} onLogin={() => setTab("messages")} onBack={returnToSecondaryTab} onNotice={toast} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
       {tab === "creator-center" && (
         <section className="page my-content-page creator-dashboard-page">
@@ -7666,6 +7700,11 @@ export default function Community({
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
           }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
           <h1>创作者中心<span className="red-dot">.</span></h1>
+          <CreatorFeedbackCard
+            accountId={accountId}
+            onOpenPost={(cid) => openPost(cid, "discover")}
+            onOpenSeries={(sid) => openCollection(sid)}
+          />
           <section className="creator-center" aria-label="创作者数据与成长任务">
             <div className="creator-center-heading"><div><h2>创作数据</h2></div><span>{creatorCenter?.weekStart ? `本周任务 · ${creatorCenter.weekStart}` : "数据仅统计已公开内容"}</span></div>
             {!accountId ? <div className="empty">登录后查看创作数据并领取每周经验。</div> : creatorCenterLoading && !creatorCenter ? <div className="creator-center-loading">正在汇总创作数据…</div> : <>

@@ -1,12 +1,12 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AtSign, Bell, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { AtSign, Bell, BellRing, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { guardedHref } from "./MarkdownContent";
 import type { Post } from "@/lib/content";
 
-type NotificationType = "creator_post" | "topic_post" | "series_post" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "like" | "bookmark";
+type NotificationType = "creator_post" | "topic_post" | "series_post" | "series_urge" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "like" | "bookmark";
 type Item = { id: string; notification_type: NotificationType; title: string; body?: string | null; image_url?: string | null; action_label?: string | null; action_url?: string | null; created_at: string; read_at: string | null; post_id: string | null; actor: { nickname: string; avatar_url?: string | null } | null; post: Post | null };
 type FilterKey = "all" | "unread" | "social";
 
@@ -16,7 +16,7 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "social", label: "互动" },
 ];
 
-const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "comment", "reply", "mention", "like", "bookmark", "app_linked"]);
+const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "series_urge", "comment", "reply", "mention", "like", "bookmark", "app_linked"]);
 const MODERATION_TYPES = new Set(["moderation", "post_rejected", "appeal_result", "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired"]);
 
 function inFilter(item: Item, filter: FilterKey) {
@@ -29,6 +29,7 @@ function TypeIcon({ type }: { type: Item["notification_type"] }) {
   if (type === "creator_post") return <UserRound size={17} />;
   if (type === "topic_post") return <Hash size={17} />;
   if (type === "series_post") return <BookOpenText size={17} />;
+  if (type === "series_urge") return <BellRing size={17} />;
   if (type === "moderation" || type === "post_rejected" || type === "appeal_result") return <ShieldCheck size={17} />;
   if (type === "system_announcement" || type === "help_resolved" || type === "help_expiring_24h" || type === "help_expiring_2h" || type === "help_expired" || type === "app_linked") return <Bell size={17} />;
   if (type === "reply") return <Reply size={17} />;
@@ -43,6 +44,7 @@ function typeLabel(type: Item["notification_type"]) {
   if (type === "creator_post") return "发布了新内容";
   if (type === "topic_post") return "话题新内容";
   if (type === "series_post") return "系列更新";
+  if (type === "series_urge") return "催更提醒";
   if (type === "reply") return "回复了你";
   if (type === "mention") return "提到了你";
   if (type === "moderation") return "审核结果";

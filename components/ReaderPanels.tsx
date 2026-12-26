@@ -11,6 +11,7 @@ type ReaderComment = {
   id: number;
   cloudId?: string;
   authorId?: string;
+  isAuthor?: boolean;
   name?: string;
   avatar?: string;
   post: number;
@@ -20,6 +21,7 @@ type ReaderComment = {
   time: number;
   likes: number;
   liked?: boolean;
+  authorLiked?: boolean;
   /** Discussion 2.0：作者置顶（服务端鉴权，每篇最多 1 条） */
   pinned?: boolean;
   /** 已删除占位：保留 id、时间与回复关系，正文不再展示 */
@@ -622,8 +624,9 @@ export function CommentPanel({
                 <div className="comment-content">
                   <div className="comment-heading">
                     <strong>{comment.name || "探索者"}</strong>
-                    {postAuthorId && comment.authorId === postAuthorId && <span className="comment-author-badge">作者</span>}
+                    {(comment.isAuthor || (postAuthorId && comment.authorId === postAuthorId)) && <span className="comment-author-badge">作者</span>}
                     {comment.pinned && <span className="comment-pin-badge">置顶</span>}
+                    {comment.authorLiked && <span className="comment-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                     {comment.pending && <span className="comment-edited">发送中…</span>}
                     {comment.failed && <span className="comment-edited">发送失败，内容已恢复</span>}
                   </div>
@@ -678,6 +681,8 @@ export function CommentPanel({
                           <div className="comment-reply-content">
                             <div className="comment-reply-heading">
                               <strong>{reply.name || "探索者"}</strong>
+                              {(reply.isAuthor || (postAuthorId && reply.authorId === postAuthorId)) && <span className="comment-author-badge">作者</span>}
+                              {reply.authorLiked && <span className="comment-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                               <span>回复</span>
                               <strong>{reply.replyToName || comment.name || "探索者"}</strong>
                             </div>

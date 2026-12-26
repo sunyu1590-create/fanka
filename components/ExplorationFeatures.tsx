@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowRight, Check, Search, Share2, Sparkles, UsersRound, X } from "lucide-react";
 import type { Post } from "@/lib/content";
 import type { CardRarityTier } from "@/lib/progression";
 import { cloudRequest } from "@/lib/cloud";
 import { dayKey } from "@/lib/content";
+import RecapPosterModal from "./growth/RecapPosterModal";
 
 type ChainEntry = { id: string; user_id: string; content: string; created_at: string; author: { nickname: string; avatar_url: string | null } | null };
 type ChainItem = { id: string; owner_id: string; seed_post_id: string; title: string; prompt: string; status: "active" | "closed"; created_at: string; seed: { title: string; images: string[] | null; cover_url: string | null; tag: string } | null; owner: { nickname: string; avatar_url: string | null } | null; entries: ChainEntry[] };
 
-export function ExplorationRecap({ opened, rarityTiers, posts, onBack, onNotice, backLabel = "‹　我的" }: { opened: Record<string, number[]>; rarityTiers: Record<number, CardRarityTier>; posts: Post[]; onBack: () => void; onNotice: (message: string) => void; backLabel?: string }) {
+export function ExplorationRecap({ opened, rarityTiers, posts, onBack, onNotice, backLabel = "‹　我的", accountId }: { opened: Record<string, number[]>; rarityTiers: Record<number, CardRarityTier>; posts: Post[]; onBack: () => void; onNotice: (message: string) => void; backLabel?: string; accountId?: string | null }) {
+  const [posterOpen, setPosterOpen] = useState(false);
   const month = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long" });
   const monthKey = dayKey(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone).slice(0, 7);
   const days = Object.entries(opened).filter(([date, ids]) => date.startsWith(monthKey) && ids.length);
@@ -27,8 +30,13 @@ export function ExplorationRecap({ opened, rarityTiers, posts, onBack, onNotice,
   };
   return <section className="page exploration-feature-page monthly-recap-page"><button type="button" className="back settings-back" onClick={onBack}>{backLabel}</button><h1>探索月报<span className="red-dot">.</span></h1>
     <div className="monthly-recap-card"><div className="monthly-recap-top"><span><Sparkles size={16}/> 本月探索</span><small>{month}</small></div><div className="monthly-recap-primary"><strong>{unique.size}</strong><span>张卡片进入了你的这个月</span></div><div className="monthly-recap-metrics"><div><strong>{activeDays}</strong><span>探索日</span></div><div><strong>{rare.S + rare.SS + rare.SSS}</strong><span>稀有卡</span></div><div><strong>{days.reduce((sum, [, values]) => sum + values.length, 0)}</strong><span>次发现</span></div></div><div className="monthly-recap-tags"><span>本月最常探索</span><strong>{favoriteTag ? `#${favoriteTag}` : "等待第一份灵感"}</strong></div><div className="monthly-recap-rares">{(["S", "SS", "SSS"] as const).map((tier) => <span key={tier} className={`rarity-tier-${tier}`}>{tier}<b>{rare[tier]}</b></span>)}</div><div className="monthly-recap-calendar">{Array.from({ length: new Date().getDate() }, (_, index) => { const date = `${monthKey}-${String(index + 1).padStart(2, "0")}`; return <i key={date} className={(opened[date]?.length || 0) ? "active" : ""} title={`${date} · ${opened[date]?.length || 0} 张`} />; })}</div></div>
-    <button type="button" className="primary-button full monthly-recap-share" onClick={() => void share()}><Share2 size={16}/> 分享本月回顾</button>
+    <button type="button" className="primary-button full monthly-recap-share" onClick={() => setPosterOpen(true)}><Sparkles size={16}/> 生成杂志回顾海报</button>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
+      <button type="button" className="growth-btn-ghost" onClick={() => void share()}><Share2 size={15}/> 复制文字</button>
+      <Link href="/atlas" className="growth-btn-ghost">查看翻卡图鉴</Link>
+    </div>
     {!unique.size && <p className="fineprint">这个月还没有翻卡记录，开始探索后，月报会自动整理天数、发现和稀有卡。</p>}
+    <RecapPosterModal open={posterOpen} signedIn={Boolean(accountId)} onClose={() => setPosterOpen(false)} onNotice={onNotice} />
   </section>;
 }
 

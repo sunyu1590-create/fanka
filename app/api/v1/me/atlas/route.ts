@@ -1,0 +1,251 @@
+import { NextRequest } from "next/server";
+import { context, dbError, respond } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
+import { tags as defaultTags } from "@/lib/content";
+import { experienceProgress } from "@/lib/progression";
+import { bjDateString, bjHour, computeStreaks, evaluateAchievements } from "@/lib/growth";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type InteractionRow = {
+  post_id: string;
+  opened_at: string;
+  liked: boolean | null;
+  rating: number | null;
+  rarity_tier: string | null;
+};
+
+type PostRow = {
+  id: string;
+  client_id: number;
+  title: string;
+  image_url: string | null;
+  tag_id: number;
+  status: string;
+  author_id: string | null;
+};
+
+export async function GET(req: NextRequest) {
+  return respond(async () => {
+    const { user, db } = await context(req, false);
+    const admin = adminClient();
+
+    // Load active categories so both guest preview and signed-in progress share real counts.
+    const [tagsRes, tagTotalsRes] = await Promise.all([
+      admin.from("interest_tags").select("id,name").eq("active", true).order("id"),
+      admin.from("posts").select("tag_id").eq("status", "published").limit(4000),
+    ]);
+    dbError(tagsRes.error);
+    const tagById = new Map<number, string>();
+    for (const t of tagsRes.data || []) tagById.set(Number(t.id), String(t.name));
+    const totalByTag = new Map<string, number>();
+    for (const name of defaultTags) totalByTag.set(name, 0);
+    for (const row of tagTotalsRes.data || []) {
+      const name = tagById.get(Number(row.tag_id));
+      if (name) totalByTag.set(name, (totalByTag.get(name) || 0) + 1);
+    }
+
+    if (!user) {
+      const achievements = evaluateAchievements({
+        totalOpened: 0,
+        bestStreak: 0,
+        savedCount: 0,
+        rareCount: 0,
+        distinctTags: 0,
+        nightFlips: 0,
+        publishedWithEngagement: 0,
+      });
+      return {
+        signedIn: false,
+        stats: {
+          totalOpened: 0,
+          activeDays: 0,
+          currentStreak: 0,
+          bestStreak: 0,
+          savedCount: 0,
+          rareCount: 0,
+          rareBreakdown: { S: 0, SS: 0, SSS: 0 },
+          distinctTags: 0,
+        },
+        level: {
+          level: 1,
+          totalXp: 0,
+          percent: 0,
+          reward: "黑卡探索者",
+          nextReward: "LV2 探索徽章",
+          nextThreshold: 100,
+          claimedLevels: [],
+        },
+        categories: [...totalByTag.entries()]
+          .filter(([name]) => (defaultTags as readonly string[]).includes(name) || (totalByTag.get(name) || 0) > 0)
+          .map(([tag, total]) => ({ tag, unlocked: 0, total, percent: 0 })),
+        achievements,
+        unlockedCount: 0,
+        cards: [],
+      };
+    }
+
+    const [
+      interactionsRes,
+      bookmarksRes,
+      ownPostsRes,
+      expRes,
+      claimsRes,
+    ] = await Promise.all([
+      admin
+        .from("user_interactions")
+        .select("post_id,opened_at,liked,rating,rarity_tier")
+        .eq("user_id", user.id)
+        .not("opened_at", "is", null)
+        .order("opened_at", { ascending: false })
+        .limit(1000),
+      admin.from("bookmarks").select("post_id", { count: "exact", head: true }).eq("user_id", user.id),
+      admin.from("posts").select("id").eq("author_id", user.id).eq("status", "published").limit(200),
+      db.rpc("my_experience_summary"),
+      db.from("experience_reward_claims").select("level").eq("user_id", user.id),
+    ]);
+    dbError(interactionsRes.error);
+    dbError(bookmarksRes.error);
+
+    const interactions = (interactionsRes.data || []) as InteractionRow[];
+    const openedPostIds = [...new Set(interactions.map((r) => String(r.post_id)))];
+    const postById = new Map<string, PostRow>();
+    if (openedPostIds.length) {
+      // Chunk IN queries to stay comfortably within URL length limits.
+      for (let i = 0; i < openedPostIds.length; i += 200) {
+        const chunk = openedPostIds.slice(i, i + 200);
+        const { data: postRows } = await admin
+          .from("posts")
+          .select("id,client_id,title,image_url,tag_id,status,author_id")
+          .in("id", chunk);
+        for (const p of (postRows || []) as PostRow[]) {
+          postById.set(String(p.id), p);
+        }
+      }
+    }
+
+    const ownPostIds = (ownPostsRes.data || []).map((p) => String(p.id));
+    let publishedWithEngagement = 0;
+    if (ownPostIds.length) {
+      const [likeHit, saveHit] = await Promise.all([
+        admin.from("user_interactions").select("post_id", { count: "exact", head: true }).in("post_id", ownPostIds).eq("liked", true),
+        admin.from("bookmarks").select("post_id", { count: "exact", head: true }).in("post_id", ownPostIds),
+      ]);
+      if ((likeHit.count || 0) > 0 || (saveHit.count || 0) > 0) {
+        publishedWithEngagement = 1;
+      }
+    }
+
+    const dateSet = new Set<string>();
+    const unlockedByTag = new Map<string, number>();
+    const rareBreakdown = { S: 0, SS: 0, SSS: 0 };
+    let nightFlips = 0;
+    const seenPosts = new Set<string>();
+
+    const cards: Array<{
+      id: string;
+      clientId: number;
+      title: string;
+      tag: string;
+      image: string | null;
+      rarityTier: string;
+      openedAt: string;
+      liked: boolean;
+    }> = [];
+
+    for (const row of interactions) {
+      if (!row.opened_at) continue;
+      dateSet.add(bjDateString(row.opened_at));
+      const hour = bjHour(row.opened_at);
+      if (hour >= 22 || hour < 5) nightFlips += 1;
+
+      const pid = String(row.post_id);
+      if (seenPosts.has(pid)) continue;
+      seenPosts.add(pid);
+
+      const post = postById.get(pid);
+      const tag = post ? tagById.get(Number(post.tag_id)) || "生活" : "生活";
+      if (post) {
+        unlockedByTag.set(tag, (unlockedByTag.get(tag) || 0) + 1);
+      }
+
+      const tier = row.rarity_tier || "pending";
+      if (tier === "S" || tier === "SS" || tier === "SSS") {
+        rareBreakdown[tier] += 1;
+      }
+
+      if (post && post.status === "published" && cards.length < 36) {
+        cards.push({
+          id: pid,
+          clientId: Number(post.client_id),
+          title: post.title,
+          tag,
+          image: post.image_url || null,
+          rarityTier: tier,
+          openedAt: row.opened_at,
+          liked: Boolean(row.liked),
+        });
+      }
+    }
+
+    const totalOpened = seenPosts.size;
+    const rareCount = rareBreakdown.S + rareBreakdown.SS + rareBreakdown.SSS;
+    const savedCount = Number(bookmarksRes.count || 0);
+    const { currentStreak, bestStreak } = computeStreaks(dateSet);
+
+    const achievements = evaluateAchievements({
+      totalOpened,
+      bestStreak,
+      savedCount,
+      rareCount,
+      distinctTags: unlockedByTag.size,
+      nightFlips,
+      publishedWithEngagement,
+    });
+
+    const expTotal = Number((expRes.data as { total?: number } | null)?.total || 0);
+    const exp = experienceProgress(expTotal);
+    const claimedLevels = (claimsRes.data || []).map((c) => Number(c.level));
+
+    const categories = [...totalByTag.entries()]
+      .filter(([name, total]) => (defaultTags as readonly string[]).includes(name) || total > 0 || (unlockedByTag.get(name) || 0) > 0)
+      .map(([tag, total]) => {
+        const unlocked = unlockedByTag.get(tag) || 0;
+        const safeTotal = Math.max(total, unlocked);
+        return {
+          tag,
+          unlocked,
+          total: safeTotal,
+          percent: safeTotal > 0 ? Math.min(100, Math.round((unlocked / safeTotal) * 100)) : 0,
+        };
+      });
+
+    return {
+      signedIn: true,
+      stats: {
+        totalOpened,
+        activeDays: dateSet.size,
+        currentStreak,
+        bestStreak,
+        savedCount,
+        rareCount,
+        rareBreakdown,
+        distinctTags: unlockedByTag.size,
+      },
+      level: {
+        level: exp.current.level,
+        totalXp: expTotal,
+        percent: exp.percent,
+        reward: exp.current.reward,
+        nextReward: exp.next?.reward || null,
+        nextThreshold: exp.next?.threshold || null,
+        claimedLevels,
+      },
+      categories,
+      achievements,
+      unlockedCount: achievements.filter((a) => a.unlocked).length,
+      cards,
+    };
+  });
+}

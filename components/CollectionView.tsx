@@ -6,6 +6,7 @@ import { cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import ChoiceSelect from "./ChoiceSelect";
 import SharePanel, { type SharePayload } from "./SharePanel";
+import SeriesUrgeBar from "./growth/SeriesUrgeBar";
 
 type Chapter = { id: string; clientId: number; title: string; excerpt: string; image: string | null; status: string; chapter: number; date: string; read?: boolean };
 type Series = {
@@ -407,6 +408,15 @@ export default function CollectionView({ id, accountId, ownPosts = [], onBack, o
       }} />
       <span>有新章节时提醒我</span>
     </label>}
+
+    {(series.isPublic && series.reviewStatus === "approved") || series.isOwner ? (
+      <SeriesUrgeBar
+        seriesId={series.id}
+        accountId={accountId}
+        onLogin={onLogin}
+        onNotice={onNotice}
+      />
+    ) : null}
 
     <section className="book-toc">
       <div className="book-toc-head">

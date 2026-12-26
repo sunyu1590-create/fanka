@@ -48,12 +48,14 @@ type CommentRow = {
   id: string;
   parent_id?: string | null;
   author_id?: string;
+  isAuthor?: boolean;
   body: string;
   created_at: string;
   pinned?: boolean;
   pinned_at?: string | null;
   likeCount?: number;
   liked?: boolean;
+  authorLiked?: boolean;
   author?: { id?: string; nickname?: string; avatar_url?: string | null } | null;
   profiles?: { nickname?: string; avatar_url?: string | null } | null;
 };
@@ -2477,7 +2479,9 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                         <div className="vf-comment-content">
                           <div className="vf-comment-meta">
                             <strong>{name}</strong>
+                            {(c.isAuthor || (drawerItem?.authorId && commentAuthorId === drawerItem.authorId)) && <span className="vf-author-badge">作者</span>}
                             {isPinned && <span className="vf-pin-badge">作者置顶</span>}
+                            {c.authorLiked && <span className="vf-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                             <span>{new Date(c.created_at).toLocaleDateString("zh-CN")}</span>
                           </div>
                           <p>{c.body}</p>
@@ -2522,6 +2526,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                                     <div className="vf-comment-content">
                                       <div className="vf-comment-meta">
                                         <strong>{rName}</strong>
+                                        {(r.isAuthor || (drawerItem?.authorId && rAuthorId === drawerItem.authorId)) && <span className="vf-author-badge">作者</span>}
+                                        {r.authorLiked && <span className="vf-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                                         <span>{new Date(r.created_at).toLocaleDateString("zh-CN")}</span>
                                       </div>
                                       <p>{r.body}</p>

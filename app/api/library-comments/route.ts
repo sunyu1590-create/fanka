@@ -80,6 +80,7 @@ function serialize(
   parents: Map<string, { client_id: number; author_id: string; deleted: boolean }>,
   viewer: string | null,
   postClientId: number,
+  postAuthorId?: string | null,
 ) {
   const reactions = row.comment_reactions || [];
   const deleted = !!row.deleted_at;
@@ -92,6 +93,7 @@ function serialize(
     post: postClientId,
     body: deleted ? "" : row.body,
     authorId: row.author_id,
+    isAuthor: !!postAuthorId && row.author_id === postAuthorId,
     name: profile?.nickname?.trim() || "探索者",
     avatar: profile?.avatar_url || undefined,
     parent: rootParent ? Number(rootParent.client_id) : undefined,
@@ -99,6 +101,7 @@ function serialize(
     time: new Date(row.created_at).getTime(),
     likes: reactions.length,
     liked: !!viewer && reactions.some((reaction) => reaction.user_id === viewer),
+    authorLiked: !!postAuthorId && reactions.some((reaction) => reaction.user_id === postAuthorId),
     pinned: !!row.pinned,
     deleted,
     edited: !!row.edited_at,
@@ -117,8 +120,9 @@ export async function GET(req: NextRequest) {
     const sort = req.nextUrl.searchParams.get("sort") === "hot" ? "hot" : "new";
     if (!Number.isSafeInteger(clientId) || clientId < 1) throw new ApiError(400, "内容编号无效");
 
-    const { data: post, error: postError } = await db.from("posts").select("id").eq("client_id", clientId).single();
+    const { data: post, error: postError } = await db.from("posts").select("id,author_id").eq("client_id", clientId).single();
     dbError(postError);
+    const postAuthorId = post?.author_id || null;
 
     const fields = "id,client_id,post_id,author_id,parent_id,reply_to_id,body,created_at,edited_at,edit_count,pinned,deleted_at,attachments,mention_ids,comment_reactions(user_id)";
 
@@ -181,8 +185,8 @@ export async function GET(req: NextRequest) {
       for (const profile of (profileRows || []) as ProfileRow[]) profiles.set(profile.id, profile);
     }
 
-    const serialized = items.map((row) => serialize(row, profiles, parents, user?.id || null, clientId));
-    const pinned = pinnedRow ? serialize(pinnedRow as unknown as CommentRow, profiles, parents, user?.id || null, clientId) : null;
+    const serialized = items.map((row) => serialize(row, profiles, parents, user?.id || null, clientId, postAuthorId));
+    const pinned = pinnedRow ? serialize(pinnedRow as unknown as CommentRow, profiles, parents, user?.id || null, clientId, postAuthorId) : null;
 
     // 总数口径统一：所有 status=visible 的评论（含置顶与已删除占位）都计入，
     // 与列表实际渲染条数保持一致，避免详情页计数与列表对不上。

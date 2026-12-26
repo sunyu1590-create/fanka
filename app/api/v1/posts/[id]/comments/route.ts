@@ -29,7 +29,12 @@ export async function GET(req: NextRequest, { params }: Params) {
       .order("id", { ascending: true });
     if (sort === "new") query = query.range(start, start + limit - 1);
     else query = query.limit(hotWindow);
-    const { data, error, count } = await query;
+    const [postMeta, queryResult] = await Promise.all([
+      db.from("posts").select("author_id").eq("id", postId).maybeSingle(),
+      query,
+    ]);
+    const postAuthorId = postMeta.data?.author_id || null;
+    const { data, error, count } = queryResult;
     dbError(error);
     const comments = data || [];
     const commentIds = comments.map((item) => item.id);
@@ -43,15 +48,19 @@ export async function GET(req: NextRequest, { params }: Params) {
     const reactionRows = (reactions.data || []) as { comment_id: string; user_id: string; kind: string }[];
     const countById = new Map<string, number>();
     const ownLikes = new Set<string>();
+    const authorLikes = new Set<string>();
     for (const reaction of reactionRows) {
       countById.set(reaction.comment_id, (countById.get(reaction.comment_id) || 0) + 1);
       if (user?.id === reaction.user_id) ownLikes.add(reaction.comment_id);
+      if (postAuthorId && postAuthorId === reaction.user_id) authorLikes.add(reaction.comment_id);
     }
     let result = comments.map((comment) => ({
       ...comment,
       author: authorById.get(comment.author_id) || null,
+      isAuthor: Boolean(postAuthorId && comment.author_id === postAuthorId),
       likeCount: countById.get(comment.id) || 0,
       liked: ownLikes.has(comment.id),
+      authorLiked: authorLikes.has(comment.id),
     }));
     if (sort === "hot") {
       result = result.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.likeCount - a.likeCount || b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(start, start + limit);
