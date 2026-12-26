@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, respond } from "@/lib/server/api";
 import { resolveMemberBenefits } from "@/lib/server/member-benefits";
 import { libraryFields, presentMany, type LibraryRow } from "@/lib/server/library";
+import { adminClient } from "@/lib/server/admin-client";
+import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
 
 const TIME_ZONE = "Asia/Shanghai";
 
@@ -30,7 +32,8 @@ export async function GET(req: NextRequest) {
     const requested = req.nextUrl.searchParams.get("month");
     const month = /^\d{4}-\d{2}$/.test(requested ?? "") ? requested! : today.slice(0, 7);
 
-    const [rowsResult, lifetimeResult] = await Promise.all([
+    const admin = adminClient();
+    const [rowsResult, lifetimeResult, appRowsResult, appLifetimeResult] = await Promise.all([
       db
         .from("user_interactions")
         .select("post_id,opened_at")
@@ -43,14 +46,39 @@ export async function GET(req: NextRequest) {
         .from("user_interactions")
         .select("post_id", { count: "exact", head: true })
         .eq("user_id", me)
-        .not("opened_at", "is", null)
+        .not("opened_at", "is", null),
+      admin
+        .from("app_flip_opens")
+        .select("flip_card_id,opened_at")
+        .eq("user_id", me)
+        .order("opened_at", { ascending: false })
+        .limit(1000),
+      admin
+        .from("app_flip_opens")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", me),
     ]);
     dbError(rowsResult.error);
     dbError(lifetimeResult.error);
     const data = rowsResult.data;
-    const lifetimeTotal = lifetimeResult.count ?? 0;
+    const appOpenRows = ((appRowsResult.data ?? []) as { flip_card_id: number; opened_at: string }[])
+      .filter((r) => Number.isSafeInteger(Number(r.flip_card_id)) && r.opened_at);
+    const lifetimeTotal = (lifetimeResult.count ?? 0) + (appLifetimeResult.count ?? appOpenRows.length);
 
-    const rows = (data ?? []) as { post_id: string; opened_at: string }[];
+    type MergedFlipRow = { kind: "post"; key: string; opened_at: string } | { kind: "app"; key: string; flipCardId: number; opened_at: string };
+    const rows: MergedFlipRow[] = [
+      ...((data ?? []) as { post_id: string; opened_at: string }[]).map((row) => ({
+        kind: "post" as const,
+        key: row.post_id,
+        opened_at: row.opened_at,
+      })),
+      ...appOpenRows.map((row) => ({
+        kind: "app" as const,
+        key: `app:${row.flip_card_id}`,
+        flipCardId: Number(row.flip_card_id),
+        opened_at: row.opened_at,
+      })),
+    ].sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
     const openedDays = new Set(rows.map((row) => localDate(row.opened_at)));
 
     let streak = 0;
@@ -80,28 +108,43 @@ export async function GET(req: NextRequest) {
       return { date, count: allCounts.get(date) ?? 0 };
     });
 
-    const ids = [...new Set([...monthly.map((row) => row.post_id), ...recentRows.map((row) => row.post_id)])];
+    const postIds = [...new Set(
+      [...monthly, ...recentRows].filter((r): r is Extract<MergedFlipRow, { kind: "post" }> => r.kind === "post").map((row) => row.key),
+    )];
+    const appFlipIds = [...new Set(
+      [...monthly, ...recentRows].filter((r): r is Extract<MergedFlipRow, { kind: "app" }> => r.kind === "app").map((row) => row.flipCardId),
+    )];
     const presentById = new Map<string, Record<string, unknown>>();
-    if (ids.length) {
-      const result = await db.from("posts").select(libraryFields).in("id", ids);
-      dbError(result.error);
-      const items = await presentMany(db, (result.data ?? []) as unknown as LibraryRow[]);
-      for (const item of items) {
-        presentById.set(String(item.cloudId), item as unknown as Record<string, unknown>);
-      }
-    }
+    const appByFlipId = new Map<number, Record<string, unknown>>();
+    await Promise.all([
+      postIds.length
+        ? (async () => {
+            const result = await db.from("posts").select(libraryFields).in("id", postIds);
+            dbError(result.error);
+            const items = await presentMany(db, (result.data ?? []) as unknown as LibraryRow[]);
+            for (const item of items) {
+              presentById.set(String(item.cloudId), item as unknown as Record<string, unknown>);
+            }
+          })()
+        : Promise.resolve(),
+      appFlipIds.length
+        ? (async () => {
+            const apps = await presentFlipAppsByCardIds(db, appFlipIds);
+            for (const app of apps) {
+              const fid = Number(app.id);
+              if (Number.isSafeInteger(fid) && fid > 0) appByFlipId.set(fid, app);
+            }
+          })()
+        : Promise.resolve(),
+    ]);
 
-    const records = monthly.flatMap((row) => {
-      const post = presentById.get(row.post_id);
+    const toRecord = (row: MergedFlipRow) => {
+      const post = row.kind === "post" ? presentById.get(row.key) : appByFlipId.get(row.flipCardId);
       if (!post) return [];
       return [{ date: localDate(row.opened_at), openedAt: row.opened_at, post }];
-    });
-
-    const recentRecords = recentRows.flatMap((row) => {
-      const post = presentById.get(row.post_id);
-      if (!post) return [];
-      return [{ date: localDate(row.opened_at), openedAt: row.opened_at, post }];
-    });
+    };
+    const records = monthly.flatMap(toRecord);
+    const recentRecords = recentRows.flatMap(toRecord);
 
     const requestedRange = req.nextUrl.searchParams.get("range");
     if (requestedRange === "quarter" || requestedRange === "year") {
@@ -128,7 +171,9 @@ export async function GET(req: NextRequest) {
         if (monthMap.has(mKey)) monthMap.set(mKey, (monthMap.get(mKey) ?? 0) + 1);
       }
 
-      const rangeIds = [...new Set(rangeRows.map((row) => row.post_id))];
+      const rangeIds = [...new Set(
+        rangeRows.filter((r): r is Extract<MergedFlipRow, { kind: "post" }> => r.kind === "post").map((row) => row.key),
+      )];
       const tagByPostId = new Map<string, string>();
       if (rangeIds.length) {
         const tagRes = await db.from("posts").select("id,tag").in("id", rangeIds);
@@ -142,7 +187,7 @@ export async function GET(req: NextRequest) {
       const earlyTags = new Map<string, number>();
       const lateTags = new Map<string, number>();
       for (const row of rangeRows) {
-        const tag = tagByPostId.get(row.post_id);
+        const tag = row.kind === "post" ? tagByPostId.get(row.key) : "应用";
         if (!tag) continue;
         tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
         const ts = new Date(row.opened_at).getTime();

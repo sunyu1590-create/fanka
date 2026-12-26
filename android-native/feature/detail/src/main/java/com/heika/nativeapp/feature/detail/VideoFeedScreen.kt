@@ -740,6 +740,7 @@ fun VideoFeedScreen(
                             pacePredictEnabled = streamPrefs.pacePredict,
                             liked = liked,
                             bgmMuted = controller.isMuted,
+                            hasPrevPage = page > 0,
                             hasNextPage = page < totalPages - 1,
                             hazeState = videoHazeState,
                             onToggleMute = { controller.toggleMute() },
@@ -751,6 +752,9 @@ fun VideoFeedScreen(
                             onLike = {
                                 performConfirmHaptic()
                                 onLike(entry)
+                            },
+                            onPrevPage = {
+                                if (page > 0) scope.launch { pagerState.animateScrollToPage(page - 1) }
                             },
                             onNextPage = {
                                 scope.launch { pagerState.animateScrollToPage((page + 1).coerceAtMost(totalPages - 1)) }
@@ -2766,11 +2770,13 @@ private fun ArticleFeedCard(
     pacePredictEnabled: Boolean,
     liked: Boolean,
     bgmMuted: Boolean,
+    hasPrevPage: Boolean,
     hasNextPage: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState,
     onToggleMute: () -> Unit,
     onDoubleTapLike: (Offset) -> Unit,
     onLike: () -> Unit,
+    onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onOpenDetail: () -> Unit,
     onOpenTopic: (String) -> Unit,
@@ -2792,14 +2798,61 @@ private fun ArticleFeedCard(
             dwellSec += 1
         }
     }
-    val reachedBottom = scrollState.maxValue <= 8 || scrollState.value >= (scrollState.maxValue - 24)
-    val showPaceHint = isActive && pacePredictEnabled && reachedBottom
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val prevThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
+    val nextThresholdPx = remember(density, pacePredictEnabled) { with(density) { (if (pacePredictEnabled) 28.dp else 72.dp).toPx() } }
+    var topOverDrag by remember(entry.id) { mutableFloatStateOf(0f) }
+    var bottomOverDrag by remember(entry.id) { mutableFloatStateOf(0f) }
+    var edgePagingLock by remember(entry.id, isActive) { mutableStateOf(false) }
 
-    // 关键手势交接：文末继续上滑 / 文首继续下滑时返回 Offset.Zero，让外层 VerticalPager 立即接管翻页
-    val seamlessPagerHandoff = remember(scrollState) {
+    // 关键手势交接：顶部下拉立即交接给外层 VerticalPager 回上一篇；底部上拉（开启节奏预测后更灵敏）轻松切下一篇。
+    val seamlessPagerHandoff = remember(scrollState, isActive, hasPrevPage, hasNextPage, pacePredictEnabled) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset = Offset.Zero
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = Offset.Zero
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (scrollState.value > 0 && topOverDrag != 0f) topOverDrag = 0f
+                if (scrollState.value < scrollState.maxValue && bottomOverDrag != 0f) bottomOverDrag = 0f
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!isActive || edgePagingLock || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f && scrollState.value <= 2 && hasPrevPage) {
+                    topOverDrag += available.y
+                    if (topOverDrag >= prevThresholdPx) {
+                        edgePagingLock = true
+                        topOverDrag = 0f
+                        onPrevPage()
+                        return available
+                    }
+                } else if (available.y < 0f && scrollState.value >= (scrollState.maxValue - 8) && hasNextPage) {
+                    bottomOverDrag += -available.y
+                    if (bottomOverDrag >= nextThresholdPx) {
+                        edgePagingLock = true
+                        bottomOverDrag = 0f
+                        onNextPage()
+                        return available
+                    }
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (isActive && !edgePagingLock) {
+                    if (available.y > 420f && scrollState.value <= 2 && hasPrevPage) {
+                        edgePagingLock = true
+                        topOverDrag = 0f
+                        onPrevPage()
+                        return available
+                    }
+                    if (available.y < (if (pacePredictEnabled) -280f else -680f) && scrollState.value >= (scrollState.maxValue - 12) && hasNextPage) {
+                        edgePagingLock = true
+                        bottomOverDrag = 0f
+                        onNextPage()
+                        return available
+                    }
+                }
+                topOverDrag = 0f
+                bottomOverDrag = 0f
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
         }
     }
 
@@ -3056,53 +3109,7 @@ private fun ArticleFeedCard(
                     .clickable(onClick = onOpenDetail)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
-            Spacer(Modifier.height(if (showPaceHint) 62.dp else 28.dp))
-            }
-        }
-
-        // 底部阅读完成引导卡片（高对比度，默认开启且滑到底立即浮现）
-        AnimatedVisibility(
-            visible = showPaceHint,
-            enter = fadeIn(tween(200)) + slideInVertically { it / 2 },
-            exit = fadeOut(tween(150)) + slideOutVertically { it / 2 },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 14.dp, end = 78.dp, bottom = 24.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xEB15181E))
-                    .border(0.9.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    if (liked) "读完啦" else "读完啦，喜欢这篇吗？",
-                    color = Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (!liked) {
-                    Text(
-                        "点赞",
-                        color = Color(0xFFFF6B86),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(onClick = onLike),
-                    )
-                }
-                if (hasNextPage) {
-                    Text(
-                        "下一篇 ↓",
-                        color = Color(0xFFD4AF37),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable(onClick = onNextPage),
-                    )
-                }
+            Spacer(Modifier.height(28.dp))
             }
         }
     }

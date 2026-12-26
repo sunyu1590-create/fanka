@@ -1014,7 +1014,7 @@ private fun TopicPostGridCard(
             .border(0.6.dp, hairline, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
-        val cover = post.thumbnails.firstOrNull() ?: post.images.firstOrNull()
+        val cover = post.thumbnails.firstOrNull() ?: post.images.firstOrNull() ?: post.videoPoster
         if (!cover.isNullOrBlank()) {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(1.6f).background(Color(0xFF1A1C21))) {
                 AsyncImage(
@@ -1036,6 +1036,79 @@ private fun TopicPostGridCard(
                             .clip(RoundedCornerShape(5.dp))
                             .background(Color(0xB8101115))
                             .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                    )
+                }
+                if (post.videos.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.56f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(HeikaIcons.Play, contentDescription = "视频", tint = Color.White, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        } else {
+            val isVideo = post.videos.isNotEmpty()
+            val excerpt = post.body
+                .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+                .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+                .replace(Regex("[#>*_`~]+"), "")
+                .trim()
+                .ifBlank { post.title }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.6f)
+                    .background(
+                        Brush.linearGradient(
+                            if (isVideo) listOf(Color(0xFF1A1D24), Color(0xFF111317))
+                            else listOf(Color(0xFF181B21), Color(0xFF121418)),
+                        ),
+                    )
+                    .padding(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = post.tag.takeIf { it.isNotBlank() } ?: if (isVideo) "视频" else "图文",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    )
+                }
+                if (isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(HeikaIcons.Play, contentDescription = "视频", tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
+                    }
+                } else {
+                    Text(
+                        text = excerpt,
+                        color = Color.White.copy(alpha = 0.80f),
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(top = 12.dp),
                     )
                 }
             }

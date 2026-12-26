@@ -44,7 +44,7 @@ export const DEFAULT_CONFIG: DistributionConfig = {
   trending: { windowHours: 24, minEventCount: 5, topN: 10, ttlMinutes: 15 },
   briefing: { enabled: true, postsPerSection: 3, rotateHours: 6 },
   dedup: { enabled: true, sessionWindowMinutes: 30, maxHistorySize: 200 },
-  flipApps: { enabled: true, maxPerDeck: 3, ratioPercent: 15, gravity: 0.45, freshBoostDays: 14 },
+  flipApps: { enabled: true, maxPerDeck: 15, ratioPercent: 30, gravity: 0.45, freshBoostDays: 14 },
 };
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) => {
@@ -154,7 +154,7 @@ export function normalizeConfig(raw: unknown): DistributionConfig {
     },
     flipApps: {
       enabled: fa.enabled !== undefined ? Boolean(fa.enabled) : DEFAULT_CONFIG.flipApps.enabled,
-      maxPerDeck: clamp(fa.maxPerDeck, 0, 10, DEFAULT_CONFIG.flipApps.maxPerDeck),
+      maxPerDeck: clamp(fa.maxPerDeck, 0, 25, DEFAULT_CONFIG.flipApps.maxPerDeck),
       ratioPercent: clamp(fa.ratioPercent, 0, 50, DEFAULT_CONFIG.flipApps.ratioPercent),
       gravity: clamp(fa.gravity, 0.05, 2, DEFAULT_CONFIG.flipApps.gravity),
       freshBoostDays: clamp(fa.freshBoostDays, 0, 60, DEFAULT_CONFIG.flipApps.freshBoostDays),

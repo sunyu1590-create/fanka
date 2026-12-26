@@ -601,7 +601,7 @@ private fun FlipPreviewOverlay(
     val cardShape = RoundedCornerShape(HeikaRadii.dailyCard)
     Box(Modifier.fillMaxSize()) {
         val expand = progress.value.coerceIn(0f, 1f)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.14f * expand)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.56f * expand)))
         Box(
             Modifier.fillMaxSize()
                 .clickable(
@@ -970,44 +970,42 @@ private fun PreviewCardFront(
                 )
                 Spacer(Modifier.height(4.dp))
                 val ctaShape = RoundedCornerShape(14.dp)
-                com.heika.nativeapp.ui.HeikaLiquidGlassBox(
-                    hazeState = hazeState,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .heikaElasticPress(ctaPressed && enabled, pressedScale = 0.96f, glowShape = ctaShape)
+                        .shadow(if (enabled) 8.dp else 0.dp, ctaShape)
                         .clip(ctaShape)
+                        .background(
+                            if (enabled) {
+                                if (ctaPressed) Color(0xFFE7E5DF) else Color(0xFFF6F5F1)
+                            } else {
+                                Color(0x99F6F5F1)
+                            },
+                        )
+                        .border(0.8.dp, Color.White.copy(alpha = if (enabled) 0.85f else 0.35f), ctaShape)
                         .clickable(
                             interactionSource = ctaInteraction,
                             indication = null,
                             enabled = enabled,
                             onClick = onOpenDetails,
                         ),
-                    tier = com.heika.nativeapp.ui.LiquidGlassTier.Navigation,
-                    shape = ctaShape,
-                    glassColor = Color(0xFFEEF3F7),
-                    tintAlpha = if (enabled) (if (ctaPressed) 0.92f else 0.82f) else 0.42f,
-                    borderColor = Color.White.copy(alpha = 0.58f),
-                    refractionHeight = 7.dp,
-                    refractionAmount = 9.dp,
-                    dispersionAmount = 1.4.dp,
-                    rimIntensity = if (ctaPressed) 1.32f else 1.05f,
-                    shadowElevation = if (enabled) 6.dp else 0.dp,
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Text(
                             if (isApp) "查看应用" else "确认查看",
-                            color = Color(0xFF12151B),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF101216),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(
                             com.heika.nativeapp.ui.HeikaIcons.Forward,
                             contentDescription = null,
                             modifier = Modifier.size(17.dp),
-                            tint = Color(0xFF12151B),
+                            tint = Color(0xFF101216),
                         )
                     }
                 }

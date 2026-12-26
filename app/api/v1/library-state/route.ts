@@ -199,6 +199,28 @@ export async function GET(req: NextRequest) {
     const mediaPathsByPostId = new Map((own.data || [])
       .map((row) => [row.id, ((row as unknown as LibraryRow).post_media || [])
         .slice().sort((a, b) => a.sort_order - b.sort_order).map((media) => media.storage_path)]));
+    // Merge today's opened app flip cards into dailyFlipState.openedIds so app cards stay flipped after refresh/return.
+    let mergedFlipState = flipState.data as Record<string, unknown> | null;
+    if (mergedFlipState && typeof mergedFlipState === "object") {
+      const localDate = String(mergedFlipState.localDate || new Date().toISOString().slice(0, 10));
+      const { data: todayAppOpens } = await adminClient()
+        .from("app_flip_opens")
+        .select("flip_card_id")
+        .eq("user_id", user!.id)
+        .eq("local_date", localDate);
+      const existingIds = Array.isArray(mergedFlipState.openedIds)
+        ? (mergedFlipState.openedIds as unknown[]).map(Number).filter((v) => Number.isSafeInteger(v) && v > 0)
+        : [];
+      const appIds = ((todayAppOpens || []) as { flip_card_id: number }[])
+        .map((r) => Number(r.flip_card_id))
+        .filter((v) => Number.isSafeInteger(v) && v > 0);
+      if (appIds.length > 0) {
+        mergedFlipState = {
+          ...mergedFlipState,
+          openedIds: [...new Set([...existingIds, ...appIds])],
+        };
+      }
+    }
     return {
       profile: profile.data,
       profileDetails: details.data,
@@ -206,7 +228,7 @@ export async function GET(req: NextRequest) {
       bookmarks: bookmarks.data,
       interactions: interactions.data,
       interests: interests.data,
-      dailyFlipState: flipState.data,
+      dailyFlipState: mergedFlipState,
       own: ownPosts.map((post) => ({
         ...post,
         ...(post.cloudId ? { mediaPaths: mediaPathsByPostId.get(post.cloudId) || [] } : {}),
@@ -387,9 +409,16 @@ export async function POST(req: NextRequest) {
       const existingOpenedIds = Array.isArray(rawFlipState.openedIds)
         ? (rawFlipState.openedIds as unknown[]).map((v) => Number(v)).filter((v) => Number.isSafeInteger(v) && v > 0)
         : [];
-      const normalizedOpenedIds = existingOpenedIds.includes(clientId)
-        ? existingOpenedIds
-        : [...existingOpenedIds, clientId];
+      const flipDate = String(rawFlipState.localDate || new Date().toISOString().slice(0, 10));
+      const { data: todayAppOpens } = await admin
+        .from("app_flip_opens")
+        .select("flip_card_id")
+        .eq("user_id", user!.id)
+        .eq("local_date", flipDate);
+      const appOpenedIds = ((todayAppOpens || []) as { flip_card_id: number }[])
+        .map((r) => Number(r.flip_card_id))
+        .filter((v) => Number.isSafeInteger(v) && v > 0);
+      const normalizedOpenedIds = [...new Set([...existingOpenedIds, ...appOpenedIds, clientId])];
       const normalizedFlipState = {
         ...rawFlipState,
         openedIds: normalizedOpenedIds,

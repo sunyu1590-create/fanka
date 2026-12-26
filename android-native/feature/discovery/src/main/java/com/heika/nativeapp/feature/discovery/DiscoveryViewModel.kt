@@ -49,7 +49,7 @@ data class DiscoveryUiState(
 @HiltViewModel
 class DiscoveryViewModel @Inject constructor(
     private val repository: HeikaRepository,
-    preferences: NativePreferences,
+    private val preferences: NativePreferences,
     auth: AuthRepository,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DiscoveryUiState())
@@ -120,6 +120,11 @@ class DiscoveryViewModel @Inject constructor(
     fun selectTopic(topic: String?) = updateFilter { it.copy(topic = topic) }
     fun selectContentType(type: String?) = updateFilter { it.copy(contentType = type) }
     fun selectSort(sort: String) = updateFilter { it.copy(sort = sort) }
+    fun setFeedLayout(layout: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            preferences.setFeedLayout(layout)
+        }
+    }
 
     fun refreshCatalog() {
         viewModelScope.launch(HeikaCoroutineGuard) {

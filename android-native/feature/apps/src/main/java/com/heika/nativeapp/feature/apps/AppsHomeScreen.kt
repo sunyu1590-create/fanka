@@ -1367,19 +1367,14 @@ private fun AppEditorialStoryCardBlock(
     story: AppStoryCard,
     onClick: () -> Unit,
 ) {
-    val accent = remember(story.accent) { parseHexColorOrFallback(story.accent) }
     val shape = RoundedCornerShape(22.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.24f), Color(0xFF121419), Color(0xFF0E1014)),
-                ),
-            )
-            .border(0.8.dp, accent.copy(alpha = 0.30f), shape)
+            .background(Color(0xFF14161A))
+            .border(0.8.dp, Color.White.copy(alpha = 0.09f), shape)
             .clickable(onClick = onClick),
     ) {
         if (!story.coverUrl.isNullOrBlank()) {
@@ -1388,7 +1383,7 @@ private fun AppEditorialStoryCardBlock(
                 imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().alpha(0.42f),
+                modifier = Modifier.matchParentSize().alpha(0.32f),
             )
             Box(
                 modifier = Modifier
@@ -1396,9 +1391,9 @@ private fun AppEditorialStoryCardBlock(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0x700A0B0E),
-                                Color(0xAA0A0B0E),
-                                Color(0xEB08090C),
+                                Color(0x88101216),
+                                Color(0xC8101216),
+                                Color(0xF50E1014),
                             ),
                         ),
                     ),
@@ -1413,24 +1408,23 @@ private fun AppEditorialStoryCardBlock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x990C0D10))
-                        .border(0.6.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
-                    Text(story.kicker, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("${story.itemCount} 款应用", color = Color.White.copy(alpha = 0.70f), fontSize = 11.5.sp)
+                Text(
+                    text = story.kicker,
+                    color = Color(0xFFF4F4F5).copy(alpha = 0.62f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = "${story.itemCount} 款",
+                    color = Color(0xFFF4F4F5).copy(alpha = 0.48f),
+                    fontSize = 11.5.sp,
+                )
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     story.title,
-                    color = Color.White,
+                    color = Color(0xFFF8F8F9),
                     fontSize = 20.sp,
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -1440,7 +1434,7 @@ private fun AppEditorialStoryCardBlock(
                 if (story.subtitle.isNotBlank()) {
                     Text(
                         story.subtitle,
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color(0xFFF4F4F5).copy(alpha = 0.66f),
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         maxLines = 2,
@@ -1448,24 +1442,51 @@ private fun AppEditorialStoryCardBlock(
                     )
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.09f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 11.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                    story.previewApps.take(3).forEach { pa ->
-                        AppSquircleIcon(pa.iconUrl, pa.name, size = 26.dp, cornerRadius = 7.dp)
+            // iOS Today 风格内嵌应用预览列表（真实高清圆角图标 + 应用名 + 箭头）
+            if (story.previewApps.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.055f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    story.previewApps.take(3).forEachIndexed { idx, pa ->
+                        if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.5.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AppSquircleIcon(pa.iconUrl, pa.name, size = 36.dp, cornerRadius = 9.dp)
+                            Text(
+                                text = pa.name,
+                                color = Color(0xFFF4F4F5).copy(alpha = 0.92f),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                HeikaIcons.Forward,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.34f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
-                    text = story.previewApps.take(2).joinToString(" · ") { it.name } + if (story.itemCount > 2) " 等" else "",
-                    color = Color.White.copy(alpha = 0.85f),
+                    text = story.previewApps.take(2).joinToString(" · ") { it.name } + if (story.itemCount > 2) " 等 ${story.itemCount} 款" else "",
+                    color = Color.White.copy(alpha = 0.54f),
                     fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1474,10 +1495,11 @@ private fun AppEditorialStoryCardBlock(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(accent)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
-                    Text("探索专题 →", color = Color(0xFF14110B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("查看专题 →", color = Color(0xFFF4F4F5), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

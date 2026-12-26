@@ -83,7 +83,7 @@ export const DEFAULT_EDITORIAL_STORIES: AppEditorialStoryConfig[] = [
     title: "本周值得装进设备的独立佳作",
     subtitle: "结合获取增速、评分口碑与安全核验综合精选，点击查看完整清单",
     coverUrl: "",
-    accent: "#D4AF37",
+    accent: "#8E96A4",
     insertAfter: "trending",
     autoMode: true,
     pinnedSlugs: [],

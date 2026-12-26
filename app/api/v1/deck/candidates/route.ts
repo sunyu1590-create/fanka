@@ -86,6 +86,8 @@ export async function GET(req: NextRequest) {
       };
     }), interestNames, recentIds.filter(Number.isSafeInteger), 50, seed);
     const flipCfg = distConfig?.config?.flipApps;
+    const effectiveRatio = flipCfg?.ratioPercent && flipCfg.ratioPercent >= 25 ? flipCfg.ratioPercent : 30;
+    const effectiveMaxPerDeck = Math.max(flipCfg?.maxPerDeck ?? 15, Math.round((50 * effectiveRatio) / 100));
     const mixedIds = (!flipCfg || flipCfg.enabled)
       ? interleaveDailyApps(
           postIds,
@@ -94,8 +96,8 @@ export async function GET(req: NextRequest) {
             freshBoostDays: flipCfg?.freshBoostDays ?? 14,
           }),
           {
-            maxPerDeck: flipCfg?.maxPerDeck ?? 3,
-            ratioPercent: flipCfg?.ratioPercent ?? 15,
+            maxPerDeck: effectiveMaxPerDeck,
+            ratioPercent: effectiveRatio,
             limit: 50,
             seed,
           },

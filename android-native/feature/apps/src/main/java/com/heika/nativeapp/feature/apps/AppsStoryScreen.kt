@@ -177,12 +177,8 @@ fun AppsStoryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(accent.copy(alpha = 0.28f), Color(0xFF111317), Color(0xFF0D0F13)),
-                                ),
-                            )
-                            .border(0.8.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(22.dp)),
+                            .background(Color(0xFF14161A))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp)),
                     ) {
                         if (!story.coverUrl.isNullOrBlank()) {
                             AsyncImage(
@@ -190,7 +186,7 @@ fun AppsStoryScreen(
                                 imageLoader = LocalHeikaImageLoader.current,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.matchParentSize().alpha(0.42f),
+                                modifier = Modifier.matchParentSize().alpha(0.32f),
                             )
                             Box(
                                 modifier = Modifier
@@ -198,9 +194,9 @@ fun AppsStoryScreen(
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(
-                                                Color(0x880A0B0E),
-                                                Color(0xCC0A0B0E),
-                                                Color(0xF008090C),
+                                                Color(0x88101216),
+                                                Color(0xCC101216),
+                                                Color(0xF50E1014),
                                             ),
                                         ),
                                     ),
@@ -208,23 +204,18 @@ fun AppsStoryScreen(
                         }
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0x990D0E12))
-                                    .border(0.6.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(HeikaIcons.Sparkles, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
-                                Text(story.kicker, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                            Text(
+                                text = story.kicker,
+                                color = Color(0xFFF4F4F5).copy(alpha = 0.62f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                            )
                             Text(
                                 story.title,
-                                color = Color.White,
+                                color = Color(0xFFF8F8F9),
                                 fontSize = 22.sp,
                                 lineHeight = 28.sp,
                                 fontWeight = FontWeight.Bold,
@@ -232,14 +223,14 @@ fun AppsStoryScreen(
                             if (story.subtitle.isNotBlank()) {
                                 Text(
                                     story.subtitle,
-                                    color = Color.White.copy(alpha = 0.80f),
+                                    color = Color(0xFFF4F4F5).copy(alpha = 0.68f),
                                     fontSize = 13.sp,
                                     lineHeight = 19.sp,
                                 )
                             }
                             Text(
-                                "共收录 ${story.items.size} 款精选应用",
-                                color = Color.White.copy(alpha = 0.60f),
+                                "共收录 ${story.items.size} 款应用",
+                                color = Color(0xFFF4F4F5).copy(alpha = 0.48f),
                                 fontSize = 11.5.sp,
                             )
                         }
@@ -267,7 +258,7 @@ fun AppsStoryScreen(
                                 ) {
                                     Text(
                                         text = String.format("%02d", idx + 1),
-                                        color = if (idx < 3) accent else p.ink3,
+                                        color = if (idx < 3) p.ink else p.ink3,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.width(20.dp),
@@ -303,17 +294,18 @@ fun AppsStoryScreen(
                                         modifier = Modifier
                                             .height(30.dp)
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(if (acquired) p.surface3 else accent)
+                                            .background(if (acquired) p.surface3 else Color.White.copy(alpha = 0.12f))
+                                            .border(0.6.dp, Color.White.copy(alpha = if (acquired) 0.08f else 0.18f), RoundedCornerShape(999.dp))
                                             .clickable {
                                                 viewModel.trackAcquire(storyKey, app)
                                                 onOpenAppDetail(app.slug)
                                             }
-                                            .padding(horizontal = 12.dp),
+                                            .padding(horizontal = 13.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
-                                            color = if (acquired) p.gold else Color(0xFF14110B),
+                                            color = if (acquired) p.ink2 else Color(0xFFF4F4F5),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )

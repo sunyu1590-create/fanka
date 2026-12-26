@@ -722,6 +722,9 @@ fun HeikaNativeApp(
                         onOpenWebPublish = { webPath ->
                             nav.navigate("apps-web-publish?path=${Uri.encode(webPath)}")
                         },
+                        onOpenStory = { key, cat ->
+                            nav.navigate("apps-story/${Uri.encode(key)}?category=${Uri.encode(cat)}")
+                        },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
@@ -2100,6 +2103,7 @@ private fun AppsNativePathHost(
     onOpenMall: () -> Unit,
     onOpenSearch: () -> Unit = {},
     onOpenWebPublish: (String) -> Unit = {},
+    onOpenStory: (key: String, category: String) -> Unit = { _, _ -> },
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -2119,9 +2123,16 @@ private fun AppsNativePathHost(
             onBackToMain = onBackToMain,
             onOpenMall = onOpenMall,
             onOpenSearch = onOpenSearch,
+            onOpenStory = onOpenStory,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             sharedElementsEnabled = sharedElementsEnabled,
+        )
+        sub[0] == "stories" && sub.size >= 2 -> AppsStoryScreen(
+            storyKey = sub[1],
+            category = parsed?.getQueryParameter("category").orEmpty(),
+            onBack = onBackToMain,
+            onOpenAppDetail = onOpenAppDetail,
         )
         sub[0] == "discover" -> AppsDiscoverScreen(
             initialQuery = parsed?.getQueryParameter("q").orEmpty(),

@@ -633,18 +633,16 @@ fun ProfileScreen(
                                 if (state.own) {
                                     val mgmtInteraction = remember { MutableInteractionSource() }
                                     val mgmtPressed by mgmtInteraction.collectIsPressedAsState()
-                                    HeikaLiquidGlassBox(
-                                        hazeState = profileHaze,
-                                        tier = LiquidGlassTier.Navigation,
-                                        shape = RoundedCornerShape(999.dp),
-                                        tintAlpha = if (darkMode) 0.28f else 0.58f,
-                                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
-                                        shadowElevation = 0.dp,
+                                    val mgmtShape = RoundedCornerShape(999.dp)
+                                    Box(
                                         modifier = Modifier
                                             .heikaElasticPress(mgmtPressed, pressedScale = 0.94f)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable(interactionSource = mgmtInteraction, indication = null, onClick = onManageWorks),
-                                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
+                                            .clip(mgmtShape)
+                                            .background(if (darkMode) Color(0xFF1A1C21) else Color(0xFFECEAE4))
+                                            .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.28f else 0.22f), mgmtShape)
+                                            .clickable(interactionSource = mgmtInteraction, indication = null, onClick = onManageWorks)
+                                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("作品管理", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
@@ -683,18 +681,15 @@ fun ProfileScreen(
                                     val visInteraction = remember { MutableInteractionSource() }
                                     val visPressed by visInteraction.collectIsPressedAsState()
                                     Box {
-                                        HeikaLiquidGlassBox(
-                                            hazeState = profileHaze,
-                                            tier = LiquidGlassTier.Navigation,
-                                            shape = RoundedCornerShape(999.dp),
-                                            tintAlpha = if (darkMode) 0.28f else 0.58f,
-                                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
-                                            shadowElevation = 0.dp,
+                                        Box(
                                             modifier = Modifier
                                                 .heikaElasticPress(visPressed, pressedScale = 0.94f)
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .clickable(interactionSource = visInteraction, indication = null) { favVisMenuOpen = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                                .background(if (darkMode) Color(0xFF1A1C21) else Color(0xFFECEAE4))
+                                                .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.28f else 0.22f), RoundedCornerShape(999.dp))
+                                                .clickable(interactionSource = visInteraction, indication = null) { favVisMenuOpen = true }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center,
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 EyeGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
@@ -746,52 +741,50 @@ fun ProfileScreen(
                                     val filterInteraction = remember { MutableInteractionSource() }
                                     val filterPressed by filterInteraction.collectIsPressedAsState()
                                     val filterActive = favFilterOpen || favMediaFilter != "all"
-                                    HeikaLiquidGlassBox(
-                                        hazeState = profileHaze,
-                                        tier = LiquidGlassTier.Navigation,
-                                        shape = RoundedCornerShape(12.dp),
-                                        tintAlpha = if (filterActive) (if (darkMode) 0.42f else 0.78f) else (if (darkMode) 0.26f else 0.56f),
-                                        borderColor = if (filterActive) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.36f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
-                                        shadowElevation = 0.dp,
-                                        modifier = Modifier
-                                            .height(40.dp)
-                                            .heikaElasticPress(filterPressed, pressedScale = 0.94f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable(interactionSource = filterInteraction, indication = null) { favFilterOpen = !favFilterOpen },
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Icon(HeikaIcons.Filter, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
-                                            Text("筛选", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            if (favMediaFilter != "all") {
-                                                Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                    Box {
+                                        Box(
+                                            modifier = Modifier
+                                                .height(36.dp)
+                                                .heikaElasticPress(filterPressed, pressedScale = 0.94f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (darkMode) Color(if (filterActive) 0xFF23262D else 0xFF16181D) else Color(if (filterActive) 0xFFE2E0DA else 0xFFECEAE4))
+                                                .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (filterActive) 0.36f else 0.20f), RoundedCornerShape(10.dp))
+                                                .clickable(interactionSource = filterInteraction, indication = null) { favFilterOpen = !favFilterOpen }
+                                                .padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Icon(HeikaIcons.Filter, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
+                                                Text("筛选", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                if (favMediaFilter != "all") {
+                                                    Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onBackground))
+                                                }
                                             }
                                         }
-                                    }
-                                }
-                                if (favFilterOpen) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        listOf("all" to "全部", "article" to "图文", "video" to "视频").forEach { (code, label) ->
-                                            val active = favMediaFilter == code
-                                            val pillInteraction = remember { MutableInteractionSource() }
-                                            val pillPressed by pillInteraction.collectIsPressedAsState()
-                                            Text(
-                                                label,
-                                                color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                                modifier = Modifier
-                                                    .heikaElasticPress(pillPressed, pressedScale = 0.93f)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                                    .clickable(interactionSource = pillInteraction, indication = null) { favMediaFilter = code }
-                                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                            )
+                                        DropdownMenu(
+                                            expanded = favFilterOpen,
+                                            onDismissRequest = { favFilterOpen = false },
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                        ) {
+                                            listOf("all" to "全部类型", "article" to "图文", "video" to "视频").forEach { (code, label) ->
+                                                val active = favMediaFilter == code
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            label,
+                                                            color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                        )
+                                                    },
+                                                    trailingIcon = if (active) {
+                                                        { Icon(HeikaIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(15.dp)) }
+                                                    } else null,
+                                                    onClick = {
+                                                        favMediaFilter = code
+                                                        favFilterOpen = false
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1433,81 +1426,52 @@ private fun ProfileAppsCard(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
-    val gold = Color(0xFFD4AF37)
-    val cardShape = RoundedCornerShape(18.dp)
-    HeikaLiquidGlassBox(
-        hazeState = hazeState,
-        tier = LiquidGlassTier.Menu,
-        shape = cardShape,
-        tintAlpha = if (dark) 0.72f else 0.88f,
-        borderColor = if (dark) gold.copy(alpha = 0.34f) else gold.copy(alpha = 0.38f),
-        rimIntensity = 0.85f,
-        shadowElevation = 6.dp,
+    val cardShape = RoundedCornerShape(16.dp)
+    val surfaceColor = if (dark) Color(0xFF14161A) else Color(0xFFF3F2EE)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        gold.copy(alpha = if (dark) 0.14f else 0.10f),
-                        Color(if (dark) 0xFF14161B else 0xFFF7F4EE),
-                    ),
-                ),
-                shape = cardShape,
-            ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            .clip(cardShape)
+            .background(surfaceColor)
+            .border(0.8.dp, borderColor, cardShape)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
+        Row(
             Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Text(
+                "应用中心",
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            val enterInteraction = remember { MutableInteractionSource() }
+            val enterPressed by enterInteraction.collectIsPressedAsState()
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .heikaElasticPress(enterPressed, pressedScale = 0.94f)
+                    .clickable(interactionSource = enterInteraction, indication = null, onClick = onOpenHome)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(gold.copy(alpha = if (dark) 0.20f else 0.16f))
-                        .border(0.7.dp, gold.copy(alpha = 0.42f), RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = gold, modifier = Modifier.size(14.dp))
-                }
-                Text(
-                    "应用中心",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                val enterInteraction = remember { MutableInteractionSource() }
-                val enterPressed by enterInteraction.collectIsPressedAsState()
-                Row(
-                    Modifier
-                        .heikaElasticPress(enterPressed, pressedScale = 0.93f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(gold.copy(alpha = if (dark) 0.16f else 0.14f))
-                        .border(0.7.dp, gold.copy(alpha = 0.36f), RoundedCornerShape(999.dp))
-                        .clickable(interactionSource = enterInteraction, indication = null, onClick = onOpenHome)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text("进入", color = gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                    Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = gold, modifier = Modifier.size(13.dp))
-                }
+                Text("进入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
             }
-            // 对齐网页端 2×2 边框横排按钮布局
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileAppsEntry(icon = HeikaIcons.Upload, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
-                ProfileAppsEntry(icon = HeikaIcons.Admin, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
-                ProfileAppsEntry(icon = HeikaIcons.Sparkles, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
-            }
+        }
+        // 严格对齐网页端克制中性 2×2 描边按钮布局（无液态玻璃、无金色底）
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileAppsEntry(icon = HeikaIcons.Upload, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
+            ProfileAppsEntry(icon = HeikaIcons.Admin, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
+            ProfileAppsEntry(icon = HeikaIcons.Sparkles, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
         }
     }
 }
@@ -1520,27 +1484,27 @@ private fun ProfileAppsEntry(
     onClick: () -> Unit,
 ) {
     val dark = LocalHeikaDark.current
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
-            .height(48.dp)
+            .height(44.dp)
             .heikaElasticPress(pressed, pressedScale = 0.96f)
             .clip(shape)
-            .background(if (dark) Color(0xFF1A1D24) else Color(0xFFEDEAE2))
-            .border(0.8.dp, if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f), shape)
+            .background(if (dark) Color(0xFF191B20) else Color(0xFFECEBE6))
+            .border(0.7.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f), shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = Color(0xFFD4AF37), modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = label, tint = if (dark) Color(0xFFD0D3D9) else Color(0xFF3E424A), modifier = Modifier.size(15.dp))
         Text(
             label,
-            color = if (dark) Color(0xFFF6F4EF) else Color(0xFF16181C),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = if (dark) Color(0xFFF0F1F4) else Color(0xFF16181C),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1597,45 +1561,39 @@ private fun ProfileGlassSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
-    val shape = RoundedCornerShape(12.dp)
-    HeikaLiquidGlassBox(
-        hazeState = hazeState,
-        tier = LiquidGlassTier.Navigation,
-        shape = shape,
-        tintAlpha = if (dark) 0.24f else 0.56f,
-        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.24f else 0.20f),
-        shadowElevation = 0.dp,
-        modifier = modifier.fillMaxWidth().height(40.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(shape)
+            .background(if (dark) Color(0xFF17191E) else Color(0xFFECEBE6))
+            .border(0.7.dp, if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f), shape)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) {
-                    Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (value.isNotEmpty()) {
-                Icon(
-                    HeikaIcons.Close,
-                    contentDescription = "清空",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp).clickable { onValueChange("") },
-                )
-            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                HeikaIcons.Close,
+                contentDescription = "清空",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp).clickable { onValueChange("") },
+            )
         }
     }
 }

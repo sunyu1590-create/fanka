@@ -481,8 +481,8 @@ class AppsRepository @Inject constructor(
                 kicker = row.optString("kicker").ifBlank { "本周推荐" },
                 title = row.optString("title"),
                 subtitle = row.optString("subtitle"),
-                coverUrl = row.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
-                accent = row.optString("accent").ifBlank { "#D4AF37" },
+                coverUrl = resolveAppMediaUrl(row.optString("coverUrl")),
+                accent = row.optString("accent").ifBlank { "#8E96A4" },
                 insertAfter = row.optString("insertAfter").ifBlank { "trending" },
                 itemCount = row.optInt("itemCount", 0),
                 previewApps = row.optJSONArray("previewApps").jsonObjects().map { pa ->
@@ -490,7 +490,7 @@ class AppsRepository @Inject constructor(
                         id = pa.optString("id"),
                         slug = pa.optString("slug"),
                         name = pa.optString("name"),
-                        iconUrl = pa.optString("iconUrl").takeIf { it.isNotBlank() && it != "null" },
+                        iconUrl = resolveAppMediaUrl(pa.optString("iconUrl")),
                     )
                 },
             )
@@ -1380,8 +1380,8 @@ class AppsRepository @Inject constructor(
             kicker = data.optString("kicker").ifBlank { "专题推荐" },
             title = data.optString("title").ifBlank { "精选专题" },
             subtitle = data.optString("subtitle"),
-            coverUrl = data.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
-            accent = data.optString("accent").ifBlank { "#D4AF37" },
+            coverUrl = resolveAppMediaUrl(data.optString("coverUrl")),
+            accent = data.optString("accent").ifBlank { "#8E96A4" },
             itemCount = data.optInt("itemCount", 0),
             items = data.optJSONArray("items").jsonObjects().map(::app),
         )

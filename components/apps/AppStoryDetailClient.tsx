@@ -97,23 +97,17 @@ export default function AppStoryDetailClient({ storyKey }: { storyKey: string })
           </div>
         ) : (
           <>
-            <header
-              className="apc-story-detail-hero"
-              style={{ ["--story-accent" as string]: story.accent || "#D4AF37" }}
-            >
+            <header className="apc-story-detail-hero">
               {story.coverUrl && (
                 <img src={story.coverUrl} alt="" className="apc-story-bg-img" aria-hidden="true" />
               )}
               <div className="apc-story-scrim" aria-hidden="true" />
               <div className="apc-story-detail-hero-grid">
                 <div className="apc-story-detail-hero-inner">
-                  <span className="apc-story-kicker">
-                    <IpSparkles size={11} />
-                    {story.kicker}
-                  </span>
+                  <span className="apc-story-kicker">{story.kicker}</span>
                   <h1>{story.title}</h1>
                   {story.subtitle && <p>{story.subtitle}</p>}
-                  <span className="apc-story-detail-meta">共收录 {story.items.length} 款精选应用</span>
+                  <span className="apc-story-detail-meta">共收录 {story.items.length} 款应用</span>
                 </div>
                 {story.items.length > 0 && (
                   <div className="apc-story-mosaic is-detail" aria-hidden="true">
@@ -123,6 +117,7 @@ export default function AppStoryDetailClient({ storyKey }: { storyKey: string })
                           src={app.iconUrl}
                           alt={app.name}
                           squircle
+                          skipVariant
                           fallbackSize={22}
                           style={{ width: "100%", height: "100%", borderRadius: 16, objectFit: "cover" }}
                         />
@@ -144,6 +139,7 @@ export default function AppStoryDetailClient({ storyKey }: { storyKey: string })
                         src={item.iconUrl}
                         alt={item.name}
                         squircle
+                        skipVariant
                         fallbackSize={22}
                         style={{ width: 54, height: 54, borderRadius: 13, objectFit: "cover", flexShrink: 0 }}
                       />

@@ -156,28 +156,35 @@ export function interleaveDailyApps(
  options: { maxPerDeck?: number; ratioPercent?: number; limit?: number; seed?: string } = {},
 ): number[] {
  const limit = Math.max(1, options.limit ?? 50);
- const maxPerDeck = Math.max(0, Math.min(10, options.maxPerDeck ?? 3));
- const ratioPercent = Math.max(0, Math.min(50, options.ratioPercent ?? 15));
+ const ratioPercent = Math.max(0, Math.min(50, options.ratioPercent ?? 30));
+ const maxPerDeck = Math.max(0, Math.min(25, options.maxPerDeck ?? 15));
  if (maxPerDeck === 0 || ratioPercent === 0 || !appFlipIds.length) {
   return postIds.slice(0, limit);
  }
  const uniqueApps = [...new Set(appFlipIds.filter(isAppFlipCardId))];
+ const desiredTotal = Math.min(limit, postIds.length + uniqueApps.length);
  const targetCount = Math.min(
   maxPerDeck,
   uniqueApps.length,
-  Math.max(1, Math.round((Math.min(limit, postIds.length + uniqueApps.length) * ratioPercent) / 100)),
+  Math.max(1, Math.round((desiredTotal * ratioPercent) / 100)),
  );
  if (targetCount <= 0) return postIds.slice(0, limit);
  const selectedApps = uniqueApps.slice(0, targetCount);
  const basePosts = postIds.slice(0, Math.max(0, limit - selectedApps.length));
  const result: number[] = [];
- const step = Math.max(2, Math.floor(basePosts.length / (selectedApps.length + 1)));
- const offset = options.seed ? (seededRank(7, options.seed) % Math.min(3, step)) : 0;
+ // Ensure steady distribution across every 10-card window (e.g. ~3 app cards per 10 flips).
+ const postsPerApp = Math.max(1, Math.floor(basePosts.length / selectedApps.length));
+ const offset = options.seed ? (seededRank(7, options.seed) % Math.min(2, postsPerApp)) : 0;
  let appIdx = 0;
+ let sinceLastApp = 0;
  for (let i = 0; i < basePosts.length; i++) {
   result.push(basePosts[i]);
-  if (appIdx < selectedApps.length && i >= offset && (i - offset) % step === Math.min(step - 1, 2)) {
+  sinceLastApp += 1;
+  const triggerFirst = appIdx === 0 && i >= offset && sinceLastApp >= Math.min(postsPerApp, 2);
+  const triggerNext = appIdx > 0 && sinceLastApp >= postsPerApp;
+  if (appIdx < selectedApps.length && (triggerFirst || triggerNext)) {
    result.push(selectedApps[appIdx++]);
+   sinceLastApp = 0;
   }
  }
  while (appIdx < selectedApps.length && result.length < limit) {
