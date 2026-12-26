@@ -462,6 +462,8 @@ fun HeikaNativeApp(
         var transitionScale by remember { mutableFloatStateOf(1f) }
         var transitionBlurDp by remember { mutableFloatStateOf(0f) }
         val pageSides = WindowInsetsSides.Horizontal
+        val rootSheetPortal = remember { com.heika.nativeapp.ui.HeikaSheetPortal() }
+        CompositionLocalProvider(com.heika.nativeapp.ui.LocalHeikaSheetPortal provides rootSheetPortal) {
         Box(
             Modifier.fillMaxSize()
                 .heikaAmbientBackground()
@@ -1922,6 +1924,10 @@ fun HeikaNativeApp(
                 },
                 modifier = Modifier.zIndex(48f),
             )
+            com.heika.nativeapp.ui.HeikaSheetPortalHost(
+                portal = rootSheetPortal,
+                modifier = Modifier.fillMaxSize().zIndex(46f),
+            )
             networkNotice?.let { notice ->
                 NetworkAccessNoticeBanner(
                     state = notice,
@@ -2003,6 +2009,7 @@ fun HeikaNativeApp(
                     },
                 )
             }
+        }
         }
     }
 }

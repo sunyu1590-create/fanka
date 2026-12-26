@@ -23,11 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,6 +140,44 @@ fun HeikaExpandable(
  * 底部面板统一进出场容器：遮罩淡入淡出 + 面板从底部轻快微 Q 弹滑入/滑出。
  * 永远从收起态初始化，哪怕父级用 `if (open)` 条件挂载，打开动画也 100% 必播。
  */
+/**
+ * 全局同窗口底部抽屉宿主：把页面内的 `HeikaBottomSheetHost` 提升到根 `Box`（底栏之上），
+ * 既避免被悬浮导航栏遮挡操作按钮（如「删除」），又保留同一 Window 的 Haze 实时液态玻璃采样。
+ */
+class HeikaSheetPortal {
+    internal val order = mutableStateListOf<Any>()
+    internal val slots = mutableStateMapOf<Any, @Composable () -> Unit>()
+
+    internal fun mount(key: Any, content: @Composable () -> Unit) {
+        if (!order.contains(key)) order.add(key)
+        slots[key] = content
+    }
+
+    internal fun update(key: Any, content: @Composable () -> Unit) {
+        if (order.contains(key)) slots[key] = content
+    }
+
+    internal fun unmount(key: Any) {
+        order.remove(key)
+        slots.remove(key)
+    }
+}
+
+val LocalHeikaSheetPortal = compositionLocalOf<HeikaSheetPortal?> { null }
+
+@Composable
+fun HeikaSheetPortalHost(
+    portal: HeikaSheetPortal,
+    modifier: Modifier = Modifier,
+) {
+    if (portal.order.isEmpty()) return
+    Box(modifier = modifier) {
+        portal.order.forEach { key ->
+            portal.slots[key]?.invoke()
+        }
+    }
+}
+
 @Composable
 fun HeikaBottomSheetHost(
     visible: Boolean,
@@ -198,42 +242,56 @@ fun HeikaBottomSheetHost(
         }
     }
 
-    if (!mounted) return
-
-    val alphaVal = progress.value.coerceIn(0f, 1f)
-    val offsetFraction = (1f - progress.value)
-    Box(modifier.fillMaxSize().zIndex(50f)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrimAlpha * alphaVal))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = requestDismiss,
-                ),
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .zIndex(51f)
-                .pointerInput(requestDismiss, reduced) {
-                    var dragTotal = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { dragTotal = 0f },
-                        onVerticalDrag = { change, dragAmount ->
-                            if (dragAmount > 0f || dragTotal > 0f) {
-                                dragTotal = (dragTotal + dragAmount).coerceAtLeast(0f)
-                                change.consume()
-                                val frac = (1f - dragTotal / (320f * density)).coerceIn(0.1f, 1f)
-                                scope.launch { progress.snapTo(frac) }
-                            }
-                        },
-                        onDragEnd = {
-                            if (dragTotal > 100f * density) {
-                                requestDismiss()
-                            } else if (!reduced) {
+    val latestContent by rememberUpdatedState(content)
+    val renderSheet: @Composable () -> Unit = {
+        val alphaVal = progress.value.coerceIn(0f, 1f)
+        val offsetFraction = (1f - progress.value)
+        Box(modifier.fillMaxSize().zIndex(50f)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha * alphaVal))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = requestDismiss,
+                    ),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .zIndex(51f)
+                    .pointerInput(requestDismiss, reduced) {
+                        var dragTotal = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragTotal = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (dragAmount > 0f || dragTotal > 0f) {
+                                    dragTotal = (dragTotal + dragAmount).coerceAtLeast(0f)
+                                    change.consume()
+                                    val frac = (1f - dragTotal / (320f * density)).coerceIn(0.1f, 1f)
+                                    scope.launch { progress.snapTo(frac) }
+                                }
+                            },
+                            onDragEnd = {
+                                if (dragTotal > 100f * density) {
+                                    requestDismiss()
+                                } else if (!reduced) {
+                                    scope.launch {
+                                        progress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = HeikaMotion.sheetDamping,
+                                                stiffness = HeikaMotion.sheetStiffness,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    scope.launch { progress.snapTo(1f) }
+                                }
+                            },
+                            onDragCancel = {
                                 scope.launch {
                                     progress.animateTo(
                                         targetValue = 1f,
@@ -243,34 +301,36 @@ fun HeikaBottomSheetHost(
                                         ),
                                     )
                                 }
-                            } else {
-                                scope.launch { progress.snapTo(1f) }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch {
-                                progress.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = HeikaMotion.sheetDamping,
-                                        stiffness = HeikaMotion.sheetStiffness,
-                                    ),
-                                )
-                            }
-                        },
-                    )
-                }
-                .graphicsLayer {
-                    translationY = offsetFraction * (slideFromDp * density + size.height * 0.45f)
-                    alpha = (alphaVal * 1.15f).coerceIn(0f, 1f)
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                    val s = 0.985f + 0.015f * progress.value.coerceIn(0f, 1f)
-                    scaleX = s
-                    scaleY = s
-                },
-        ) {
-            content(requestDismiss)
+                            },
+                        )
+                    }
+                    .graphicsLayer {
+                        translationY = offsetFraction * (slideFromDp * density + size.height * 0.45f)
+                        alpha = (alphaVal * 1.15f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        val s = 0.985f + 0.015f * progress.value.coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    },
+            ) {
+                latestContent(requestDismiss)
+            }
         }
+    }
+
+    val portal = LocalHeikaSheetPortal.current
+    if (portal != null) {
+        val slotKey = remember { Any() }
+        val latestRender by rememberUpdatedState(renderSheet)
+        DisposableEffect(portal, mounted, slotKey) {
+            if (mounted) portal.mount(slotKey) { latestRender() }
+            onDispose { portal.unmount(slotKey) }
+        }
+        SideEffect {
+            if (mounted) portal.update(slotKey) { latestRender() }
+        }
+    } else if (mounted) {
+        renderSheet()
     }
 }
 

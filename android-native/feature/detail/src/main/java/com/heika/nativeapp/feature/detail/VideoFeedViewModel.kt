@@ -106,6 +106,8 @@ class VideoFeedViewModel @Inject constructor(
                             if (id.isBlank()) continue
                             val rawKind = o.optString("itemKind", "video")
                             val videoUrl = absUrl(o.optString("videoUrl")).orEmpty()
+                            // 图文模式客户端双保险：严禁混入任何视频条目
+                            if (prefs.mode == "article" && (rawKind != "article" || videoUrl.isNotBlank())) continue
                             val itemKind = if (rawKind == "article" || videoUrl.isBlank()) "article" else "video"
                             if (itemKind == "video" && videoUrl.isBlank()) continue
                             val hlsUrl = absUrl(o.optString("hlsUrl"))

@@ -1367,37 +1367,49 @@ private fun AppEditorialStoryCardBlock(
     story: AppStoryCard,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val p = rememberAppsPalette()
+    val shape = RoundedCornerShape(18.dp)
+    // 与「本周精选」图三一致的克制深色平滑渐变底 + 右上角微倾圆角图标水印，主体内容保持不变。
+    val accentHint = remember(story.accent) {
+        runCatching { Color(android.graphics.Color.parseColor(story.accent)) }.getOrDefault(Color(0xFF8E96A4))
+    }
+    val topGlow = remember(accentHint, p.dark) {
+        if (p.dark) {
+            Color(
+                red = 0.08f + accentHint.red * 0.09f,
+                green = 0.08f + accentHint.green * 0.09f,
+                blue = 0.09f + accentHint.blue * 0.09f,
+            )
+        } else {
+            Color(0xFFF7F4EC)
+        }
+    }
+    val cardBg = if (p.dark) {
+        Brush.linearGradient(listOf(topGlow, Color(0xFF141416), Color(0xFF0C0C0E)))
+    } else {
+        Brush.linearGradient(listOf(topGlow, Color(0xFFF2EFE8), Color(0xFFEAE5D9)))
+    }
+    val cardBorder = if (p.dark) Color.White.copy(alpha = 0.10f) else p.lineStrong
+    val watermarkApp = story.previewApps.firstOrNull { !it.iconUrl.isNullOrBlank() } ?: story.previewApps.firstOrNull()
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(shape)
-            .background(Color(0xFF14161A))
-            .border(0.8.dp, Color.White.copy(alpha = 0.09f), shape)
+            .background(cardBg)
+            .border(0.8.dp, cardBorder, shape)
             .clickable(onClick = onClick),
     ) {
-        if (!story.coverUrl.isNullOrBlank()) {
-            coil3.compose.AsyncImage(
-                model = story.coverUrl,
-                imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().alpha(0.32f),
-            )
+        if (watermarkApp != null) {
             Box(
                 modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color(0x88101216),
-                                Color(0xC8101216),
-                                Color(0xF50E1014),
-                            ),
-                        ),
-                    ),
-            )
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .rotate(-10f)
+                    .alpha(if (p.dark) 0.22f else 0.18f),
+            ) {
+                AppSquircleIcon(watermarkApp.iconUrl, watermarkApp.name, size = 112.dp, cornerRadius = 26.dp)
+            }
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),

@@ -960,7 +960,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       .then((res) => {
         if (!alive) return;
         setViewerId(res?.viewerId ?? null);
-        const list = res?.items || [];
+        const rawList = res?.items || [];
+        const list = streamPrefs.mode === "article"
+          ? rawList.filter((it) => it.itemKind === "article" && !it.videoUrl)
+          : rawList;
         setItems(list);
         if (list.length > 0) hydrateFromFeed(list);
         setActiveIndex(0);
@@ -1945,7 +1948,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                             className="vf-article-scroll"
                             onScroll={(e) => syncFade(e.currentTarget)}
                             onTouchStart={(e) => {
+                              const el = e.currentTarget;
                               articleTouchYRef.current = e.touches[0]?.clientY ?? null;
+                              el.dataset.edgeTop = el.scrollTop <= 6 ? "1" : "0";
+                              el.dataset.edgeBot = el.scrollTop + el.clientHeight >= el.scrollHeight - 6 ? "1" : "0";
                             }}
                             onTouchMove={(e) => {
                               const el = e.currentTarget;
@@ -1954,14 +1960,19 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               if (startY === null || curY === undefined) return;
                               const dy = curY - startY;
                               const scrollable = el.scrollHeight > el.clientHeight + 6;
-                              const atTop = el.scrollTop <= 6;
-                              const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
-                              // 仅在正文未滚到边缘时拦截滑动；到底/到顶后立即放行给外层切条
-                              if (scrollable && ((dy < 0 && !atBottom) || (dy > 0 && !atTop) || (!atTop && !atBottom))) {
+                              if (!scrollable) return;
+                              const startedAtTop = el.dataset.edgeTop === "1";
+                              const startedAtBot = el.dataset.edgeBot === "1";
+                              // 两段式手势隔离：只有手指落下前就已经停在顶/底边缘，才放行给外层翻页；避免中途滑到底误翻下一篇
+                              if ((dy < 0 && !startedAtBot) || (dy > 0 && !startedAtTop)) {
                                 e.stopPropagation();
                               }
                             }}
-                            onTouchEnd={() => { articleTouchYRef.current = null; }}
+                            onTouchEnd={(e) => {
+                              articleTouchYRef.current = null;
+                              delete e.currentTarget.dataset.edgeTop;
+                              delete e.currentTarget.dataset.edgeBot;
+                            }}
                             onWheel={(e) => {
                               const el = e.currentTarget;
                               if (el.scrollHeight <= el.clientHeight + 6) return;

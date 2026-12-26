@@ -102,15 +102,16 @@ export async function GET(req: NextRequest) {
 
     const admin = adminClient();
 
-    // 1. 拉取视频帖媒体
+    // 1. 拉取视频帖媒体（仅 video / mixed 模式需要）
+    const VIDEO_MEDIA_OR = "storage_path.ilike.%.mp4,storage_path.ilike.%.webm,storage_path.ilike.%.mov,storage_path.ilike.%.m4v,hls_manifest_path.not.is.null";
     const { data: mediaRows } = mode === "article"
       ? { data: [] as Array<{ post_id: string; storage_path: string; thumbnail_path: string | null; hls_manifest_path: string | null; hls_status: string | null }> }
       : await admin
           .from("post_media")
           .select("post_id,storage_path,thumbnail_path,sort_order,hls_manifest_path,hls_status")
-          .or("storage_path.ilike.%.mp4,storage_path.ilike.%.webm")
+          .or(VIDEO_MEDIA_OR)
           .order("sort_order", { ascending: true })
-          .limit(200);
+          .limit(500);
 
     const videoByPost = new Map<string, { path: string; posterPath: string | null; hlsManifestPath: string | null; hlsStatus: string }>();
     for (const m of mediaRows || []) {
@@ -125,34 +126,66 @@ export async function GET(req: NextRequest) {
     }
     const videoPostIds = Array.from(videoByPost.keys());
 
-    // 2. 并行拉取视频帖与图文帖
+    // 2. 并行拉取视频帖与纯图文候选帖（图文流按候选 ID 精准反查视频媒体，彻底杜绝漏网）
     const selectFields = "id,client_id,author_id,title,body,image_url,series_id,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,created_at,post_series(title),interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url),post_like_stats(like_count)";
-    const [videoPostsRes, articlePostsRes, imgRowsRes] = await Promise.all([
+    const fetchPureArticlePosts = async (): Promise<PostRow[]> => {
+      const collected: PostRow[] = [];
+      const seen = new Set<string>();
+      const batchSize = Math.max(limit * 3, 40);
+      for (let page = 0; page < 6 && collected.length < limit; page++) {
+        const from = page * batchSize;
+        const { data: candidates } = await admin
+          .from("posts")
+          .select(selectFields)
+          .eq("status", "published")
+          .eq("visibility", "public")
+          .order("created_at", { ascending: false })
+          .range(from, from + batchSize - 1);
+        const rows = (candidates || []) as unknown as PostRow[];
+        if (!rows.length) break;
+        const candidateIds = rows.map((p) => String(p.id));
+        const { data: candidateVideoRows } = await admin
+          .from("post_media")
+          .select("post_id")
+          .in("post_id", candidateIds)
+          .or(VIDEO_MEDIA_OR);
+        const candidateVideoSet = new Set<string>(
+          ((candidateVideoRows || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)),
+        );
+        for (const p of rows) {
+          const pid = String(p.id);
+          if (seen.has(pid) || candidateVideoSet.has(pid) || videoByPost.has(pid)) continue;
+          seen.add(pid);
+          collected.push(p);
+          if (collected.length >= limit) break;
+        }
+        if (rows.length < batchSize) break;
+      }
+      return collected;
+    };
+
+    const [videoPostsRes, articlePosts, imgRowsRes] = await Promise.all([
       (mode !== "article" && videoPostIds.length)
         ? admin.from("posts").select(selectFields).in("id", videoPostIds).eq("status", "published").eq("visibility", "public").order("created_at", { ascending: false }).limit(limit)
         : Promise.resolve({ data: [], error: null }),
-      mode !== "video"
-        ? admin.from("posts").select(selectFields).eq("status", "published").eq("visibility", "public").order("created_at", { ascending: false }).limit(limit * 2)
-        : Promise.resolve({ data: [], error: null }),
+      mode !== "video" ? fetchPureArticlePosts() : Promise.resolve([] as PostRow[]),
       videoPostIds.length
-        ? admin.from("post_media").select("post_id,storage_path").in("post_id", videoPostIds).not("storage_path", "ilike", "%.mp4").not("storage_path", "ilike", "%.webm")
+        ? admin.from("post_media").select("post_id,storage_path").in("post_id", videoPostIds).not("storage_path", "ilike", "%.mp4").not("storage_path", "ilike", "%.webm").not("storage_path", "ilike", "%.mov").not("storage_path", "ilike", "%.m4v")
         : Promise.resolve({ data: [] }),
     ]);
 
     const videoPosts = ((videoPostsRes.data || []) as unknown as PostRow[]);
     const videoIdSet = new Set(videoPosts.map((p) => String(p.id)));
-    const articlePosts = ((articlePostsRes.data || []) as unknown as PostRow[])
-      .filter((p) => !videoIdSet.has(String(p.id)) && !videoByPost.has(String(p.id)))
-      .slice(0, limit);
+    const pureArticlePosts = articlePosts.filter((p) => !videoIdSet.has(String(p.id)) && !videoByPost.has(String(p.id)));
 
     const hasImages = new Set<string>(((imgRowsRes.data || []) as Array<{ post_id: string }>).map((r) => String(r.post_id)));
-    const allPosts = [...videoPosts, ...articlePosts];
+    const allPosts = [...videoPosts, ...pureArticlePosts];
     if (!allPosts.length) {
       return { items: [] as VideoFeedItem[], viewerId: user?.id || null, mode, videoRatio };
     }
 
     const loadedIds = allPosts.map((p) => String(p.id));
-    const articleIds = articlePosts.map((p) => String(p.id));
+    const articleIds = pureArticlePosts.map((p) => String(p.id));
     const authorIds = [...new Set(allPosts.map((p) => String(p.author_id || "")).filter(Boolean))];
     const posterPaths = [...new Set(videoPosts.map((p) => videoByPost.get(String(p.id))?.posterPath).filter((p): p is string => Boolean(p)))];
     const videoPaths = [...new Set(videoPosts.map((p) => videoByPost.get(String(p.id))?.path).filter((p): p is string => Boolean(p)))];
@@ -302,7 +335,7 @@ export async function GET(req: NextRequest) {
     };
 
     const videoItems = videoPosts.map((p) => buildItem(p, "video"));
-    const articleItems = articlePosts.map((p) => buildItem(p, "article"));
+    const articleItems = pureArticlePosts.map((p) => buildItem(p, "article"));
 
     let items = mode === "video"
       ? videoItems

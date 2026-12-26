@@ -805,38 +805,38 @@ fun ProfileScreen(
                                 )
                                 if (state.own) {
                                     val currentVis = state.contentControls.likesVisibility
-                                    HeikaLiquidGlassBox(
-                                        hazeState = profileHaze,
-                                        tier = LiquidGlassTier.Navigation,
-                                        shape = RoundedCornerShape(999.dp),
-                                        tintAlpha = if (darkMode) 0.28f else 0.58f,
-                                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
-                                        shadowElevation = 0.dp,
-                                        contentPadding = PaddingValues(3.dp),
+                                    val segShape = RoundedCornerShape(999.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .height(30.dp)
+                                            .clip(segShape)
+                                            .background(if (darkMode) Color(0xFF14161A) else Color(0xFFECEAE4))
+                                            .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.24f else 0.18f), segShape)
+                                            .padding(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
-                                                val active = currentVis == code
-                                                val segInteraction = remember { MutableInteractionSource() }
-                                                val segPressed by segInteraction.collectIsPressedAsState()
-                                                Box(
-                                                    Modifier
-                                                        .heikaElasticPress(segPressed, pressedScale = 0.93f)
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-                                                        .clickable(interactionSource = segInteraction, indication = null) {
-                                                            viewModel.updateProfileListPrivacy(likesVisibility = code)
-                                                        }
-                                                        .padding(horizontal = 11.dp, vertical = 4.5.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Text(
-                                                        label,
-                                                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                                    )
-                                                }
+                                        listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
+                                            val active = currentVis == code
+                                            val segInteraction = remember { MutableInteractionSource() }
+                                            val segPressed by segInteraction.collectIsPressedAsState()
+                                            Box(
+                                                Modifier
+                                                    .heikaElasticPress(segPressed, pressedScale = 0.93f)
+                                                    .clip(segShape)
+                                                    .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                                    .clickable(interactionSource = segInteraction, indication = null) {
+                                                        viewModel.updateProfileListPrivacy(likesVisibility = code)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                )
                                             }
                                         }
                                     }
@@ -860,30 +860,27 @@ fun ProfileScreen(
                                 }
                                 val viewInteraction = remember { MutableInteractionSource() }
                                 val viewPressed by viewInteraction.collectIsPressedAsState()
-                                HeikaLiquidGlassBox(
-                                    hazeState = profileHaze,
-                                    tier = LiquidGlassTier.Navigation,
-                                    shape = CircleShape,
-                                    tintAlpha = if (darkMode) 0.28f else 0.58f,
-                                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
-                                    shadowElevation = 0.dp,
-                                    contentAlignment = Alignment.Center,
+                                Box(
                                     modifier = Modifier
-                                        .size(32.dp)
+                                        .size(28.dp)
                                         .heikaElasticPress(viewPressed, pressedScale = 0.90f)
                                         .clip(CircleShape)
+                                        .background(if (darkMode) Color(0xFF14161A) else Color(0xFFECEAE4))
+                                        .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.24f else 0.18f), CircleShape)
                                         .clickable(interactionSource = viewInteraction, indication = null) { colCardView = !colCardView },
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     if (colCardView) {
-                                        Icon(HeikaIcons.List, contentDescription = "切换列表视图", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
+                                        Icon(HeikaIcons.List, contentDescription = "切换列表视图", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.5.dp))
                                     } else {
-                                        GridGlyph(color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.5.dp))
+                                        GridGlyph(color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.dp))
                                     }
                                 }
                                 val newInteraction = remember { MutableInteractionSource() }
                                 val newPressed by newInteraction.collectIsPressedAsState()
                                 Box(
                                     Modifier
+                                        .height(28.dp)
                                         .heikaElasticPress(newPressed, pressedScale = 0.93f)
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(MaterialTheme.colorScheme.onBackground)
@@ -893,11 +890,12 @@ fun ProfileScreen(
                                             newSeriesKind = "serial"
                                             createSeriesOpen = true
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        .padding(horizontal = 11.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(13.dp))
-                                        Text("新建", color = MaterialTheme.colorScheme.background, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(12.5.dp))
+                                        Text("新建", color = MaterialTheme.colorScheme.background, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -986,6 +984,9 @@ fun ProfileScreen(
                             animatedVisibilityScope = animatedVisibilityScope,
                             sharedElementsEnabled = sharedElementsEnabled && !isDraft,
                             isScrolling = isGridScrolling,
+                            onMoreClick = if (state.own && selected == "works") ({
+                                if (isDraft) onDraft(post) else actionPost = post
+                            }) else null,
                         )
                         if (state.own && selected == "works") {
                             val isPinned = state.contentControls.isPinned("post", post.cloudId)
@@ -1012,32 +1013,6 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
-                            }
-                            val moreInteraction = remember { MutableInteractionSource() }
-                            val morePressed by moreInteraction.collectIsPressedAsState()
-                            HeikaLiquidGlassBox(
-                                hazeState = profileHaze,
-                                tier = LiquidGlassTier.Navigation,
-                                shape = CircleShape,
-                                tintAlpha = 0.44f,
-                                shadowElevation = 2.dp,
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(6.dp)
-                                    .size(28.dp)
-                                    .heikaElasticPress(morePressed, pressedScale = 0.88f)
-                                    .clip(CircleShape)
-                                    .clickable(interactionSource = moreInteraction, indication = null) {
-                                        if (isDraft) onDraft(post) else actionPost = post
-                                    },
-                            ) {
-                                Icon(
-                                    com.heika.nativeapp.ui.HeikaIcons.More,
-                                    contentDescription = "更多操作",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(15.dp),
-                                )
                             }
                         }
                     }
@@ -1118,6 +1093,24 @@ fun ProfileScreen(
                 onEdit = {
                     actionPost = null
                     onDraft(post)
+                },
+                onShare = {
+                    actionPost = null
+                    val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
+                    val summary = (post.aiSummary ?: post.body).replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(120)
+                    com.heika.nativeapp.ui.HeikaShareBus.open(
+                        com.heika.nativeapp.ui.HeikaSharePayload(
+                            sheetTitle = "分享作品",
+                            title = post.title,
+                            subtitle = post.author,
+                            badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+                            thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
+                            shareUrl = url,
+                            shareText = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"),
+                            resourceType = if (post.channel == "ai") "ai_resource" else "post",
+                            resourceId = post.cloudId,
+                        ),
+                    )
                 },
                 onDelete = {
                     actionPost = null

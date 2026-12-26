@@ -100,6 +100,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -113,7 +116,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -282,6 +288,7 @@ fun VideoFeedScreen(
     val heartBursts = remember { mutableStateListOf<HeartBurst>() }
     var lastSettledPage by remember { mutableIntStateOf(-1) }
     var justFollowedIds by remember { mutableStateOf(setOf<String>()) }
+    val recentArticleDwell = remember { mutableStateListOf<Int>() }
 
     fun performTickHaptic() {
         val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -734,10 +741,20 @@ fun VideoFeedScreen(
                         (controller.renderedVideoUrl == targetUrl || controller.renderedVideoUrl == entry.videoUrl)
 
                     if (entry.isArticle) {
+                        val recentSkimCount = recentArticleDwell.takeLast(3).count { it < 3 }
+                        val recentDeepCount = recentArticleDwell.takeLast(2).count { it >= 6 }
                         ArticleFeedCard(
                             entry = entry,
                             isActive = isActive,
                             pacePredictEnabled = streamPrefs.pacePredict,
+                            recentSkimCount = recentSkimCount,
+                            recentDeepCount = recentDeepCount,
+                            onRecordDwell = { sec ->
+                                if (sec >= 0) {
+                                    recentArticleDwell.add(sec)
+                                    if (recentArticleDwell.size > 6) recentArticleDwell.removeAt(0)
+                                }
+                            },
                             liked = liked,
                             bgmMuted = controller.isMuted,
                             hasPrevPage = page > 0,
@@ -753,6 +770,7 @@ fun VideoFeedScreen(
                                 performConfirmHaptic()
                                 onLike(entry)
                             },
+                            onEdgeTick = { performTickHaptic() },
                             onPrevPage = {
                                 if (page > 0) scope.launch { pagerState.animateScrollToPage(page - 1) }
                             },
@@ -2768,6 +2786,9 @@ private fun ArticleFeedCard(
     entry: HeikaVideoFeedEntry,
     isActive: Boolean,
     pacePredictEnabled: Boolean,
+    recentSkimCount: Int = 0,
+    recentDeepCount: Int = 0,
+    onRecordDwell: (Int) -> Unit = {},
     liked: Boolean,
     bgmMuted: Boolean,
     hasPrevPage: Boolean,
@@ -2776,6 +2797,7 @@ private fun ArticleFeedCard(
     onToggleMute: () -> Unit,
     onDoubleTapLike: (Offset) -> Unit,
     onLike: () -> Unit,
+    onEdgeTick: () -> Unit = {},
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
     onOpenDetail: () -> Unit,
@@ -2790,67 +2812,177 @@ private fun ArticleFeedCard(
         entry.images.ifEmpty { listOfNotNull(entry.posterUrl) }
     }
     var dwellSec by remember(entry.id, isActive) { mutableIntStateOf(0) }
+    var scrollReversals by remember(entry.id) { mutableIntStateOf(0) }
+    var lastScrollDir by remember(entry.id) { mutableIntStateOf(0) }
     LaunchedEffect(entry.id, isActive) {
         if (!isActive) return@LaunchedEffect
         dwellSec = 0
-        while (true) {
-            delay(1000L)
-            dwellSec += 1
+        try {
+            while (true) {
+                delay(1000L)
+                dwellSec += 1
+            }
+        } finally {
+            if (dwellSec > 0) onRecordDwell(dwellSec)
         }
     }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val prevThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
-    val nextThresholdPx = remember(density, pacePredictEnabled) { with(density) { (if (pacePredictEnabled) 28.dp else 72.dp).toPx() } }
-    var topOverDrag by remember(entry.id) { mutableFloatStateOf(0f) }
-    var bottomOverDrag by remember(entry.id) { mutableFloatStateOf(0f) }
-    var edgePagingLock by remember(entry.id, isActive) { mutableStateOf(false) }
+    // 记录滚动方向反转次数：反复回滑找段落 = 精读意图
+    LaunchedEffect(scrollState) {
+        var prev = scrollState.value
+        snapshotFlow { scrollState.value }.collect { cur ->
+            val delta = cur - prev
+            if (abs(delta) > 18) {
+                val dir = if (delta > 0) 1 else -1
+                if (lastScrollDir != 0 && dir != lastScrollDir) {
+                    scrollReversals = (scrollReversals + 1).coerceAtMost(10)
+                }
+                lastScrollDir = dir
+                prev = cur
+            }
+        }
+    }
 
-    // 关键手势交接：顶部下拉立即交接给外层 VerticalPager 回上一篇；底部上拉（开启节奏预测后更灵敏）轻松切下一篇。
-    val seamlessPagerHandoff = remember(scrollState, isActive, hasPrevPage, hasNextPage, pacePredictEnabled) {
+    // 两段式边缘状态机（借鉴 NestedHorizontalPager + ComposeElasticOverscroll）：
+    // 1. 惯性撞到顶/底（SideEffect）一律只稳停，绝不误切篇；
+    // 2. 停稳 ≥160ms 后再次主动拉拽才进入橡皮筋阻尼预览；
+    // 3. 达到阈值轻震提示，松手才切篇，往回拉随时可反悔。
+    var edgeSettledTop by remember(entry.id) { mutableStateOf(scrollState.value <= 2) }
+    var edgeSettledBottom by remember(entry.id) { mutableStateOf(scrollState.maxValue <= 8) }
+    var inertiaLocked by remember(entry.id, isActive) { mutableStateOf(false) }
+    var rawOverDragPx by remember(entry.id, isActive) { mutableFloatStateOf(0f) }
+    var crossedHapticFired by remember(entry.id, isActive) { mutableStateOf(false) }
+    var commitLock by remember(entry.id, isActive) { mutableStateOf(false) }
+    val cardScope = rememberCoroutineScope()
+
+    LaunchedEffect(scrollState, isActive) {
+        snapshotFlow {
+            Triple(scrollState.value <= 2, scrollState.value >= (scrollState.maxValue - 8), scrollState.isScrollInProgress)
+        }.distinctUntilChanged().collectLatest { (atTop, atBottom, scrolling) ->
+            if (scrolling) {
+                // 滚离边缘立刻清空，防把惯性抵达当成主动再拉
+                if (!atTop) edgeSettledTop = false
+                if (!atBottom) edgeSettledBottom = false
+            } else {
+                if (atTop || atBottom) {
+                    delay(160L)
+                    edgeSettledTop = atTop
+                    edgeSettledBottom = atBottom
+                    inertiaLocked = false
+                } else {
+                    edgeSettledTop = false
+                    edgeSettledBottom = false
+                }
+            }
+        }
+    }
+
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bodyLen = entry.body.length
+    val isFastIntent = pacePredictEnabled && ((bodyLen < 240 && dwellSec <= 3 && scrollReversals == 0) || (recentSkimCount >= 2 && scrollReversals == 0))
+    val isDeepIntent = pacePredictEnabled && (scrollReversals >= 1 || (bodyLen >= 360 && dwellSec >= 6) || recentDeepCount >= 2)
+    val commitThresholdDp = when {
+        !pacePredictEnabled -> 64f
+        isDeepIntent -> 84f
+        isFastIntent -> 48f
+        else -> 62f
+    }
+    val commitThresholdPx = with(density) { commitThresholdDp.dp.toPx() }
+    val maxVisualPx = with(density) { 54.dp.toPx() }
+    val resistanceScale = with(density) { 120.dp.toPx() }
+    val dampedOffsetPx by animateFloatAsState(
+        targetValue = if (rawOverDragPx == 0f) 0f else sign(rawOverDragPx) * maxVisualPx * (1f - exp(-abs(rawOverDragPx) / resistanceScale)),
+        animationSpec = if (rawOverDragPx == 0f) spring(dampingRatio = 0.82f, stiffness = 460f) else spring(dampingRatio = 1f, stiffness = 1200f),
+        label = "article_rubber_band",
+    )
+    val pullProgress = (abs(rawOverDragPx) / commitThresholdPx).coerceIn(0f, 1.3f)
+    val readyToCommit = pullProgress >= 1f
+    val pullingPrev = rawOverDragPx > 0f && hasPrevPage
+    val pullingNext = rawOverDragPx < 0f && hasNextPage
+
+    val seamlessPagerHandoff = remember(
+        scrollState, isActive, hasPrevPage, hasNextPage, commitThresholdPx, edgeSettledTop, edgeSettledBottom, inertiaLocked,
+    ) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (scrollState.value > 0 && topOverDrag != 0f) topOverDrag = 0f
-                if (scrollState.value < scrollState.maxValue && bottomOverDrag != 0f) bottomOverDrag = 0f
+                if (!isActive || commitLock) return Offset.Zero
+                // 若正在橡皮筋态，往反方向回拖先抵消预览位移（随时反悔不误滑正文）
+                if (rawOverDragPx != 0f && source == NestedScrollSource.UserInput) {
+                    if ((rawOverDragPx > 0f && available.y < 0f) || (rawOverDragPx < 0f && available.y > 0f)) {
+                        val nextRaw = rawOverDragPx + available.y
+                        rawOverDragPx = if (sign(nextRaw) != sign(rawOverDragPx)) 0f else nextRaw
+                        if (abs(rawOverDragPx) < commitThresholdPx) crossedHapticFired = false
+                        return Offset(0f, available.y)
+                    }
+                }
                 return Offset.Zero
             }
+
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!isActive || edgePagingLock || source != NestedScrollSource.UserInput) return Offset.Zero
-                if (available.y > 0f && scrollState.value <= 2 && hasPrevPage) {
-                    topOverDrag += available.y
-                    if (topOverDrag >= prevThresholdPx) {
-                        edgePagingLock = true
-                        topOverDrag = 0f
-                        onPrevPage()
-                        return available
+                if (!isActive || commitLock) return Offset.Zero
+                if (source == NestedScrollSource.SideEffect) {
+                    // 惯性滚到边缘：锁住本次惯性，绝不自动翻页
+                    if ((available.y > 0f && scrollState.value <= 2) || (available.y < 0f && scrollState.value >= (scrollState.maxValue - 8))) {
+                        inertiaLocked = true
                     }
-                } else if (available.y < 0f && scrollState.value >= (scrollState.maxValue - 8) && hasNextPage) {
-                    bottomOverDrag += -available.y
-                    if (bottomOverDrag >= nextThresholdPx) {
-                        edgePagingLock = true
-                        bottomOverDrag = 0f
-                        onNextPage()
-                        return available
+                    return Offset.Zero
+                }
+                if (inertiaLocked || source != NestedScrollSource.UserInput) return Offset.Zero
+                val atTop = scrollState.value <= 2
+                val atBottom = scrollState.value >= (scrollState.maxValue - 8)
+                if (available.y > 0f && atTop && hasPrevPage && (edgeSettledTop || rawOverDragPx > 0f)) {
+                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtMost(commitThresholdPx * 2.2f)
+                    if (rawOverDragPx >= commitThresholdPx && !crossedHapticFired) {
+                        crossedHapticFired = true
+                        onEdgeTick()
                     }
+                    return available
+                } else if (available.y < 0f && atBottom && hasNextPage && (edgeSettledBottom || rawOverDragPx < 0f)) {
+                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtLeast(-commitThresholdPx * 2.2f)
+                    if (-rawOverDragPx >= commitThresholdPx && !crossedHapticFired) {
+                        crossedHapticFired = true
+                        onEdgeTick()
+                    }
+                    return available
+                } else if ((available.y > 0f && atTop && !edgeSettledTop) || (available.y < 0f && atBottom && !edgeSettledBottom)) {
+                    // 刚拖到边缘还未停稳：锁住本次手势，松手停稳后再拉才翻
+                    inertiaLocked = true
                 }
                 return Offset.Zero
             }
-            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (isActive && !edgePagingLock) {
-                    if (available.y > 420f && scrollState.value <= 2 && hasPrevPage) {
-                        edgePagingLock = true
-                        topOverDrag = 0f
+
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (isActive && !commitLock && rawOverDragPx != 0f) {
+                    val drag = rawOverDragPx
+                    rawOverDragPx = 0f
+                    crossedHapticFired = false
+                    if (drag >= commitThresholdPx && hasPrevPage) {
+                        commitLock = true
                         onPrevPage()
                         return available
                     }
-                    if (available.y < (if (pacePredictEnabled) -280f else -680f) && scrollState.value >= (scrollState.maxValue - 12) && hasNextPage) {
-                        edgePagingLock = true
-                        bottomOverDrag = 0f
+                    if (-drag >= commitThresholdPx && hasNextPage) {
+                        commitLock = true
                         onNextPage()
                         return available
                     }
+                    return available
                 }
-                topOverDrag = 0f
-                bottomOverDrag = 0f
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (rawOverDragPx != 0f) {
+                    rawOverDragPx = 0f
+                    crossedHapticFired = false
+                }
+                if (inertiaLocked) {
+                    cardScope.launch {
+                        delay(160L)
+                        inertiaLocked = false
+                        edgeSettledTop = scrollState.value <= 2
+                        edgeSettledBottom = scrollState.value >= (scrollState.maxValue - 8)
+                    }
+                }
                 return androidx.compose.ui.unit.Velocity.Zero
             }
         }
@@ -2866,6 +2998,7 @@ private fun ArticleFeedCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { translationY = dampedOffsetPx }
                 .statusBarsPadding()
                 .padding(top = 74.dp, bottom = 22.dp)
                 .navigationBarsPadding()
@@ -3112,6 +3245,57 @@ private fun ArticleFeedCard(
             Spacer(Modifier.height(28.dp))
             }
         }
+        // 极克制的边缘橡皮筋提示（仅在停稳后主动再拉拽时出现，松手才切篇）
+        if (pullingPrev) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 62.dp)
+                    .graphicsLayer { alpha = (pullProgress * 0.9f).coerceIn(0f, 1f) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = if (readyToCommit) "松手回上一篇" else "继续下拉回上一篇",
+                    color = Color.White.copy(alpha = if (readyToCommit) 0.96f else 0.62f),
+                    fontSize = 11.5.sp,
+                    fontWeight = if (readyToCommit) FontWeight.SemiBold else FontWeight.Normal,
+                )
+                Box(
+                    Modifier
+                        .width((24 + 28 * pullProgress.coerceAtMost(1f)).dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (readyToCommit) 0.9f else 0.35f)),
+                )
+            }
+        }
+        if (pullingNext) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp)
+                    .graphicsLayer { alpha = (pullProgress * 0.9f).coerceIn(0f, 1f) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .width((24 + 28 * pullProgress.coerceAtMost(1f)).dp)
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (readyToCommit) 0.9f else 0.35f)),
+                )
+                Text(
+                    text = if (readyToCommit) "松手切下一篇" else "继续上拉切下一篇",
+                    color = Color.White.copy(alpha = if (readyToCommit) 0.96f else 0.62f),
+                    fontSize = 11.5.sp,
+                    fontWeight = if (readyToCommit) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
     }
 }
 
@@ -3225,7 +3409,7 @@ private fun StreamPrefsLiquidSheet(
                 ) {
                     Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("智能阅读节奏预测", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                        Text("滑到文末显示轻互动与翻页提示，不拦截下滑", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                        Text("根据停留时长与回滑习惯自动调松紧，松手才切篇", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
                     }
                     Switch(
                         checked = pacePredict,

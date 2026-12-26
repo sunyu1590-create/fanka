@@ -1297,6 +1297,7 @@ fun FeedCard(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
     isScrolling: Boolean = false,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     val image = post.thumbnail
     val titleScale = LocalHeikaTitleTextScale.current
@@ -1432,27 +1433,36 @@ fun FeedCard(
                 Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
                 Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f), fontSize = 10.5.sp)
             }
-            Box(
-                Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable {
-                    val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
-                    val summary = (post.aiSummary ?: post.body).replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(120)
-                    com.heika.nativeapp.ui.HeikaShareBus.open(
-                        com.heika.nativeapp.ui.HeikaSharePayload(
-                            sheetTitle = "分享作品",
-                            title = post.title,
-                            subtitle = post.author,
-                            badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
-                            thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
-                            shareUrl = url,
-                            shareText = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"),
-                            resourceType = if (post.channel == "ai") "ai_resource" else "post",
-                            resourceId = post.cloudId,
-                        ),
-                    )
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(HeikaIcons.Share, contentDescription = "分享", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f), modifier = Modifier.size(13.5.dp))
+            if (onMoreClick != null) {
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMoreClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.More, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f), modifier = Modifier.size(15.dp))
+                }
+            } else {
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                        val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
+                        val summary = (post.aiSummary ?: post.body).replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(120)
+                        com.heika.nativeapp.ui.HeikaShareBus.open(
+                            com.heika.nativeapp.ui.HeikaSharePayload(
+                                sheetTitle = "分享作品",
+                                title = post.title,
+                                subtitle = post.author,
+                                badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+                                thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
+                                shareUrl = url,
+                                shareText = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"),
+                                resourceType = if (post.channel == "ai") "ai_resource" else "post",
+                                resourceId = post.cloudId,
+                            ),
+                        )
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Share, contentDescription = "分享", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f), modifier = Modifier.size(13.5.dp))
+                }
             }
         }
     }
