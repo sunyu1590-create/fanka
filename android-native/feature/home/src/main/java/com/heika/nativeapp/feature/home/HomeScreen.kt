@@ -124,6 +124,8 @@ import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
 import com.heika.nativeapp.ui.HeikaImageRatioCache
 import com.heika.nativeapp.ui.HeikaImageShimmerPlaceholder
+import com.heika.nativeapp.ui.HeikaSharedSourceTracker
+import com.heika.nativeapp.ui.heikaBlurBackdropRequest
 import com.heika.nativeapp.ui.heikaThumbnailRequest
 import com.heika.nativeapp.ui.heikaPhotoTextShadow
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -379,6 +381,7 @@ fun HomeScreen(
                     if (flipped.isAppCard && !flipped.appSlug.isNullOrBlank()) {
                         onOpenApp(flipped.appSlug!!)
                     } else {
+                        HeikaSharedSourceTracker.selectPost(flipped.sharedImageKey(), "home")
                         onPost(flipped)
                     }
                 },
@@ -816,7 +819,7 @@ private fun PreviewCardFront(
         Box(Modifier.fillMaxSize().alpha(alpha)) {
             if (image != null) {
                 val shared = if (sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) with(sharedTransitionScope) {
-                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, post.sharedImageKey(), isDetail = false, enabled = true)
+                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, post.sharedImageKey(), isDetail = false, enabled = true, sourceTag = "home")
                 } else Modifier
                 BlurredFullFitCover(
                     uri = image,
@@ -1190,7 +1193,7 @@ private fun CardFront(
     val photoShadow = heikaPhotoTextShadow()
     val sharedModifier = if (post != null && sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
-            Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, post.sharedImageKey(), isDetail = false, enabled = true)
+            Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, post.sharedImageKey(), isDetail = false, enabled = true, sourceTag = "home")
         }
     } else Modifier
     Box(modifier.fillMaxSize().then(if (image == null) sharedModifier else Modifier).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -1344,11 +1347,15 @@ private fun BlurredFullFitCover(
     modifier: Modifier = Modifier,
     onState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val motion = LocalHeikaMotion.current
     val blurEnabled = !motion.turboPerformance && motion.mode != "reduce"
+    val blurRequest = remember(uri, contentId, context) {
+        heikaBlurBackdropRequest(context, uri, contentId, "daily-blur")
+    }
     Box(modifier.clip(RoundedCornerShape(0.dp)).background(Color(0xFF141820))) {
         AsyncImage(
-            model = imageRequest(uri, contentId, 0),
+            model = blurRequest,
             contentDescription = null,
             imageLoader = LocalHeikaImageLoader.current,
             modifier = Modifier

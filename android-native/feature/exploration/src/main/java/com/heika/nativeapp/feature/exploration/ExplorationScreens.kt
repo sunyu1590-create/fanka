@@ -869,6 +869,7 @@ fun ExplorationCalendarScreen(
                             isDetail = false,
                             enabled = true,
                             sourceCornerRadius = 8.dp,
+                            sourceTag = "exploration",
                         )
                     }
                 } else Modifier
@@ -964,7 +965,7 @@ fun CoExploreScreen(
                         items(state.picks, key = { it.userId }) { pick ->
                             val sharedModifier = if (pick.post != null && sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
                                 with(sharedTransitionScope) {
-                                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, pick.post.sharedImageKey(), isDetail = false, enabled = true, sourceCornerRadius = 9.dp)
+                                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, pick.post.sharedImageKey(), isDetail = false, enabled = true, sourceCornerRadius = 9.dp, sourceTag = "exploration")
                                 }
                             } else Modifier
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).clickable { pick.post?.let(onPost) }.padding(12.dp)) {

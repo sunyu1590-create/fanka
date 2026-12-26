@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ExternalLink, ShieldAlert } from "lucide-react";
+import { ArrowLeft, ExternalLink, Lock, ShieldAlert, AlertTriangle } from "lucide-react";
 import styles from "./link-warning.module.css";
 import LinkProtectionGate from "@/components/LinkProtectionGate";
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-type Props = { searchParams: Promise<{ u?: string }> };
+type Props = { searchParams: Promise<{ u?: string; url?: string }> };
 
 function parseTarget(raw: string | undefined) {
   if (!raw) return null;
@@ -27,8 +27,18 @@ function parseTarget(raw: string | undefined) {
 
 export default async function LinkWarningPage({ searchParams }: Props) {
   const params = await searchParams;
-  const target = parseTarget(params.u);
+  const target = parseTarget(params.u ?? params.url);
   const host = target?.hostname ?? "";
+  const isHttps = target?.protocol === "https:";
+  const decodedPath = target
+    ? (() => {
+        try {
+          return decodeURI(target.pathname).slice(0, 96) || "/";
+        } catch {
+          return target.pathname.slice(0, 96) || "/";
+        }
+      })()
+    : "/";
 
   return (
     <LinkProtectionGate
@@ -43,28 +53,51 @@ export default async function LinkWarningPage({ searchParams }: Props) {
       )}
     >
     <main className={styles.page}>
+      <div className={styles.ambientGlow} aria-hidden="true" />
       <div className={styles.card}>
-        <span className={styles.mark} aria-hidden="true">
-          <ShieldAlert size={26} />
-        </span>
-        <h1>你正在离开黑卡</h1>
+        <div className={styles.header}>
+          <span className={styles.mark} aria-hidden="true">
+            <ShieldAlert size={22} />
+          </span>
+          <div className={styles.headerText}>
+            <h1>即将离开黑卡</h1>
+            <p className={styles.lead}>
+              {target
+                ? "接下来将前往站外地址，它不属于黑卡，也不受黑卡管理。"
+                : "这个地址无效，或者不是可以打开的站外链接。"}
+            </p>
+          </div>
+        </div>
+
         {target ? (
           <>
-            <p className={styles.lead}>
-              接下来要打开的是站外地址，它不属于黑卡，也不受黑卡管理。
-            </p>
-            <p className={styles.target} title={target.href}>
-              <span>{host}</span>
-              <small>{decodeURI(target.pathname).slice(0, 80) || "/"}</small>
-            </p>
+            <div className={styles.divider} />
+            <div className={styles.target} title={target.href}>
+              <div className={styles.hostRow}>
+                <span
+                  className={isHttps ? styles.secOk : styles.secWarn}
+                  aria-label={isHttps ? "HTTPS 加密连接" : "非加密 HTTP 连接"}
+                >
+                  {isHttps ? <Lock size={13} /> : <AlertTriangle size={13} />}
+                </span>
+                <span className={styles.host}>{host}</span>
+                <span className={isHttps ? styles.protoOk : styles.protoWarn}>
+                  {isHttps ? "HTTPS" : "HTTP"}
+                </span>
+              </div>
+              <small className={styles.path}>{decodedPath}</small>
+            </div>
+
             <ul className={styles.risks}>
-              <li>站外页面可能要求你登录、付款或下载文件，请先确认来源可信。</li>
+              <li>站外页面可能要求登录、付款或下载文件，请先确认来源可信。</li>
               <li>不要在任何站外页面输入黑卡账号、密码或恢复码。</li>
-              <li>下载可执行文件前请自行确认安全性，尤其是安装包与脚本。</li>
+              <li>下载安装包、脚本或可执行文件前，请自行确认安全性。</li>
             </ul>
+
             <p className={styles.disclaimer}>
-              继续访问即表示你理解并自行承担由此产生的风险，黑卡不对站外内容负责。
+              继续访问即表示你理解并自行承担相关风险，黑卡不对站外内容负责。
             </p>
+
             <div className={styles.actions}>
               <a
                 className={styles.primary}
@@ -72,20 +105,22 @@ export default async function LinkWarningPage({ searchParams }: Props) {
                 target="_blank"
                 rel="nofollow noopener noreferrer"
               >
-                继续访问
-                <ExternalLink size={16} />
+                <span>继续用浏览器打开</span>
+                <ExternalLink size={15} />
               </a>
               <Link className={styles.secondary} href="/">
-                返回黑卡
+                <ArrowLeft size={15} />
+                <span>留在黑卡</span>
               </Link>
             </div>
           </>
         ) : (
           <>
-            <p className={styles.lead}>这个链接无效，或者不是可以打开的站外地址。</p>
+            <div className={styles.divider} />
             <div className={styles.actions}>
               <Link className={styles.primary} href="/">
-                返回黑卡
+                <ArrowLeft size={15} />
+                <span>返回黑卡</span>
               </Link>
             </div>
           </>

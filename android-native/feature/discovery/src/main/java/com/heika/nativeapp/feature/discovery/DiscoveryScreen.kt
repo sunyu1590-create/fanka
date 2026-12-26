@@ -1211,7 +1211,7 @@ internal fun FeedGrid(
             FeedCard(
                 post,
                 onClick = {
-                    HeikaSharedSourceTracker.selectPost(post.sharedImageKey(), "")
+                    HeikaSharedSourceTracker.selectPost(post.sharedImageKey(), "discovery")
                     onPost(post)
                 },
                 hazeState = null,
@@ -1328,6 +1328,7 @@ fun FeedCard(
                         postKey = post.sharedImageKey(),
                         isDetail = false,
                         enabled = true,
+                        sourceTag = "discovery",
                     )
                 }
             } else Modifier
@@ -1392,6 +1393,7 @@ fun FeedCard(
                         postKey = post.sharedImageKey(),
                         isDetail = false,
                         enabled = true,
+                        sourceTag = "discovery",
                     )
                 }
             } else Modifier

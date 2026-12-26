@@ -213,20 +213,24 @@ fun ForegroundNoticeHost(
                     val actionLabel = item.actionLabel
                     val onAction = item.onAction
                     if (isSmart && !actionLabel.isNullOrBlank() && onAction != null) {
+                        Box(
+                            Modifier
+                                .width(0.6.dp)
+                                .height(13.dp)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
+                        )
                         Text(
                             text = actionLabel,
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                .border(0.6.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), CircleShape)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     transientQueue.removeAll { it.id == item.id }
                                     onAction.invoke()
                                 }
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                         )
                     }
                     if (!isSelection) {

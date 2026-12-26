@@ -190,7 +190,7 @@ fun HeikaNativeApp(
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         LaunchedEffect(Unit) {
             com.heika.nativeapp.ui.InAppBrowserBus.requests.collect { req ->
-                nav.navigate("inapp-browser?url=${Uri.encode(req.url)}&title=${Uri.encode(req.title)}") {
+                nav.navigate("inapp-browser?url=${Uri.encode(req.url)}&title=${Uri.encode(req.title)}&warn=${if (req.requireExternalWarning) 1 else 0}") {
                     launchSingleTop = false
                 }
             }
@@ -208,6 +208,7 @@ fun HeikaNativeApp(
             // 首帧与首屏请求优先：延后非首帧智能巡检，零功能削减
             androidx.compose.runtime.withFrameNanos { }
             delay(1_200L)
+            com.heika.nativeapp.feature.web.HeikaWebViewPool.scheduleWarmUp(context)
             rootSettingsVm.runStartupSmartChecks(context) { nav.navigate("settings/motion") }
             HeikaSmartAdvisor.checkPowerAndBattery(
                 context = context,
@@ -357,9 +358,10 @@ fun HeikaNativeApp(
             delay(1_800L)
             appUpdateViewModel.checkForUpdate()
         }
-        LaunchedEffect(mainTabSwitchActive, route) {
+        LaunchedEffect(mainTabSwitchActive, route, motionSettings.mode, motionSettings.speed) {
             if (mainTabSwitchActive && route in mainTabRoutes) {
-                delay((HeikaMotion.transition + 60).toLong())
+                val waitMs = HeikaMotion.scaled(HeikaMotion.transition, motionSettings.mode, motionSettings.speed) + 180
+                delay(waitMs.toLong())
                 mainTabSwitchActive = false
             }
         }
@@ -769,15 +771,17 @@ fun HeikaNativeApp(
                     )
                 }
                 heikaDepthRoute(
-                    route = "inapp-browser?url={url}&title={title}",
+                    route = "inapp-browser?url={url}&title={title}&warn={warn}",
                     arguments = listOf(
                         navArgument("url") { type = NavType.StringType; defaultValue = "" },
                         navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("warn") { type = NavType.IntType; defaultValue = 1 },
                     ),
                 ) { entry ->
                     InAppBrowserScreen(
                         initialUrl = entry.arguments?.getString("url").orEmpty(),
                         initialTitle = entry.arguments?.getString("title").orEmpty(),
+                        requireExternalWarning = (entry.arguments?.getInt("warn") ?: 1) != 0,
                         onClose = { nav.popBackStack() },
                         onRecommendAsApp = { _ -> nav.navigate("apps-publish") },
                     )
@@ -992,11 +996,13 @@ fun HeikaNativeApp(
                     LaunchedEffect(startId) {
                         videoVm.loadFeed(startId, BuildConfig.API_BASE_URL)
                     }
+                    val seedPost = sharedPosts[startId.lowercase()] ?: sharedPosts[startId]
                     VideoFeedScreen(
                         items = vState.items,
                         controller = floatingVideoController,
                         startIndex = vState.startIndex,
                         loading = vState.loading,
+                        initialPosterUrl = seedPost?.thumbnail,
                         viewerId = vState.viewerId,
                         likedIds = vState.likedIds,
                         likeDeltas = vState.likeDeltas,

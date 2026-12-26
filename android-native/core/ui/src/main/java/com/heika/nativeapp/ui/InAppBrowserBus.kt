@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 data class InAppBrowserRequest(
     val url: String,
     val title: String = "",
+    val requireExternalWarning: Boolean = true,
 )
 
 /**
@@ -17,11 +18,17 @@ object InAppBrowserBus {
     private val _requests = MutableSharedFlow<InAppBrowserRequest>(extraBufferCapacity = 8)
     val requests: SharedFlow<InAppBrowserRequest> = _requests.asSharedFlow()
 
-    fun open(url: String, title: String = ""): Boolean {
+    fun open(url: String, title: String = "", requireExternalWarning: Boolean = true): Boolean {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
             return false
         }
-        return _requests.tryEmit(InAppBrowserRequest(url = trimmed, title = title.trim()))
+        return _requests.tryEmit(
+            InAppBrowserRequest(
+                url = trimmed,
+                title = title.trim(),
+                requireExternalWarning = requireExternalWarning,
+            ),
+        )
     }
 }

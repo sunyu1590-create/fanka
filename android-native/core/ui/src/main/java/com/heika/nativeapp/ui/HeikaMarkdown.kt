@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +48,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.webkit.WebView
 import androidx.compose.ui.unit.sp
@@ -61,7 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  *
  * 只做展示，不做 HTML 解析；链接点击交给宿主弹风险提示，不会直接跳转。
  */
-private sealed interface MdBlock {
+sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
     data class Quote(val lines: List<String>) : MdBlock
@@ -76,6 +80,172 @@ private sealed interface MdBlock {
 }
 
 private val blockStart = Regex("^(#{1,6}\\s|>\\s?|[-*+]\\s|\\d+[.)]\\s|```|\\||!\\[|\\$\\$|---+\\s*$)")
+
+fun parseMarkdownBlocks(source: String): List<MdBlock> = parseBlocks(source)
+
+/**
+ * 供文章详情 LazyColumn 直接使用的块级懒加载渲染入口：
+ * 长文中的图片、代码块、Mermaid 流程图仅在滑入屏幕附近时才创建/解码/加载，滑出后自动回收。
+ */
+fun LazyListScope.heikaMarkdownLazyItems(
+    blocks: List<MdBlock>,
+    baseSize: TextUnit,
+    lineHeightScale: Float = 1f,
+    palette: HeikaReadingPalette,
+    hiddenImages: Set<String>,
+    horizontalPadding: Dp = 18.dp,
+    onImageClick: (String) -> Unit = {},
+    onLinkClick: (String) -> Unit = {},
+    onTopicClick: ((String) -> Unit)? = null,
+) {
+    val lineScale = lineHeightScale.coerceIn(0.85f, 1.45f)
+    val linkColor = palette.link
+    val codeColor = palette.link
+    val bodyColor = palette.body
+    itemsIndexed(
+        items = blocks,
+        key = { idx, block -> "md-$idx-${block::class.simpleName}" },
+        contentType = { _, block -> "md-${block::class.simpleName}" },
+    ) { index, block ->
+        val gap = when {
+            block is MdBlock.Heading -> HeikaReadingSpacing.headingTop
+            block is MdBlock.Item -> HeikaReadingSpacing.listItem
+            block is MdBlock.Paragraph -> HeikaReadingSpacing.paragraph
+            block is MdBlock.Rule -> 18.dp
+            else -> 14.dp
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+                .padding(top = if (index > 0) gap else 0.dp),
+        ) {
+            RenderMarkdownBlock(
+                block = block,
+                baseSize = baseSize,
+                lineScale = lineScale,
+                palette = palette,
+                linkColor = linkColor,
+                codeColor = codeColor,
+                bodyColor = bodyColor,
+                hiddenImages = hiddenImages,
+                onLinkClick = onLinkClick,
+                onTopicClick = onTopicClick,
+                onImageClick = onImageClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RenderMarkdownBlock(
+    block: MdBlock,
+    baseSize: TextUnit,
+    lineScale: Float,
+    palette: HeikaReadingPalette,
+    linkColor: Color,
+    codeColor: Color,
+    bodyColor: Color,
+    hiddenImages: Set<String>,
+    onLinkClick: (String) -> Unit,
+    onTopicClick: ((String) -> Unit)?,
+    onImageClick: (String) -> Unit,
+) {
+    when (block) {
+        is MdBlock.Heading -> {
+            val color = when (block.level) {
+                1, 2 -> palette.heading1
+                3 -> palette.heading2
+                else -> palette.heading3
+            }
+            Text(
+                text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
+                color = color,
+                fontSize = baseSize * HeikaReadingType.heading(block.level),
+                fontWeight = if (block.level <= 2) FontWeight.SemiBold else FontWeight.Medium,
+                lineHeight = (baseSize.value * HeikaReadingType.headingLineHeight(block.level)).sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        is MdBlock.Paragraph -> Text(
+            text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
+            color = bodyColor,
+            fontSize = baseSize,
+            lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
+        )
+        is MdBlock.Quote -> Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.quoteBackground)
+                .padding(end = 12.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height((18 + block.lines.size * 20).dp)
+                    .background(palette.accent.copy(alpha = 0.72f), RoundedCornerShape(2.dp)),
+            )
+            Spacer(Modifier.width(11.dp))
+            Text(
+                text = buildInline(block.lines.joinToString("\n"), linkColor, codeColor, onLinkClick, onTopicClick),
+                color = palette.body,
+                fontSize = baseSize * .96f,
+                lineHeight = (baseSize.value * 1.72f * lineScale).sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        is MdBlock.Item -> Row(Modifier.fillMaxWidth().padding(start = (block.depth * 16).dp)) {
+            Text(
+                text = if (block.ordered) "${block.index}." else if (block.depth == 0) "·" else "◦",
+                color = palette.muted,
+                fontSize = baseSize,
+                lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
+                modifier = Modifier.width(if (block.ordered) 26.dp else 16.dp),
+            )
+            Text(
+                text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
+                color = bodyColor,
+                fontSize = baseSize,
+                lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        is MdBlock.Code -> if (block.language.equals("mermaid", true)) {
+            MermaidBlock(block.code, baseSize)
+        } else {
+            MdCodeBlock(block, baseSize, palette)
+        }
+        is MdBlock.Image -> {
+            val resolved = resolveMdImageUrl(block.url)
+            if (resolved !in hiddenImages) {
+                MdImage(block, palette, onClick = { onImageClick(resolved) })
+            }
+        }
+        is MdBlock.Math -> MdMath(block, baseSize, palette)
+        is MdBlock.Table -> MdTable(block, baseSize, palette, onLinkClick)
+        is MdBlock.Task -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Text(
+                text = if (block.checked) "☑" else "☐",
+                color = if (block.checked) palette.accent else palette.muted,
+                fontSize = baseSize,
+                modifier = Modifier.width(24.dp),
+            )
+            Text(
+                text = buildInline(block.text, linkColor, codeColor, onLinkClick, onTopicClick),
+                color = if (block.checked) palette.secondary else bodyColor,
+                fontSize = baseSize,
+                lineHeight = (baseSize.value * HeikaReadingType.bodyLineHeight * lineScale).sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        MdBlock.Rule -> HorizontalDivider(color = palette.line)
+    }
+}
+
+fun markdownImageUrls(blocks: List<MdBlock>, hiddenImages: Set<String> = emptySet()): List<String> =
+    blocks.filterIsInstance<MdBlock.Image>()
+        .map { resolveMdImageUrl(it.url) }
+        .filterNot { it in hiddenImages }
 
 private fun parseBlocks(source: String): List<MdBlock> {
     val lines = source.replace("\r\n", "\n").split("\n")
@@ -677,6 +847,18 @@ private fun MermaidBlock(code: String, baseSize: TextUnit) {
         </script></body></html>
         """.trimIndent()
     }
+    var mermaidWebView by remember(code) { mutableStateOf<WebView?>(null) }
+    DisposableEffect(code) {
+        onDispose {
+            mermaidWebView?.let { wv ->
+                runCatching {
+                    wv.stopLoading()
+                    wv.destroy()
+                }
+                mermaidWebView = null
+            }
+        }
+    }
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surface)
@@ -692,6 +874,7 @@ private fun MermaidBlock(code: String, baseSize: TextUnit) {
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                    mermaidWebView = this
                 }
             },
             modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 420.dp).padding(6.dp),

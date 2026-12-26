@@ -4,6 +4,12 @@ import com.heika.nativeapp.ui.HeikaAlertDialog
 import android.content.Intent
 import android.net.Uri
 import com.heika.nativeapp.ui.HeikaMarkdown
+import com.heika.nativeapp.ui.MdBlock
+import com.heika.nativeapp.ui.heikaBlurBackdropRequest
+import com.heika.nativeapp.ui.heikaMarkdownLazyItems
+import com.heika.nativeapp.ui.markdownImageUrls
+import com.heika.nativeapp.ui.parseMarkdownBlocks
+import com.heika.nativeapp.ui.ImageLocalHideStore
 import com.heika.nativeapp.ui.HeikaGlassDialog
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -212,6 +218,7 @@ fun PostDetailScreen(
     var replyTo by remember(post?.cloudId, postKey) { mutableStateOf<String?>(null) }
     var reportOpen by remember(post?.cloudId, postKey) { mutableStateOf(false) }
     var linkWarning by remember { mutableStateOf<String?>(null) }
+    var mdPreviewImage by remember(post?.cloudId, postKey) { mutableStateOf<String?>(null) }
     var reportReason by remember { mutableStateOf("垃圾营销或重复内容") }
     var reportNote by remember { mutableStateOf("") }
     var moreOpen by remember { mutableStateOf(false) }
@@ -239,49 +246,60 @@ fun PostDetailScreen(
     var commentFocusOnOpen by remember { mutableStateOf(false) }
     var tocOpen by remember { mutableStateOf(false) }
     val headingOffsets = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
-    val headings = remember(state.post?.body, post?.body) { markdownHeadings((state.post ?: post)?.body.orEmpty()) }
+    val activeBody = (state.post ?: post)?.body.orEmpty()
+    val mdBlocks = remember(activeBody) { parseMarkdownBlocks(activeBody) }
+    val headingItemIndices = remember(mdBlocks) {
+        val map = mutableMapOf<Int, Int>()
+        var ordinal = 0
+        mdBlocks.forEachIndexed { idx, block ->
+            if (block is MdBlock.Heading) {
+                map[ordinal++] = 1 + idx
+            }
+        }
+        map
+    }
+    val hiddenMdImages by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
+    val mdImageUrls = remember(mdBlocks, hiddenMdImages) { markdownImageUrls(mdBlocks, hiddenMdImages) }
+    val totalArticleItems = (1 + mdBlocks.size + 1).coerceAtLeast(1)
+    val headings = remember(activeBody) { markdownHeadings(activeBody) }
     val commentTotal = state.comments.size
     val listState = rememberLazyListState()
     var articleHeight by remember { mutableFloatStateOf(0f) }
     val readable = headings.size >= 3
     // 滚动状态只在真正需要时（绘制进度条 / 打开目录 / 停手写盘）才读取，
     // 避免滚动时触发整页详情页重组导致掉帧。
-    fun computeScrolled(): Float {
+    fun computeProgress(): Float {
+        if (totalArticleItems <= 1) return 0f
         val info = listState.layoutInfo
         val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
-        return if (first.index == 0) (-first.offset).toFloat() else articleHeight
-    }
-    // 进度按「已读过的可滚动距离」算：顶部 0、读到末尾 1，不会一进来就显示一半。
-    fun computeProgress(): Float {
-        val viewport = listState.layoutInfo.viewportEndOffset.toFloat()
-        val span = articleHeight - viewport
-        if (articleHeight <= 0f || span <= 0f) return 0f
-        return (computeScrolled() / span).coerceIn(0f, 1f)
+        if (first.index >= totalArticleItems) return 1f
+        val itemFrac = if (first.size > 0) ((-first.offset).toFloat() / first.size.toFloat()).coerceIn(0f, 1f) else 0f
+        return ((first.index + itemFrac) / totalArticleItems.toFloat()).coerceIn(0f, 1f)
     }
     fun computeCurrentHeading(): Int {
-        val scrolledNow = computeScrolled()
-        return headingOffsets.entries.filter { it.value <= scrolledNow + 140f }.maxByOrNull { it.value }?.key ?: -1
+        val firstIdx = listState.firstVisibleItemIndex
+        return headingItemIndices.entries.filter { it.value <= firstIdx + 1 }.maxByOrNull { it.value }?.key ?: -1
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val headerOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 78.dp.toPx() }
 
-    // 阅读位置恢复：只对长文生效，且只在首次测量完成后执行一次。
+    // 阅读位置恢复：按懒加载块索引精确还原进度，且只在首次加载完成后执行一次。
     var restored by remember(state.post?.cloudId, post?.cloudId) { mutableStateOf(false) }
     val motionForSmart = LocalHeikaMotion.current
     val isDarkForSmart = com.heika.nativeapp.ui.LocalHeikaDark.current
-    LaunchedEffect(articleHeight, state.post?.cloudId, post?.cloudId) {
+    LaunchedEffect(totalArticleItems, state.post?.cloudId, post?.cloudId) {
         val id = state.post?.cloudId ?: post?.cloudId
-        if (!restored && readable && articleHeight > 1200f && !id.isNullOrBlank()) {
+        if (!restored && readable && totalArticleItems > 4 && !id.isNullOrBlank()) {
             restored = true
             val saved = viewModel.readingProgress(id)
             if (saved != null && saved > 0.05f) {
-                listState.scrollToItem(0, (articleHeight * saved).toInt())
+                val targetIndex = (totalArticleItems * saved).toInt().coerceIn(0, (totalArticleItems - 1).coerceAtLeast(0))
                 com.heika.nativeapp.ui.HeikaSmartAdvisor.checkReadingProgressResume(
                     postKey = id,
                     progressFraction = saved,
                     smartEnabled = motionForSmart.smartPrompts,
                     onJumpToSaved = {
-                        scope.launch { listState.animateScrollToItem(0, 0) }
+                        scope.launch { listState.animateScrollToItem(targetIndex, 0) }
                     },
                 )
             }
@@ -756,30 +774,38 @@ fun PostDetailScreen(
                             )
                         }
                         // 正文回到 14sp 起跳（与阅读系统 2.0 之前一致），行高由 HeikaMarkdown 按 1.72 排；
-                        // 阅读模式只做整体放大，不改颜色层级。
-                        val modeScale = when (readingMode) { "focus" -> 1.14f; "night" -> 1.07f; else -> 1f }
-                        val bodyFont = HeikaReadingType.body * bodyTextScale * modeScale
-                        SelectionContainer {
-                            HeikaMarkdown(
-                                source = item.body,
-                                baseSize = bodyFont,
-                                lineHeightScale = readingLineSpacingScale,
-                                palette = reading,
-                                onLinkClick = { url ->
-                                    if (url.startsWith("/apps/") || url.contains("/apps/", ignoreCase = true)) {
-                                        onOpenAppLink(url)
-                                    } else if (state.linkProtection) {
-                                        linkWarning = url
-                                    } else {
-                                        if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url)) {
-                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                        }
-                                    }
-                                },
-                                onTopicClick = onOpenTopic,
-                                onHeadingPositioned = { ordinal, y -> headingOffsets[ordinal] = y },
-                            )
+                        // 已改为 LazyColumn 块级懒加载：长文图片与 Mermaid 流程图仅在滑入视口附近才创建。
+                            }
                         }
+                    }
+                }
+                val modeScale = when (readingMode) { "focus" -> 1.14f; "night" -> 1.07f; else -> 1f }
+                val bodyFont = HeikaReadingType.body * bodyTextScale * modeScale
+                heikaMarkdownLazyItems(
+                    blocks = mdBlocks,
+                    baseSize = bodyFont,
+                    lineHeightScale = readingLineSpacingScale,
+                    palette = reading,
+                    hiddenImages = hiddenMdImages,
+                    horizontalPadding = 18.dp,
+                    onImageClick = { url -> mdPreviewImage = url },
+                    onLinkClick = { url ->
+                        if (url.startsWith("/apps/") || url.contains("/apps/", ignoreCase = true)) {
+                            onOpenAppLink(url)
+                        } else if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url, requireExternalWarning = state.linkProtection)) {
+                            if (state.linkProtection) {
+                                linkWarning = url
+                            } else {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            }
+                        }
+                    },
+                    onTopicClick = onOpenTopic,
+                )
+                item(key = "post-footer") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (item.channel == "ai") {
                             AiResourceDetails(
                                 contentType = item.contentType,
@@ -1171,8 +1197,8 @@ fun PostDetailScreen(
             currentOrdinal = { computeCurrentHeading() },
             onSelect = { heading ->
                 tocOpen = false
-                val target = headingOffsets[heading.ordinal] ?: 0f
-                scope.launch { listState.scrollToItem(0, (target - headerOffsetPx).toInt().coerceAtLeast(0)) }
+                val targetIndex = headingItemIndices[heading.ordinal] ?: 0
+                scope.launch { listState.animateScrollToItem(targetIndex, (-headerOffsetPx).toInt()) }
             },
             onClose = { tocOpen = false },
                 customPalette = reading,
@@ -1527,8 +1553,24 @@ fun PostDetailScreen(
             }
         }
     }
+    mdPreviewImage?.let { previewUrl ->
+        val urls = if (mdImageUrls.isEmpty()) listOf(previewUrl) else mdImageUrls
+        val idx = urls.indexOf(previewUrl).coerceAtLeast(0)
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { mdPreviewImage = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Transparent)) {
+                ImagePreviewOverlay(
+                    urls = urls,
+                    initialIndex = idx,
+                    onClose = { mdPreviewImage = null },
+                )
+            }
+        }
+    }
     linkWarning?.let { url ->
-        // 整页提示，和网页端 /link-warning 保持一致，不再用弹窗。
+        // 整页提示，仅在真正唤起外部浏览器前显示（默认点击外链先走端内浏览器）。
         LinkWarningPage(url = url, onDismiss = { linkWarning = null })
     }
 }
@@ -1624,13 +1666,9 @@ private fun HeroImageBackdrop(
     val context = LocalContext.current
     val motion = com.heika.nativeapp.ui.LocalHeikaMotion.current
     val reduced = com.heika.nativeapp.ui.rememberMotionReduced()
-    val backdropRequest = remember(postId) {
-        val thumb = thumbUrl?.takeIf { it.isNotBlank() }
-        if (thumb != null) {
-            heikaThumbnailRequest(context, thumb, postId, "feed-thumb", crossfadeMs = 0)
-        } else {
-            heikaDetailImageRequest(context, url, imageCacheKey(postId, url, "detail-full-0"), crossfadeMs = 0)
-        }
+    val backdropRequest = remember(postId, thumbUrl, url) {
+        val src = thumbUrl?.takeIf { it.isNotBlank() } ?: url
+        heikaBlurBackdropRequest(context, src, postId, "hero-blur")
     }
     var backdropReady by remember(postId) { mutableStateOf(false) }
     val fadeMs = if (reduced) 0 else HeikaMotion.scaled(HeikaMotion.transition, motion.mode, motion.speed)

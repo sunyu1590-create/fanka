@@ -158,6 +158,9 @@ import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.heikaBlurBackdropRequest
+import com.heika.nativeapp.ui.heikaDetailImageRequest
+import androidx.compose.runtime.rememberUpdatedState
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.heikaGaussianBlur
@@ -215,6 +218,7 @@ fun VideoFeedScreen(
     controller: FloatingVideoController,
     startIndex: Int = 0,
     loading: Boolean = false,
+    initialPosterUrl: String? = null,
     viewerId: String? = null,
     likedIds: Set<String> = emptySet(),
     likeDeltas: Map<String, Int> = emptyMap(),
@@ -472,11 +476,44 @@ fun VideoFeedScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF06080B))
-                .statusBarsPadding(),
+                .background(Color(0xFF06080B)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("正在加载视频流…", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp)
+            if (!initialPosterUrl.isNullOrBlank()) {
+                val seedBlurReq = remember(initialPosterUrl, context) {
+                    heikaBlurBackdropRequest(context, initialPosterUrl, "vf-seed", "seed-blur")
+                }
+                val seedFgReq = remember(initialPosterUrl, context) {
+                    heikaDetailImageRequest(context, initialPosterUrl, "vf-seed", crossfadeMs = 0)
+                }
+                AsyncImage(
+                    model = seedBlurReq,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clipToBounds().heikaGaussianBlur(28.dp, enabled = true),
+                )
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)))
+                AsyncImage(
+                    model = seedFgReq,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Text(
+                "正在加载视频流…",
+                color = Color.White.copy(alpha = 0.80f),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
         return
     }
@@ -515,6 +552,36 @@ fun VideoFeedScreen(
         state = pagerState,
         snapAnimationSpec = tween(durationMillis = 360, easing = HeikaMotion.iosSheet),
     )
+    val imageLoaderForPrefetch = LocalHeikaImageLoader.current
+
+    // 防卡死兜底：若连续快速滑动打断了接力翻页，静止后发现仍歪在两页中间，自动平滑吸回最近一页。
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPageOffsetFraction }
+            .distinctUntilChanged()
+            .collectLatest { (scrolling, offset) ->
+                if (!scrolling && abs(offset) > 0.01f) {
+                    delay(90L)
+                    if (!pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.01f) {
+                        val snapTarget = (pagerState.currentPage + if (pagerState.currentPageOffsetFraction > 0.45f) 1 else if (pagerState.currentPageOffsetFraction < -0.45f) -1 else 0)
+                            .coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                        pagerState.animateScrollToPage(snapTarget)
+                    }
+                }
+            }
+    }
+
+    // 速度感知封面预加载：停稳当前条后，悄悄预热后面 2 条的缩略封面；继续狂甩时自动取消不抢带宽。
+    LaunchedEffect(pagerState.settledPage, items) {
+        delay(220L)
+        val start = pagerState.settledPage + 1
+        val end = (start + 1).coerceAtMost(items.lastIndex)
+        for (idx in start..end) {
+            val next = items.getOrNull(idx) ?: continue
+            val cover = next.posterUrl ?: next.images.firstOrNull() ?: continue
+            val req = heikaDetailImageRequest(context, cover, "vf-prefetch-${next.id}", crossfadeMs = 0)
+            imageLoaderForPrefetch.enqueue(req)
+        }
+    }
 
     // 关键修复：按 settledPage 切换播放，避免滑动中途 50% 偏移时立刻销毁上一页 PlayerView 导致上一张封面回闪
     LaunchedEffect(pagerState.settledPage, items, wifiOnlyPreload) {
@@ -713,8 +780,11 @@ fun VideoFeedScreen(
                     val bgMotion = LocalHeikaMotion.current
                     val bgBlurEnabled = bgMotion.glass && !bgMotion.turboPerformance && bgMotion.mode != "reduce"
                     if (!entry.posterUrl.isNullOrBlank()) {
+                        val ambientBackdropReq = remember(entry.posterUrl, entry.id, context) {
+                            heikaBlurBackdropRequest(context, entry.posterUrl!!, "vf-bg-${entry.id}", "vf-bg-blur")
+                        }
                         AsyncImage(
-                            model = entry.posterUrl,
+                            model = ambientBackdropReq,
                             imageLoader = LocalHeikaImageLoader.current,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
@@ -2899,18 +2969,37 @@ private fun ArticleFeedCard(
     val pullingPrev = rawOverDragPx > 0f && hasPrevPage
     val pullingNext = rawOverDragPx < 0f && hasNextPage
 
-    val seamlessPagerHandoff = remember(
-        scrollState, isActive, hasPrevPage, hasNextPage, commitThresholdPx, edgeSettledTop, edgeSettledBottom, inertiaLocked,
-    ) {
+    val latestIsActive by rememberUpdatedState(isActive)
+    val latestHasPrevPage by rememberUpdatedState(hasPrevPage)
+    val latestHasNextPage by rememberUpdatedState(hasNextPage)
+    val latestThresholdPx by rememberUpdatedState(commitThresholdPx)
+    val latestEdgeSettledTop by rememberUpdatedState(edgeSettledTop)
+    val latestEdgeSettledBottom by rememberUpdatedState(edgeSettledBottom)
+    val latestInertiaLocked by rememberUpdatedState(inertiaLocked)
+    val latestOnPrevPage by rememberUpdatedState(onPrevPage)
+    val latestOnNextPage by rememberUpdatedState(onNextPage)
+    val latestOnEdgeTick by rememberUpdatedState(onEdgeTick)
+
+    // 切离当前页或静止后，确保橡皮筋与提交锁复位，防止连滑僵死。
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            rawOverDragPx = 0f
+            crossedHapticFired = false
+            commitLock = false
+            inertiaLocked = false
+        }
+    }
+
+    // 关键修复：绝不把易变状态放进 remember key，保证手势全程复用同一个 NestedScrollConnection 实例不中断。
+    val seamlessPagerHandoff = remember(scrollState) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!isActive || commitLock) return Offset.Zero
-                // 若正在橡皮筋态，往反方向回拖先抵消预览位移（随时反悔不误滑正文）
+                if (!latestIsActive || commitLock) return Offset.Zero
                 if (rawOverDragPx != 0f && source == NestedScrollSource.UserInput) {
                     if ((rawOverDragPx > 0f && available.y < 0f) || (rawOverDragPx < 0f && available.y > 0f)) {
                         val nextRaw = rawOverDragPx + available.y
                         rawOverDragPx = if (sign(nextRaw) != sign(rawOverDragPx)) 0f else nextRaw
-                        if (abs(rawOverDragPx) < commitThresholdPx) crossedHapticFired = false
+                        if (abs(rawOverDragPx) < latestThresholdPx) crossedHapticFired = false
                         return Offset(0f, available.y)
                     }
                 }
@@ -2918,51 +3007,59 @@ private fun ArticleFeedCard(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!isActive || commitLock) return Offset.Zero
+                if (!latestIsActive || commitLock) return Offset.Zero
                 if (source == NestedScrollSource.SideEffect) {
-                    // 惯性滚到边缘：锁住本次惯性，绝不自动翻页
                     if ((available.y > 0f && scrollState.value <= 2) || (available.y < 0f && scrollState.value >= (scrollState.maxValue - 8))) {
                         inertiaLocked = true
                     }
                     return Offset.Zero
                 }
-                if (inertiaLocked || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (latestInertiaLocked || source != NestedScrollSource.UserInput) return Offset.Zero
                 val atTop = scrollState.value <= 2
                 val atBottom = scrollState.value >= (scrollState.maxValue - 8)
-                if (available.y > 0f && atTop && hasPrevPage && (edgeSettledTop || rawOverDragPx > 0f)) {
-                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtMost(commitThresholdPx * 2.2f)
-                    if (rawOverDragPx >= commitThresholdPx && !crossedHapticFired) {
+                val threshold = latestThresholdPx
+                if (available.y > 0f && atTop && latestHasPrevPage && (latestEdgeSettledTop || rawOverDragPx > 0f)) {
+                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtMost(threshold * 2.2f)
+                    if (rawOverDragPx >= threshold && !crossedHapticFired) {
                         crossedHapticFired = true
-                        onEdgeTick()
+                        latestOnEdgeTick()
                     }
                     return available
-                } else if (available.y < 0f && atBottom && hasNextPage && (edgeSettledBottom || rawOverDragPx < 0f)) {
-                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtLeast(-commitThresholdPx * 2.2f)
-                    if (-rawOverDragPx >= commitThresholdPx && !crossedHapticFired) {
+                } else if (available.y < 0f && atBottom && latestHasNextPage && (latestEdgeSettledBottom || rawOverDragPx < 0f)) {
+                    rawOverDragPx = (rawOverDragPx + available.y).coerceAtLeast(-threshold * 2.2f)
+                    if (-rawOverDragPx >= threshold && !crossedHapticFired) {
                         crossedHapticFired = true
-                        onEdgeTick()
+                        latestOnEdgeTick()
                     }
                     return available
-                } else if ((available.y > 0f && atTop && !edgeSettledTop) || (available.y < 0f && atBottom && !edgeSettledBottom)) {
-                    // 刚拖到边缘还未停稳：锁住本次手势，松手停稳后再拉才翻
+                } else if ((available.y > 0f && atTop && !latestEdgeSettledTop) || (available.y < 0f && atBottom && !latestEdgeSettledBottom)) {
                     inertiaLocked = true
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                if (isActive && !commitLock && rawOverDragPx != 0f) {
+                if (latestIsActive && !commitLock && rawOverDragPx != 0f) {
                     val drag = rawOverDragPx
+                    val threshold = latestThresholdPx
                     rawOverDragPx = 0f
                     crossedHapticFired = false
-                    if (drag >= commitThresholdPx && hasPrevPage) {
+                    if (drag >= threshold && latestHasPrevPage) {
                         commitLock = true
-                        onPrevPage()
+                        latestOnPrevPage()
+                        cardScope.launch {
+                            delay(420L)
+                            commitLock = false
+                        }
                         return available
                     }
-                    if (-drag >= commitThresholdPx && hasNextPage) {
+                    if (-drag >= threshold && latestHasNextPage) {
                         commitLock = true
-                        onNextPage()
+                        latestOnNextPage()
+                        cardScope.launch {
+                            delay(420L)
+                            commitLock = false
+                        }
                         return available
                     }
                     return available
@@ -2975,7 +3072,7 @@ private fun ArticleFeedCard(
                     rawOverDragPx = 0f
                     crossedHapticFired = false
                 }
-                if (inertiaLocked) {
+                if (latestInertiaLocked) {
                     cardScope.launch {
                         delay(160L)
                         inertiaLocked = false
@@ -2988,9 +3085,14 @@ private fun ArticleFeedCard(
         }
     }
 
+    // 关键修复：将安全区与 clipToBounds 放在橡皮筋 translationY 外层，正文与上拉回弹绝不再穿入顶栏与状态栏。
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 70.dp)
+            .navigationBarsPadding()
+            .clipToBounds()
             .pointerInput(entry.id) {
                 detectTapGestures(onDoubleTap = { offset -> onDoubleTapLike(offset) })
             },
@@ -2999,9 +3101,7 @@ private fun ArticleFeedCard(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationY = dampedOffsetPx }
-                .statusBarsPadding()
-                .padding(top = 74.dp, bottom = 22.dp)
-                .navigationBarsPadding()
+                .padding(top = 4.dp, bottom = 22.dp)
                 .nestedScroll(seamlessPagerHandoff)
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -3029,9 +3129,16 @@ private fun ArticleFeedCard(
                         modifier = Modifier.fillMaxSize().clipToBounds(),
                     ) { imgIdx ->
                         val url = gallery[imgIdx]
+                        val artCtx = LocalContext.current
+                        val galleryBlurReq = remember(url, entry.id, imgIdx, artCtx) {
+                            heikaBlurBackdropRequest(artCtx, url, "vf-art-${entry.id}-$imgIdx", "art-blur")
+                        }
+                        val galleryFgReq = remember(url, entry.id, imgIdx, artCtx) {
+                            heikaDetailImageRequest(artCtx, url, "vf-art-${entry.id}-$imgIdx", crossfadeMs = 140)
+                        }
                         Box(Modifier.fillMaxSize().clipToBounds()) {
                             AsyncImage(
-                                model = url,
+                                model = galleryBlurReq,
                                 imageLoader = LocalHeikaImageLoader.current,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
@@ -3041,7 +3148,7 @@ private fun ArticleFeedCard(
                             )
                             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (imgBlurEnabled) 0.24f else 0.42f)))
                             AsyncImage(
-                                model = url,
+                                model = galleryFgReq,
                                 imageLoader = LocalHeikaImageLoader.current,
                                 contentDescription = entry.title,
                                 contentScale = ContentScale.Fit,

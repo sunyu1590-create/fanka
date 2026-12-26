@@ -1902,11 +1902,15 @@ private fun MessageBubble(
                         val isHeika = isHeikaInternalLink(url)
                         if (isHeika) {
                             onOpenContent(url)
-                        } else if (linkProtection) {
-                            // 安全中心「站外链接保护」开启：先显示真实域名与外链提示页。
-                            onOpenExternalLink(url)
                         } else {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            // 默认先在端内浏览器打开（未离开黑卡）；真正点「浏览器打开」时才弹出站外风险提示。
+                            if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url, requireExternalWarning = linkProtection)) {
+                                if (linkProtection) {
+                                    onOpenExternalLink(url)
+                                } else {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }
+                            }
                         }
                     }
                     val wholeLink = links.size == 1 && displayBody.trim() == displayBody.substring(links[0].start, links[0].end).trim()

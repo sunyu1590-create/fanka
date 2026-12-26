@@ -102,11 +102,11 @@ test("安卓端同步开关：隐私模型解析、消息外链提示与详情�
   assert.match(androidVm, /json\.optBoolean\("enhanced_privacy", false\)/);
   assert.match(androidScreen, /viewModel\.loadPrivacy\(\)/);
   assert.match(androidScreen, /LinkWarningPage\(url = url, onDismiss = \{ linkWarning = null \}\)/);
-  assert.match(androidScreen, /else if \(linkProtection\)/);
+  assert.match(androidScreen, /InAppBrowserBus\.open\(url, requireExternalWarning = linkProtection\)/);
   assert.match(androidScreen, /onOpenExternalLink = \{ linkWarning = it \}/);
   assert.match(androidScreen, /state\.privacy\?\.linkProtection != false/);
   assert.match(androidSettings, /轻提醒升级为中风险并更早弹窗/);
   assert.match(androidSettings, /站外交易、冒充官方、凭证泄露、账号异常与未成年人保护/);
   assert.match(androidDetailVm, /linkProtection = data\.optBoolean\("link_protection", true\)/);
-  assert.match(androidDetail, /else if \(state\.linkProtection\)/);
+  assert.match(androidDetail, /InAppBrowserBus\.open\(url, requireExternalWarning = state\.linkProtection\)/);
 });
