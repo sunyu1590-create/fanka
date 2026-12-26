@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.data.AppCategory
+import com.heika.nativeapp.data.AppCategoryHeader
 import com.heika.nativeapp.data.AppCollectionItem
 import com.heika.nativeapp.data.AppSection
+import com.heika.nativeapp.data.AppStoryCard
 import com.heika.nativeapp.data.AppsGuestQuota
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaAppItem
@@ -22,6 +24,8 @@ data class AppsHomeState(
     val enabled: Boolean = true,
     val activeCategory: String = "all",
     val categories: List<AppCategory> = emptyList(),
+    val categoryHeader: AppCategoryHeader = AppCategoryHeader(),
+    val stories: List<AppStoryCard> = emptyList(),
     val sections: List<AppSection> = emptyList(),
     val heroIndex: Int = 0,
     val continuityApps: List<ContinuityAppRecord> = emptyList(),
@@ -107,6 +111,8 @@ class AppsHomeViewModel @Inject constructor(
                         activeCategory = category,
                         enabled = cached.enabled,
                         categories = if (cached.categories.isNotEmpty()) cached.categories else it.categories,
+                        categoryHeader = cached.categoryHeader,
+                        stories = cached.stories,
                         sections = cached.sections,
                         guestQuota = cached.guestQuota ?: it.guestQuota,
                         heroIndex = 0,
@@ -131,6 +137,8 @@ class AppsHomeViewModel @Inject constructor(
                             loading = false,
                             enabled = res.enabled,
                             categories = res.categories,
+                            categoryHeader = res.categoryHeader,
+                            stories = res.stories,
                             sections = res.sections,
                             guestQuota = res.guestQuota,
                             heroIndex = if (it.sections.isEmpty()) 0 else it.heroIndex,
@@ -183,6 +191,10 @@ class AppsHomeViewModel @Inject constructor(
                 .onSuccess { list -> _state.update { it.copy(collections = list, collectionsBusy = false) } }
                 .onFailure { _state.update { it.copy(collectionsBusy = false) } }
         }
+    }
+
+    fun trackStoryClick(key: String) {
+        viewModelScope.launch(HeikaCoroutineGuard) { repo.trackStoryEvent(key, "click") }
     }
 
     fun quickAcquireHint(app: HeikaAppItem) {

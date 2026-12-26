@@ -267,7 +267,9 @@ fun HomeBannerPager(
                                 val raw = entry.externalUrl ?: return@clickable
                                 // 站内路径补全域名；绝对地址原样交给系统浏览器。
                                 val url = if (raw.startsWith("http")) raw else BuildConfig.API_BASE_URL + raw
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url)) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }
                                 return@clickable
                             }
                             val target = entry.targetId ?: return@clickable

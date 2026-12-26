@@ -2792,8 +2792,8 @@ private fun ArticleFeedCard(
             dwellSec += 1
         }
     }
-    val reachedBottom = scrollState.maxValue <= 8 || scrollState.value >= (scrollState.maxValue - 8)
-    val showPaceHint = isActive && pacePredictEnabled && reachedBottom && dwellSec >= 2 && !liked
+    val reachedBottom = scrollState.maxValue <= 8 || scrollState.value >= (scrollState.maxValue - 24)
+    val showPaceHint = isActive && pacePredictEnabled && reachedBottom
 
     // 关键手势交接：文末继续上滑 / 文首继续下滑时返回 Offset.Zero，让外层 VerticalPager 立即接管翻页
     val seamlessPagerHandoff = remember(scrollState) {
@@ -2895,8 +2895,9 @@ private fun ArticleFeedCard(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
             Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     "@${entry.authorName}",
@@ -2904,13 +2905,20 @@ private fun ArticleFeedCard(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text("图文", color = Color.White.copy(alpha = 0.90f), fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "图文",
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                entry.topics.take(4).forEach { topic ->
+                    Text(
+                        "#$topic",
+                        color = Color(0xFFD4AF37).copy(alpha = 0.92f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { onOpenTopic(topic) },
+                    )
                 }
                 if (!entry.bgmUrl.isNullOrBlank()) {
                     Row(
@@ -2964,26 +2972,6 @@ private fun ArticleFeedCard(
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                 )
-            }
-
-            if (entry.topics.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    entry.topics.take(4).forEach { topic ->
-                        Text(
-                            "#$topic",
-                            color = Color.White.copy(alpha = 0.82f),
-                            fontSize = 12.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .clickable { onOpenTopic(topic) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                }
             }
 
             if (!entry.seriesId.isNullOrBlank() && !entry.seriesTitle.isNullOrBlank()) {
@@ -3072,7 +3060,7 @@ private fun ArticleFeedCard(
             }
         }
 
-        // 智能阅读节奏预测浮条（默认关闭；开启后也绝不拦截滑动）
+        // 底部阅读完成引导卡片（高对比度，默认开启且滑到底立即浮现）
         AnimatedVisibility(
             visible = showPaceHint,
             enter = fadeIn(tween(200)) + slideInVertically { it / 2 },
@@ -3080,36 +3068,40 @@ private fun ArticleFeedCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(start = 14.dp, end = 78.dp, bottom = 16.dp),
+                .padding(start = 14.dp, end = 78.dp, bottom = 24.dp),
         ) {
-            HeikaLiquidGlassBox(
-                hazeState = hazeState,
-                shape = RoundedCornerShape(999.dp),
-                tintAlpha = 0.30f,
-                shadowElevation = 4.dp,
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xEB15181E))
+                    .border(0.9.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("读完啦，喜欢这篇吗？", color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp)
+                Text(
+                    if (liked) "读完啦" else "读完啦，喜欢这篇吗？",
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (!liked) {
                     Text(
                         "点赞",
                         color = Color(0xFFFF6B86),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable(onClick = onLike),
                     )
-                    if (hasNextPage) {
-                        Text(
-                            "下一篇 ↓",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable(onClick = onNextPage),
-                        )
-                    }
+                }
+                if (hasNextPage) {
+                    Text(
+                        "下一篇 ↓",
+                        color = Color(0xFFD4AF37),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(onClick = onNextPage),
+                    )
                 }
             }
         }

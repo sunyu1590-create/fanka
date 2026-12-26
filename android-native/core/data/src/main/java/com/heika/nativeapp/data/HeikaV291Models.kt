@@ -188,7 +188,7 @@ data class HeikaAdItem(
 data class HeikaStreamPrefs(
     val mode: String = "mixed",
     val videoRatio: Int = 60,
-    val pacePredict: Boolean = false,
+    val pacePredict: Boolean = true,
 ) {
     val modeLabel: String
         get() = when (mode) {
@@ -218,7 +218,7 @@ data class HeikaStreamPrefs(
                 HeikaStreamPrefs(
                     mode = o.optString("mode", "mixed"),
                     videoRatio = o.optInt("videoRatio", 60),
-                    pacePredict = o.optBoolean("pacePredict", false),
+                    pacePredict = o.optBoolean("pacePredict", true),
                 ).normalized()
             }.getOrDefault(HeikaStreamPrefs())
         }

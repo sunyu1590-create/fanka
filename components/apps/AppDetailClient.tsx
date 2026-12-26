@@ -378,6 +378,16 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const pushId = searchParams?.get("push_id");
+    if (!pushId) return;
+    void cloudFetch("/api/v1/apps/stories/weekly_picks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "push_open", pushId }),
+    }).catch(() => undefined);
+  }, [searchParams]);
+
   const totalRated = useMemo(() => Object.values(ratingBreakdown).reduce((acc, n) => acc + Number(n || 0), 0), [ratingBreakdown]);
   const visibleReviews = useMemo(() => {
     const list = reviews.filter((r) => r.id !== myReview?.id && (starFilter === null || r.rating === starFilter));

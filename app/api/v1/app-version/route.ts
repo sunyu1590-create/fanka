@@ -14,7 +14,18 @@ export async function GET(_req: NextRequest) {
     try {
       const raw = await readFile("/srv/dl/manifest.json", "utf8");
       const manifest = JSON.parse(raw) as {
-        native?: { version?: string; code?: number; size?: number; min_sdk?: number; notes?: string[]; updated?: string; file?: string };
+        native?: {
+          version?: string;
+          code?: number;
+          size?: number;
+          sha256?: string;
+          min_sdk?: number;
+          min_supported_code?: number;
+          force_update_enabled?: boolean;
+          notes?: string[];
+          updated?: string;
+          file?: string;
+        };
         updated_at?: string;
       };
       const native = manifest.native;
@@ -23,7 +34,10 @@ export async function GET(_req: NextRequest) {
         version: native.version || "",
         code: native.code,
         size: native.size || 0,
+        sha256: native.sha256 || "",
         min_sdk: native.min_sdk || 0,
+        min_supported_code: typeof native.min_supported_code === "number" ? native.min_supported_code : 0,
+        force_update_enabled: native.force_update_enabled !== false,
         updated: native.updated || manifest.updated_at || null,
         notes: native.notes || [],
         page: "https://heika.cloud/download",

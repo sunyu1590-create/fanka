@@ -5,6 +5,13 @@ import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { guestAccessLimits, guestAppAcquireUsage } from "@/lib/server/guest-flip-quota";
 import { getCachedOrFetch } from "@/lib/server/ttl-cache";
+import { formatCategorySpotlightTitle } from "@/lib/apps-editorial-config";
+import {
+  buildHomeStories,
+  getEditorialConfig,
+  recordStoryImpressionsBuffered,
+  sortBySmartScore,
+} from "@/lib/server/apps-editorial";
 
 export const dynamic = "force-dynamic";
 
@@ -63,9 +70,10 @@ export async function GET(req: NextRequest) {
     const limit = Math.max(1, Math.min(30, Number(params.get("limit")) || 16));
     const offset = (page - 1) * limit;
 
-    const [catRes, secRes] = await Promise.all([
+    const [catRes, secRes, editorialConfig] = await Promise.all([
       admin.from("app_categories").select("id,slug,name,description,sort_order").eq("active", true).order("sort_order"),
       admin.from("app_home_sections").select("section_key,title,subtitle,sort_order,max_items,starts_at,ends_at,config").eq("enabled", true).order("sort_order"),
+      getEditorialConfig(admin),
     ]);
     dbError(catRes.error);
     dbError(secRes.error);
@@ -185,23 +193,49 @@ export async function GET(req: NextRequest) {
       items = [...items].sort((a, b) => (b.ratingAverage - a.ratingAverage) || (b.ratingCount - a.ratingCount) || (b.acquisitionCount - a.acquisitionCount));
     }
 
+    const suppressedSet = new Set(editorialConfig.algo.suppressedSlugs.map((s) => s.toLowerCase()));
+    const homeItems = view === "home"
+      ? items.filter((i) => !suppressedSet.has(String(i.slug || "").toLowerCase()))
+      : items;
+    const smartScored = view === "home"
+      ? (sortBySmartScore(homeItems as never[], editorialConfig.algo) as typeof homeItems)
+      : items;
+    const activeCatObj = categorySlug && categorySlug !== "all"
+      ? categories.find((c) => c.slug === categorySlug) || null
+      : null;
+    const categoryHeader = formatCategorySpotlightTitle(categorySlug || "all", activeCatObj?.name || null);
+
+    const shownForStoryDedup = new Set<string>();
     const sections = view === "home"
       ? activeSections.map((sec) => {
-          let secItems = items;
+          let secItems = smartScored;
           if (sec.section_key === "hero") {
-            const editorPicks = items.filter((i) => i.featured);
-            const userCurated = items.filter((i) => !i.featured).sort((a, b) => (b.ratingAverage * Math.max(1, b.ratingCount)) - (a.ratingAverage * Math.max(1, a.ratingCount))).slice(0, sec.max_items || 8);
+            const editorPicks = smartScored.filter((i) => i.featured);
+            const userCurated = smartScored.filter((i) => !i.featured).slice(0, sec.max_items || 8);
             secItems = [...editorPicks, ...userCurated];
           }
-          else if (sec.section_key === "weekly_picks") secItems = [...items].sort((a, b) => (b.ratingAverage * Math.max(1, b.ratingCount)) - (a.ratingAverage * Math.max(1, a.ratingCount)));
-          else if (sec.section_key === "indie_spotlight") secItems = items.filter((i) => !i.featured);
-          else if (sec.section_key === "open_source") secItems = items.filter((i) => i.isOpenSource);
-          else if (sec.section_key === "instant_web") secItems = items.filter((i) => i.channels.some((c) => c.channelType === "web_app"));
-          else if (sec.section_key === "trending") secItems = [...items].sort((a, b) => b.acquisitionCount - a.acquisitionCount);
+          else if (sec.section_key === "weekly_picks") secItems = smartScored;
+          else if (sec.section_key === "indie_spotlight") secItems = smartScored.filter((i) => !i.featured);
+          else if (sec.section_key === "open_source") secItems = smartScored.filter((i) => i.isOpenSource);
+          else if (sec.section_key === "instant_web") secItems = smartScored.filter((i) => i.channels.some((c) => c.channelType === "web_app"));
+          else if (sec.section_key === "trending") secItems = [...homeItems].sort((a, b) => (b.acquisitionCount - a.acquisitionCount) || (b.ratingAverage - a.ratingAverage));
           const cap = sec.section_key === "hero" ? (sec.max_items || 8) * 2 : (sec.max_items || 8);
-          return { ...sec, items: secItems.slice(0, cap) };
+          const sliced = secItems.slice(0, cap);
+          if (sec.section_key === "hero") sliced.slice(0, 1).forEach((i) => shownForStoryDedup.add(String(i.id)));
+          if (sec.section_key === "trending") sliced.slice(0, 5).forEach((i) => shownForStoryDedup.add(String(i.id)));
+          return { ...sec, items: sliced };
         })
       : [];
+
+    const stories = view === "home"
+      ? buildHomeStories(homeItems as never[], editorialConfig, {
+          categorySlug: categorySlug || "all",
+          alreadyShownIds: shownForStoryDedup,
+        })
+      : [];
+    if (view === "home" && stories.length > 0) {
+      recordStoryImpressionsBuffered(stories.map((s) => s.key));
+    }
 
     const droppedInactive = rows.length - items.length;
     const total = needsFullScan ? items.length : Math.max(items.length, (count || 0) - Math.max(0, droppedInactive));
@@ -215,6 +249,8 @@ export async function GET(req: NextRequest) {
     return {
       enabled: true,
       categories,
+      categoryHeader,
+      stories: user ? stories : stories.map((st) => ({ ...st, items: st.items.slice(0, 6) })),
       sections: cappedSections,
       items: pagedItems,
       total,

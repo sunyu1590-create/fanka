@@ -21,14 +21,19 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -99,9 +104,11 @@ import com.heika.nativeapp.feature.apps.AppsDeveloperScreen
 import com.heika.nativeapp.feature.apps.AppsDiscoverScreen
 import com.heika.nativeapp.feature.apps.AppsHomeScreen
 import com.heika.nativeapp.feature.apps.AppsPublishScreen
+import com.heika.nativeapp.feature.apps.AppsStoryScreen
 import com.heika.nativeapp.feature.collection.CollectionScreen
 import com.heika.nativeapp.feature.profile.ProfileScreen
 import com.heika.nativeapp.feature.decor.DecorCenterScreen
+import com.heika.nativeapp.feature.web.InAppBrowserScreen
 import com.heika.nativeapp.feature.web.NativeWebScreen
 import com.heika.nativeapp.feature.web.SignupWebViewModel
 import com.heika.nativeapp.feature.web.WebContainerViewModel
@@ -175,11 +182,28 @@ fun HeikaNativeApp(
         val appUpdateViewModel: AppUpdateViewModel = hiltViewModel()
         val decorViewModel: DecorViewModel = hiltViewModel()
         val appUpdate by appUpdateViewModel.update.collectAsState()
+        val appUpdateDownload by appUpdateViewModel.downloadState.collectAsState()
         AnnouncementHost()
         val nav = rememberNavController()
         val smartDismissed by rootSettingsVm.smartDismissedKeys.collectAsState()
         val globalBgForSmart by rootSettingsVm.globalBackground.collectAsState()
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        LaunchedEffect(Unit) {
+            com.heika.nativeapp.ui.InAppBrowserBus.requests.collect { req ->
+                nav.navigate("inapp-browser?url=${Uri.encode(req.url)}&title=${Uri.encode(req.title)}") {
+                    launchSingleTop = false
+                }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner, appUpdateViewModel) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    appUpdateViewModel.checkForUpdate()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         LaunchedEffect(Unit) {
             // 首帧与首屏请求优先：延后非首帧智能巡检，零功能削减
             androidx.compose.runtime.withFrameNanos { }
@@ -717,9 +741,40 @@ fun HeikaNativeApp(
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
                         onOpenSearch = { nav.navigate("search") },
+                        onOpenStory = { key, cat ->
+                            nav.navigate("apps-story/${Uri.encode(key)}?category=${Uri.encode(cat)}")
+                        },
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = this,
                         sharedElementsEnabled = sharedEnabled,
+                    )
+                }
+                heikaDepthRoute(
+                    route = "apps-story/{key}?category={category}",
+                    arguments = listOf(
+                        navArgument("key") { type = NavType.StringType },
+                        navArgument("category") { type = NavType.StringType; defaultValue = "" },
+                    ),
+                ) { entry ->
+                    AppsStoryScreen(
+                        storyKey = entry.arguments?.getString("key").orEmpty(),
+                        category = entry.arguments?.getString("category").orEmpty(),
+                        onBack = { nav.popBackStack() },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                    )
+                }
+                heikaDepthRoute(
+                    route = "inapp-browser?url={url}&title={title}",
+                    arguments = listOf(
+                        navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    ),
+                ) { entry ->
+                    InAppBrowserScreen(
+                        initialUrl = entry.arguments?.getString("url").orEmpty(),
+                        initialTitle = entry.arguments?.getString("title").orEmpty(),
+                        onClose = { nav.popBackStack() },
+                        onRecommendAsApp = { _ -> nav.navigate("apps-publish") },
                     )
                 }
                 heikaDepthRoute(
@@ -1878,23 +1933,70 @@ fun HeikaNativeApp(
                 )
             }
             appUpdate?.let { update ->
+                val forced = update.isForced
                 HeikaAlertDialog(
-                    onDismissRequest = appUpdateViewModel::snooze,
-                    title = { Text("发现新版本 ${update.version}") },
+                    onDismissRequest = { if (!forced) appUpdateViewModel.snooze() },
+                    properties = androidx.compose.ui.window.DialogProperties(
+                        dismissOnBackPress = !forced,
+                        dismissOnClickOutside = !forced,
+                    ),
+                    title = {
+                        Text(if (forced) "需要升级至最新版本 ${update.version}" else "发现新版本 ${update.version}")
+                    },
                     text = {
-                        Text(buildString {
-                            append("当前版本 ${BuildConfig.VERSION_NAME}，服务器已发布 ${update.version}。")
-                            if (update.notes.isNotEmpty()) {
-                                append("\n\n")
-                                append(update.notes.joinToString("\n") { "· $it" })
+                        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                            Text(buildString {
+                                if (forced) {
+                                    append("当前版本 ${BuildConfig.VERSION_NAME} 已落后 ${update.versionsBehind} 个版本，为保障功能与安全，必须升级后才能继续使用。\n\n")
+                                } else {
+                                    append("当前版本 ${BuildConfig.VERSION_NAME}，服务器已发布 ${update.version}。")
+                                }
+                                if (update.notes.isNotEmpty()) {
+                                    if (!forced) append("\n\n")
+                                    append(update.notes.joinToString("\n") { "· $it" })
+                                }
+                            })
+                            if (appUpdateDownload.downloading) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { appUpdateDownload.progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(appUpdateDownload.statusText, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        })
+                            appUpdateDownload.error?.let { errText ->
+                                Text(errText, fontSize = 11.5.sp, color = Color(0xFFE0685F))
+                            }
+                        }
                     },
                     confirmButton = {
-                        TextButton(onClick = appUpdateViewModel::openDownloadPage) { Text("立即更新") }
+                        TextButton(
+                            enabled = !appUpdateDownload.downloading,
+                            onClick = {
+                                if (appUpdateDownload.error != null) {
+                                    appUpdateViewModel.openDownloadPage()
+                                } else {
+                                    appUpdateViewModel.startUpdateDownloadOrFallback()
+                                }
+                            },
+                        ) {
+                            Text(
+                                when {
+                                    appUpdateDownload.downloading -> "下载中…"
+                                    appUpdateDownload.error != null -> "浏览器下载"
+                                    forced -> "立即升级"
+                                    else -> "立即更新"
+                                },
+                            )
+                        }
                     },
                     dismissButton = {
-                        TextButton(onClick = appUpdateViewModel::snooze) { Text("稍后") }
+                        if (forced) {
+                            TextButton(onClick = {
+                                (context as? android.app.Activity)?.finishAffinity()
+                            }) { Text("退出应用", color = Color(0xFFE0685F)) }
+                        } else {
+                            TextButton(onClick = appUpdateViewModel::snooze) { Text("稍后") }
+                        }
                     },
                 )
             }

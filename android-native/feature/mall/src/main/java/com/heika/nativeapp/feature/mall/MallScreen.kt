@@ -1111,6 +1111,8 @@ private fun statusLabel(status: String) = when (status) {
 }
 
 private fun openUrl(context: android.content.Context, url: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        .onFailure { HeikaNoticeBus.show("无法打开链接，请稍后重试", HeikaNoticeKind.ERROR) }
+    if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url)) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { HeikaNoticeBus.show("无法打开链接，请稍后重试", HeikaNoticeKind.ERROR) }
+    }
 }

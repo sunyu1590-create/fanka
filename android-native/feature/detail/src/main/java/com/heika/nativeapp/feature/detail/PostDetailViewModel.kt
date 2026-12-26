@@ -220,15 +220,19 @@ class PostDetailViewModel @Inject constructor(
                         }
                         }
                     val succeeded = results.count { it.ok }
-                    val message = if (succeeded == results.size && results.isNotEmpty()) {
-                        "已发送给 $succeeded 位联系人"
+                    if (succeeded == results.size && results.isNotEmpty()) {
+                        com.heika.nativeapp.ui.HeikaNoticeBus.show("已发送给 $succeeded 位联系人", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
+                        mutableShare.update { it.copy(sending = false, results = emptyList(), notice = "ALL_SENT") }
                     } else {
-                        "成功 $succeeded 位，失败 ${results.size - succeeded} 位"
+                        val failedOnly = results.filter { !it.ok }
+                        val msg = "成功 $succeeded 位，失败 ${failedOnly.size} 位"
+                        com.heika.nativeapp.ui.HeikaNoticeBus.show(msg, com.heika.nativeapp.ui.HeikaNoticeKind.ERROR)
+                        mutableShare.update { it.copy(sending = false, results = failedOnly, notice = null) }
                     }
-                    mutableShare.update { it.copy(sending = false, results = results, notice = message) }
                 }
                 .onFailure { error ->
-                    mutableShare.update { it.copy(sending = false, notice = error.message ?: "发送失败") }
+                    com.heika.nativeapp.ui.HeikaNoticeBus.show(error.message ?: "发送失败", com.heika.nativeapp.ui.HeikaNoticeKind.ERROR)
+                    mutableShare.update { it.copy(sending = false, notice = null) }
                 }
         }
     }

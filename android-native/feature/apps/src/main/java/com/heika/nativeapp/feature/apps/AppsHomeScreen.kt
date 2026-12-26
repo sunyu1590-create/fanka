@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heika.nativeapp.data.AppSection
+import com.heika.nativeapp.data.AppStoryCard
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
@@ -93,6 +95,7 @@ fun AppsHomeScreen(
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onOpenStory: (key: String, category: String) -> Unit = { _, _ -> },
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedElementsEnabled: Boolean = false,
@@ -126,15 +129,34 @@ fun AppsHomeScreen(
     val trendingSection = remember(state.sections) { state.sections.firstOrNull { it.key == "trending" } }
     val heroItems = heroSection?.items.orEmpty()
     val activeHero = heroItems.getOrNull(state.heroIndex % heroItems.size.coerceAtLeast(1))
-    val otherSections = remember(state.sections, heroSection, trendingSection) {
+    val otherSections = remember(state.sections, heroSection, trendingSection, state.stories) {
         val shown = buildSet {
             activeHero?.id?.let(::add)
             trendingSection?.items?.take(5)?.forEach { add(it.id) }
         }
-        state.sections.filter { it.key != "hero" && it.key != "trending" }
+        state.sections.filter {
+            it.key != "hero" &&
+                it.key != "trending" &&
+                !(state.stories.isNotEmpty() && (it.key == "weekly_picks" || it.key == "indie_spotlight"))
+        }
             .map { sec -> sec.copy(items = sec.items.filterNot { it.id in shown }) }
             .filter { it.items.isNotEmpty() }
     }
+    val isAllCategory = state.activeCategory == "all"
+    val spotlightHeader = remember(isAllCategory, state.activeCategory, state.categoryHeader, state.categories) {
+        if (isAllCategory) {
+            Triple("本周精选", "编辑推荐", false)
+        } else if (state.categoryHeader.isCategoryView) {
+            Triple(state.categoryHeader.title, state.categoryHeader.subtitle, true)
+        } else {
+            val catName = state.categories.firstOrNull { it.slug == state.activeCategory }?.name ?: state.activeCategory
+            val short = catName.removeSuffix("项目").removeSuffix("应用").removeSuffix("工具").ifBlank { catName.take(6) }
+            Triple("${short}精选", "$catName · 智能排序", true)
+        }
+    }
+    val storiesAfterCommon = remember(state.stories) { state.stories.filter { it.insertAfter == "common" } }
+    val storiesAfterTrending = remember(state.stories) { state.stories.filter { it.insertAfter == "trending" } }
+    val storiesAfterLatest = remember(state.stories) { state.stories.filter { it.insertAfter == "latest" } }
 
     val cardWidth = (LocalConfiguration.current.screenWidthDp * 0.86f).dp
     val featurePool = remember(state.sections) {
@@ -306,28 +328,38 @@ fun AppsHomeScreen(
                         AppsEmptyBlock("暂无已上架应用", "成为首批入驻黑卡的独立开发者，发布你的作品。", actionLabel = "发布应用", onAction = onOpenPublish)
                     }
                     else -> {
-                        // 5. 本周精选：App Store 式大卡片（编辑精选 / 专题合集 / 本周榜单 多模板 + 分页指示点）
+                        // 5. 本周精选 / 分类精选：动态切换标题与去重内容
                         if (heroItems.isNotEmpty()) {
                             item {
                                 val heroRowState = rememberLazyListState()
+                                val primary = featurePool.firstOrNull() ?: heroItems.first()
+                                val collection = (if (featurePool.size >= 4) featurePool.drop(1).take(3) else featurePool.take(3)).ifEmpty { listOf(primary) }
+                                val ranking = (trendingSection?.items ?: featurePool).take(3).ifEmpty { listOf(primary) }
+                                val showCollectionCard = !spotlightHeader.third || featurePool.size >= 2
+                                val showRankingCard = !spotlightHeader.third || ranking.size >= 2
+                                val dotCount = 1 + (if (showCollectionCard) 1 else 0) + (if (showRankingCard) 1 else 0)
                                 Column(
                                     modifier = Modifier.tourTarget("apps-showcase"),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Text("本周精选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(spotlightHeader.first, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        Text(spotlightHeader.second, color = p.ink3, fontSize = 11.5.sp)
+                                    }
                                     LazyRow(
                                         state = heroRowState,
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        val primary = featurePool.firstOrNull() ?: heroItems.first()
-                                        val collection = featurePool.take(3).ifEmpty { listOf(primary) }
-                                        val ranking = (trendingSection?.items ?: featurePool).take(3).ifEmpty { listOf(primary) }
                                         item {
                                             FeatureEditorialCard(
                                                 app = primary,
                                                 acquired = primary.slug in state.acquiredSlugs,
-                                                width = cardWidth,
+                                                width = if (dotCount == 1) (LocalConfiguration.current.screenWidthDp - 32).dp else cardWidth,
                                                 sharedTransitionScope = sharedTransitionScope,
                                                 animatedVisibilityScope = animatedVisibilityScope,
                                                 sharedElementsEnabled = sharedElementsEnabled,
@@ -348,60 +380,66 @@ fun AppsHomeScreen(
                                                 },
                                             )
                                         }
-                                        item {
-                                            FeatureCollectionCard(
-                                                apps = collection,
-                                                width = cardWidth,
-                                                onOpen = {
-                                                    val target = collection.first()
-                                                    HeikaSharedSourceTracker.selectApp(target.slug, "")
-                                                    HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
-                                                    )
-                                                    onOpenAppDetail(target.slug)
-                                                },
-                                                onBrowse = { onOpenDiscover("", "", "featured", false, "") },
-                                            )
+                                        if (showCollectionCard) {
+                                            item {
+                                                FeatureCollectionCard(
+                                                    apps = collection,
+                                                    width = cardWidth,
+                                                    onOpen = {
+                                                        val target = collection.first()
+                                                        HeikaSharedSourceTracker.selectApp(target.slug, "")
+                                                        HeikaSharedSourceTracker.putAppPreview(
+                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                        )
+                                                        onOpenAppDetail(target.slug)
+                                                    },
+                                                    onBrowse = { onOpenDiscover("", if (isAllCategory) "" else state.activeCategory, "featured", false, "") },
+                                                )
+                                            }
                                         }
-                                        item {
-                                            FeatureRankingCard(
-                                                apps = ranking,
-                                                width = cardWidth,
-                                                onOpen = {
-                                                    val target = ranking.first()
-                                                    HeikaSharedSourceTracker.selectApp(target.slug, "")
-                                                    HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
-                                                    )
-                                                    onOpenAppDetail(target.slug)
-                                                },
-                                                onAll = { onOpenDiscover("", "", "popular", false, "") },
-                                            )
+                                        if (showRankingCard) {
+                                            item {
+                                                FeatureRankingCard(
+                                                    apps = ranking,
+                                                    width = cardWidth,
+                                                    onOpen = {
+                                                        val target = ranking.first()
+                                                        HeikaSharedSourceTracker.selectApp(target.slug, "")
+                                                        HeikaSharedSourceTracker.putAppPreview(
+                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                        )
+                                                        onOpenAppDetail(target.slug)
+                                                    },
+                                                    onAll = { onOpenDiscover("", if (isAllCategory) "" else state.activeCategory, "popular", false, "") },
+                                                )
+                                            }
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        val activeIdx = heroRowState.firstVisibleItemIndex.coerceIn(0, 2)
-                                        repeat(3) { dotIdx ->
-                                            val isCur = dotIdx == activeIdx
-                                            Box(
-                                                modifier = Modifier
-                                                    .height(4.dp)
-                                                    .width(if (isCur) 16.dp else 4.dp)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(if (isCur) p.gold else p.ink3.copy(alpha = 0.35f)),
-                                            )
+                                    if (dotCount > 1) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val activeIdx = heroRowState.firstVisibleItemIndex.coerceIn(0, dotCount - 1)
+                                            repeat(dotCount) { dotIdx ->
+                                                val isCur = dotIdx == activeIdx
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(4.dp)
+                                                        .width(if (isCur) 16.dp else 4.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(if (isCur) p.gold else p.ink3.copy(alpha = 0.35f)),
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // 5.0 场景精选快捷入口（带专属图标徽章 + 右下角微光装饰水印）
-                        item {
+                        // 5.0 场景精选快捷入口（仅推荐首页展示，切换具体分类后保持专注干净）
+                        if (isAllCategory) item {
                             data class SceneEntry(
                                 val title: String,
                                 val sub: String,
@@ -555,6 +593,18 @@ fun AppsHomeScreen(
                             }
                         }
 
+                        if (storiesAfterCommon.isNotEmpty()) {
+                            items(storiesAfterCommon, key = { "story-common-${it.key}" }) { st ->
+                                AppEditorialStoryCardBlock(
+                                    story = st,
+                                    onClick = {
+                                        viewModel.trackStoryClick(st.key)
+                                        onOpenStory(st.key, if (isAllCategory) "" else state.activeCategory)
+                                    },
+                                )
+                            }
+                        }
+
                         // 6. 热门排行（1:1 对标截图 3，含序号）
                         if (trendingSection != null && trendingSection.items.isNotEmpty()) {
                             item {
@@ -616,6 +666,18 @@ fun AppsHomeScreen(
                             }
                         }
 
+                        if (storiesAfterTrending.isNotEmpty()) {
+                            items(storiesAfterTrending, key = { "story-trending-${it.key}" }) { st ->
+                                AppEditorialStoryCardBlock(
+                                    story = st,
+                                    onClick = {
+                                        viewModel.trackStoryClick(st.key)
+                                        onOpenStory(st.key, if (isAllCategory) "" else state.activeCategory)
+                                    },
+                                )
+                            }
+                        }
+
                         // 7. 其余推荐分区（中间克制插入原生推广应用卡，带「推广」标识）
                         if (state.nativeAds.isNotEmpty()) {
                             item(key = "apps-native-ad-0") {
@@ -645,6 +707,17 @@ fun AppsHomeScreen(
                                     onOpenDiscover("", "", "latest", openSrc, ch)
                                 },
                             )
+                        }
+                        if (storiesAfterLatest.isNotEmpty()) {
+                            items(storiesAfterLatest, key = { "story-latest-${it.key}" }) { st ->
+                                AppEditorialStoryCardBlock(
+                                    story = st,
+                                    onClick = {
+                                        viewModel.trackStoryClick(st.key)
+                                        onOpenStory(st.key, if (isAllCategory) "" else state.activeCategory)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -1290,6 +1363,128 @@ private fun AppHomeSectionBlock(
 }
 
 @Composable
+private fun AppEditorialStoryCardBlock(
+    story: AppStoryCard,
+    onClick: () -> Unit,
+) {
+    val accent = remember(story.accent) { parseHexColorOrFallback(story.accent) }
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.24f), Color(0xFF121419), Color(0xFF0E1014)),
+                ),
+            )
+            .border(0.8.dp, accent.copy(alpha = 0.30f), shape)
+            .clickable(onClick = onClick),
+    ) {
+        if (!story.coverUrl.isNullOrBlank()) {
+            coil3.compose.AsyncImage(
+                model = story.coverUrl,
+                imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().alpha(0.42f),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0x700A0B0E),
+                                Color(0xAA0A0B0E),
+                                Color(0xEB08090C),
+                            ),
+                        ),
+                    ),
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x990C0D10))
+                        .border(0.6.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+                    Text(story.kicker, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("${story.itemCount} 款应用", color = Color.White.copy(alpha = 0.70f), fontSize = 11.5.sp)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    story.title,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (story.subtitle.isNotBlank()) {
+                    Text(
+                        story.subtitle,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.09f))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                    story.previewApps.take(3).forEach { pa ->
+                        AppSquircleIcon(pa.iconUrl, pa.name, size = 26.dp, cornerRadius = 7.dp)
+                    }
+                }
+                Text(
+                    text = story.previewApps.take(2).joinToString(" · ") { it.name } + if (story.itemCount > 2) " 等" else "",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent)
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                ) {
+                    Text("探索专题 →", color = Color(0xFF14110B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AppsEmptyBlock(
     title: String,
     subtitle: String,
@@ -1336,7 +1531,7 @@ fun AppsEmptyBlock(
 
 
 @Composable
-private fun AppsHomeSkeleton(p: AppsPalette) {
+internal fun AppsHomeSkeleton(p: AppsPalette) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),

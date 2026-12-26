@@ -188,15 +188,18 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "发送失败");
       const list: ShareResult[] = Array.isArray(json?.data?.results) ? json.data.results : [];
-      setResults((current) => {
-        const merged = current ? [...current.filter((item) => !list.some((next) => next.peerId === item.peerId)), ...list] : list;
-        return merged;
-      });
       const okCount = list.filter((item) => item.ok).length;
-      if (okCount === list.length) {
+      if (okCount === list.length && list.length > 0) {
         setSelected([]);
+        setResults(null);
+        setNote("");
         onNotice(`已发送给 ${okCount} 位联系人`);
+        onClose();
       } else {
+        setResults((current) => {
+          const merged = current ? [...current.filter((item) => !list.some((next) => next.peerId === item.peerId)), ...list] : list;
+          return merged.filter((item) => !item.ok);
+        });
         onNotice(`成功 ${okCount} 位，失败 ${list.length - okCount} 位，可单独重试`);
       }
     } catch (error) {
@@ -395,13 +398,13 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
               </button>
             </div>
 
-            {results && results.length > 0 && (
+            {results && results.some((item) => !item.ok) && (
               <div className="share-results" aria-live="polite">
-                {results.map((item) => (
-                  <div key={item.peerId} className="share-result" data-ok={item.ok}>
-                    <span>{item.ok ? "✓" : "✕"} {contactById.get(item.peerId)?.nickname || item.peerId.slice(0, 8)}</span>
-                    <span>{item.ok ? "已送达" : item.error || "发送失败"}</span>
-                    {!item.ok && <button type="button" onClick={() => void sendInSite([item.peerId])}>重试</button>}
+                {results.filter((item) => !item.ok).map((item) => (
+                  <div key={item.peerId} className="share-result" data-ok="false">
+                    <span>✕ {contactById.get(item.peerId)?.nickname || item.peerId.slice(0, 8)}</span>
+                    <span>{item.error || "发送失败"}</span>
+                    <button type="button" onClick={() => void sendInSite([item.peerId])}>重试</button>
                   </div>
                 ))}
                 {failed.length > 1 && <button type="button" className="sc-btn" onClick={() => void sendInSite(failed.map((item) => item.peerId))}>重试全部失败项</button>}

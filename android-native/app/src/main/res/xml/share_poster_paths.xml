@@ -3,5 +3,6 @@
     <cache-path name="share_poster" path="share-poster/" />
     <cache-path name="chat_camera" path="chat-camera/" />
     <cache-path name="image_preview" path="image-preview/" />
+    <cache-path name="apk_updates" path="apk-updates/" />
     <files-path name="dm_keep" path="dm-keep/" />
 </paths>

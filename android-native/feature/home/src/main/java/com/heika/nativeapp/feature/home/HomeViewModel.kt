@@ -35,6 +35,8 @@ data class HomeUiState(
     val posts: Map<Int, HeikaPost> = emptyMap(),
     val allowance: Int = 5,
     val luckyBonus: Int = 0,
+    val luckyRewardCardId: Int? = null,
+    val luckyRewardAmount: Int = 0,
     /** 当前 24 小时周期剩余小时数（服务端 authoritative），0 表示无周期信息。 */
     val cycleHoursLeft: Int = 0,
     val loading: Boolean = true,
@@ -231,8 +233,19 @@ class HomeViewModel @Inject constructor(
                             posts = latest.posts + (id to confirmed.post),
                             luckyBonus = bonus,
                             allowance = allowance,
+                            luckyRewardCardId = if (extra > 0) id else null,
+                            luckyRewardAmount = if (extra > 0) extra else 0,
                             notice = if (extra > 0) "幸运加成 +$extra 次" else null,
                         )
+                        if (extra > 0) {
+                            viewModelScope.launch {
+                                kotlinx.coroutines.delay(3_200L)
+                                val cur = mutableState.value
+                                if (cur.luckyRewardCardId == id) {
+                                    mutableState.value = cur.copy(luckyRewardCardId = null, luckyRewardAmount = 0)
+                                }
+                            }
+                        }
                         persist()
                     }
                     .onFailure { error ->

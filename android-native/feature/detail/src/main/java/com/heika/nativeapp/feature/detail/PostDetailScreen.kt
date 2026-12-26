@@ -771,7 +771,9 @@ fun PostDetailScreen(
                                     } else if (state.linkProtection) {
                                         linkWarning = url
                                     } else {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                        if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url)) {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                        }
                                     }
                                 },
                                 onTopicClick = onOpenTopic,

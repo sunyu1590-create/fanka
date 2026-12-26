@@ -7,6 +7,13 @@ import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
+import {
+  dispatchHotAppPush,
+  getEditorialConfig,
+  getEditorialMetrics,
+  getPushHistory,
+  saveEditorialConfig,
+} from "@/lib/server/apps-editorial";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +69,7 @@ export async function GET(req: NextRequest) {
       return { data: rows, error: null };
     };
 
-    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow, monthlyCampaignRes] = await Promise.all([
+    const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow, monthlyCampaignRes, editorialConfig, editorialMetrics, hotPushHistory] = await Promise.all([
       admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(100),
       fetchAllApps(),
       admin.from("app_home_sections").select("*").order("sort_order"),
@@ -74,6 +81,9 @@ export async function GET(req: NextRequest) {
       admin.from("app_reviews").select("id,app_id,rating,body,status,created_at,profiles(nickname)").order("created_at", { ascending: false }).limit(30),
       admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
       admin.from("app_platform_settings").select("value").eq("key", "apps_monthly_campaign").maybeSingle(),
+      getEditorialConfig(admin),
+      getEditorialMetrics(admin),
+      getPushHistory(admin),
     ]);
     dbError(pendingRevs.error);
     dbError(allApps.error);
@@ -179,6 +189,9 @@ export async function GET(req: NextRequest) {
       reviews: reviews.data || [],
       transferDisputes,
       monthlyCampaign: normalizeCampaignConfig(monthlyCampaignRes?.data?.value),
+      editorialConfig,
+      editorialMetrics,
+      hotPushHistory,
       verificationRequests: Array.isArray((verifyReqRow.data?.value as { items?: unknown } | null)?.items)
         ? ((verifyReqRow.data?.value as { items: unknown[] }).items)
         : [],
@@ -744,6 +757,40 @@ export async function PATCH(req: NextRequest) {
         });
       }
       return { developerId, status: decision === "approve" ? "approved" : "rejected" };
+    }
+
+    if (action === "save_editorial_config") {
+      const saved = await saveEditorialConfig(admin, body.config, user.id);
+      invalidateCachePrefix("apps:");
+      await admin.from("app_audit_events").insert({
+        actor_id: user.id,
+        target_type: "editorial_config",
+        target_id: "heika_apps",
+        action: "editorial_config_updated",
+        reason: "管理员更新应用中心专题大卡、推荐算法与智能推送策略",
+      });
+      return { saved: true, editorialConfig: saved };
+    }
+
+    if (action === "push_hot_app") {
+      const res = await dispatchHotAppPush(admin, {
+        actorId: user.id,
+        appSlug: typeof body.appSlug === "string" && body.appSlug.trim() ? body.appSlug.trim() : undefined,
+        mode: "manual",
+        customTitle: typeof body.title === "string" ? body.title : undefined,
+        customBody: typeof body.body === "string" ? body.body : undefined,
+        audienceOverride: body.audience === "category_subscribers" ? "category_subscribers" : body.audience === "all" ? "all" : undefined,
+        bypassCooldown: Boolean(body.bypassCooldown),
+      });
+      return res;
+    }
+
+    if (action === "run_auto_hot_push") {
+      const res = await dispatchHotAppPush(admin, {
+        actorId: user.id,
+        mode: "auto",
+      });
+      return res;
     }
 
     throw new ApiError(400, "不支持的管理操作");

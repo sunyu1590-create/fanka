@@ -145,8 +145,11 @@ fun LinkWarningPage(
                         Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(HeikaRadii.control))
                             .background(MaterialTheme.colorScheme.primary).clickable {
                                 onDismiss()
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target)) }
-                                    .onFailure { HeikaNoticeBus.show("没有能打开该链接的应用", HeikaNoticeKind.ERROR) }
+                                val openedInApp = InAppBrowserBus.open(url)
+                                if (!openedInApp) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target)) }
+                                        .onFailure { HeikaNoticeBus.show("没有能打开该链接的应用", HeikaNoticeKind.ERROR) }
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {

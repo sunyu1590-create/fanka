@@ -19,6 +19,13 @@ import ChoiceSelect from "../ChoiceSelect";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { AppImage } from "../apps/AppImage";
+import AdminAppsEditorialPanel from "./AdminAppsEditorialPanel";
+import type {
+  AppEditorialConfig,
+  AppEditorialMetrics,
+  AppHotPushRecord,
+} from "@/lib/apps-editorial-config";
+import { DEFAULT_EDITORIAL_CONFIG } from "@/lib/apps-editorial-config";
 import "../apps/apps.css";
 import "../../app/admin-apps-review.css";
 
@@ -96,6 +103,9 @@ type AdminAppsState = {
     subtitle: string;
     tasks: { id: string; metric: "reviews" | "acquisitions" | "developer"; title: string; target: number; rewardCoins: number; href: string }[];
   };
+  editorialConfig?: AppEditorialConfig;
+  editorialMetrics?: AppEditorialMetrics;
+  hotPushHistory?: AppHotPushRecord[];
   verificationRequests?: {
     developerId: string;
     displayName: string;
@@ -139,7 +149,7 @@ const PRICING_LABEL: Record<string, string> = {
   freemium: "免费+增值",
 };
 
-type AdminAppsTab = "review" | "catalog" | "safety" | "config";
+type AdminAppsTab = "review" | "catalog" | "editorial" | "safety" | "config";
 
 export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => void }) {
   const { prefs: curatedPrefs } = useCuratedPrefs();
@@ -248,6 +258,15 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
             onClick={() => setActiveTab("catalog")}
           >
             应用目录（{data?.apps.length || 0}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "editorial"}
+            className={`admin-apps-tab${activeTab === "editorial" ? " active" : ""}`}
+            onClick={() => setActiveTab("editorial")}
+          >
+            推荐与推送
           </button>
           <button
             type="button"
@@ -856,6 +875,21 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
             </section>
           );
         })()
+      ) : activeTab === "editorial" ? (
+        <AdminAppsEditorialPanel
+          apps={data.apps}
+          initialConfig={data.editorialConfig || DEFAULT_EDITORIAL_CONFIG}
+          metrics={
+            data.editorialMetrics || {
+              stories: {},
+              push: { sentCount: 0, totalRecipients: 0, openCount: 0, openRate: 0, lastPushedAt: null },
+            }
+          }
+          pushHistory={data.hotPushHistory || []}
+          onSaved={load}
+          onNotice={setNotice}
+          onError={setError}
+        />
       ) : activeTab === "safety" ? (
         <div style={{ display: "grid", gap: 12, paddingBottom: 112 }}>
           <section className="admin-user-detail-section" style={{ display: "grid", gap: 10 }}>

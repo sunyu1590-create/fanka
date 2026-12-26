@@ -1433,31 +1433,53 @@ private fun ProfileAppsCard(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
-    val cardShape = RoundedCornerShape(16.dp)
+    val gold = Color(0xFFD4AF37)
+    val cardShape = RoundedCornerShape(18.dp)
     HeikaLiquidGlassBox(
         hazeState = hazeState,
         tier = LiquidGlassTier.Menu,
         shape = cardShape,
-        tintAlpha = if (dark) 0.50f else 0.76f,
-        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.30f else 0.22f),
-        rimIntensity = 0.65f,
-        shadowElevation = 2.dp,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        tintAlpha = if (dark) 0.72f else 0.88f,
+        borderColor = if (dark) gold.copy(alpha = 0.34f) else gold.copy(alpha = 0.38f),
+        rimIntensity = 0.85f,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        gold.copy(alpha = if (dark) 0.14f else 0.10f),
+                        Color(if (dark) 0xFF14161B else 0xFFF7F4EE),
+                    ),
+                ),
+                shape = cardShape,
+            ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
     ) {
         Column(
             Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(gold.copy(alpha = if (dark) 0.20f else 0.16f))
+                        .border(0.7.dp, gold.copy(alpha = 0.42f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = gold, modifier = Modifier.size(14.dp))
+                }
                 Text(
                     "应用中心",
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 val enterInteraction = remember { MutableInteractionSource() }
@@ -1466,13 +1488,15 @@ private fun ProfileAppsCard(
                     Modifier
                         .heikaElasticPress(enterPressed, pressedScale = 0.93f)
                         .clip(RoundedCornerShape(999.dp))
+                        .background(gold.copy(alpha = if (dark) 0.16f else 0.14f))
+                        .border(0.7.dp, gold.copy(alpha = 0.36f), RoundedCornerShape(999.dp))
                         .clickable(interactionSource = enterInteraction, indication = null, onClick = onOpenHome)
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text("进入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                    Text("进入", color = gold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = gold, modifier = Modifier.size(13.dp))
                 }
             }
             // 对齐网页端 2×2 边框横排按钮布局
@@ -1501,22 +1525,22 @@ private fun ProfileAppsEntry(
     val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
-            .height(46.dp)
+            .height(48.dp)
             .heikaElasticPress(pressed, pressedScale = 0.96f)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.045f else 0.035f))
-            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.28f else 0.22f), shape)
+            .background(if (dark) Color(0xFF1A1D24) else Color(0xFFEDEAE2))
+            .border(0.8.dp, if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f), shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = label, tint = Color(0xFFD4AF37), modifier = Modifier.size(16.dp))
         Text(
             label,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
+            color = if (dark) Color(0xFFF6F4EF) else Color(0xFF16181C),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -134,8 +134,10 @@ fun AiResourceDetails(
                 val url = if (key.endsWith("_url")) safeExternalUrl(value) else null
                 if (url != null) {
                     TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure { HeikaNoticeBus.show("无法打开此资源链接", HeikaNoticeKind.ERROR) }
+                        if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url)) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                .onFailure { HeikaNoticeBus.show("无法打开此资源链接", HeikaNoticeKind.ERROR) }
+                        }
                     }) { Text("打开资源链接 ↗", color = MaterialTheme.colorScheme.primary) }
                 } else {
                     Text(value, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, lineHeight = 21.sp)

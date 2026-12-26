@@ -8,6 +8,8 @@ import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
 import AdSlot from "@/components/AdSlot";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
+import AppEditorialStoryCard, { type AppEditorialStory } from "./AppEditorialStoryCard";
+import { formatCategorySpotlightTitle } from "@/lib/apps-editorial-config";
 import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
 import { AppImage } from "./AppImage";
 import { isDirectVideoUrl } from "./AppGallery";
@@ -81,6 +83,12 @@ export default function AppsHomeClient() {
   const [enabled, setEnabled] = useState(true);
   const [categories, setCategories] = useState<Category[]>([]);
   const [sections, setSections] = useState<HomeSection[]>([]);
+  const [stories, setStories] = useState<AppEditorialStory[]>([]);
+  const [categoryHeader, setCategoryHeader] = useState<{ title: string; subtitle: string; isCategoryView: boolean }>({
+    title: "本周精选",
+    subtitle: "编辑推荐",
+    isCategoryView: false,
+  });
   const [activeCategory, setActiveCategory] = useState("all");
   const [quickQuery, setQuickQuery] = useState("");
   const [heroIdx, setHeroIdx] = useState(0);
@@ -103,12 +111,20 @@ export default function AppsHomeClient() {
     try {
       const raw = typeof window !== "undefined" ? window.localStorage.getItem(cacheKey) : null;
       if (raw) {
-        const parsed = JSON.parse(raw) as { enabled?: boolean; categories?: Category[]; sections?: HomeSection[] };
+        const parsed = JSON.parse(raw) as {
+          enabled?: boolean;
+          categories?: Category[];
+          sections?: HomeSection[];
+          stories?: AppEditorialStory[];
+          categoryHeader?: { title: string; subtitle: string; isCategoryView: boolean };
+        };
         if (Array.isArray(parsed.sections) && parsed.sections.length > 0) {
           hasCached = true;
           setEnabled(parsed.enabled !== false);
           if (Array.isArray(parsed.categories) && parsed.categories.length) setCategories(parsed.categories);
           setSections(parsed.sections);
+          if (Array.isArray(parsed.stories)) setStories(parsed.stories);
+          if (parsed.categoryHeader?.title) setCategoryHeader(parsed.categoryHeader);
           setLoading(false);
         }
       }
@@ -123,16 +139,33 @@ export default function AppsHomeClient() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "应用中心加载失败");
       const nextEnabled = json.data?.enabled !== false;
-      const nextCategories = json.data?.categories || [];
+      const nextCategories = (json.data?.categories || []) as Category[];
       const nextSections = json.data?.sections || [];
+      const nextStories = Array.isArray(json.data?.stories) ? (json.data.stories as AppEditorialStory[]) : [];
+      const activeCatName = nextCategories.find((c) => c.slug === cat)?.name || null;
+      const nextHeader = json.data?.categoryHeader?.title
+        ? json.data.categoryHeader
+        : formatCategorySpotlightTitle(cat, activeCatName);
       setEnabled(nextEnabled);
       setCategories(nextCategories);
       setSections(nextSections);
+      setStories(nextStories);
+      setCategoryHeader(nextHeader);
       setGuestQuota(json.data?.guestQuota || null);
       if (!hasCached) setHeroIdx(0);
       try {
         if (typeof window !== "undefined" && nextSections.length > 0) {
-          window.localStorage.setItem(cacheKey, JSON.stringify({ enabled: nextEnabled, categories: nextCategories, sections: nextSections, cachedAt: Date.now() }));
+          window.localStorage.setItem(
+            cacheKey,
+            JSON.stringify({
+              enabled: nextEnabled,
+              categories: nextCategories,
+              sections: nextSections,
+              stories: nextStories,
+              categoryHeader: nextHeader,
+              cachedAt: Date.now(),
+            }),
+          );
         }
       } catch { /* ignore quota error */ }
     } catch (e) {
@@ -197,6 +230,8 @@ export default function AppsHomeClient() {
       .filter((s) => {
         if (hasGoldenStage && s.section_key === "hero") return false;
         if (hasGoldenStage && trendingSection && s.section_key === "trending") return false;
+        // 专题大卡接管「本周推荐 / 独立专题」，避免首页出现第二个横滑条或重复展示。
+        if (stories.length > 0 && (s.section_key === "weekly_picks" || s.section_key === "indie_spotlight")) return false;
         return true;
       })
       .map((sec) => {
@@ -205,7 +240,17 @@ export default function AppsHomeClient() {
         return { ...sec, items: fresh };
       })
       .filter((sec) => sec.items.length > 0);
-  }, [nonEmptySections, hasGoldenStage, activeHero, trendingSection]);
+  }, [nonEmptySections, hasGoldenStage, activeHero, trendingSection, stories.length]);
+
+  const storiesAfterCommon = useMemo(() => stories.filter((s) => s.insertAfter === "common"), [stories]);
+  const storiesAfterTrending = useMemo(() => stories.filter((s) => s.insertAfter === "trending"), [stories]);
+  const storiesAfterLatest = useMemo(() => stories.filter((s) => s.insertAfter === "latest"), [stories]);
+  const isAllCategory = activeCategory === "all";
+  const resolvedHeader = useMemo(() => {
+    const activeCatName = categories.find((c) => c.slug === activeCategory)?.name || null;
+    if (isAllCategory) return { title: "本周精选", subtitle: "编辑推荐", isCategoryView: false };
+    return categoryHeader.isCategoryView ? categoryHeader : formatCategorySpotlightTitle(activeCategory, activeCatName);
+  }, [isAllCategory, categoryHeader, categories, activeCategory]);
 
   const iconGridItems = useMemo(() => {
     const seen = new Set<string>();
@@ -377,17 +422,19 @@ export default function AppsHomeClient() {
                 if (!seen.has(item.slug)) { seen.add(item.slug); pool.push(item); }
               });
               const primary = pool[0] || activeHero;
-              const collectionApps = pool.slice(0, 3);
+              const collectionApps = pool.length >= 4 ? pool.slice(1, 4) : pool.slice(0, 3);
               const rankApps = (trendingSection?.items || pool).slice(0, 3);
+              const showCollectionCard = !resolvedHeader.isCategoryView || pool.length >= 2;
+              const showRankingCard = !resolvedHeader.isCategoryView || rankApps.length >= 2;
               const openDetail = (slug: string) => router.push(`/apps/${encodeURIComponent(slug)}${suffix}`);
               return (
-                <section className="apc-spotlight-section" data-tour="apps-showcase" aria-label="本周精选">
+                <section className="apc-spotlight-section" data-tour="apps-showcase" aria-label={resolvedHeader.title}>
                   <div className="apc-section-head">
-                    <h1>本周精选</h1>
-                    <span className="apc-section-count">编辑推荐</span>
+                    <h1>{resolvedHeader.title}</h1>
+                    <span className="apc-section-count">{resolvedHeader.subtitle}</span>
                   </div>
-                  <div className="apc-feature-track">
-                    {/* 模板一：编辑精选大图卡 */}
+                  <div className={`apc-feature-track${!showCollectionCard && !showRankingCard ? " is-single" : ""}`}>
+                    {/* 模板一：编辑精选 / 分类精选大图卡 */}
                     <article
                       className="apc-feature-card editorial"
                       role="link"
@@ -397,7 +444,7 @@ export default function AppsHomeClient() {
                     >
                       <AppImage src={primary.iconUrl} alt="" className="apc-feature-watermark" fallbackSize={44} />
                       <div className="apc-feature-top">
-                        <span className="apc-feature-kicker"><IpSparkles size={11} /> 编辑精选</span>
+                        <span className="apc-feature-kicker"><IpSparkles size={11} /> {resolvedHeader.isCategoryView ? resolvedHeader.title : "编辑精选"}</span>
                       </div>
                       <div className="apc-feature-big">
                         <h3 className="apc-feature-title">{primary.name}</h3>
@@ -422,6 +469,7 @@ export default function AppsHomeClient() {
                     </article>
 
                     {/* 模板二：专题合集卡 */}
+                    {showCollectionCard && (
                     <article
                       className="apc-feature-card collection"
                       role="link"
@@ -431,10 +479,10 @@ export default function AppsHomeClient() {
                     >
                       {collectionApps[0] && <AppImage src={collectionApps[0].iconUrl} alt="" className="apc-feature-watermark" fallbackSize={44} />}
                       <div className="apc-feature-top">
-                        <span className="apc-feature-kicker">专题合集 · {collectionApps.length} 款</span>
+                        <span className="apc-feature-kicker">{resolvedHeader.isCategoryView ? `${resolvedHeader.title.replace(/精选$/, "")}合集` : "专题合集"} · {collectionApps.length} 款</span>
                       </div>
                       <div className="apc-feature-big">
-                        <h3 className="apc-feature-title">效率与创作的<br />黑卡精选组合</h3>
+                        <h3 className="apc-feature-title">{resolvedHeader.isCategoryView ? `${resolvedHeader.title.replace(/精选$/, "")}的人气组合` : <>效率与创作的<br />黑卡精选组合</>}</h3>
                         <p className="apc-feature-sub">{collectionApps.map((a) => a.name).join(" · ") || "独立开发者的桌面与移动作品。"}</p>
                       </div>
                       <div className="apc-feature-foot">
@@ -446,13 +494,15 @@ export default function AppsHomeClient() {
                           </div>
                           <div style={{ minWidth: 0 }}><strong>查看专题</strong><span>共 {collectionApps.length} 款应用</span></div>
                         </div>
-                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=featured${suffix ? "&app=1" : ""}`); }}>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
                           浏览专题
                         </button>
                       </div>
                     </article>
+                    )}
 
                     {/* 模板三：本周榜单卡 */}
+                    {showRankingCard && (
                     <article
                       className="apc-feature-card ranking"
                       role="link"
@@ -461,11 +511,11 @@ export default function AppsHomeClient() {
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(rankApps[0]?.slug || primary.slug); } }}
                     >
                       <div className="apc-feature-top">
-                        <span className="apc-feature-kicker">本周榜单</span>
+                        <span className="apc-feature-kicker">{resolvedHeader.isCategoryView ? "分类榜单" : "本周榜单"}</span>
                         <span className="apc-section-count">TOP {rankApps.length}</span>
                       </div>
                       <div className="apc-feature-big">
-                        <h3 className="apc-feature-title">黑卡人气榜</h3>
+                        <h3 className="apc-feature-title">{resolvedHeader.isCategoryView ? `${resolvedHeader.title.replace(/精选$/, "")}人气榜` : "黑卡人气榜"}</h3>
                         <div className="apc-feature-mini-list">
                           {rankApps.map((a, idx) => (
                             <div key={a.id} className="apc-feature-mini-row">
@@ -478,16 +528,18 @@ export default function AppsHomeClient() {
                       </div>
                       <div className="apc-feature-foot">
                         <div className="apc-feature-app"><div style={{ minWidth: 0 }}><strong>完整榜单</strong><span>按获取量与评分实时更新</span></div></div>
-                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`); }}>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
                           查看榜单
                         </button>
                       </div>
                     </article>
+                    )}
                   </div>
                 </section>
               );
             })()}
 
+            {isAllCategory && (
             <section className="apc-scene-strip" aria-label="场景精选">
               {([
                 { label: "AI 效率", sub: "智能体与工作流", tone: "gold", Icon: IpSparkles, href: `/apps/discover?sort=featured${suffix ? "&app=1" : ""}` },
@@ -512,6 +564,7 @@ export default function AppsHomeClient() {
                 );
               })}
             </section>
+            )}
 
             {iconGridItems.length > 0 && (
               <section className="apc-icon-section" aria-label="常用应用">
@@ -531,6 +584,10 @@ export default function AppsHomeClient() {
                 </div>
               </section>
             )}
+
+            {storiesAfterCommon.map((st) => (
+              <AppEditorialStoryCard key={`story-${st.key}`} story={st} suffix={suffix} categorySlug={activeCategory} />
+            ))}
 
             {trendingSection && (
               <section className="apc-rank-section" aria-label={trendingSection.title}>
@@ -573,6 +630,10 @@ export default function AppsHomeClient() {
                 </div>
               </section>
             )}
+
+            {storiesAfterTrending.map((st) => (
+              <AppEditorialStoryCard key={`story-${st.key}`} story={st} suffix={suffix} categorySlug={activeCategory} />
+            ))}
 
             {remainingSections.map((sec, secIdx) => {
               const isListSection = sec.section_key === "latest" || sec.section_key === "trending";
@@ -628,88 +689,42 @@ export default function AppsHomeClient() {
                       ))}
                     </div>
                   ) : (
-                    <div className="apps-rec-track">
-                      {sec.items.map((item) => {
-                        const coverSrc = [item.coverUrl, ...(item.screenshots || [])].find((u) => Boolean(u && !isDirectVideoUrl(u))) || null;
-                        return (
-                          <Link
-                            key={item.id}
-                            href={`/apps/${encodeURIComponent(item.slug)}${suffix}`}
-                            className={`apps-media-card is-compact${!coverSrc ? " is-compact-nocover" : ""}${item.featured ? " is-featured" : ""}`}
-                          >
-                            {coverSrc && (
-                              <div className="apps-media-cover is-compact">
-                                <img src={coverSrc} alt={item.name} className="apps-media-cover-img" loading="lazy" />
-                                <div className="apps-media-cover-badges">
-                                  {item.category?.name && <span className="apps-media-badge">{item.category.name}</span>}
-                                  {item.isOpenSource && (
-                                    <span className="apps-media-badge jade">
-                                      <IpCode size={11} /> 开源
-                                    </span>
-                                  )}
-                                  {item.channels.some((c) => c.channelType === "web_app") && (
-                                    <span className="apps-media-badge">
-                                      <IpEarth size={11} /> Web
-                                    </span>
-                                  )}
-                                </div>
-                                {item.ratingCount > 0 && (
-                                  <span className="apps-media-rating-chip">
-                                    <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="apps-media-body">
-                              <div className="apps-media-head">
-                                <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={18} style={{ width: 38, height: 38, objectFit: "cover" }} />
-                                <div className="apps-media-titles">
-                                  <div className="apps-media-name-row">
-                                    <strong>{item.name}</strong>
-                                    {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
-                                  </div>
-                                  <span className="apps-media-dev">{item.developer?.displayName || "独立开发者"}</span>
-                                </div>
-                              </div>
-                              {!coverSrc && (
-                                <div className="apps-nocover-tags">
-                                  {item.category?.name && <span className="apps-tag-pill">{item.category.name}</span>}
-                                  {item.isOpenSource && <span className="apps-badge-jade">开源</span>}
-                                  {item.channels.some((c) => c.channelType === "web_app") && <span className="apps-tag-pill">Web</span>}
-                                  {item.ratingCount > 0 && (
-                                    <span className="apps-tag-pill">
-                                      <IpStar size={10} color="var(--apps-gold)" fill="var(--apps-gold)" /> {item.ratingAverage}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                              <p className="apps-media-desc">{item.tagline || "独立应用"}</p>
-                              <div className="apps-media-foot">
-                                <span className="apps-media-stats">
-                                  <span>{formatCount(item.acquisitionCount)}</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setQuickAcquireApp(item);
-                                  }}
-                                >
-                                  {acquiredMap[item.slug] ? "打开" : priceText(item)}
-                                </button>
-                              </div>
+                    <div className="apps-inset-group">
+                      {sec.items.map((item) => (
+                        <Link key={item.id} href={`/apps/${encodeURIComponent(item.slug)}${suffix}`} className="apps-list-row">
+                          <AppImage src={item.iconUrl} alt={item.name} squircle fallbackSize={20} style={{ width: 46, height: 46, objectFit: "cover" }} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                              <strong style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</strong>
+                              {item.developer?.verified && <IpCertified size={13} color="var(--apps-gold)" />}
+                              {item.isOpenSource && <span className="apps-badge-jade" style={{ flexShrink: 0 }}>开源</span>}
                             </div>
-                          </Link>
-                        );
-                      })}
+                            <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--apps-ink-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {item.tagline || item.category?.name || item.developer?.displayName || "独立应用"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className={`apps-get-pill${acquiredMap[item.slug] ? " is-acquired" : ""}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setQuickAcquireApp(item);
+                            }}
+                          >
+                            {acquiredMap[item.slug] ? "打开" : priceText(item)}
+                          </button>
+                        </Link>
+                      ))}
                     </div>
                   )}
                 </section>
               );
             })}
+
+            {storiesAfterLatest.map((st) => (
+              <AppEditorialStoryCard key={`story-${st.key}`} story={st} suffix={suffix} categorySlug={activeCategory} />
+            ))}
             {guestQuota?.listCapped && (
               <div className="apps-guest-unlock-card">
                 <div className="apps-guest-unlock-copy">

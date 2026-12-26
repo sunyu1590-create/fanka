@@ -13,6 +13,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
@@ -387,6 +389,31 @@ fun HomeScreen(
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedElementsEnabled = sharedElementsEnabled,
             )
+            AnimatedVisibility(
+                visible = state.luckyRewardCardId == selected.id && state.luckyRewardAmount > 0,
+                enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.88f),
+                exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.92f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 66.dp)
+                    .zIndex(99f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xEB15130C))
+                        .border(1.dp, Color(0xFFD4AF37).copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = Color(0xFFD4AF37), modifier = Modifier.size(16.dp))
+                    Text("幸运加成", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("+${state.luckyRewardAmount}", color = Color(0xFFD4AF37), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("今日翻卡次数", color = Color.White.copy(alpha = 0.72f), fontSize = 11.5.sp)
+                }
+            }
         }
         if (archiveSheetOpen) {
             FlipArchiveSheet(

@@ -284,15 +284,32 @@ export async function POST(req: NextRequest) {
           ...((allTodayApps || []) as { flip_card_id: number }[]).map((r) => Number(r.flip_card_id)),
           clientId,
         ])];
+        let bonusAwarded = 0;
+        let bonusTotal = Math.max(0, Number((rawState as { bonus?: number }).bonus || 0));
+        if (!idempotent && user!.id) {
+          try {
+            const { data: bonusRes } = await admin.rpc("award_app_flip_lucky_bonus", {
+              p_user_id: user!.id,
+              p_local_date: localDate,
+            });
+            if (bonusRes && typeof bonusRes === "object") {
+              bonusAwarded = Math.max(0, Number((bonusRes as { bonusAwarded?: number }).bonusAwarded || 0));
+              bonusTotal = Math.max(bonusTotal, Number((bonusRes as { bonusTotal?: number }).bonusTotal || 0));
+            }
+          } catch {
+            /* graceful fallback if RPC migration pending */
+          }
+        }
         return {
           post: appItem,
           flipState: {
             ...rawState,
             localDate,
-            allowance,
+            allowance: allowance + bonusAwarded,
+            bonus: bonusTotal,
             openedIds: mergedIds,
             idempotent,
-            bonusAwarded: 0,
+            bonusAwarded,
           },
           experience: null,
         };

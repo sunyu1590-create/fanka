@@ -723,15 +723,19 @@ class NativeShareViewModel @Inject constructor(
                         }
                     }
                     val succeeded = results.count { it.ok }
-                    val message = if (succeeded == results.size && results.isNotEmpty()) {
-                        "已发送给 $succeeded 位联系人"
+                    if (succeeded == results.size && results.isNotEmpty()) {
+                        HeikaNoticeBus.show("已发送给 $succeeded 位联系人", HeikaNoticeKind.SUCCESS)
+                        _shareState.update { it.copy(sending = false, results = emptyList(), notice = "ALL_SENT") }
                     } else {
-                        "成功 $succeeded 位，失败 ${results.size - succeeded} 位"
+                        val failedOnly = results.filter { !it.ok }
+                        val msg = "成功 $succeeded 位，失败 ${failedOnly.size} 位"
+                        HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                        _shareState.update { it.copy(sending = false, results = failedOnly, notice = null) }
                     }
-                    _shareState.update { it.copy(sending = false, results = results, notice = message) }
                 }
                 .onFailure { error ->
-                    _shareState.update { it.copy(sending = false, notice = error.message ?: "发送失败") }
+                    HeikaNoticeBus.show(error.message ?: "发送失败", HeikaNoticeKind.ERROR)
+                    _shareState.update { it.copy(sending = false, notice = null) }
                 }
         }
     }
@@ -754,6 +758,13 @@ fun NativeEntityShareSheet(
     LaunchedEffect(payload.resourceId, payload.resourceType) {
         viewModel.reset()
         viewModel.loadContacts(null)
+    }
+    LaunchedEffect(shareState.notice) {
+        if (shareState.notice == "ALL_SENT") {
+            selected = emptySet()
+            note = ""
+            onDismiss()
+        }
     }
     LaunchedEffect(query) {
         kotlinx.coroutines.delay(260)
@@ -992,17 +1003,14 @@ fun NativeEntityShareSheet(
                             Text(if (shareState.sending) "发送中…" else "发送", color = if (selected.isEmpty()) palette.muted else Color(0xFF17140C), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    if (shareState.results.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            shareState.results.forEach { result ->
+                    if (shareState.results.any { !it.ok }) {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 120.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            shareState.results.filter { !it.ok }.forEach { result ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(if (result.ok) "✓ 已送达" else "✕ ${result.error ?: "发送失败"}", color = if (result.ok) palette.secondary else Color(0xFFE0685F), fontSize = 11.sp)
+                                    Text("✕ ${result.error ?: "发送失败"}", color = Color(0xFFE0685F), fontSize = 11.sp)
                                 }
                             }
                         }
-                    }
-                    if (!shareState.notice.isNullOrBlank()) {
-                        Text(shareState.notice.orEmpty(), color = palette.secondary, fontSize = 11.sp)
                     }
                 }
             }

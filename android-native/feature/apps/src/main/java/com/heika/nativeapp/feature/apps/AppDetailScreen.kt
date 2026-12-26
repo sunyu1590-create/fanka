@@ -870,10 +870,13 @@ fun AppDetailScreen(
                                                     .clickable(enabled = !state.acquiring && ch.available) {
                                                         viewModel.acquireChannel(ch.id) { res ->
                                                             if (res.url.isNotBlank()) {
-                                                                runCatching {
-                                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url)))
-                                                                }.onFailure {
-                                                                    HeikaNoticeBus.show("已生成链接，请检查默认浏览器")
+                                                                val isDownloadFile = ch.type == "heika_hosted" || res.url.contains(Regex("\\.(apk|zip|gz|exe|dmg|msi|deb|appimage)(\\?|$)", RegexOption.IGNORE_CASE))
+                                                                if (isDownloadFile || !com.heika.nativeapp.ui.InAppBrowserBus.open(res.url, ch.label)) {
+                                                                    runCatching {
+                                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url)))
+                                                                    }.onFailure {
+                                                                        HeikaNoticeBus.show("已生成链接，请检查默认浏览器")
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -1332,10 +1335,13 @@ fun AppDetailScreen(
                                     .clickable(enabled = !state.acquiring && ch.available) {
                                         viewModel.acquireChannel(ch.id) { res ->
                                             if (res.url.isNotBlank()) {
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url)))
-                                                }.onFailure {
-                                                    HeikaNoticeBus.show("已生成链接，请检查默认浏览器")
+                                                val isDownloadFile = ch.type == "heika_hosted" || res.url.contains(Regex("\\.(apk|zip|gz|exe|dmg|msi|deb|appimage)(\\?|$)", RegexOption.IGNORE_CASE))
+                                                if (isDownloadFile || !com.heika.nativeapp.ui.InAppBrowserBus.open(res.url, ch.label)) {
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(res.url)))
+                                                    }.onFailure {
+                                                        HeikaNoticeBus.show("已生成链接，请检查默认浏览器")
+                                                    }
                                                 }
                                             }
                                         }

@@ -138,6 +138,42 @@ data class HeikaAppItem(
 
 data class AppSection(val key: String, val title: String, val subtitle: String, val items: List<HeikaAppItem>)
 
+data class AppCategoryHeader(
+    val title: String = "本周精选",
+    val subtitle: String = "编辑推荐",
+    val isCategoryView: Boolean = false,
+)
+
+data class AppStoryPreviewApp(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val iconUrl: String?,
+)
+
+data class AppStoryCard(
+    val key: String,
+    val kicker: String,
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String?,
+    val accent: String,
+    val insertAfter: String,
+    val itemCount: Int,
+    val previewApps: List<AppStoryPreviewApp>,
+)
+
+data class AppStoryDetail(
+    val key: String,
+    val kicker: String,
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String?,
+    val accent: String,
+    val itemCount: Int,
+    val items: List<HeikaAppItem>,
+)
+
 data class AppsGuestQuota(
     val used: Int = 0,
     val limit: Int = 2,
@@ -148,6 +184,8 @@ data class AppsGuestQuota(
 data class AppsHome(
     val enabled: Boolean = true,
     val categories: List<AppCategory>,
+    val categoryHeader: AppCategoryHeader = AppCategoryHeader(),
+    val stories: List<AppStoryCard> = emptyList(),
     val sections: List<AppSection>,
     val items: List<HeikaAppItem>,
     val total: Int,
@@ -430,9 +468,38 @@ class AppsRepository @Inject constructor(
             openSource = facetsJson?.optInt("openSource", 0) ?: 0,
         )
         val totalCount = data.optInt("total")
+        val headerObj = data.optJSONObject("categoryHeader")
+        val parsedHeader = AppCategoryHeader(
+            title = headerObj?.optString("title")?.takeIf(String::isNotBlank) ?: "本周精选",
+            subtitle = headerObj?.optString("subtitle")?.takeIf(String::isNotBlank) ?: "编辑推荐",
+            isCategoryView = headerObj?.optBoolean("isCategoryView", false) ?: false,
+        )
+        val parsedStories = data.optJSONArray("stories").jsonObjects().mapNotNull { row ->
+            val key = row.optString("key").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            AppStoryCard(
+                key = key,
+                kicker = row.optString("kicker").ifBlank { "本周推荐" },
+                title = row.optString("title"),
+                subtitle = row.optString("subtitle"),
+                coverUrl = row.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
+                accent = row.optString("accent").ifBlank { "#D4AF37" },
+                insertAfter = row.optString("insertAfter").ifBlank { "trending" },
+                itemCount = row.optInt("itemCount", 0),
+                previewApps = row.optJSONArray("previewApps").jsonObjects().map { pa ->
+                    AppStoryPreviewApp(
+                        id = pa.optString("id"),
+                        slug = pa.optString("slug"),
+                        name = pa.optString("name"),
+                        iconUrl = pa.optString("iconUrl").takeIf { it.isNotBlank() && it != "null" },
+                    )
+                },
+            )
+        }
         return AppsHome(
             enabled = data.optBoolean("enabled", true),
             categories = data.optJSONArray("categories").jsonObjects().map(::category),
+            categoryHeader = parsedHeader,
+            stories = parsedStories,
             sections = data.optJSONArray("sections").jsonObjects().map { row ->
                 AppSection(
                     key = row.optString("section_key"),
@@ -1303,6 +1370,38 @@ class AppsRepository @Inject constructor(
             "PUT" -> api.put(url, authorization, payload)
             else -> api.get(url, authorization)
         }
+    }
+
+    suspend fun storyDetail(key: String, category: String = ""): AppStoryDetail = withContext(Dispatchers.IO) {
+        val qs = if (category.isNotBlank() && category != "all") "?category=${encode(category)}" else ""
+        val data = request("/api/v1/apps/stories/${encode(key)}$qs") ?: JSONObject()
+        AppStoryDetail(
+            key = data.optString("key").ifBlank { key },
+            kicker = data.optString("kicker").ifBlank { "专题推荐" },
+            title = data.optString("title").ifBlank { "精选专题" },
+            subtitle = data.optString("subtitle"),
+            coverUrl = data.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
+            accent = data.optString("accent").ifBlank { "#D4AF37" },
+            itemCount = data.optInt("itemCount", 0),
+            items = data.optJSONArray("items").jsonObjects().map(::app),
+        )
+    }
+
+    suspend fun trackStoryEvent(key: String, event: String, pushId: String? = null) {
+        runCatching {
+            val body = JSONObject().put("event", event)
+            if (!pushId.isNullOrBlank()) body.put("pushId", pushId)
+            request("/api/v1/apps/stories/${encode(key)}", method = "POST", body = body)
+        }
+    }
+
+    suspend fun submitLinkReport(url: String, reason: String): Boolean = withContext(Dispatchers.IO) {
+        val data = request(
+            "/api/v1/link-report",
+            method = "POST",
+            body = JSONObject().put("url", url).put("reason", reason),
+        )
+        data?.optBoolean("submitted", true) ?: true
     }
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
