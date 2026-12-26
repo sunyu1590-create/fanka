@@ -92,11 +92,11 @@ export const POSTER_THEMES: PosterTheme[] = [
     accent: "#D6382E",
     accent2: "#32488C",
     accent3: "#9B335C",
-    panelFill: "rgba(255,248,248,0.64)",
-    panelStroke: "rgba(42,62,130,0.22)",
-    chipFill: "rgba(50,72,140,0.09)",
-    chipStroke: "rgba(50,72,140,0.28)",
-    chipText: "#26376E",
+    panelFill: "rgba(255,248,249,0.84)",
+    panelStroke: "rgba(42,62,130,0.26)",
+    chipFill: "rgba(255,246,247,0.88)",
+    chipStroke: "rgba(50,72,140,0.34)",
+    chipText: "#23336A",
     swatch: "linear-gradient(135deg,#F3DFE2 0%,#E8C3C8 55%,#D6382E 100%)",
     swatchDot: "#32488C",
   },
@@ -117,10 +117,10 @@ export const POSTER_THEMES: PosterTheme[] = [
     accent: "#1B4FD6",
     accent2: "#DE3728",
     accent3: "#F6CE18",
-    panelFill: "rgba(255,253,248,0.78)",
-    panelStroke: "rgba(20,20,22,0.28)",
+    panelFill: "rgba(255,253,248,0.88)",
+    panelStroke: "rgba(20,20,22,0.32)",
     chipFill: "#F6CE18",
-    chipStroke: "rgba(20,20,22,0.24)",
+    chipStroke: "rgba(20,20,22,0.28)",
     chipText: "#131417",
     swatch: "linear-gradient(135deg,#F4F0E8 0%,#F6CE18 52%,#1B4FD6 100%)",
     swatchDot: "#DE3728",
@@ -441,6 +441,18 @@ function drawEditorialFrame(
     ctx.restore();
   }
 
+  // Crisp subtle backing pill on busy collage textures so header & footer never clash
+  if (theme.id === "collage") {
+    ctx.save();
+    ctx.fillStyle = "rgba(244,240,232,0.92)";
+    drawRoundedRect(ctx, 88, 108, 430, 114, 14);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(20,20,22,0.18)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Kicker header
   ctx.fillStyle = theme.accent;
   ctx.font = `700 28px ${FONT_STACK}`;
@@ -467,6 +479,17 @@ function drawEditorialFrame(
 }
 
 function drawFooter(ctx: CanvasRenderingContext2D, theme: PosterTheme, W: number) {
+  if (theme.id === "collage") {
+    ctx.save();
+    ctx.fillStyle = "rgba(244,240,232,0.92)";
+    drawRoundedRect(ctx, 86, 1726, W - 172, 112, 14);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(20,20,22,0.16)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   ctx.fillStyle = theme.panelStroke;
   ctx.fillRect(108, 1726, W - 216, 2);
 

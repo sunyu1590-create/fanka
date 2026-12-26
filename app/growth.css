@@ -1540,35 +1540,33 @@
 .growth-theme-swatches {
   flex: 1;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  overflow-x: auto;
-  padding: 2px 0 4px;
-  scrollbar-width: none;
-}
-
-.growth-theme-swatches::-webkit-scrollbar {
-  display: none;
+  padding: 2px 0;
 }
 
 .growth-theme-chip {
-  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
-  padding: 5px 10px 5px 6px;
+  padding: 5px 8px 5px 5px;
   border-radius: 999px;
   border: 1px solid rgba(244, 238, 225, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(244, 238, 225, 0.78);
-  font-size: 11.5px;
+  font-size: 11px;
   cursor: pointer;
+  min-width: 0;
   transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
 }
 
 .growth-theme-chip b {
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .growth-theme-chip.is-active {
