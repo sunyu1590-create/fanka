@@ -101,7 +101,15 @@ heika.cloud {
 		}
 	}
 
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		# HTML 文档禁止浏览器/WebView 长期命中旧 304/s-maxage 缓存，防止发版后新旧资源混用黑屏；
+		# 带哈希的 /_next/static/* 与 /icons/* 保持长缓存不变。
+		@html header Content-Type text/html*
+		handle_response @html {
+			header >Cache-Control "no-cache, must-revalidate"
+			copy_response
+		}
+	}
 }
 
 www.heika.cloud {

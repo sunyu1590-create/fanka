@@ -1,9 +1,52 @@
-const VERSION = '2.91.0';
+const VERSION = '2.91.10';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 const MEDIA_CACHE = `heika-media-${VERSION}`;
 const SHELL_PATHS = ['/', '/apps', '/apps/discover'];
 const MAX_MEDIA_ENTRIES = 120;
+const SHELL_PRECACHE_TIMEOUT_MS = 5000;
+const NAV_TIMEOUT_MS = 6000;
+const STATIC_TIMEOUT_MS = 12000;
+const STATIC_RETRY_TIMEOUT_MS = 8000;
+const MEDIA_TIMEOUT_MS = 10000;
+
+function fetchWithTimeout(input, init, timeoutMs) {
+  if (typeof AbortController !== 'function') {
+    return init ? fetch(input, init) : fetch(input);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const options = init ? { ...init, signal: controller.signal } : { signal: controller.signal };
+  return fetch(input, options).finally(() => clearTimeout(timer));
+}
+
+function raceWithTimeout(promise, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('SW_FETCH_TIMEOUT')), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function offlineFallbackResponse() {
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HEIKA</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1013;color:#e8eaed;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}.card{max-width:320px}p{font-size:14px;line-height:1.6;color:#9aa0a6;margin:12px 0 20px}button{background:#e8eaed;color:#111317;border:0;border-radius:999px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><div style="font-size:18px;font-weight:600">黑卡 · HEIKA</div><p>HEIKA 当前离线，请连接网络后重试。</p><button onclick="location.reload()">重新加载</button></div></body></html>`;
+  return new Response(html, {
+    status: 503,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
 
 async function trimCache(cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
@@ -20,10 +63,10 @@ self.addEventListener('install', (event) => {
       await Promise.all(
         SHELL_PATHS.map(async (shellPath) => {
           try {
-            const response = await fetch(shellPath, { cache: 'reload' });
+            const response = await fetchWithTimeout(shellPath, { cache: 'reload' }, SHELL_PRECACHE_TIMEOUT_MS);
             if (response.ok) await cache.put(shellPath, response);
           } catch {
-            // Keep installation available when the network is temporarily unavailable.
+            // Keep installation available when the network is temporarily unavailable or slow.
           }
         }),
       );
@@ -79,7 +122,7 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);
         const cached = await cache.match(request);
-        const networkPromise = fetch(request)
+        const networkPromise = fetchWithTimeout(request, undefined, MEDIA_TIMEOUT_MS)
           .then(async (response) => {
             const contentType = response.headers.get('content-type') || '';
             if (response.ok && response.status === 200 && !contentType.startsWith('video/')) {
@@ -111,8 +154,20 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
 
-        const response = await fetch(request);
-        if (response.ok) await cache.put(request, response.clone());
+        let response = null;
+        try {
+          response = await fetchWithTimeout(request, undefined, STATIC_TIMEOUT_MS);
+        } catch {
+          await delay(250);
+          try {
+            response = await fetchWithTimeout(request, undefined, STATIC_RETRY_TIMEOUT_MS);
+          } catch {
+            return new Response('', { status: 504 });
+          }
+        }
+        if (response && response.ok && response.status === 200) {
+          await cache.put(request, response.clone());
+        }
         return response;
       })(),
     );
@@ -121,11 +176,15 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate' && SHELL_PATHS.includes(url.pathname)) {
     event.respondWith(
-      fetch(request)
+      raceWithTimeout(fetch(request), NAV_TIMEOUT_MS)
         .then(async (response) => {
           if (response.ok) {
             const cache = await caches.open(SHELL_CACHE);
             await cache.put(url.pathname, response.clone());
+            return response;
+          }
+          if (response.status >= 500) {
+            return (await caches.match(url.pathname)) || (await caches.match('/')) || response;
           }
           return response;
         })
@@ -133,10 +192,7 @@ self.addEventListener('fetch', (event) => {
           return (
             (await caches.match(url.pathname)) ||
             (await caches.match('/')) ||
-            new Response('HEIKA 当前离线，请连接网络后重试。', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            })
+            offlineFallbackResponse()
           );
         }),
     );

@@ -21,9 +21,11 @@ export default function ServiceWorkerRegistration() {
     }
 
     const register = () => {
-      void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => {
-        console.error('HEIKA service worker registration failed', error);
-      });
+      void navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .catch((error: unknown) => {
+          console.error('HEIKA service worker registration failed', error);
+        });
     };
 
     if (document.readyState === 'complete') {
