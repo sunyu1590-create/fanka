@@ -1,0 +1,549 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  Share2,
+  Shuffle,
+  Sparkles,
+} from "lucide-react";
+import { cloudFetch } from "@/lib/cloud";
+import type { AchievementView, DailyOracle } from "@/lib/growth";
+import { STICKER_ARTWORK } from "@/lib/badge-assets";
+import {
+  POSTER_FONT_OPTIONS,
+  POSTER_MOOD_OPTIONS,
+  POSTER_THEMES,
+  renderStudioPosterDataUrl,
+  type CreatorPosterPayload,
+  type PosterCornerSticker,
+  type PosterFontStyle,
+  type PosterMode,
+  type PosterQuoteMood,
+  type PosterThemeId,
+  type RecapPosterPayload,
+  type StudioPosterInput,
+} from "@/lib/poster-themes";
+import AnimatedNotice from "../AnimatedNotice";
+import { HoloCollectible } from "./HoloCollectible";
+import { SpringTile } from "./MotionArcade";
+import SubPageShell from "./SubPageShell";
+
+const FONT_LINKS = [
+  "https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css",
+  "https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@500;700&display=swap",
+];
+
+const CORNER_STICKERS: Array<{ id: PosterCornerSticker; label: string }> = [
+  { id: "star", label: "小星" },
+  { id: "crown", label: "皇冠" },
+  { id: "lucky", label: "幸运符" },
+  { id: "megaphone", label: "喇叭" },
+  { id: "cloud", label: "云朵" },
+  { id: "none", label: "留白" },
+];
+
+type CreatorSummaryApi = {
+  days: number;
+  sentence: string;
+  periodViews: number;
+  periodLikes: number;
+  periodSaves: number;
+  periodFollowers: number;
+  totalFollowers: number;
+  totalUrges: number;
+  topPost: { title: string } | null;
+  milestone: { badge: string } | null;
+};
+
+export default function PosterStudioPage() {
+  const search = useSearchParams();
+  const initialMode = (search.get("mode") as PosterMode) || "recap";
+  const initialTheme = (search.get("theme") as PosterThemeId) || "ink";
+  const initialPeriod = search.get("period") === "week" ? "week" : "month";
+  const initialBadgeKey = search.get("badge") || "";
+  const initialSticker = (search.get("sticker") as PosterCornerSticker) || "star";
+
+  const [mode, setMode] = useState<PosterMode>(
+    ["recap", "achievement", "creator", "oracle"].includes(initialMode) ? initialMode : "oracle",
+  );
+  const [period, setPeriod] = useState<"week" | "month">(initialPeriod);
+  const [themeId, setThemeId] = useState<PosterThemeId>(
+    POSTER_THEMES.some((t) => t.id === initialTheme) ? initialTheme : "ink",
+  );
+  const [fontStyle, setFontStyle] = useState<PosterFontStyle>("wenkai");
+  const [quoteMood, setQuoteMood] = useState<PosterQuoteMood>("poetic");
+  const [customQuote, setCustomQuote] = useState("");
+  const [cornerSticker, setCornerSticker] = useState<PosterCornerSticker>(
+    CORNER_STICKERS.some((s) => s.id === initialSticker) ? initialSticker : "star",
+  );
+  const [hideNumbers, setHideNumbers] = useState(false);
+
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [nickname, setNickname] = useState("黑卡探索者");
+  const [badges, setBadges] = useState<AchievementView[]>([]);
+  const [selectedBadgeKey, setSelectedBadgeKey] = useState(initialBadgeKey);
+  const [unlockedCount, setUnlockedCount] = useState(0);
+  const [streakDays, setStreakDays] = useState(0);
+  const [oracle, setOracle] = useState<DailyOracle | null>(null);
+  const [recapCache, setRecapCache] = useState<Partial<Record<"week" | "month", RecapPosterPayload>>>({});
+  const [creatorData, setCreatorData] = useState<CreatorPosterPayload | null>(null);
+
+  const [posterUrl, setPosterUrl] = useState("");
+  const [shareCaption, setShareCaption] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const seqRef = useRef(0);
+
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2600);
+  }, []);
+
+  // Load artistic web fonts once on mount (WenKai handwritten + Noto Serif SC)
+  useEffect(() => {
+    FONT_LINKS.forEach((href) => {
+      if (document.querySelector(`link[href="${href}"]`)) return;
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      document.head.appendChild(link);
+    });
+  }, []);
+
+  // Bootstrap user state, atlas badges, and daily oracle in parallel
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([
+      cloudFetch("/api/v1/me/explore-summary", { cache: "no-store" })
+        .then((r) => r.json())
+        .catch(() => null),
+      cloudFetch("/api/v1/me/atlas", { cache: "no-store" })
+        .then((r) => r.json())
+        .catch(() => null),
+      cloudFetch("/api/v1/me", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([exJson, atlasJson, meJson]) => {
+      if (!alive) return;
+      const isAuth = Boolean(atlasJson?.data?.signedIn || exJson?.data?.signedIn);
+      setSignedIn(isAuth);
+      const nick = meJson?.data?.profile?.nickname || meJson?.data?.nickname || "";
+      if (nick) setNickname(String(nick));
+      if (exJson?.data?.oracle) setOracle(exJson.data.oracle as DailyOracle);
+      if (atlasJson?.data) {
+        const list = (atlasJson.data.achievements || []) as AchievementView[];
+        setBadges(list);
+        setUnlockedCount(Number(atlasJson.data.unlockedCount || 0));
+        setStreakDays(Number(atlasJson.data.stats?.currentStreak || 0));
+        if (!selectedBadgeKey && list.length) {
+          const picked = list.find((a) => a.unlocked) || list[0];
+          setSelectedBadgeKey(picked.key);
+        }
+      }
+      // If guest opens Recap/Achievement/Creator directly, smoothly pivot to guest-friendly Oracle
+      if (!isAuth && mode !== "oracle") {
+        setMode("oracle");
+      }
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const renderPoster = useCallback(async () => {
+    if (signedIn === null) return;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError("");
+    try {
+      let input: StudioPosterInput | null = null;
+      let caption = "";
+
+      if (mode === "oracle") {
+        if (!oracle) return;
+        input = {
+          mode: "oracle",
+          data: {
+            dateLabel: oracle.dateLabel,
+            keyword: oracle.keyword,
+            quote: oracle.quote,
+            action: oracle.action,
+            recommendedTag: oracle.recommendedTag,
+            nickname,
+            signNumber: oracle.signNumber,
+          },
+        };
+        caption = `今日灵感签 · 「${oracle.keyword}」：${oracle.quote} — heika.cloud`;
+      } else if (!signedIn) {
+        setPosterUrl("");
+        setLoading(false);
+        return;
+      } else if (mode === "recap") {
+        let recap = recapCache[period];
+        if (!recap) {
+          const res = await cloudFetch(`/api/v1/me/recap?period=${period}`, { cache: "no-store" });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "回顾数据加载失败");
+          recap = json.data as RecapPosterPayload;
+          setRecapCache((prev) => ({ ...prev, [period]: recap! }));
+        }
+        input = { mode: "recap", data: recap };
+        caption = `${recap.label}：${recap.comment} — heika.cloud`;
+      } else if (mode === "achievement") {
+        const badge =
+          badges.find((b) => b.key === selectedBadgeKey) ||
+          badges.find((b) => b.unlocked) ||
+          badges[0];
+        if (!badge) throw new Error("暂无可生成的印章");
+        input = {
+          mode: "achievement",
+          data: {
+            badgeKey: badge.key,
+            title: badge.title,
+            subtitle: badge.subtitle,
+            hint: badge.hint,
+            sticker: badge.sticker,
+            unlocked: badge.unlocked,
+            progress: badge.progress,
+            target: badge.target,
+            nickname,
+            unlockedCount,
+            totalCount: badges.length || 10,
+            streakDays,
+          },
+        };
+        caption = `我在黑卡点亮了印章「${badge.title}」：${badge.subtitle} — heika.cloud`;
+      } else {
+        let cData = creatorData;
+        if (!cData) {
+          const res = await cloudFetch("/api/v1/me/creator-summary?days=30", { cache: "no-store" });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "创作战报加载失败");
+          const raw = json.data as CreatorSummaryApi;
+          cData = {
+            days: raw.days || 30,
+            nickname,
+            sentence: raw.sentence,
+            periodViews: raw.periodViews || 0,
+            periodLikes: raw.periodLikes || 0,
+            periodSaves: raw.periodSaves || 0,
+            periodFollowers: raw.periodFollowers || 0,
+            totalFollowers: raw.totalFollowers || 0,
+            totalUrges: raw.totalUrges || 0,
+            topPostTitle: raw.topPost?.title || null,
+            milestoneBadge: raw.milestone?.badge || null,
+          };
+          setCreatorData(cData);
+        }
+        input = { mode: "creator", data: cData };
+        caption = `我的黑卡创作回响：${cData.sentence} — heika.cloud`;
+      }
+
+      if (!input) return;
+      const url = await renderStudioPosterDataUrl(input, themeId, {
+        hideNumbers,
+        fontStyle,
+        quoteMood,
+        customQuote,
+        cornerSticker,
+      });
+      if (seq !== seqRef.current) return;
+      setPosterUrl(url);
+      setShareCaption(caption);
+    } catch (err) {
+      if (seq !== seqRef.current) return;
+      setError(err instanceof Error ? err.message : "海报生成失败");
+    } finally {
+      if (seq === seqRef.current) setLoading(false);
+    }
+  }, [
+    signedIn,
+    mode,
+    period,
+    themeId,
+    fontStyle,
+    quoteMood,
+    customQuote,
+    cornerSticker,
+    hideNumbers,
+    oracle,
+    nickname,
+    badges,
+    selectedBadgeKey,
+    unlockedCount,
+    streakDays,
+    recapCache,
+    creatorData,
+  ]);
+
+  useEffect(() => {
+    void renderPoster();
+  }, [renderPoster]);
+
+  const activeTheme = POSTER_THEMES.find((t) => t.id === themeId) || POSTER_THEMES[0];
+
+  const shuffleAll = () => {
+    const others = POSTER_THEMES.filter((t) => t.id !== themeId);
+    setThemeId(others[Math.floor(Math.random() * others.length)]?.id || "ink");
+    const moodPool: PosterQuoteMood[] = ["poetic", "warm", "minimal"];
+    setQuoteMood(moodPool[Math.floor(Math.random() * moodPool.length)]);
+  };
+
+  const downloadPoster = () => {
+    if (!posterUrl) return;
+    const link = document.createElement("a");
+    link.href = posterUrl;
+    link.download = `heika-3x4-${mode}-${themeId}.png`;
+    link.click();
+    showNotice(`已保存 3:4 「${activeTheme.name}」海报`);
+  };
+
+  const copyCaption = async () => {
+    if (!shareCaption) return;
+    try {
+      await navigator.clipboard.writeText(shareCaption);
+      showNotice("配文已复制");
+    } catch {
+      showNotice("复制失败，请长按保存海报");
+    }
+  };
+
+  const sharePoster = async () => {
+    if (!posterUrl) return;
+    try {
+      const blob = await (await fetch(posterUrl)).blob();
+      const file = new File([blob], `heika-${mode}-${themeId}.png`, { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: "黑卡文艺海报", text: shareCaption, files: [file] });
+        return;
+      }
+      if (navigator.share) {
+        await navigator.share({ title: "黑卡文艺海报", text: shareCaption });
+        return;
+      }
+      await copyCaption();
+    } catch {
+      /* user canceled */
+    }
+  };
+
+  return (
+    <SubPageShell
+      kicker="POSTER ATELIER · 3:4"
+      title="黑卡海报工坊"
+      accent="gold"
+      right={
+        mode !== "oracle" ? (
+          <button
+            type="button"
+            className="ex-sub-pill-btn"
+            onClick={() => setHideNumbers((v) => !v)}
+          >
+            {hideNumbers ? <EyeOff size={14} /> : <Eye size={14} />}
+            <span>{hideNumbers ? "已隐数字" : "隐数字"}</span>
+          </button>
+        ) : (
+          <button type="button" className="ex-sub-pill-btn" onClick={shuffleAll}>
+            <Shuffle size={14} />
+            <span>换灵感</span>
+          </button>
+        )
+      }
+    >
+      <div className="ps-layout">
+        {/* Left / Top: Spacious 3:4 Live Canvas Preview */}
+        <SpringTile index={0} className="ps-preview-col">
+          <div className="ps-mode-tabs" role="tablist" aria-label="海报类型">
+            {(
+              [
+                ["recap", "周/月报"],
+                ["achievement", "成就卡"],
+                ["creator", "创作回响"],
+                ["oracle", "今日签"],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className={mode === k ? "is-active" : ""}
+                onClick={() => setMode(k)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <HoloCollectible maxTilt={7} foilIntensity={0.34} className="ps-holo-frame">
+            <div className="ps-canvas-box">
+              {mode !== "oracle" && signedIn === false ? (
+                <div className="ps-empty-state">
+                  <p>登录后就能用你的真实记录生成专属 3:4 文艺海报，现在可以先体验「今日签」哦。</p>
+                  <div className="ps-empty-btns">
+                    <Link href="/?auth=login" className="growth-btn-primary">去登录</Link>
+                    <button type="button" className="growth-btn-ghost" onClick={() => setMode("oracle")}>
+                      试玩今日签
+                    </button>
+                  </div>
+                </div>
+              ) : loading ? (
+                <div className="ps-loading">
+                  <Loader2 size={24} className="spin" />
+                  <span>正在用「{activeTheme.name} · {POSTER_FONT_OPTIONS.find((f) => f.id === fontStyle)?.label}」排版…</span>
+                </div>
+              ) : error ? (
+                <div className="ps-empty-state">
+                  <p>{error}</p>
+                  <button type="button" className="growth-btn-ghost" onClick={() => void renderPoster()}>重试</button>
+                </div>
+              ) : (
+                posterUrl && <img src={posterUrl} alt="黑卡 3:4 文艺海报预览" className="ps-preview-img" />
+              )}
+            </div>
+          </HoloCollectible>
+
+          <div className="ps-export-bar">
+            <button type="button" className="growth-btn-primary" disabled={!posterUrl || loading} onClick={downloadPoster}>
+              <Download size={15} />
+              <span>保存 3:4 海报</span>
+            </button>
+            <button type="button" className="growth-btn-ghost" disabled={!posterUrl || loading} onClick={() => void sharePoster()}>
+              <Share2 size={15} />
+              <span>分享</span>
+            </button>
+            <button type="button" className="growth-btn-ghost" disabled={!shareCaption} onClick={() => void copyCaption()}>
+              <Copy size={15} />
+              <span>文案</span>
+            </button>
+          </div>
+        </SpringTile>
+
+        {/* Right / Bottom: Rich Creative Atelier Controls */}
+        <SpringTile index={1} className="ps-controls-col">
+          {mode === "recap" && signedIn && (
+            <section className="ps-ctrl-block">
+              <div className="ps-ctrl-label">回顾周期</div>
+              <div className="ps-pill-row">
+                <button type="button" className={period === "week" ? "is-active" : ""} onClick={() => setPeriod("week")}>近 7 天周报</button>
+                <button type="button" className={period === "month" ? "is-active" : ""} onClick={() => setPeriod("month")}>本月月报</button>
+              </div>
+            </section>
+          )}
+
+          {mode === "achievement" && badges.length > 0 && (
+            <section className="ps-ctrl-block">
+              <div className="ps-ctrl-label">选择纪念印章</div>
+              <div className="ps-badge-strip">
+                {badges.map((b) => (
+                  <button
+                    key={b.key}
+                    type="button"
+                    className={`ps-badge-chip${selectedBadgeKey === b.key ? " is-active" : ""}${!b.unlocked ? " is-locked" : ""}`}
+                    onClick={() => setSelectedBadgeKey(b.key)}
+                  >
+                    <img src={`/images/explore/badges/badge-${b.key.replace(/_/g, "-")}.webp`} alt="" />
+                    <span>{b.title}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="ps-ctrl-block">
+            <div className="ps-ctrl-head">
+              <span className="ps-ctrl-label">8 套文艺底纸</span>
+              <button type="button" className="ps-mini-shuffle" onClick={shuffleAll}>
+                <Shuffle size={12} />
+                <span>随机一套</span>
+              </button>
+            </div>
+            <div className="ps-theme-grid">
+              {POSTER_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`ps-theme-card${themeId === t.id ? " is-active" : ""}`}
+                  onClick={() => setThemeId(t.id)}
+                >
+                  <i style={{ background: t.swatch }}><b style={{ background: t.swatchDot }} /></i>
+                  <span>{t.name}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="ps-ctrl-block">
+            <div className="ps-ctrl-label">字体气质（默认温润文楷）</div>
+            <div className="ps-font-row">
+              {POSTER_FONT_OPTIONS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`ps-font-btn${fontStyle === f.id ? " is-active" : ""}`}
+                  onClick={() => setFontStyle(f.id)}
+                >
+                  <strong style={{ fontFamily: f.stack }}>{f.label}</strong>
+                  <small>{f.desc}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="ps-ctrl-block">
+            <div className="ps-ctrl-label">题字情绪</div>
+            <div className="ps-pill-row">
+              {POSTER_MOOD_OPTIONS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={quoteMood === m.id ? "is-active" : ""}
+                  onClick={() => setQuoteMood(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              maxLength={32}
+              value={customQuote}
+              onChange={(e) => setCustomQuote(e.target.value)}
+              placeholder="也可以亲手写一句题记（留空使用预设金句）"
+              className="ps-custom-input"
+            />
+          </section>
+
+          <section className="ps-ctrl-block">
+            <div className="ps-ctrl-label">右下角 3D 贴纸印章</div>
+            <div className="ps-sticker-row">
+              {CORNER_STICKERS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`ps-sticker-btn${cornerSticker === s.id ? " is-active" : ""}`}
+                  onClick={() => setCornerSticker(s.id)}
+                >
+                  {s.id !== "none" ? (
+                    <img src={STICKER_ARTWORK[s.id]} alt="" />
+                  ) : (
+                    <Sparkles size={16} />
+                  )}
+                  <span>{s.label}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </SpringTile>
+      </div>
+      <AnimatedNotice message={notice} />
+    </SubPageShell>
+  );
+}

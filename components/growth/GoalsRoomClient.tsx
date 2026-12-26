@@ -178,14 +178,13 @@ export default function GoalsRoomClient() {
               : `还差 ${Math.max(0, totalCount - doneCount)} 关，顺手去首页翻两张就能点亮！`}
           </small>
         </div>
-        <button
-          type="button"
+        <Link
+          href="/explore/poster?mode=recap&period=week&theme=ink"
           className="growth-btn-primary"
-          onClick={() => setPosterOpen(true)}
         >
           <Sparkles size={15} />
-          <span>{allDone ? "领周报海报" : "预览海报"}</span>
-        </button>
+          <span>{allDone ? "制 3:4 周报海报" : "打开海报工坊"}</span>
+        </Link>
       </section>
 
       <RecapPosterModal

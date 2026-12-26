@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
+import { FOOTPRINT_LEVEL_ICONS, getCategory3dIcon, UI_3D_ICON } from "@/lib/explore-icons";
 import { CandySticker } from "./GrowthSealIcon";
+import { NumberTicker, SpringTile } from "./MotionArcade";
 import SubPageShell from "./SubPageShell";
 
 type DayEntry = {
@@ -72,28 +74,32 @@ export default function FootprintRoomClient() {
         </Link>
       }
     >
-      <header className="ex-sub-header">
-        <CandySticker name="star" size={44} className="ex-sub-head-sticker" />
-        <div>
-          <h1>28 天贴纸日历本<span className="ex-sky-dot">.</span></h1>
-          <p>翻得越开心，日历上的糖果格子越亮，点开任意一天回看那天撞见的卡。</p>
-        </div>
-      </header>
+      <SpringTile index={0}>
+        <header className="ex-sub-header">
+          <img src={UI_3D_ICON.calendar} alt="" className="ex-sub-head-3d" />
+          <div>
+            <h1>28 天贴纸日历本<span className="ex-sky-dot">.</span></h1>
+            <p>翻得越多，当天格子里贴的 3D 小贴纸越豪华（小云 → 幸运草 → 星光 → 小火苗 → 皇冠）。</p>
+          </div>
+        </header>
+      </SpringTile>
 
-      <section className="fp-stats-row" aria-label="足迹统计">
-        <div>
-          <strong>{data?.activeDayCount ?? 0}</strong>
-          <span>点亮天数</span>
-        </div>
-        <div>
-          <strong>{data?.currentStreak ?? 0}</strong>
-          <span>当前连击</span>
-        </div>
-        <div>
-          <strong>{data?.totalOpened ?? 0}</strong>
-          <span>近 28 天翻卡</span>
-        </div>
-      </section>
+      <SpringTile index={1}>
+        <section className="fp-stats-row" aria-label="足迹统计">
+          <Link href="/explore/goals" className="is-interactive">
+            <strong><NumberTicker value={data?.activeDayCount ?? 0} /></strong>
+            <span>点亮天数</span>
+          </Link>
+          <Link href="/explore/goals" className="is-interactive">
+            <strong><NumberTicker value={data?.currentStreak ?? 0} /></strong>
+            <span>当前连击</span>
+          </Link>
+          <Link href="/atlas" className="is-interactive">
+            <strong><NumberTicker value={data?.totalOpened ?? 0} /></strong>
+            <span>近 28 天翻卡</span>
+          </Link>
+        </section>
+      </SpringTile>
 
       {!loading && data && !data.signedIn && (
         <div className="ex-sub-login-banner">
@@ -106,58 +112,72 @@ export default function FootprintRoomClient() {
         </div>
       )}
 
-      <section className="fp-calendar-card" aria-label="28 天贴纸网格">
-        <div className="fp-cal-grid">
-          {(data?.days || []).map((day) => {
-            const level = Math.min(5, day.count);
-            const isSelected = selectedDay === day.key;
-            const isToday = data?.today === day.key;
-            const dayNum = Number(day.key.slice(8, 10));
-            return (
-              <button
-                key={day.key}
-                type="button"
-                className={`fp-cal-cell level-${level}${isSelected ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
-                onClick={() => setSelectedDay(day.key)}
-                aria-label={`${day.key}，翻开 ${day.count} 张`}
-              >
-                <span className="fp-cal-num">{dayNum}</span>
-                {day.count >= 3 ? (
-                  <CandySticker name="star" size={20} className="fp-cal-sticker" />
-                ) : day.count > 0 ? (
-                  <i className="fp-cal-dot" aria-hidden="true" />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="fp-day-detail">
-          <div className="fp-day-head">
-            <strong>{formattedDay}</strong>
-            <span>{currentDay?.items.length ? `已揭开 ${currentDay.items.length} 张` : "空档日"}</span>
-          </div>
-          {currentDay?.items.length ? (
-            <div className="fp-item-list">
-              {currentDay.items.map((item) => (
-                <Link key={item.id} href={`/?post=${item.clientId}`} className="fp-item-row">
-                  <span className="ex-day-tag">#{item.tag}</span>
-                  {item.rarityTier && (
-                    <i className={`rarity-history-chip rarity-tier-${item.rarityTier}`}>{item.rarityTier}</i>
+      <SpringTile index={2}>
+        <section className="fp-calendar-card" aria-label="28 天贴纸网格">
+          <div className="fp-cal-grid">
+            {(data?.days || []).map((day) => {
+              const level = Math.min(5, day.count);
+              const isSelected = selectedDay === day.key;
+              const isToday = data?.today === day.key;
+              const dayNum = Number(day.key.slice(8, 10));
+              return (
+                <button
+                  key={day.key}
+                  type="button"
+                  className={`fp-cal-cell level-${level}${isSelected ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
+                  onClick={() => setSelectedDay(day.key)}
+                  aria-label={`${day.key}，翻开 ${day.count} 张`}
+                >
+                  <span className="fp-cal-num">{dayNum}</span>
+                  {day.count > 0 && (
+                    <img
+                      src={FOOTPRINT_LEVEL_ICONS[level]}
+                      alt=""
+                      className="fp-cal-3d-sticker"
+                      loading="lazy"
+                    />
                   )}
-                  <strong>{item.title}</strong>
-                  <ChevronRight size={14} />
-                </Link>
-              ))}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="fp-legend-3d" aria-hidden="true">
+            <span>少</span>
+            {FOOTPRINT_LEVEL_ICONS.slice(1).map((src, i) => (
+              <img key={i} src={src} alt="" className="fp-legend-icon" />
+            ))}
+            <span>多</span>
+          </div>
+
+          <div className="fp-day-detail">
+            <div className="fp-day-head">
+              <strong>{formattedDay}</strong>
+              <span>{currentDay?.items.length ? `已揭开 ${currentDay.items.length} 张` : "空档日"}</span>
             </div>
-          ) : (
-            <div className="fp-empty-inline">
-              <CandySticker name="cloud" size={62} />
-              <p>这一天留了白，回去翻一张贴上小星星吧。</p>
-            </div>
-          )}
-        </div>
-      </section>
+            {currentDay?.items.length ? (
+              <div className="fp-item-list">
+                {currentDay.items.map((item) => (
+                  <Link key={item.id} href={`/?post=${item.clientId}`} className="fp-item-row">
+                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" />
+                    <span className="ex-day-tag">#{item.tag}</span>
+                    {item.rarityTier && (
+                      <i className={`rarity-history-chip rarity-tier-${item.rarityTier}`}>{item.rarityTier}</i>
+                    )}
+                    <strong>{item.title}</strong>
+                    <ChevronRight size={14} />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="fp-empty-inline">
+                <CandySticker name="cloud" size={62} />
+                <p>这一天留了白，回去翻一张贴上 3D 幸运草吧。</p>
+              </div>
+            )}
+          </div>
+        </section>
+      </SpringTile>
 
       {Boolean(data?.recent.length) && (
         <section className="fp-recent-section">
@@ -174,6 +194,7 @@ export default function FootprintRoomClient() {
               .map((item) => (
                 <Link key={`${item.date}-${item.id}`} href={`/?post=${item.clientId}`} className="fp-recent-row">
                   <div className="fp-recent-meta">
+                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" />
                     <small>#{item.tag}</small>
                     <small>{item.date.slice(5).replace("-", ".")}</small>
                     {item.rarityTier && (

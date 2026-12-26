@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Copy,
   Download,
@@ -483,20 +484,37 @@ export default function RecapPosterModal({
         </div>
 
         {!requiresLogin && posterUrl && !loading && (
-          <footer className="growth-poster-actions">
-            <button type="button" className="growth-btn-primary" onClick={downloadPoster}>
-              <Download size={15} />
-              保存海报
-            </button>
-            <button type="button" className="growth-btn-ghost" onClick={() => void sharePoster()}>
-              <Share2 size={15} />
-              分享
-            </button>
-            <button type="button" className="growth-btn-ghost" onClick={() => void copyText()}>
-              <Copy size={15} />
-              文案
-            </button>
-          </footer>
+          <>
+            <footer className="growth-poster-actions">
+              <button type="button" className="growth-btn-primary" onClick={downloadPoster}>
+                <Download size={15} />
+                保存 3:4
+              </button>
+              <button type="button" className="growth-btn-ghost" onClick={() => void sharePoster()}>
+                <Share2 size={15} />
+                分享
+              </button>
+              <button type="button" className="growth-btn-ghost" onClick={() => void copyText()}>
+                <Copy size={15} />
+                文案
+              </button>
+            </footer>
+            <Link
+              href={`/explore/poster?mode=${mode}&theme=${themeId}${mode === "recap" ? `&period=${period}` : ""}`}
+              onClick={onClose}
+              style={{
+                display: "block",
+                textAlign: "center",
+                fontSize: "12.5px",
+                color: "#ffe08a",
+                marginTop: "6px",
+                textDecoration: "none",
+                fontWeight: 700,
+              }}
+            >
+              打开完整 3:4 文艺海报工坊（换字体 · 改题记 · 换贴纸）›
+            </Link>
+          </>
         )}
       </section>
     </div>

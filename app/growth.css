@@ -4414,3 +4414,979 @@
   .chain-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ex-sub-kicker { display: none; }
 }
+
+
+/* =========================================================================
+ * V4 Explore Playground Overhaul:
+ * - Fixes unlocked 3D badge square box specificity bug (10/10 clean cutouts!)
+ * - Removes ugly gray pedestal pill; adds SparkleHalo particles
+ * - Hides duplicate nav bar inside native App WebView shell
+ * - Full styles for /explore/poster (3:4 literary atelier), /explore/gacha,
+ *   3-slot Velvet Showcase Shelf, clickable Category/Rare drawers, & 64 3D icons!
+ * ========================================================================= */
+
+/* ---------- CRITICAL FIX: Kill old square backgrounds on unlocked 3D badges ---------- */
+.growth-badge-card.is-unlocked.tone-gold .growth-badge-icon.is-toy,
+.growth-badge-card.is-unlocked.tone-coral .growth-badge-icon.is-toy,
+.growth-badge-card.is-unlocked.tone-jade .growth-badge-icon.is-toy,
+.growth-badge-card.is-unlocked.tone-cream .growth-badge-icon.is-toy,
+.growth-badge-card.is-locked .growth-badge-icon.is-toy,
+.growth-badge-icon.is-toy {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+}
+
+/* Remove old empty gray pill pedestal permanently */
+.growth-unlock-pedestal {
+  display: none !important;
+}
+
+/* Native App shell deduplication */
+.is-native-shell .ex-sub-native-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+/* ---------- SparkleHalo twinkling particles ---------- */
+.sparkle-halo {
+  position: absolute;
+  inset: -14px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.sparkle-halo-dot {
+  position: absolute;
+  border-radius: 999px;
+  transform: rotate(45deg);
+}
+
+/* ---------- 3D Icon Utility Sizes ---------- */
+.ui-3d-inline {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: -3px;
+  flex-shrink: 0;
+}
+
+.ui-3d-heading {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  vertical-align: -5px;
+  margin-right: 6px;
+}
+
+.kpi-3d-icon {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  margin-bottom: 4px;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28));
+}
+
+.cat-3d-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.cat-3d-icon-lg {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.ex-sub-head-3d {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.3));
+}
+
+.ea-pill-3d {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+/* ---------- Arcade Hub V4 Updates ---------- */
+.ea-stat-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 10px 8px;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.ea-stat-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+}
+
+.ea-tile-gacha {
+  color: #f7f3ff;
+  background: #17152e;
+  border-color: rgba(198, 174, 255, 0.42);
+}
+
+.ea-tile-gacha h2 {
+  margin: 0;
+  font-size: 21px;
+  color: #ffffff;
+}
+
+.ea-tile-gacha p {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(242, 236, 255, 0.84);
+}
+
+.ea-tile-scrim.is-gacha {
+  background: linear-gradient(110deg, rgba(19, 16, 46, 0.94) 0%, rgba(28, 22, 66, 0.62) 58%, rgba(28, 22, 66, 0.14) 100%);
+}
+
+.ea-dot-strip.is-3d {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.ea-dot-3d {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.ea-dot-3d.is-empty {
+  opacity: 0.24;
+  filter: grayscale(1);
+}
+
+/* ---------- Atlas Clickable Tiles + 3-Slot Velvet Showcase ---------- */
+.growth-kpi-card.is-interactive {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease;
+}
+
+.growth-kpi-card.is-btn {
+  font: inherit;
+  width: 100%;
+}
+
+.growth-kpi-card.is-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 224, 130, 0.42);
+}
+
+.atlas-showcase-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  border: 1.5px solid rgba(232, 199, 123, 0.34);
+  background: #0d0c0f;
+}
+
+.atlas-showcase-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.92;
+}
+
+.atlas-showcase-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 10, 14, 0.42) 0%, rgba(10, 10, 14, 0.72) 100%);
+}
+
+.atlas-showcase-inner {
+  position: relative;
+  z-index: 2;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.atlas-showcase-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.atlas-showcase-head h2 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  color: #fff8e7;
+}
+
+.atlas-showcase-head small {
+  font-size: 11.5px;
+  color: rgba(244, 238, 225, 0.66);
+}
+
+.atlas-showcase-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.atlas-showcase-slot {
+  position: relative;
+  overflow: hidden;
+  min-height: 118px;
+  border-radius: 20px;
+  border: 1px dashed rgba(232, 199, 123, 0.3);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(244, 238, 225, 0.7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  cursor: pointer;
+}
+
+.atlas-showcase-slot.is-filled {
+  border-style: solid;
+  border-color: rgba(232, 199, 123, 0.42);
+  background: radial-gradient(circle at center, rgba(255, 224, 130, 0.14), rgba(14, 14, 18, 0.62));
+  color: #fff8e7;
+}
+
+.atlas-showcase-slot strong {
+  font-size: 12px;
+  text-align: center;
+}
+
+.atlas-showcase-slot span {
+  font-size: 11px;
+}
+
+.growth-cat-card.is-interactive {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.growth-cat-card.is-interactive:hover {
+  border-color: rgba(255, 224, 130, 0.4);
+}
+
+.cat-label-3d {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cat-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.atlas-top-tag-row.is-clickable {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tag-with-3d {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.atlas-timeline-card.is-interactive {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 160ms ease, border-color 160ms ease;
+}
+
+.atlas-timeline-card.is-interactive:hover {
+  transform: translateX(3px);
+  border-color: rgba(255, 224, 130, 0.36);
+}
+
+/* Atlas Category / Rare Trophy Drawers */
+.atlas-drawer-modal {
+  width: min(460px, calc(100vw - 24px));
+  max-height: 82vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 28px;
+  background: #14161e;
+  color: #f7f3ea;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62);
+}
+
+.atlas-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.atlas-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.atlas-drawer-title h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.atlas-drawer-title small {
+  font-size: 12px;
+  color: rgba(244, 240, 232, 0.68);
+}
+
+.atlas-drawer-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+}
+
+.atlas-drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  text-decoration: none;
+  color: #f7f3ea;
+}
+
+.atlas-drawer-row img {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.atlas-drawer-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.atlas-drawer-copy strong {
+  display: block;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atlas-drawer-copy small {
+  font-size: 11.5px;
+  opacity: 0.65;
+}
+
+.atlas-drawer-empty {
+  text-align: center;
+  padding: 26px 12px;
+  color: rgba(244, 240, 232, 0.68);
+  font-size: 13.5px;
+}
+
+.atlas-drawer-cta {
+  width: 100%;
+  justify-content: center;
+}
+
+/* ---------- Footprint 3D Sticker Calendar ---------- */
+.fp-cal-3d-sticker {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  margin-top: 1px;
+}
+
+.fp-legend-3d {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 11px;
+  color: rgba(244, 240, 232, 0.6);
+}
+
+.fp-legend-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.fp-stats-row > a.is-interactive,
+.cr-kpi-tile.is-interactive,
+.cr-urge-card.is-interactive {
+  text-decoration: none;
+  color: inherit;
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+.fp-stats-row > a.is-interactive:hover,
+.cr-kpi-tile.is-interactive:hover,
+.cr-urge-card.is-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 224, 130, 0.42);
+}
+
+/* ---------- Dedicated /explore/poster (3:4 Literary Atelier) ---------- */
+.ps-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.ps-preview-col,
+.ps-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ps-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ps-mode-tabs button {
+  border: none;
+  background: transparent;
+  color: rgba(244, 240, 232, 0.72);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ps-mode-tabs button.is-active {
+  background: #f5dfb0;
+  color: #161410;
+}
+
+.ps-holo-frame {
+  border-radius: 24px;
+}
+
+.ps-canvas-box {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  width: 100%;
+  border-radius: 24px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.44);
+}
+
+.ps-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-loading,
+.ps-empty-state {
+  padding: 24px;
+  text-align: center;
+  color: rgba(244, 240, 232, 0.76);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ps-empty-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ps-export-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.ps-export-bar > button {
+  flex: 1 1 0;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.ps-export-bar > .growth-btn-primary {
+  flex: 1.5 1 0;
+}
+
+.ps-ctrl-block {
+  padding: 14px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-ctrl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ps-ctrl-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(244, 238, 225, 0.72);
+}
+
+.ps-mini-shuffle {
+  border: 1px solid rgba(255, 224, 130, 0.35);
+  background: rgba(255, 224, 130, 0.1);
+  color: #ffe299;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.ps-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.ps-theme-card {
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f4eee1;
+  padding: 8px 4px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ps-theme-card.is-active {
+  border-color: #ffe08a;
+  background: rgba(255, 224, 130, 0.14);
+}
+
+.ps-theme-card i {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.ps-theme-card i b {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.ps-font-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ps-font-btn {
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f5f2eb;
+  padding: 10px 8px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.ps-font-btn.is-active {
+  border-color: #ffe08a;
+  background: rgba(255, 224, 130, 0.16);
+}
+
+.ps-font-btn strong {
+  display: block;
+  font-size: 15px;
+}
+
+.ps-font-btn small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  opacity: 0.68;
+}
+
+.ps-pill-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ps-pill-row button {
+  flex: 1;
+  min-width: 80px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(244, 240, 232, 0.78);
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ps-pill-row button.is-active {
+  background: #f5dfb0;
+  color: #161410;
+  border-color: #f5dfb0;
+}
+
+.ps-custom-input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.ps-badge-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.ps-badge-chip {
+  flex: 0 0 auto;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f5f2eb;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.ps-badge-chip.is-active {
+  border-color: #ffe08a;
+  background: rgba(255, 224, 130, 0.16);
+}
+
+.ps-badge-chip.is-locked img {
+  filter: grayscale(0.9) opacity(0.5);
+}
+
+.ps-badge-chip img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.ps-sticker-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ps-sticker-btn {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f5f2eb;
+  padding: 7px 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.ps-sticker-btn.is-active {
+  border-color: #ffe08a;
+  background: rgba(255, 224, 130, 0.16);
+}
+
+.ps-sticker-btn img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+/* ---------- Dedicated /explore/gacha ---------- */
+.gacha-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 1.5px solid rgba(206, 184, 255, 0.42);
+  background: #17152e;
+}
+
+.gacha-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gacha-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, rgba(16, 14, 42, 0.94) 0%, rgba(24, 20, 62, 0.56) 58%, rgba(24, 20, 62, 0.12) 100%);
+}
+
+.gacha-hero-body {
+  position: relative;
+  z-index: 2;
+  padding: 24px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.gacha-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e6d7ff;
+}
+
+.gacha-hero-body h1 {
+  margin: 0;
+  font-size: clamp(26px, 5vw, 34px);
+}
+
+.gacha-hero-body p {
+  margin: 0;
+  max-width: 340px;
+  font-size: 13.5px;
+  color: rgba(242, 236, 255, 0.84);
+}
+
+.gacha-spin-btn {
+  margin-top: 6px;
+}
+
+.gacha-reveal-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  border: 1.5px solid rgba(255, 224, 130, 0.45);
+  background: #f9eff5;
+  color: #1f1a28;
+}
+
+.gacha-stage-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gacha-stage-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.42), rgba(248, 234, 244, 0.78));
+}
+
+.gacha-stage-inner {
+  position: relative;
+  z-index: 2;
+  padding: 28px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.gacha-toy-pop {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gacha-toy-img {
+  width: 170px;
+  height: 170px;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 26px rgba(32, 18, 48, 0.25));
+  position: relative;
+  z-index: 2;
+}
+
+.gacha-rarity-pill,
+.gacha-mini-rarity {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.gacha-rarity-pill.r-SSR, .gacha-mini-rarity.r-SSR { background: linear-gradient(90deg, #ffb347, #ff6b9d); color: #fff; }
+.gacha-rarity-pill.r-SR, .gacha-mini-rarity.r-SR { background: #6b4ce6; color: #fff; }
+.gacha-rarity-pill.r-R, .gacha-mini-rarity.r-R { background: #1e88e5; color: #fff; }
+.gacha-rarity-pill.r-N, .gacha-mini-rarity.r-N { background: #3b4252; color: #fff; }
+
+.gacha-stage-inner h2 { margin: 0; font-size: 26px; }
+.gacha-stage-inner p { margin: 0; font-size: 15px; color: #433752; font-family: "LXGW WenKai", "Kaiti SC", serif; }
+.gacha-reveal-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.gacha-reveal-btns .growth-btn-ghost { background: #ffffff; color: #1f1a28; border: 1.5px solid rgba(31, 26, 40, 0.18); }
+
+.gacha-shelf-section { display: flex; flex-direction: column; gap: 12px; }
+.gacha-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gacha-shelf-card {
+  position: relative;
+  border-radius: 20px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f7f3ea;
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.gacha-shelf-card.is-owned {
+  border-color: rgba(255, 224, 130, 0.34);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.gacha-shelf-card.is-locked img {
+  filter: grayscale(1) brightness(0.45) opacity(0.55);
+}
+
+.gacha-mini-rarity {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 9px;
+  padding: 1px 6px;
+}
+
+.gacha-shelf-card img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.gacha-shelf-card strong { font-size: 11.5px; }
+.gacha-shelf-card small { font-size: 10px; opacity: 0.62; }
+
+/* ---------- Responsive V4 ---------- */
+@media (max-width: 780px) {
+  .ps-layout {
+    grid-template-columns: 1fr;
+  }
+  .gacha-shelf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ps-theme-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ps-sticker-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

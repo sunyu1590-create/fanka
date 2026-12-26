@@ -1,20 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { motion } from "motion/react";
 import { Sparkles, X } from "lucide-react";
 import type { AchievementView } from "@/lib/growth";
 import { getBadgeArtwork } from "@/lib/badge-assets";
 import { GrowthSealIcon, CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
+import { SparkleHalo } from "./MotionArcade";
 
 export default function AchievementUnlockModal({
   achievement,
   onClose,
-  onOpenPoster,
+  onTogglePin,
+  pinned = false,
 }: {
   achievement: AchievementView | null;
   onClose: () => void;
   onOpenPoster?: () => void;
+  onTogglePin?: (key: string) => void;
+  pinned?: boolean;
 }) {
   const [entered, setEntered] = useState(false);
 
@@ -45,18 +51,24 @@ export default function AchievementUnlockModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`growth-unlock-shell${entered ? " is-open" : ""}`}>
+      <motion.div
+        className="growth-unlock-shell is-open"
+        initial={{ opacity: 0, scale: 0.78, y: 22 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.9 }}
+        transition={{ type: "spring", stiffness: 320, damping: 22 }}
+      >
         {achievement.unlocked && (
-          <CandyConfettiBurst trigger={`${achievement.key}-${entered}`} count={30} />
+          <CandyConfettiBurst trigger={`${achievement.key}-${entered}`} count={32} />
         )}
         <HoloCollectible
-          maxTilt={11}
-          foilIntensity={achievement.unlocked ? 0.52 : 0.2}
+          maxTilt={13}
+          foilIntensity={achievement.unlocked ? 0.56 : 0.18}
           active={achievement.unlocked}
           className="growth-unlock-holo"
         >
           <section
-            className={`growth-unlock-modal tone-${achievement.tone}${entered ? " is-open" : ""}`}
+            className={`growth-unlock-modal tone-${achievement.tone} is-open`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="growth-unlock-title"
@@ -87,20 +99,27 @@ export default function AchievementUnlockModal({
                 <span>{achievement.unlocked ? "已点亮珍藏印章" : "盲盒待解锁预告"}</span>
               </div>
 
+              {/* Clean floating 3D toy stage — NO ugly gray CSS pill pedestal! */}
               <div className="growth-unlock-toy-stage">
                 <span className="growth-unlock-aurora" aria-hidden="true" />
-                <span className="growth-unlock-pedestal" aria-hidden="true" />
-                <div className={`growth-unlock-toy${achievement.unlocked ? " is-unlocked" : " is-locked"}`}>
+                <SparkleHalo color={art.chipText} active={achievement.unlocked} />
+                <motion.div
+                  className={`growth-unlock-toy${achievement.unlocked ? " is-unlocked" : " is-locked"}`}
+                  animate={
+                    achievement.unlocked
+                      ? { y: [0, -9, 0], rotate: [-2, 2, -2] }
+                      : { y: 0, rotate: 0 }
+                  }
+                  transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+                  whileTap={{ scale: 0.9, rotate: 8 }}
+                >
                   <GrowthSealIcon
                     icon={achievement.icon}
                     badgeKey={achievement.key}
-                    size={158}
+                    size={168}
                     locked={!achievement.unlocked}
                   />
-                </div>
-                {achievement.unlocked && (
-                  <CandySticker name="star" size={40} className="growth-unlock-mascot" />
-                )}
+                </motion.div>
               </div>
 
               <span
@@ -122,35 +141,44 @@ export default function AchievementUnlockModal({
               </p>
 
               {achievement.unlocked && (
-                <small className="growth-unlock-tilt-hint">轻轻滑动或悬停，看闪卡镭射光泽</small>
+                <small className="growth-unlock-tilt-hint">
+                  轻轻滑动看镭射光泽 · 点一下印章会有 Q 弹回弹
+                </small>
               )}
 
               <div className="growth-unlock-actions">
-                {achievement.unlocked && onOpenPoster ? (
-                  <button
-                    type="button"
+                {achievement.unlocked ? (
+                  <Link
+                    href={`/explore/poster?mode=achievement&badge=${achievement.key}&theme=ink`}
                     className="growth-btn-primary"
-                    onClick={() => {
-                      onClose();
-                      onOpenPoster();
-                    }}
+                    onClick={onClose}
                   >
                     <Sparkles size={15} />
-                    <span>生成印章海报</span>
-                  </button>
+                    <span>生成 3:4 印章海报</span>
+                  </Link>
                 ) : null}
-                <button
-                  type="button"
-                  className="growth-btn-ghost"
-                  onClick={onClose}
-                >
-                  <span>{achievement.unlocked ? "收进陈列柜" : "我知道啦"}</span>
-                </button>
+                {achievement.unlocked && onTogglePin ? (
+                  <button
+                    type="button"
+                    className="growth-btn-ghost"
+                    onClick={() => onTogglePin(achievement.key)}
+                  >
+                    <span>{pinned ? "移出镇柜" : "钉上镇柜"}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="growth-btn-ghost"
+                    onClick={onClose}
+                  >
+                    <span>{achievement.unlocked ? "收进陈列柜" : "我知道啦"}</span>
+                  </button>
+                )}
               </div>
             </div>
           </section>
         </HoloCollectible>
-      </div>
+      </motion.div>
     </div>
   );
 }

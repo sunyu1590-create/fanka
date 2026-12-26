@@ -205,7 +205,7 @@ export async function GET(req: NextRequest) {
       }
       openedChronological.push({ date: d, tag, isRare });
 
-      if (post && post.status === "published" && cards.length < 36) {
+      if (post && post.status === "published" && cards.length < 180) {
         cards.push({
           id: pid,
           clientId: Number(post.client_id),

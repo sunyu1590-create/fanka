@@ -70,20 +70,13 @@ export default function OracleRoomClient() {
       title="灵感签抽签厅"
       accent="pink"
       right={
-        <button
-          type="button"
+        <Link
+          href={`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`}
           className="ex-sub-pill-btn"
-          onClick={() => {
-            if (!revealed) {
-              handleOpenEnvelope();
-              return;
-            }
-            setPosterOpen(true);
-          }}
         >
           <Sparkles size={14} />
-          <span>{revealed ? "存签海报" : "拆签"}</span>
-        </button>
+          <span>3:4 签文海报</span>
+        </Link>
       }
     >
       <header className="ex-sub-header">
@@ -152,14 +145,13 @@ export default function OracleRoomClient() {
                     <span>去翻 #{activeOracle?.recommendedTag || "AI 知识"}</span>
                     <ArrowUpRight size={15} />
                   </Link>
-                  <button
-                    type="button"
+                  <Link
+                    href={`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`}
                     className="ora-btn-ghost"
-                    onClick={() => setPosterOpen(true)}
                   >
                     <Sparkles size={15} />
-                    <span>生成签文海报</span>
-                  </button>
+                    <span>生成 3:4 签文海报</span>
+                  </Link>
                 </div>
 
                 <button

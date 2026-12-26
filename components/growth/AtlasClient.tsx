@@ -2,16 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Award,
+  ChevronRight,
   Clock3,
-  Compass,
-  Flame,
   Lock,
   Sparkles,
-  Target,
+  X,
 } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import {
@@ -20,11 +19,22 @@ import {
   type HourBucket,
   type MilestoneTimelineItem,
 } from "@/lib/growth";
-import type { PosterMode } from "@/lib/poster-themes";
+import { getCategory3dIcon, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import AnimatedNotice from "../AnimatedNotice";
-import { GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
+import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
 import AchievementUnlockModal from "./AchievementUnlockModal";
-import RecapPosterModal from "./RecapPosterModal";
+import { NumberTicker, SparkleHalo, SpringTile } from "./MotionArcade";
+
+type AtlasCardItem = {
+  id: string;
+  clientId: number;
+  title: string;
+  tag: string;
+  image: string | null;
+  rarityTier: string;
+  openedAt: string;
+  liked: boolean;
+};
 
 type AtlasResponse = {
   signedIn: boolean;
@@ -67,23 +77,35 @@ type AtlasResponse = {
     topTags: Array<{ tag: string; count: number; percent: number }>;
   };
   timeline: MilestoneTimelineItem[];
+  cards: AtlasCardItem[];
 };
+
+const PIN_STORAGE = "heika_atlas_pinned_badges_v1";
 
 export default function AtlasClient() {
   const [data, setData] = useState<AtlasResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedAchievement, setSelectedAchievement] = useState<AchievementView | null>(null);
-  const [posterOpen, setPosterOpen] = useState(false);
-  const [posterMode, setPosterMode] = useState<PosterMode>("recap");
-  const [posterAchievement, setPosterAchievement] = useState<AchievementView | null>(null);
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [rareDrawerOpen, setRareDrawerOpen] = useState(false);
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
+  const [inNativeShell, setInNativeShell] = useState(false);
   const [notice, setNotice] = useState("");
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => {
-      setNotice((cur) => (cur === msg ? "" : cur));
-    }, 2800);
+    window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2600);
+  }, []);
+
+  useEffect(() => {
+    setInNativeShell(typeof window !== "undefined" && "HeikaNative" in window);
+    try {
+      const saved = JSON.parse(localStorage.getItem(PIN_STORAGE) || "[]");
+      if (Array.isArray(saved)) setPinnedKeys(saved.slice(0, 3).map(String));
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const load = useCallback(async () => {
@@ -105,126 +127,155 @@ export default function AtlasClient() {
     void load();
   }, [load]);
 
+  const togglePin = (key: string) => {
+    setPinnedKeys((prev) => {
+      let next: string[];
+      if (prev.includes(key)) {
+        next = prev.filter((k) => k !== key);
+        showNotice("已从镇柜展台取下");
+      } else if (prev.length >= 3) {
+        next = [...prev.slice(1), key];
+        showNotice("展台已满，已替换为最新镇柜徽章");
+      } else {
+        next = [...prev, key];
+        showNotice("已钉上你的镇柜展台！");
+      }
+      try {
+        localStorage.setItem(PIN_STORAGE, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
   const totalAchievements = data?.achievements.length || 10;
   const levelHeadline = data?.signedIn
     ? data.level.headline || formatLevelHeadline(data.level.level, data.level.reward)
     : null;
 
-  const openRecapPoster = () => {
-    setPosterMode("recap");
-    setPosterAchievement(null);
-    setPosterOpen(true);
-  };
+  const unlockedList = (data?.achievements || []).filter((a) => a.unlocked);
+  const pinnedBadges: Array<AchievementView | null> = [0, 1, 2].map((slotIdx) => {
+    const key = pinnedKeys[slotIdx];
+    const fromPin = key ? unlockedList.find((a) => a.key === key) : null;
+    if (fromPin) return fromPin;
+    // Gracefully show first unlocked badges until user pins their own
+    if (!pinnedKeys.length && unlockedList[slotIdx]) return unlockedList[slotIdx];
+    return null;
+  });
 
-  const openBadgePoster = (badge: AchievementView) => {
-    setPosterMode("achievement");
-    setPosterAchievement(badge);
-    setPosterOpen(true);
-  };
+  const activeCategoryMeta = activeCategory
+    ? data?.categories.find((c) => c.tag === activeCategory) || null
+    : null;
+  const activeCategoryCards = activeCategory
+    ? (data?.cards || []).filter((c) => c.tag === activeCategory)
+    : [];
+  const rareCards = (data?.cards || []).filter(
+    (c) => c.rarityTier === "S" || c.rarityTier === "SS" || c.rarityTier === "SSS",
+  );
 
   return (
-    <main className="growth-atlas-page">
+    <main className={`growth-atlas-page${inNativeShell ? " is-native-shell" : ""}`}>
       <div className="growth-atlas-shell">
-        <nav className="growth-atlas-nav" aria-label="图鉴导航">
-          <Link href="/?mine=explore" className="growth-nav-back">
-            <ArrowLeft size={16} />
-            <span>探索中心</span>
-          </Link>
-          <span className="growth-nav-kicker">HEIKA ARCHIVE</span>
-          <button
-            type="button"
-            className="growth-nav-poster-btn"
-            onClick={openRecapPoster}
-          >
-            <Sparkles size={14} />
-            <span>海报工坊</span>
-          </button>
-        </nav>
+        {!inNativeShell && (
+          <nav className="growth-atlas-nav" aria-label="图鉴导航">
+            <Link href="/?mine=explore" className="growth-nav-back">
+              <ArrowLeft size={16} />
+              <span>探索中心</span>
+            </Link>
+            <span className="growth-nav-kicker">HEIKA ARCHIVE</span>
+            <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
+              <Sparkles size={14} />
+              <span>3:4 海报</span>
+            </Link>
+          </nav>
+        )}
 
         {/* Hero Cover */}
-        <section className="growth-atlas-hero" aria-label="探索档案概览">
-          <img
-            className="growth-atlas-hero-bg"
-            src="/images/growth/atlas-hero.webp"
-            alt=""
-            aria-hidden="true"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
-          />
-          <div className="growth-atlas-hero-scrim" aria-hidden="true" />
-
-          <div className="growth-atlas-hero-content">
-            <div className="growth-hero-eyebrow">
-              <SmilingStarSeal size={18} />
-              <span>翻卡成就与图鉴</span>
-              {data?.stats.currentStreak ? (
-                <span className="growth-streak-chip">
-                  <Flame size={12} />
-                  连续 {data.stats.currentStreak} 天
-                </span>
-              ) : null}
-            </div>
-
-            <h1>
-              {levelHeadline ? (
-                levelHeadline
-              ) : (
-                <>
-                  把每一张好卡，
-                  <br />
-                  收进你的陈列柜
-                </>
-              )}
-            </h1>
-
-            <p className="growth-hero-desc">
-              {data?.signedIn
-                ? `已点亮 ${data.unlockedCount} / ${totalAchievements} 枚印章，累计揭开 ${data.stats.totalOpened} 张内容卡片。`
-                : "记录连续探索天数、点亮纪念印章，用 6 套杂志风格海报留住每一次灵感。"}
-            </p>
-
-            {data?.signedIn ? (
-              <div className="growth-xp-block">
-                <div className="growth-xp-meta">
-                  <span>EXP {data.level.totalXp}</span>
-                  <span>
-                    {data.level.nextReward
-                      ? `下一级：${data.level.nextReward}（${data.level.percent}%）`
-                      : "已达满级探索者"}
+        <SpringTile index={0}>
+          <section className="growth-atlas-hero" aria-label="探索档案概览">
+            <img
+              className="growth-atlas-hero-bg"
+              src="/images/growth/atlas-hero.webp"
+              alt=""
+              aria-hidden="true"
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+            />
+            <div className="growth-atlas-hero-scrim" aria-hidden="true" />
+            <div className="growth-atlas-hero-content">
+              <div className="growth-hero-eyebrow">
+                <SmilingStarSeal size={20} />
+                <span>闪卡成就陈列馆</span>
+                {data?.stats.currentStreak ? (
+                  <span className="growth-streak-chip">
+                    <img src={UI_3D_ICON.fire} alt="" className="ui-3d-inline" />
+                    连续 {data.stats.currentStreak} 天
                   </span>
-                </div>
-                <div className="growth-xp-track">
-                  <i style={{ width: `${data.level.percent}%` }} />
-                </div>
+                ) : null}
               </div>
-            ) : null}
 
-            <div className="growth-hero-actions">
+              <h1>
+                {levelHeadline ? (
+                  levelHeadline
+                ) : (
+                  <>
+                    把每一张好卡，
+                    <br />
+                    收进你的陈列柜
+                  </>
+                )}
+              </h1>
+
+              <p className="growth-hero-desc">
+                {data?.signedIn
+                  ? `已点亮 ${data.unlockedCount} / ${totalAchievements} 枚盲盒徽章，累计揭开 ${data.stats.totalOpened} 张卡片。`
+                  : "记录连续探索天数、集齐 10 枚 Q 弹 3D 盲盒徽章，生成 3:4 文艺海报。"}
+              </p>
+
               {data?.signedIn ? (
-                <>
-                  <button
-                    type="button"
-                    className="growth-btn-primary"
-                    onClick={openRecapPoster}
-                  >
-                    <Sparkles size={15} />
-                    打开海报工坊
-                  </button>
-                  <Link href="/" className="growth-btn-ghost">
-                    继续去翻卡
+                <div className="growth-xp-block">
+                  <div className="growth-xp-meta">
+                    <span>EXP {data.level.totalXp}</span>
+                    <span>
+                      {data.level.nextReward
+                        ? `下一级：${data.level.nextReward}（${data.level.percent}%）`
+                        : "已达满级探索者"}
+                    </span>
+                  </div>
+                  <div className="growth-xp-track">
+                    <motion.i
+                      initial={{ width: 0 }}
+                      animate={{ width: `${data.level.percent}%` }}
+                      transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="growth-hero-actions">
+                {data?.signedIn ? (
+                  <>
+                    <Link href="/explore/poster?mode=recap&theme=ink" className="growth-btn-primary">
+                      <Sparkles size={15} />
+                      <span>3:4 海报工坊</span>
+                    </Link>
+                    <Link href="/explore/gacha" className="growth-btn-ghost">
+                      <span>每日扭蛋机</span>
+                      <ArrowUpRight size={15} />
+                    </Link>
+                  </>
+                ) : (
+                  <Link href="/?auth=login" className="growth-btn-primary">
+                    <span>登录后开启图鉴</span>
                     <ArrowUpRight size={15} />
                   </Link>
-                </>
-              ) : (
-                <Link href="/?auth=login" className="growth-btn-primary">
-                  登录后开启图鉴
-                  <ArrowUpRight size={15} />
-                </Link>
-              )}
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </SpringTile>
 
         {error && (
           <div className="growth-error-bar" role="alert">
@@ -233,39 +284,98 @@ export default function AtlasClient() {
           </div>
         )}
 
-        {/* 4 KPI Cards */}
+        {/* 4 Clickable KPI Cards with real 3D icons & NumberTicker! */}
         <section className="growth-kpi-grid" aria-label="核心探索数据">
-          <div className="growth-kpi-card">
+          <Link href="/explore/footprint" className="growth-kpi-card is-interactive">
+            <img src={UI_3D_ICON.calendar} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">累计翻开</span>
-            <strong>{loading && !data ? "—" : data?.stats.totalOpened ?? 0}</strong>
-            <small>{data?.stats.activeDays ?? 0} 个探索日</small>
-          </div>
-          <div className="growth-kpi-card is-coral">
+            <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.totalOpened ?? 0} />}</strong>
+            <small>{data?.stats.activeDays ?? 0} 个探索日 ›</small>
+          </Link>
+          <Link href="/explore/goals" className="growth-kpi-card is-coral is-interactive">
+            <img src={UI_3D_ICON.fire} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">连续探索</span>
-            <strong>{loading && !data ? "—" : `${data?.stats.currentStreak ?? 0} 天`}</strong>
-            <small>最佳记录 {data?.stats.bestStreak ?? 0} 天</small>
-          </div>
-          <div className="growth-kpi-card is-gold">
+            <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.currentStreak ?? 0} suffix=" 天" />}</strong>
+            <small>最佳 {data?.stats.bestStreak ?? 0} 天 · 去闯关 ›</small>
+          </Link>
+          <button
+            type="button"
+            className="growth-kpi-card is-gold is-interactive is-btn"
+            onClick={() => setRareDrawerOpen(true)}
+          >
+            <img src={UI_3D_ICON.gem} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">稀有发现</span>
-            <strong>{loading && !data ? "—" : data?.stats.rareCount ?? 0}</strong>
+            <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.rareCount ?? 0} />}</strong>
             <small>
-              S {data?.stats.rareBreakdown.S ?? 0} · SS {data?.stats.rareBreakdown.SS ?? 0} · SSS {data?.stats.rareBreakdown.SSS ?? 0}
+              S {data?.stats.rareBreakdown.S ?? 0} · SS {data?.stats.rareBreakdown.SS ?? 0} · SSS {data?.stats.rareBreakdown.SSS ?? 0} ›
             </small>
-          </div>
-          <div className="growth-kpi-card is-jade">
+          </button>
+          <Link href="/?mine=1" className="growth-kpi-card is-jade is-interactive">
+            <img src={UI_3D_ICON.bookmark} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">收藏灵感</span>
-            <strong>{loading && !data ? "—" : data?.stats.savedCount ?? 0}</strong>
-            <small>已解锁 {data?.stats.distinctTags ?? 0} 个分类</small>
-          </div>
+            <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.savedCount ?? 0} />}</strong>
+            <small>已解锁 {data?.stats.distinctTags ?? 0} 个分类 ›</small>
+          </Link>
         </section>
 
-        {/* Achievements Stamp Wall */}
+        {/* Pinned 3-Slot Velvet Showcase Shelf (镇柜之宝!) */}
+        {data?.signedIn && (
+          <section className="atlas-showcase-card" aria-label="镇柜之宝展台">
+            <img
+              src={V4_SCENE_ARTWORK.showcaseStage}
+              alt=""
+              aria-hidden="true"
+              className="atlas-showcase-bg"
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+            />
+            <div className="atlas-showcase-scrim" aria-hidden="true" />
+            <div className="atlas-showcase-inner">
+              <div className="atlas-showcase-head">
+                <div>
+                  <span className="growth-section-kicker">MY SHOWCASE</span>
+                  <h2>镇柜之宝展台</h2>
+                </div>
+                <small>点下方已亮印章可更换展品</small>
+              </div>
+              <div className="atlas-showcase-slots">
+                {pinnedBadges.map((badge, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`atlas-showcase-slot${badge ? " is-filled" : ""}`}
+                    onClick={() => {
+                      if (badge) setSelectedAchievement(badge);
+                      else showNotice("在下方点击任意已点亮印章即可钉上展台");
+                    }}
+                  >
+                    {badge ? (
+                      <>
+                        <SparkleHalo active color="rgba(255,224,130,0.6)" />
+                        <GrowthSealIcon icon={badge.icon} badgeKey={badge.key} size={72} />
+                        <strong>{badge.title}</strong>
+                      </>
+                    ) : (
+                      <>
+                        <CandySticker name="lucky" size={40} className="is-muted" />
+                        <span>空展位 {idx + 1}</span>
+                      </>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Achievements Stamp Wall (zero square boxes behind unlocked 3D toys!) */}
         <section className="growth-section" aria-labelledby="atlas-badges-heading">
           <header className="growth-section-head">
             <div>
               <span className="growth-section-kicker">STAMP COLLECTION</span>
               <h2 id="atlas-badges-heading">
-                <Award size={18} />
+                <img src={UI_3D_ICON.trophy} alt="" className="ui-3d-heading" />
                 成就印章墙
               </h2>
             </div>
@@ -275,46 +385,52 @@ export default function AtlasClient() {
           </header>
 
           <div className="growth-badge-grid">
-            {(data?.achievements || []).map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`growth-badge-card tone-${item.tone}${item.unlocked ? " is-unlocked" : " is-locked"}`}
-                onClick={() => setSelectedAchievement(item)}
-              >
-                <div className="growth-badge-top">
-                  <span className="growth-badge-icon is-toy">
-                    <GrowthSealIcon
-                      icon={item.icon}
-                      badgeKey={item.key}
-                      size={56}
-                      locked={!item.unlocked}
-                    />
-                  </span>
-                  <span className="growth-badge-sticker">
-                    {item.unlocked ? item.sticker : <Lock size={11} />}
-                  </span>
-                </div>
-                <strong>{item.title}</strong>
-                <small>{item.unlocked ? item.subtitle : item.hint}</small>
-                <div className="growth-badge-progress">
-                  <span className="growth-badge-bar">
-                    <i style={{ width: `${item.percent}%` }} />
-                  </span>
-                  <b>{item.unlocked ? "已点亮" : `${item.progress}/${item.target}`}</b>
-                </div>
-              </button>
-            ))}
+            {(data?.achievements || []).map((item) => {
+              const isPinned = pinnedKeys.includes(item.key);
+              return (
+                <motion.button
+                  key={item.key}
+                  type="button"
+                  whileHover={{ y: -3, scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={{ type: "spring", stiffness: 360, damping: 24 }}
+                  className={`growth-badge-card tone-${item.tone}${item.unlocked ? " is-unlocked" : " is-locked"}`}
+                  onClick={() => setSelectedAchievement(item)}
+                >
+                  <div className="growth-badge-top">
+                    <span className="growth-badge-icon is-toy">
+                      <GrowthSealIcon
+                        icon={item.icon}
+                        badgeKey={item.key}
+                        size={60}
+                        locked={!item.unlocked}
+                      />
+                    </span>
+                    <span className="growth-badge-sticker">
+                      {isPinned ? "展" : item.unlocked ? item.sticker : <Lock size={11} />}
+                    </span>
+                  </div>
+                  <strong>{item.title}</strong>
+                  <small>{item.unlocked ? item.subtitle : item.hint}</small>
+                  <div className="growth-badge-progress">
+                    <span className="growth-badge-bar">
+                      <i style={{ width: `${item.percent}%` }} />
+                    </span>
+                    <b>{item.unlocked ? "已点亮" : `${item.progress}/${item.target}`}</b>
+                  </div>
+                </motion.button>
+              );
+            })}
           </div>
         </section>
 
-        {/* Explorer Preference Portrait (replaces ugly coverless cards grid!) */}
+        {/* Explorer Preference Portrait */}
         <section className="growth-section" aria-labelledby="atlas-portrait-heading">
           <header className="growth-section-head">
             <div>
               <span className="growth-section-kicker">TASTE PORTRAIT</span>
               <h2 id="atlas-portrait-heading">
-                <Compass size={18} />
+                <img src={UI_3D_ICON.compass} alt="" className="ui-3d-heading" />
                 探索偏好画像
               </h2>
             </div>
@@ -355,10 +471,10 @@ export default function AtlasClient() {
                     {(data?.portrait.hourBuckets || []).map((b) => (
                       <div key={b.label} className="atlas-hour-col">
                         <div className="atlas-hour-track">
-                          <i
-                            style={{
-                              height: `${b.count > 0 ? Math.max(12, b.percent) : 6}%`,
-                            }}
+                          <motion.i
+                            initial={{ height: "6%" }}
+                            animate={{ height: `${b.count > 0 ? Math.max(12, b.percent) : 6}%` }}
+                            transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
                             className={b.label === data?.portrait.peakSlot && b.count > 0 ? "is-peak" : ""}
                           />
                         </div>
@@ -370,19 +486,27 @@ export default function AtlasClient() {
                 </div>
 
                 <div className="atlas-subpanel">
-                  <span className="atlas-subpanel-title">最常翻的方向</span>
+                  <span className="atlas-subpanel-title">最常翻的方向（可点开）</span>
                   {data?.portrait.topTags?.length ? (
                     <div className="atlas-top-tags">
                       {data.portrait.topTags.map((t) => (
-                        <div key={t.tag} className="atlas-top-tag-row">
+                        <button
+                          key={t.tag}
+                          type="button"
+                          className="atlas-top-tag-row is-clickable"
+                          onClick={() => setActiveCategory(t.tag)}
+                        >
                           <div className="atlas-top-tag-meta">
-                            <strong>#{t.tag}</strong>
-                            <span>{t.count} 张 · {t.percent}%</span>
+                            <span className="tag-with-3d">
+                              <img src={getCategory3dIcon(t.tag)} alt="" className="ui-3d-inline" />
+                              <strong>#{t.tag}</strong>
+                            </span>
+                            <span>{t.count} 张 · {t.percent}% ›</span>
                           </div>
                           <div className="atlas-top-tag-bar">
                             <i style={{ width: `${Math.max(8, t.percent)}%` }} />
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   ) : (
@@ -394,55 +518,69 @@ export default function AtlasClient() {
           </div>
         </section>
 
-        {/* Category Collection Progress */}
+        {/* All 12 Category Collection Cards — NOW CLICKABLE with 3D icons! */}
         <section className="growth-section" aria-labelledby="atlas-categories-heading">
           <header className="growth-section-head">
             <div>
               <span className="growth-section-kicker">CATEGORY ATLAS</span>
-              <h2 id="atlas-categories-heading">分类收集进度</h2>
+              <h2 id="atlas-categories-heading">
+                <img src={UI_3D_ICON.gift} alt="" className="ui-3d-heading" />
+                分类收集进度
+              </h2>
             </div>
             <span className="growth-section-meta">
-              共 {data?.categories.length ?? 0} 个方向
+              点击任意分类查看集邮 ›
             </span>
           </header>
 
           <div className="growth-cat-grid">
             {(data?.categories || []).map((cat) => (
-              <div key={cat.tag} className="growth-cat-card">
+              <motion.button
+                key={cat.tag}
+                type="button"
+                whileHover={{ y: -2, scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
+                className="growth-cat-card is-interactive"
+                onClick={() => setActiveCategory(cat.tag)}
+              >
                 <div className="growth-cat-top">
-                  <strong>#{cat.tag}</strong>
+                  <span className="cat-label-3d">
+                    <img src={getCategory3dIcon(cat.tag)} alt="" className="cat-3d-icon" loading="lazy" />
+                    <strong>#{cat.tag}</strong>
+                  </span>
                   <span>
-                    {cat.unlocked} / {cat.total}
+                    {cat.unlocked}/{cat.total}
                   </span>
                 </div>
                 <div className="growth-cat-track">
                   <i style={{ width: `${cat.percent}%` }} />
                 </div>
-                <small>
-                  {cat.unlocked === 0
-                    ? "等你的第一张"
-                    : cat.percent >= 100
-                      ? "本分类已集满"
-                      : `探索度 ${cat.percent}%`}
+                <small className="cat-foot-row">
+                  <span>
+                    {cat.unlocked === 0
+                      ? "等你的第一张"
+                      : cat.percent >= 100
+                        ? "本分类已集满"
+                        : `探索度 ${cat.percent}%`}
+                  </span>
+                  <ChevronRight size={12} />
                 </small>
-              </div>
+              </motion.button>
             ))}
           </div>
         </section>
 
-        {/* Next Goal + Highlight Milestones Timeline */}
+        {/* Highlight Timeline */}
         <section className="growth-section" aria-labelledby="atlas-timeline-heading">
           <header className="growth-section-head">
             <div>
               <span className="growth-section-kicker">HIGHLIGHT TIMELINE</span>
               <h2 id="atlas-timeline-heading">
-                <Target size={18} />
+                <img src={UI_3D_ICON.target} alt="" className="ui-3d-heading" />
                 高光里程碑与下一站
               </h2>
             </div>
-            <span className="growth-section-meta">
-              不依赖封面，只留高光
-            </span>
+            <span className="growth-section-meta">点开任意里程碑制海报</span>
           </header>
 
           <div className="atlas-timeline-shell">
@@ -493,64 +631,163 @@ export default function AtlasClient() {
                 {data.timeline.map((item) => (
                   <li key={item.id} className={`atlas-timeline-item tone-${item.tone}`}>
                     <span className="atlas-timeline-node" aria-hidden="true">
-                      <GrowthSealIcon
-                        icon={item.icon}
-                        size={30}
-                      />
+                      <GrowthSealIcon icon={item.icon} size={30} />
                     </span>
-                    <div className="atlas-timeline-card">
+                    <Link
+                      href={`/explore/poster?mode=recap&theme=ink`}
+                      className="atlas-timeline-card is-interactive"
+                    >
                       <div className="atlas-timeline-meta">
                         <time dateTime={item.date}>{item.date.replace(/-/g, ".")}</time>
                         <span className="atlas-timeline-sticker">{item.sticker}</span>
                       </div>
                       <strong>{item.title}</strong>
                       <p>{item.subtitle}</p>
-                    </div>
+                    </Link>
                   </li>
                 ))}
               </ol>
             ) : (
               <div className="explore-empty-art-box">
-                <img
-                  src="/images/explore/explore-empty-art.webp"
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
-                />
+                <CandySticker name="cloud" size={88} />
                 <p>翻开你的第一张卡后，属于你的时间轴会从这里生长起来。</p>
-                <Link href="/" className="growth-btn-primary">
-                  去翻第一张卡
-                </Link>
+                <Link href="/" className="growth-btn-primary">去翻第一张卡</Link>
               </div>
             )}
           </div>
         </section>
       </div>
 
+      {/* Category Stamp Drawer */}
+      {activeCategory && (
+        <div
+          className="growth-modal-backdrop is-open"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setActiveCategory(null);
+          }}
+        >
+          <motion.section
+            className="atlas-drawer-modal"
+            initial={{ opacity: 0, y: 28, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+          >
+            <header className="atlas-drawer-head">
+              <div className="atlas-drawer-title">
+                <img src={getCategory3dIcon(activeCategory)} alt="" className="cat-3d-icon-lg" />
+                <div>
+                  <h2>#{activeCategory}</h2>
+                  <small>
+                    已收集 {activeCategoryMeta?.unlocked ?? 0} / {activeCategoryMeta?.total ?? 0} 张（{activeCategoryMeta?.percent ?? 0}%）
+                  </small>
+                </div>
+              </div>
+              <button type="button" className="growth-modal-close is-inline" onClick={() => setActiveCategory(null)}>
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="atlas-drawer-list">
+              {activeCategoryCards.length ? (
+                activeCategoryCards.map((card) => (
+                  <Link
+                    key={card.id}
+                    href={`/?post=${card.clientId}`}
+                    className="atlas-drawer-row"
+                    onClick={() => setActiveCategory(null)}
+                  >
+                    {card.image && <img src={card.image} alt="" loading="lazy" />}
+                    <div className="atlas-drawer-copy">
+                      <strong>{card.title}</strong>
+                      <small>{card.openedAt.slice(0, 10)}</small>
+                    </div>
+                    <ChevronRight size={15} />
+                  </Link>
+                ))
+              ) : (
+                <div className="atlas-drawer-empty">
+                  <CandySticker name="cloud" size={64} />
+                  <p>{data?.signedIn ? "这个分类还没揭开过卡片，去首页翻一张点亮它！" : "登录后这里会展示你的分类集邮册。"}</p>
+                </div>
+              )}
+            </div>
+
+            <Link
+              href={`/topic/${encodeURIComponent(activeCategory)}`}
+              className="growth-btn-primary atlas-drawer-cta"
+              onClick={() => setActiveCategory(null)}
+            >
+              <span>逛逛 #{activeCategory} 话题广场</span>
+              <ArrowUpRight size={15} />
+            </Link>
+          </motion.section>
+        </div>
+      )}
+
+      {/* Rare Trophy Drawer */}
+      {rareDrawerOpen && (
+        <div
+          className="growth-modal-backdrop is-open"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRareDrawerOpen(false);
+          }}
+        >
+          <motion.section
+            className="atlas-drawer-modal"
+            initial={{ opacity: 0, y: 28, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+          >
+            <header className="atlas-drawer-head">
+              <div className="atlas-drawer-title">
+                <img src={UI_3D_ICON.gem} alt="" className="cat-3d-icon-lg" />
+                <div>
+                  <h2>稀有卡片战利品</h2>
+                  <small>
+                    S {data?.stats.rareBreakdown.S ?? 0} · SS {data?.stats.rareBreakdown.SS ?? 0} · SSS {data?.stats.rareBreakdown.SSS ?? 0}
+                  </small>
+                </div>
+              </div>
+              <button type="button" className="growth-modal-close is-inline" onClick={() => setRareDrawerOpen(false)}>
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="atlas-drawer-list">
+              {rareCards.length ? (
+                rareCards.map((card) => (
+                  <Link
+                    key={card.id}
+                    href={`/?post=${card.clientId}`}
+                    className="atlas-drawer-row"
+                    onClick={() => setRareDrawerOpen(false)}
+                  >
+                    {card.image && <img src={card.image} alt="" loading="lazy" />}
+                    <div className="atlas-drawer-copy">
+                      <strong>{card.title}</strong>
+                      <small>#{card.tag} · {card.openedAt.slice(0, 10)}</small>
+                    </div>
+                    <i className={`rarity-history-chip rarity-tier-${card.rarityTier}`}>{card.rarityTier}</i>
+                  </Link>
+                ))
+              ) : (
+                <div className="atlas-drawer-empty">
+                  <CandySticker name="lucky" size={64} />
+                  <p>还没撞见 S / SS / SSS 发光稀有卡，继续去翻卡碰碰运气吧！</p>
+                </div>
+              )}
+            </div>
+          </motion.section>
+        </div>
+      )}
+
       <AchievementUnlockModal
         achievement={selectedAchievement}
         onClose={() => setSelectedAchievement(null)}
-        onOpenPoster={() => {
-          if (selectedAchievement) openBadgePoster(selectedAchievement);
-        }}
-      />
-
-      <RecapPosterModal
-        open={posterOpen}
-        initialMode={posterMode}
-        achievement={posterAchievement}
-        signedIn={Boolean(data?.signedIn)}
-        unlockedCount={data?.unlockedCount ?? 0}
-        totalAchievements={totalAchievements}
-        streakDays={data?.stats.currentStreak ?? 0}
-        onClose={() => setPosterOpen(false)}
-        onNotice={showNotice}
-        onLogin={() => {
-          window.location.href = "/?auth=login";
-        }}
+        onTogglePin={data?.signedIn ? togglePin : undefined}
+        pinned={Boolean(selectedAchievement && pinnedKeys.includes(selectedAchievement.key))}
       />
 
       <AnimatedNotice message={notice} />
