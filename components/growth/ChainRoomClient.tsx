@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Plus, RefreshCw, Search, Send, Share2, X } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
+import { STICKER_BY_ID } from "@/lib/arcade-catalog";
 import AnimatedNotice from "../AnimatedNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import SubPageShell from "./SubPageShell";
@@ -181,7 +182,7 @@ export default function ChainRoomClient() {
 
   return (
     <SubPageShell
-      kicker="STORY WALL"
+      kicker="故事接龙"
       title="撕纸故事墙"
       accent="amber"
       right={
@@ -197,7 +198,7 @@ export default function ChainRoomClient() {
         <div className="chain-hero-body">
           <div className="chain-hero-kicker">
             <CandySticker name="megaphone" size={34} />
-            <span>CO-WRITE JOURNAL</span>
+            <span>共写手账墙</span>
           </div>
           <h1>撕纸故事墙<span className="ex-amber-dot">.</span></h1>
           <p>挑一张卡片开篇，大家用便利贴一段段接下去，拼成一本只属于黑卡的小书。</p>
@@ -279,6 +280,30 @@ export default function ChainRoomClient() {
                   ))}
                 </div>
 
+                <div className="chain-stamp-row">
+                  {["mood-hug", "mood-flower", "mood-highfive", "mood-idea"].map((sid) => {
+                    const meta = STICKER_BY_ID.get(sid);
+                    if (!meta) return null;
+                    return (
+                      <button
+                        key={sid}
+                        type="button"
+                        className="chain-stamp-btn"
+                        onClick={() => {
+                          if (!signedIn) return showNotice("登录后就能盖上 3D 回应贴纸");
+                          void cloudFetch("/api/v1/arcade/bottles", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "react", targetType: "chain", targetId: item.id, stickerId: sid }),
+                          }).then(() => showNotice(`已贴上「${meta.label}」`)).catch(() => {});
+                        }}
+                      >
+                        <img src={meta.image} alt={meta.label} loading="lazy" />
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
                 <footer className="chain-story-foot">
                   {item.status === "active" && signedIn && !ownEntry && !isOwner ? (
                     <button

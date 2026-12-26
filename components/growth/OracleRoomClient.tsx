@@ -66,7 +66,7 @@ export default function OracleRoomClient() {
 
   return (
     <SubPageShell
-      kicker="ORACLE STUDIO"
+      kicker="灵感签厅"
       title="灵感签抽签厅"
       accent="pink"
       right={
@@ -106,7 +106,7 @@ export default function OracleRoomClient() {
               <div className="ora-envelope-scrim" aria-hidden="true" />
               <div className="ora-envelope-badge">
                 <CandySticker name="lucky" size={38} />
-                <span>NO.{activeOracle?.signNumber || "01"}</span>
+                <span>第 {activeOracle?.signNumber || "01"} 签</span>
               </div>
               <div className="ora-envelope-cta">
                 <strong>点一下，撕开今日封签</strong>
@@ -125,7 +125,7 @@ export default function OracleRoomClient() {
               <div className="ora-revealed-body">
                 <div className="ora-revealed-top">
                   <span className="ora-no-pill">
-                    NO.{activeOracle?.signNumber || "01"} · {activeOracle?.dateLabel || "今日"}
+                    第 {activeOracle?.signNumber || "01"} 签 · {activeOracle?.dateLabel || "今日"}
                   </span>
                   <CandySticker name="star" size={36} />
                 </div>
@@ -189,7 +189,7 @@ export default function OracleRoomClient() {
                   setBurstKey((n) => n + 1);
                 }}
               >
-                <span className="ora-hist-no">NO.{entry.oracle.signNumber}</span>
+                <span className="ora-hist-no">第 {entry.oracle.signNumber} 签</span>
                 <strong>{entry.oracle.keyword}</strong>
                 <small>{idx === 0 ? "今日" : entry.oracle.dateLabel}</small>
               </button>

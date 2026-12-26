@@ -82,7 +82,7 @@ export default function CreatorRoomClient() {
 
   return (
     <SubPageShell
-      kicker="CREATOR LOUNGE"
+      kicker="创作者馆"
       title="胶片战报馆"
       accent="amber"
       right={

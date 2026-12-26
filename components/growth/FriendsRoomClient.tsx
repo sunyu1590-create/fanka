@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Copy, Link2, Search, Sparkles } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
+import DuoQuizPanel from "./DuoQuizPanel";
 import AnimatedNotice from "../AnimatedNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
@@ -178,7 +179,7 @@ export default function FriendsRoomClient() {
 
   return (
     <SubPageShell
-      kicker="DUO FLIP ROOM"
+      kicker="双人翻牌"
       title="默契翻牌屋"
       accent="violet"
       right={
@@ -216,7 +217,7 @@ export default function FriendsRoomClient() {
           </HoloCollectible>
           <div className="fri-vs-badge">
             <CandySticker name="lucky" size={44} />
-            <span>VS</span>
+            <span>双盲</span>
           </div>
           <HoloCollectible maxTilt={10} foilIntensity={0.42} className="fri-card-holo">
             <div className="fri-card-back is-indigo">
@@ -244,7 +245,7 @@ export default function FriendsRoomClient() {
       ) : !room ? (
         <section className="fri-ticket-card">
           <div className="fri-ticket-top">
-            <span className="fri-ticket-kicker">ADMIT TWO · 双人通行证</span>
+            <span className="fri-ticket-kicker">双人通行证</span>
             <CandySticker name="star" size={30} />
           </div>
           <h2>建一间新翻牌屋，或输入朋友的房间号</h2>
@@ -405,6 +406,7 @@ export default function FriendsRoomClient() {
         </section>
       )}
 
+      <DuoQuizPanel onNotice={showNotice} />
       <AnimatedNotice message={notice} />
     </SubPageShell>
   );

@@ -15,11 +15,13 @@ import {
 } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { AchievementView, DailyOracle } from "@/lib/growth";
-import { STICKER_ARTWORK } from "@/lib/badge-assets";
+import { STICKER_ARTWORK, BADGE_ARTWORK_BY_KEY } from "@/lib/badge-assets";
+import { BLIND_BOX_BY_ID, DECO_STICKERS } from "@/lib/arcade-catalog";
 import {
   POSTER_FONT_OPTIONS,
   POSTER_MOOD_OPTIONS,
   POSTER_THEMES,
+  renderFourUpCollageDataUrl,
   renderStudioPosterDataUrl,
   type CreatorPosterPayload,
   type PosterCornerSticker,
@@ -71,7 +73,7 @@ export default function PosterStudioPage() {
   const initialSticker = (search.get("sticker") as PosterCornerSticker) || "star";
 
   const [mode, setMode] = useState<PosterMode>(
-    ["recap", "achievement", "creator", "oracle"].includes(initialMode) ? initialMode : "oracle",
+    ["recap", "achievement", "creator", "oracle", "collage"].includes(initialMode) ? initialMode : "oracle",
   );
   const [period, setPeriod] = useState<"week" | "month">(initialPeriod);
   const [themeId, setThemeId] = useState<PosterThemeId>(
@@ -83,6 +85,12 @@ export default function PosterStudioPage() {
   const [cornerSticker, setCornerSticker] = useState<PosterCornerSticker>(
     CORNER_STICKERS.some((s) => s.id === initialSticker) ? initialSticker : "star",
   );
+  const [cornerStickerUrl, setCornerStickerUrl] = useState<string | null>(null);
+  const [ownedBoxIds, setOwnedBoxIds] = useState<string[]>([]);
+  const [collageTitle, setCollageTitle] = useState("我的珍藏四格");
+  const [collagePicks, setCollagePicks] = useState<Array<{ id: string; label: string; image: string }>>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryPages, setGalleryPages] = useState<Array<{ id: string; title: string; kind: string; bg_theme: string; updated_at: string }>>([]);
   const [hideNumbers, setHideNumbers] = useState(false);
 
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -131,8 +139,20 @@ export default function PosterStudioPage() {
       cloudFetch("/api/v1/me", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
-    ]).then(([exJson, atlasJson, meJson]) => {
+      cloudFetch("/api/v1/arcade/profile", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      cloudFetch("/api/v1/arcade/journal", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([exJson, atlasJson, meJson, arcJson, jJson]) => {
       if (!alive) return;
+      if (arcJson?.data?.profile?.owned_ids) {
+        setOwnedBoxIds(arcJson.data.profile.owned_ids as string[]);
+      }
+      if (jJson?.data?.pages) {
+        setGalleryPages(jJson.data.pages);
+      }
       const isAuth = Boolean(atlasJson?.data?.signedIn || exJson?.data?.signedIn);
       setSignedIn(isAuth);
       const nick = meJson?.data?.profile?.nickname || meJson?.data?.nickname || "";
@@ -149,7 +169,7 @@ export default function PosterStudioPage() {
         }
       }
       // If guest opens Recap/Achievement/Creator directly, smoothly pivot to guest-friendly Oracle
-      if (!isAuth && mode !== "oracle") {
+      if (!isAuth && mode !== "oracle" && mode !== "collage") {
         setMode("oracle");
       }
     });
@@ -167,6 +187,30 @@ export default function PosterStudioPage() {
     try {
       let input: StudioPosterInput | null = null;
       let caption = "";
+
+      if (mode === "collage") {
+        const defaults = [
+          { id: "first_flip", label: "初遇黑卡", image: BADGE_ARTWORK_BY_KEY.first_flip.src },
+          { id: "flip_10", label: "渐入佳境", image: BADGE_ARTWORK_BY_KEY.flip_10.src },
+          { id: "streak_3", label: "三日小火苗", image: BADGE_ARTWORK_BY_KEY.streak_3.src },
+          { id: "rare_hunter", label: "稀有猎人", image: BADGE_ARTWORK_BY_KEY.rare_hunter.src },
+        ];
+        const useItems = collagePicks.length >= 4 ? collagePicks.slice(0, 4) : [...collagePicks, ...defaults].slice(0, 4);
+        const url = await renderFourUpCollageDataUrl({
+          themeId,
+          fontStyle,
+          title: collageTitle,
+          nickname,
+          items: useItems,
+          quote: customQuote.trim() || "收集热爱，日子就会发光。",
+          cornerStickerUrl,
+        });
+        if (seq !== seqRef.current) return;
+        setPosterUrl(url);
+        setShareCaption(`我的黑卡四宫格珍藏 · ${collageTitle}`);
+        setLoading(false);
+        return;
+      }
 
       if (mode === "oracle") {
         if (!oracle) return;
@@ -255,6 +299,7 @@ export default function PosterStudioPage() {
         quoteMood,
         customQuote,
         cornerSticker,
+        cornerStickerUrl,
       });
       if (seq !== seqRef.current) return;
       setPosterUrl(url);
@@ -274,6 +319,9 @@ export default function PosterStudioPage() {
     quoteMood,
     customQuote,
     cornerSticker,
+    cornerStickerUrl,
+    collageTitle,
+    collagePicks,
     hideNumbers,
     oracle,
     nickname,
@@ -336,39 +384,86 @@ export default function PosterStudioPage() {
     }
   };
 
+  const saveToGallery = async () => {
+    if (!signedIn) return showNotice("登录后可存进云端海报册");
+    const res = await cloudFetch("/api/v1/arcade/journal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: mode === "collage" ? "collage" : "poster",
+        title: mode === "collage" ? collageTitle : `${activeTheme.name} · ${mode}`,
+        bgTheme: themeId,
+        payload: { mode, fontStyle, customQuote },
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) return showNotice(json?.error || "保存失败");
+    showNotice("已存入我的海报册");
+    const jRes = await cloudFetch("/api/v1/arcade/journal", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (jRes?.data?.pages) setGalleryPages(jRes.data.pages);
+  };
+
   return (
     <SubPageShell
-      kicker="POSTER ATELIER · 3:4"
+      kicker="海报工坊"
       title="黑卡海报工坊"
       accent="gold"
       right={
-        mode !== "oracle" ? (
-          <button
-            type="button"
-            className="ex-sub-pill-btn"
-            onClick={() => setHideNumbers((v) => !v)}
-          >
-            {hideNumbers ? <EyeOff size={14} /> : <Eye size={14} />}
-            <span>{hideNumbers ? "已隐数字" : "隐数字"}</span>
+        <div className="ps-top-actions">
+          <button type="button" className="ex-sub-pill-btn" onClick={() => setGalleryOpen((v) => !v)}>
+            <span>海报册({galleryPages.length})</span>
           </button>
-        ) : (
-          <button type="button" className="ex-sub-pill-btn" onClick={shuffleAll}>
-            <Shuffle size={14} />
-            <span>换灵感</span>
-          </button>
-        )
+          {mode !== "oracle" && mode !== "collage" ? (
+            <button
+              type="button"
+              className="ex-sub-pill-btn"
+              onClick={() => setHideNumbers((v) => !v)}
+            >
+              {hideNumbers ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{hideNumbers ? "已隐" : "隐数字"}</span>
+            </button>
+          ) : (
+            <button type="button" className="ex-sub-pill-btn" onClick={shuffleAll}>
+              <Shuffle size={14} />
+              <span>换一套</span>
+            </button>
+          )}
+        </div>
       }
     >
+      {galleryOpen && (
+        <section className="ps-ctrl-block ps-gallery-drawer">
+          <div className="ps-ctrl-head">
+            <span className="ps-ctrl-label">我的云端海报册</span>
+            <button type="button" className="ps-mini-shuffle" onClick={() => void saveToGallery()}>
+              存下当前作品
+            </button>
+          </div>
+          {galleryPages.length === 0 ? (
+            <p className="sb-empty">还没有保存过海报，点右上角存下这一张吧</p>
+          ) : (
+            <div className="sb-saved-list">
+              {galleryPages.map((pg) => (
+                <div key={pg.id} className="sb-saved-row">
+                  <strong>{pg.title}</strong>
+                  <small>{pg.updated_at.slice(0, 10)}</small>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       <div className="ps-layout">
         {/* Left / Top: Spacious 3:4 Live Canvas Preview */}
         <SpringTile index={0} className="ps-preview-col">
-          <div className="ps-mode-tabs" role="tablist" aria-label="海报类型">
+          <div className="ps-mode-tabs is-five" role="tablist" aria-label="海报类型">
             {(
               [
                 ["recap", "周/月报"],
                 ["achievement", "成就卡"],
-                ["creator", "创作回响"],
+                ["creator", "回响"],
                 ["oracle", "今日签"],
+                ["collage", "四宫格"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -521,15 +616,61 @@ export default function PosterStudioPage() {
             />
           </section>
 
+          {mode === "collage" && (
+            <section className="ps-ctrl-block">
+              <div className="ps-ctrl-label">四宫格标题与展品（最多选 4 件）</div>
+              <input
+                type="text"
+                maxLength={14}
+                value={collageTitle}
+                onChange={(e) => setCollageTitle(e.target.value)}
+                className="ps-custom-input"
+              />
+              <div className="ps-badge-strip">
+                {[
+                  ...ownedBoxIds
+                    .map((id) => BLIND_BOX_BY_ID.get(id))
+                    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+                    .map((b) => ({ id: `box:${b.id}`, label: b.name, image: b.image })),
+                  ...Object.entries(BADGE_ARTWORK_BY_KEY).map(([k, v]) => ({ id: `badge:${k}`, label: v.tag, image: v.src })),
+                ].map((opt) => {
+                  const picked = collagePicks.some((p) => p.id === opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`ps-badge-chip${picked ? " is-active" : ""}`}
+                      onClick={() => {
+                        setCollagePicks((prev) =>
+                          prev.some((p) => p.id === opt.id)
+                            ? prev.filter((p) => p.id !== opt.id)
+                            : prev.length >= 4
+                              ? [...prev.slice(1), opt]
+                              : [...prev, opt],
+                        );
+                      }}
+                    >
+                      <img src={opt.image} alt={opt.label} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <section className="ps-ctrl-block">
-            <div className="ps-ctrl-label">右下角 3D 贴纸印章</div>
+            <div className="ps-ctrl-label">右下角 3D 贴纸 / 已抽盲盒</div>
             <div className="ps-sticker-row">
               {CORNER_STICKERS.map((s) => (
                 <button
                   key={s.id}
                   type="button"
-                  className={`ps-sticker-btn${cornerSticker === s.id ? " is-active" : ""}`}
-                  onClick={() => setCornerSticker(s.id)}
+                  className={`ps-sticker-btn${!cornerStickerUrl && cornerSticker === s.id ? " is-active" : ""}`}
+                  onClick={() => {
+                    setCornerStickerUrl(null);
+                    setCornerSticker(s.id);
+                  }}
                 >
                   {s.id !== "none" ? (
                     <img src={STICKER_ARTWORK[s.id]} alt="" />
@@ -540,6 +681,35 @@ export default function PosterStudioPage() {
                 </button>
               ))}
             </div>
+            {(ownedBoxIds.length > 0 || DECO_STICKERS.length > 0) && (
+              <div className="ps-badge-strip">
+                {ownedBoxIds
+                  .map((id) => BLIND_BOX_BY_ID.get(id))
+                  .filter((x): x is NonNullable<typeof x> => Boolean(x))
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={`ps-badge-chip${cornerStickerUrl === b.image ? " is-active" : ""}`}
+                      onClick={() => setCornerStickerUrl(b.image)}
+                    >
+                      <img src={b.image} alt={b.name} />
+                      <span>{b.name}</span>
+                    </button>
+                  ))}
+                {DECO_STICKERS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`ps-badge-chip${cornerStickerUrl === d.image ? " is-active" : ""}`}
+                    onClick={() => setCornerStickerUrl(d.image)}
+                  >
+                    <img src={d.image} alt={d.label} />
+                    <span>{d.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         </SpringTile>
       </div>

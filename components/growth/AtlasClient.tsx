@@ -19,6 +19,7 @@ import {
   type HourBucket,
   type MilestoneTimelineItem,
 } from "@/lib/growth";
+import { BLIND_BOX_BY_ID, SHOWCASE_SKINS } from "@/lib/arcade-catalog";
 import { getCategory3dIcon, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import AnimatedNotice from "../AnimatedNotice";
 import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
@@ -90,6 +91,9 @@ export default function AtlasClient() {
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [rareDrawerOpen, setRareDrawerOpen] = useState(false);
   const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
+  const [showcaseSkin, setShowcaseSkin] = useState<"velvet" | "wood" | "candy">("velvet");
+  const [ownedBoxIds, setOwnedBoxIds] = useState<string[]>([]);
+  const [pinnedBoxes, setPinnedBoxes] = useState<string[]>([]);
   const [inNativeShell, setInNativeShell] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -102,10 +106,25 @@ export default function AtlasClient() {
     setInNativeShell(typeof window !== "undefined" && "HeikaNative" in window);
     try {
       const saved = JSON.parse(localStorage.getItem(PIN_STORAGE) || "[]");
-      if (Array.isArray(saved)) setPinnedKeys(saved.slice(0, 3).map(String));
+      if (Array.isArray(saved)) setPinnedKeys(saved.slice(0, 6).map(String));
     } catch {
       /* ignore */
     }
+    void cloudFetch("/api/v1/arcade/profile", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        const p = json?.data?.profile;
+        if (!p) return;
+        if (p.showcase_skin === "wood" || p.showcase_skin === "candy" || p.showcase_skin === "velvet") {
+          setShowcaseSkin(p.showcase_skin);
+        }
+        if (Array.isArray(p.owned_ids)) setOwnedBoxIds(p.owned_ids as string[]);
+        if (Array.isArray(p.showcase_items) && p.showcase_items.length) {
+          setPinnedKeys(p.showcase_items.filter((x: { kind: string }) => x.kind === "badge").map((x: { id: string }) => x.id));
+          setPinnedBoxes(p.showcase_items.filter((x: { kind: string }) => x.kind === "box").map((x: { id: string }) => x.id));
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const load = useCallback(async () => {
@@ -127,24 +146,37 @@ export default function AtlasClient() {
     void load();
   }, [load]);
 
+  const syncShowcase = (badges: string[], boxes: string[], skin: "velvet" | "wood" | "candy") => {
+    const items = [
+      ...badges.map((id) => ({ kind: "badge" as const, id })),
+      ...boxes.map((id) => ({ kind: "box" as const, id })),
+    ].slice(0, 6);
+    void cloudFetch("/api/v1/arcade/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "showcase", items, skin }),
+    }).catch(() => {});
+  };
+
   const togglePin = (key: string) => {
     setPinnedKeys((prev) => {
       let next: string[];
       if (prev.includes(key)) {
         next = prev.filter((k) => k !== key);
-        showNotice("已从镇柜展台取下");
-      } else if (prev.length >= 3) {
+        showNotice("已从展台取下");
+      } else if (prev.length + pinnedBoxes.length >= 6) {
         next = [...prev.slice(1), key];
-        showNotice("展台已满，已替换为最新镇柜徽章");
+        showNotice("已替换为最新展品");
       } else {
         next = [...prev, key];
-        showNotice("已钉上你的镇柜展台！");
+        showNotice("已钉上你的 6 格展台");
       }
       try {
         localStorage.setItem(PIN_STORAGE, JSON.stringify(next));
       } catch {
         /* ignore */
       }
+      syncShowcase(next, pinnedBoxes, showcaseSkin);
       return next;
     });
   };
@@ -183,7 +215,7 @@ export default function AtlasClient() {
               <ArrowLeft size={16} />
               <span>探索中心</span>
             </Link>
-            <span className="growth-nav-kicker">HEIKA ARCHIVE</span>
+            <span className="growth-nav-kicker">闪卡陈列馆</span>
             <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
               <Sparkles size={14} />
               <span>3:4 海报</span>
@@ -237,7 +269,7 @@ export default function AtlasClient() {
               {data?.signedIn ? (
                 <div className="growth-xp-block">
                   <div className="growth-xp-meta">
-                    <span>EXP {data.level.totalXp}</span>
+                    <span>经验 {data.level.totalXp}</span>
                     <span>
                       {data.level.nextReward
                         ? `下一级：${data.level.nextReward}（${data.level.percent}%）`
@@ -318,62 +350,126 @@ export default function AtlasClient() {
           </Link>
         </section>
 
-        {/* Pinned 3-Slot Velvet Showcase Shelf (镇柜之宝!) */}
-        {data?.signedIn && (
-          <section className="atlas-showcase-card" aria-label="镇柜之宝展台">
-            <img
-              src={V4_SCENE_ARTWORK.showcaseStage}
-              alt=""
-              aria-hidden="true"
-              className="atlas-showcase-bg"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-            />
-            <div className="atlas-showcase-scrim" aria-hidden="true" />
-            <div className="atlas-showcase-inner">
-              <div className="atlas-showcase-head">
-                <div>
-                  <span className="growth-section-kicker">MY SHOWCASE</span>
-                  <h2>镇柜之宝展台</h2>
+        {/* Pinned 6-Slot Mixed Showcase Cabinet with 3 skins (#8) */}
+        {data?.signedIn && (() => {
+          const skinMeta = SHOWCASE_SKINS.find((s) => s.id === showcaseSkin) || SHOWCASE_SKINS[0];
+          const mixItems: Array<{ kind: "badge"; badge: AchievementView } | { kind: "box"; id: string; name: string; image: string } | null> = [
+            ...pinnedBadges.filter((x): x is AchievementView => Boolean(x)).map((badge) => ({ kind: "badge" as const, badge })),
+            ...pinnedBoxes.map((id) => BLIND_BOX_BY_ID.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x)).map((b) => ({ kind: "box" as const, id: b.id, name: b.name, image: b.image })),
+          ].slice(0, 6);
+          while (mixItems.length < 6) mixItems.push(null);
+
+          return (
+            <section
+              className="atlas-showcase-card is-six"
+              aria-label="镇柜之宝展台"
+              style={{ background: skinMeta.bg, borderColor: skinMeta.border }}
+            >
+              <img
+                src={V4_SCENE_ARTWORK.showcaseStage}
+                alt=""
+                aria-hidden="true"
+                className="atlas-showcase-bg"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+              <div className="atlas-showcase-scrim" aria-hidden="true" />
+              <div className="atlas-showcase-inner">
+                <div className="atlas-showcase-head">
+                  <div>
+                    <span className="growth-section-kicker">镇柜展台</span>
+                    <h2>6 格橱窗</h2>
+                  </div>
+                  <div className="atlas-skin-row">
+                    {SHOWCASE_SKINS.map((sk) => (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        className={showcaseSkin === sk.id ? "is-active" : ""}
+                        onClick={() => {
+                          setShowcaseSkin(sk.id);
+                          syncShowcase(pinnedKeys, pinnedBoxes, sk.id);
+                        }}
+                      >
+                        {sk.label.slice(0, 2)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <small>点下方已亮印章可更换展品</small>
+                <div className="atlas-showcase-slots is-six">
+                  {mixItems.map((slot, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`atlas-showcase-slot${slot ? " is-filled" : ""}`}
+                      onClick={() => {
+                        if (slot?.kind === "badge") setSelectedAchievement(slot.badge);
+                        else if (slot?.kind === "box") {
+                          const next = pinnedBoxes.filter((b) => b !== slot.id);
+                          setPinnedBoxes(next);
+                          syncShowcase(pinnedKeys, next, showcaseSkin);
+                          showNotice("已取下盲盒展品");
+                        } else showNotice("点下方印章或盲盒就能放进橱窗");
+                      }}
+                    >
+                      {slot?.kind === "badge" ? (
+                        <>
+                          <SparkleHalo active color="rgba(255,224,130,0.6)" />
+                          <GrowthSealIcon icon={slot.badge.icon} badgeKey={slot.badge.key} size={62} />
+                          <strong>{slot.badge.title}</strong>
+                        </>
+                      ) : slot?.kind === "box" ? (
+                        <>
+                          <img src={slot.image} alt={slot.name} className="atlas-box-slot-img" />
+                          <strong>{slot.name}</strong>
+                        </>
+                      ) : (
+                        <>
+                          <CandySticker name="lucky" size={32} className="is-muted" />
+                          <span>空位 {idx + 1}</span>
+                        </>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                {ownedBoxIds.length > 0 && (
+                  <div className="atlas-box-pick-row">
+                    {ownedBoxIds.slice(0, 12).map((id) => {
+                      const b = BLIND_BOX_BY_ID.get(id);
+                      if (!b) return null;
+                      const on = pinnedBoxes.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`atlas-box-chip${on ? " is-active" : ""}`}
+                          onClick={() => {
+                            const next = on
+                              ? pinnedBoxes.filter((x) => x !== id)
+                              : pinnedKeys.length + pinnedBoxes.length >= 6
+                                ? [...pinnedBoxes.slice(1), id]
+                                : [...pinnedBoxes, id];
+                            setPinnedBoxes(next);
+                            syncShowcase(pinnedKeys, next, showcaseSkin);
+                          }}
+                        >
+                          <img src={b.image} alt={b.name} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              <div className="atlas-showcase-slots">
-                {pinnedBadges.map((badge, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`atlas-showcase-slot${badge ? " is-filled" : ""}`}
-                    onClick={() => {
-                      if (badge) setSelectedAchievement(badge);
-                      else showNotice("在下方点击任意已点亮印章即可钉上展台");
-                    }}
-                  >
-                    {badge ? (
-                      <>
-                        <SparkleHalo active color="rgba(255,224,130,0.6)" />
-                        <GrowthSealIcon icon={badge.icon} badgeKey={badge.key} size={72} />
-                        <strong>{badge.title}</strong>
-                      </>
-                    ) : (
-                      <>
-                        <CandySticker name="lucky" size={40} className="is-muted" />
-                        <span>空展位 {idx + 1}</span>
-                      </>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
+            </section>
+          );
+        })()}
 
         {/* Achievements Stamp Wall (zero square boxes behind unlocked 3D toys!) */}
         <section className="growth-section" aria-labelledby="atlas-badges-heading">
           <header className="growth-section-head">
             <div>
-              <span className="growth-section-kicker">STAMP COLLECTION</span>
+              <span className="growth-section-kicker">印章收集</span>
               <h2 id="atlas-badges-heading">
                 <img src={UI_3D_ICON.trophy} alt="" className="ui-3d-heading" />
                 成就印章墙
@@ -428,7 +524,7 @@ export default function AtlasClient() {
         <section className="growth-section" aria-labelledby="atlas-portrait-heading">
           <header className="growth-section-head">
             <div>
-              <span className="growth-section-kicker">TASTE PORTRAIT</span>
+              <span className="growth-section-kicker">偏好画像</span>
               <h2 id="atlas-portrait-heading">
                 <img src={UI_3D_ICON.compass} alt="" className="ui-3d-heading" />
                 探索偏好画像
@@ -453,7 +549,7 @@ export default function AtlasClient() {
             <div className="atlas-portrait-scrim" aria-hidden="true" />
             <div className="atlas-portrait-body">
               <div className="atlas-persona-block">
-                <span className="atlas-persona-tag">{data?.portrait.personaTag || "NEW"}</span>
+                <span className="atlas-persona-tag">{data?.portrait.personaTag || "新芽"}</span>
                 <h3>{data?.portrait.personaTitle || "待启程的探索者"}</h3>
                 <p>{data?.portrait.personaDesc || "翻开第一张卡，你的黑卡性格标签就会亮起来。"}</p>
                 <div className="atlas-peak-note">
@@ -522,7 +618,7 @@ export default function AtlasClient() {
         <section className="growth-section" aria-labelledby="atlas-categories-heading">
           <header className="growth-section-head">
             <div>
-              <span className="growth-section-kicker">CATEGORY ATLAS</span>
+              <span className="growth-section-kicker">分类集邮</span>
               <h2 id="atlas-categories-heading">
                 <img src={UI_3D_ICON.gift} alt="" className="ui-3d-heading" />
                 分类收集进度
@@ -574,7 +670,7 @@ export default function AtlasClient() {
         <section className="growth-section" aria-labelledby="atlas-timeline-heading">
           <header className="growth-section-head">
             <div>
-              <span className="growth-section-kicker">HIGHLIGHT TIMELINE</span>
+              <span className="growth-section-kicker">高光轨迹</span>
               <h2 id="atlas-timeline-heading">
                 <img src={UI_3D_ICON.target} alt="" className="ui-3d-heading" />
                 高光里程碑与下一站

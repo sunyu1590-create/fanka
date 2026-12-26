@@ -37,7 +37,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "flip",
     tone: "cream",
     target: 1,
-    sticker: "FIRST FLIP",
+    sticker: "初遇",
     icon: "sparkles",
   },
   {
@@ -48,7 +48,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "flip",
     tone: "gold",
     target: 10,
-    sticker: "NO.10",
+    sticker: "十卡",
     icon: "layers",
   },
   {
@@ -59,7 +59,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "flip",
     tone: "coral",
     target: 50,
-    sticker: "PILOT",
+    sticker: "领航",
     icon: "compass",
   },
   {
@@ -70,7 +70,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "streak",
     tone: "coral",
     target: 3,
-    sticker: "3 DAYS",
+    sticker: "三日",
     icon: "flame",
   },
   {
@@ -81,7 +81,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "streak",
     tone: "gold",
     target: 7,
-    sticker: "7 DAYS",
+    sticker: "七日",
     icon: "trophy",
   },
   {
@@ -92,7 +92,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "rare",
     tone: "jade",
     target: 5,
-    sticker: "SAVED",
+    sticker: "收纳",
     icon: "bookmark",
   },
   {
@@ -103,7 +103,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "rare",
     tone: "gold",
     target: 1,
-    sticker: "RARE",
+    sticker: "稀有",
     icon: "star",
   },
   {
@@ -114,7 +114,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "flip",
     tone: "cream",
     target: 4,
-    sticker: "ROAMER",
+    sticker: "跨界",
     icon: "grid",
   },
   {
@@ -125,7 +125,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "rare",
     tone: "coral",
     target: 1,
-    sticker: "LATE",
+    sticker: "夜航",
     icon: "moon",
   },
   {
@@ -136,7 +136,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDef[] = [
     group: "creator",
     tone: "gold",
     target: 1,
-    sticker: "CREATOR",
+    sticker: "创作",
     icon: "heart",
   },
 ];
@@ -377,48 +377,48 @@ export function computeExplorerPersona(input: {
     return {
       title: "待启程的探索者",
       desc: "翻开第一张卡，你的黑卡性格标签就会亮起来。",
-      tag: "NEW",
+      tag: "新芽",
     };
   }
   if (input.rareCount >= 3) {
     return {
       title: "稀有卡猎手",
       desc: "眼光毒辣，总能从卡堆里捞出发光的高分好内容。",
-      tag: "RARE",
+      tag: "寻宝",
     };
   }
   if (input.bestStreak >= 7) {
     return {
       title: "七日连刷狂人",
       desc: "好习惯已经长进日常里，灵感每天准时来敲门。",
-      tag: "STREAK",
+      tag: "连刷",
     };
   }
   if (input.peakSlot === "深夜" && input.totalOpened >= 5) {
     return {
       title: "深夜灵感捕手",
       desc: "越安静的夜晚，越能读进真正有意思的观点。",
-      tag: "NIGHT",
+      tag: "夜读",
     };
   }
   if (input.distinctTags >= 5) {
     return {
       title: "跨界漫游家",
       desc: "不挑食、不设限，哪里的好点子都想去看看。",
-      tag: "ROAMER",
+      tag: "漫游",
     };
   }
   if (input.peakSlot === "清晨") {
     return {
       title: "晨读挑卡手",
       desc: "趁脑子最清醒的时候，先挑一份精神早餐。",
-      tag: "DAWN",
+      tag: "早鸟",
     };
   }
   return {
     title: "稳定发现派",
     desc: "不急不躁，按自己的节奏把好内容慢慢收进口袋。",
-    tag: "STEADY",
+    tag: "稳健",
   };
 }
 
@@ -450,7 +450,7 @@ export function buildMilestoneTimeline(input: {
       date: rows[0].date,
       title: "翻开第一张黑卡",
       subtitle: `在 #${rows[0].tag} 开启了你的探索档案`,
-      sticker: "START",
+      sticker: "启程",
       tone: "cream",
       icon: "sparkles",
     });
@@ -461,7 +461,7 @@ export function buildMilestoneTimeline(input: {
       date: rows[9].date,
       title: "解锁第 10 张卡片",
       subtitle: "好奇心已经开始排起队来找你",
-      sticker: "NO.10",
+      sticker: "十卡",
       tone: "gold",
       icon: "layers",
     });
@@ -472,7 +472,7 @@ export function buildMilestoneTimeline(input: {
       date: rows[49].date,
       title: "累计翻开 50 张",
       subtitle: "你已经拥有一张扎实的品味地图",
-      sticker: "PILOT",
+      sticker: "五十",
       tone: "coral",
       icon: "compass",
     });
@@ -483,7 +483,7 @@ export function buildMilestoneTimeline(input: {
       date: rows[99].date,
       title: "百卡里程碑",
       subtitle: "真正的高级探索者，值得盖一枚金章",
-      sticker: "NO.100",
+      sticker: "百卡",
       tone: "gold",
       icon: "trophy",
     });
@@ -495,7 +495,7 @@ export function buildMilestoneTimeline(input: {
       date: firstRare.date,
       title: "第一次撞见稀有卡",
       subtitle: `在 #${firstRare.tag} 发现高分精品内容`,
-      sticker: "RARE",
+      sticker: "稀有",
       tone: "gold",
       icon: "star",
     });
@@ -506,7 +506,7 @@ export function buildMilestoneTimeline(input: {
       date: input.bestStreakEndDate,
       title: `创下连续 ${input.bestStreak} 天纪录`,
       subtitle: input.bestStreak >= 7 ? "整整一周都没落下，太稳了" : "好节奏已经慢慢养成了",
-      sticker: `${input.bestStreak} DAYS`,
+      sticker: `${input.bestStreak}天`,
       tone: "coral",
       icon: "flame",
     });
@@ -517,7 +517,7 @@ export function buildMilestoneTimeline(input: {
       date: input.peakDay.date,
       title: `单日翻开 ${input.peakDay.count} 张`,
       subtitle: "迄今为止探索最投入的一天",
-      sticker: "PEAK",
+      sticker: "高峰",
       tone: "jade",
       icon: "grid",
     });
@@ -528,7 +528,7 @@ export function buildMilestoneTimeline(input: {
       date: input.firstSaveDate,
       title: input.savedCount >= 5 ? `已收藏 ${input.savedCount} 篇灵感` : "收藏第一篇好内容",
       subtitle: "值得反复翻看的东西都妥善收好了",
-      sticker: "SAVED",
+      sticker: "收纳",
       tone: "jade",
       icon: "bookmark",
     });
@@ -539,7 +539,7 @@ export function buildMilestoneTimeline(input: {
       date: input.firstPublishedDate,
       title: "成为黑卡创作者",
       subtitle: `已公开发布 ${input.publishedCount} 篇内容，开始留下回响`,
-      sticker: "CREATOR",
+      sticker: "创作",
       tone: "gold",
       icon: "heart",
     });
@@ -675,7 +675,7 @@ export function computeWeeklyChallenges(input: {
       hint: "保持轻量节奏，每天一张就稳",
       val: input.weekFlips,
       target: 7,
-      sticker: "7 CARDS",
+      sticker: "七张",
     },
     {
       key: "week_tags",
@@ -683,7 +683,7 @@ export function computeWeeklyChallenges(input: {
       hint: "顺手点开一个平时少看的分类",
       val: input.weekDistinctTags,
       target: 2,
-      sticker: "MIX",
+      sticker: "跨界",
     },
     {
       key: "week_interact",
@@ -691,7 +691,7 @@ export function computeWeeklyChallenges(input: {
       hint: "收藏、催更或参与一次卡片接龙",
       val: input.weekInteractions,
       target: 1,
-      sticker: "ECHO",
+      sticker: "回响",
     },
   ];
   const items = raw.map((r) => {

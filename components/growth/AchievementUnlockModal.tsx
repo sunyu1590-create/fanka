@@ -96,10 +96,9 @@ export default function AchievementUnlockModal({
             <div className="growth-unlock-body">
               <div className="growth-unlock-kicker">
                 <CandySticker name={achievement.unlocked ? "crown" : "lucky"} size={22} />
-                <span>{achievement.unlocked ? "已点亮珍藏印章" : "盲盒待解锁预告"}</span>
+                <span>{achievement.unlocked ? "已点亮印章" : "待点亮印章"}</span>
               </div>
 
-              {/* Clean floating 3D toy stage — NO ugly gray CSS pill pedestal! */}
               <div className="growth-unlock-toy-stage">
                 <span className="growth-unlock-aurora" aria-hidden="true" />
                 <SparkleHalo color={art.chipText} active={achievement.unlocked} />
@@ -107,8 +106,8 @@ export default function AchievementUnlockModal({
                   className={`growth-unlock-toy${achievement.unlocked ? " is-unlocked" : " is-locked"}`}
                   animate={
                     achievement.unlocked
-                      ? { y: [0, -9, 0], rotate: [-2, 2, -2] }
-                      : { y: 0, rotate: 0 }
+                      ? { y: [12, 4, 12], rotate: [-2, 2, -2] }
+                      : { y: 12, rotate: 0 }
                   }
                   transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
                   whileTap={{ scale: 0.9, rotate: 8 }}
@@ -130,21 +129,15 @@ export default function AchievementUnlockModal({
                   borderColor: achievement.unlocked ? art.chipText : "rgba(255,255,255,0.16)",
                 }}
               >
-                {achievement.sticker}
+                {art.tag}
               </span>
 
               <h2 id="growth-unlock-title">{achievement.title}</h2>
               <p className="growth-unlock-sub">
                 {achievement.unlocked
                   ? achievement.subtitle
-                  : `还差一点点 · ${achievement.hint}（${achievement.progress}/${achievement.target}）`}
+                  : `${achievement.hint}（${achievement.progress}/${achievement.target}）`}
               </p>
-
-              {achievement.unlocked && (
-                <small className="growth-unlock-tilt-hint">
-                  轻轻滑动看镭射光泽 · 点一下印章会有 Q 弹回弹
-                </small>
-              )}
 
               <div className="growth-unlock-actions">
                 {achievement.unlocked ? (

@@ -8,6 +8,7 @@ import type { Post } from "@/lib/content";
 import type { DailyOracle, WeeklyChallengeItem } from "@/lib/growth";
 import type { CardRarityTier } from "@/lib/progression";
 import { BADGE_ARTWORK_BY_KEY, SUBPAGE_ARTWORK } from "@/lib/badge-assets";
+import { getTimeOfDayEgg, STICKER_BY_ID } from "@/lib/arcade-catalog";
 import { FOOTPRINT_LEVEL_ICONS, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import ExploreQuickControls from "../ExploreQuickControls";
 import { CandySticker, SmilingStarSeal } from "./GrowthSealIcon";
@@ -71,9 +72,22 @@ export default function ExploreCenterHub({
 }) {
   const [summary, setSummary] = useState<ExploreSummaryResponse | null>(null);
   const [unlockedCount, setUnlockedCount] = useState<number | null>(null);
+  const [arcadeMeta, setArcadeMeta] = useState<{ tickets: number; owned: number; unread: number; free: boolean } | null>(null);
 
   useEffect(() => {
     let alive = true;
+    void cloudFetch("/api/v1/arcade/profile", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!alive || !json?.data) return;
+        setArcadeMeta({
+          tickets: Number(json.data.profile?.bonus_tickets || 0),
+          owned: Array.isArray(json.data.profile?.owned_ids) ? json.data.profile.owned_ids.length : 0,
+          unread: Number(json.data.unreadBadgeCount || 0),
+          free: Boolean(json.data.freeAvailable),
+        });
+      })
+      .catch(() => {});
     void cloudFetch("/api/v1/me/explore-summary", { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
@@ -100,6 +114,8 @@ export default function ExploreCenterHub({
   const weeklyTotal = summary?.weekly?.totalCount ?? 3;
   const weeklyPct = Math.round((weeklyDone / Math.max(1, weeklyTotal)) * 100);
   const recentDots = calendarDays.slice(-10);
+  const egg = getTimeOfDayEgg(new Date(Date.now() + 8 * 3600 * 1000).getUTCHours());
+  const eggSticker = STICKER_BY_ID.get(egg.stickerId);
 
   return (
     <section className="page explore-arcade-page" aria-label="探索乐园">
@@ -120,7 +136,7 @@ export default function ExploreCenterHub({
             <div className="ea-hero-top">
               <span className="ea-hero-badge">
                 <SmilingStarSeal size={22} />
-                <span>HEIKA ARCADE</span>
+                <span>黑卡探索乐园</span>
               </span>
               <Link href="/explore/poster?mode=recap&theme=ink" className="ea-poster-pill">
                 <Sparkles size={14} />
@@ -131,9 +147,13 @@ export default function ExploreCenterHub({
             <div className="ea-hero-title-row">
               <div>
                 <h1>探索乐园<span className="ea-accent-dot">.</span></h1>
-                <p>8 个 Q 弹好玩的小房间，点哪张卡就推开哪扇门。</p>
+                <p>{egg.title} · {egg.tip}</p>
               </div>
-              <CandySticker name="crown" size={58} className="ea-hero-mascot" />
+              {eggSticker ? (
+                <img src={eggSticker.image} alt={egg.title} className="ea-hero-mascot ea-egg-img" width={58} height={58} />
+              ) : (
+                <CandySticker name="crown" size={58} className="ea-hero-mascot" />
+              )}
             </div>
 
             <div className="ea-hero-stats" aria-label="探索概览">
@@ -213,11 +233,13 @@ export default function ExploreCenterHub({
           <div className="ea-tile-scrim is-gacha" aria-hidden="true" />
           <div className="ea-tile-body">
             <div className="ea-tile-head">
-              <span className="ea-pill is-violet">NEW · 每日扭蛋</span>
+              <span className="ea-pill is-violet">
+                {arcadeMeta?.free ? "今日免费 1 抽" : arcadeMeta?.tickets ? `余 ${arcadeMeta.tickets} 张券` : "每日扭蛋"}
+              </span>
               <img src={UI_3D_ICON.party} alt="" className="ea-pill-3d" />
             </div>
             <h2>盲盒扭蛋机</h2>
-            <p>摇一晃掉出 10 款限定 Q 弹 3D 小物与温柔金句</p>
+            <p>已收 {arcadeMeta?.owned ?? 0} / 80 款 · 碎片保底 · 十连开盒</p>
             <span className="ea-tile-foot-link">去摇一颗 <ArrowUpRight size={13} /></span>
           </div>
         </Link>
@@ -237,7 +259,7 @@ export default function ExploreCenterHub({
             <div className="ea-tile-scrim is-pink" aria-hidden="true" />
             <div className="ea-tile-body">
               <div className="ea-tile-head">
-                <span className="ea-pill is-pink">NO.{oracle?.signNumber || "01"}</span>
+                <span className="ea-pill is-pink">第 {oracle?.signNumber || "01"} 签</span>
                 <CandySticker name="lucky" size={34} />
               </div>
               <h3>灵感签抽签厅</h3>
@@ -316,7 +338,32 @@ export default function ExploreCenterHub({
         </SpringTile>
       </div>
 
-      {/* 5. Wide Bottom Trio: Creator Lounge + Sticker Calendar + Poster Studio */}
+      {/* 5. Wide New Interactive Trio: Scrapbook Wall + Flipbook Diary + Drift Bottles */}
+      <div className="ea-trio-grid" aria-label="手账与互动房间">
+        <SpringTile index={7}>
+          <Link href="/explore/scrapbook" className="ea-tile ea-tile-mini is-amber">
+            <img src={UI_3D_ICON.quill} alt="" className="ea-mini-3d" />
+            <h3>桌面手账墙</h3>
+            <p>拖拽盲盒与贴纸自由摆拍</p>
+          </Link>
+        </SpringTile>
+        <SpringTile index={8}>
+          <Link href="/explore/book" className="ea-tile ea-tile-mini is-mint">
+            <img src={UI_3D_ICON.calendar} alt="" className="ea-mini-3d" />
+            <h3>翻页手账书</h3>
+            <p>心情天气与收集月刊</p>
+          </Link>
+        </SpringTile>
+        <SpringTile index={9}>
+          <Link href="/explore/bottles" className="ea-tile ea-tile-mini is-sky">
+            <img src={UI_3D_ICON.cloud} alt="" className="ea-mini-3d" />
+            <h3>灵感漂流瓶</h3>
+            <p>匿名纸条与贴纸回礼</p>
+          </Link>
+        </SpringTile>
+      </div>
+
+      {/* 6. Wide Bottom Duo: Creator Lounge + Sticker Calendar */}
       <div className="ea-wide-duo">
         <SpringTile index={7}>
           <Link href="/explore/creator" className="ea-tile ea-tile-creator">

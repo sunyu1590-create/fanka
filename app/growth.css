@@ -3086,11 +3086,12 @@
 .growth-unlock-toy-stage {
   position: relative;
   width: 210px;
-  height: 186px;
+  height: 190px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  margin: 4px 0 6px;
+  padding-bottom: 6px;
+  margin: 12px 0 2px;
 }
 
 .growth-unlock-aurora {
@@ -3552,6 +3553,9 @@
   background: #0a0c11;
   color: #f5f2eb;
   padding: 16px 14px 80px;
+  overflow-x: clip;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .ex-sub-page.accent-pink { background: radial-gradient(circle at top right, rgba(255, 146, 178, 0.14), transparent 45%), #0c0a0f; }
@@ -4887,6 +4891,9 @@
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: 20px;
   align-items: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .ps-preview-col,
@@ -4894,6 +4901,10 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .ps-mode-tabs {
@@ -4904,6 +4915,9 @@
   padding: 4px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ps-mode-tabs button {
@@ -4925,6 +4939,9 @@
 
 .ps-holo-frame {
   border-radius: 24px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .ps-canvas-box {
@@ -4970,6 +4987,10 @@
 .ps-export-bar {
   display: flex;
   gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .ps-export-bar > button {
@@ -5135,6 +5156,10 @@
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .ps-badge-chip {
@@ -5378,7 +5403,12 @@
 /* ---------- Responsive V4 ---------- */
 @media (max-width: 780px) {
   .ps-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-export-bar > button {
+    padding-left: 10px;
+    padding-right: 10px;
+    font-size: 13px;
   }
   .gacha-shelf-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5389,4 +5419,460 @@
   .ps-sticker-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+/* ---------- Explore Arcade V5 (20 Features, Pure Chinese, Zero Overflow) ---------- */
+.gacha-status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gacha-status-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 10, 26, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f4eeff;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.gacha-hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gacha-ten-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.gacha-buff-pill {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 224, 130, 0.22);
+  color: #7c4a00;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.gacha-ten-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 6px 2px;
+}
+.gacha-ten-strip button {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+  padding: 4px;
+  cursor: pointer;
+}
+.gacha-ten-strip img { width: 100%; height: 100%; object-fit: contain; }
+.gacha-sub-tabs, .sb-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  width: 100%;
+  box-sizing: border-box;
+}
+.gacha-sub-tabs button, .sb-tabs button {
+  border: none;
+  background: transparent;
+  color: rgba(244, 240, 232, 0.72);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gacha-sub-tabs button.is-active, .sb-tabs button.is-active {
+  background: #f5dfb0;
+  color: #161410;
+}
+.gacha-filter-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 4px;
+}
+.gacha-filter-strip button {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(244, 240, 232, 0.8);
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gacha-filter-strip button.is-active {
+  background: #cbb8ff;
+  color: #18122b;
+  border-color: #cbb8ff;
+}
+.gacha-shelf-empty {
+  padding: 36px 18px;
+  text-align: center;
+  border-radius: 22px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  color: rgba(244, 240, 232, 0.68);
+  font-size: 13.5px;
+}
+.gacha-series-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gacha-series-card {
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gacha-series-card.is-done {
+  border-color: rgba(255, 224, 130, 0.48);
+  background: rgba(255, 224, 130, 0.08);
+}
+.gacha-series-top, .gacha-series-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+}
+.gacha-series-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.gacha-series-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b89bff, #ffe08a);
+  border-radius: 999px;
+}
+.gacha-claimed-tag { color: #ffe08a; font-size: 11px; font-weight: 800; }
+.gacha-wish-list { display: flex; flex-direction: column; gap: 7px; max-height: 420px; overflow-y: auto; }
+.gacha-wish-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.gacha-wish-row.is-wish { border-color: #ff9bb3; background: rgba(255, 155, 179, 0.12); }
+.gacha-wish-row strong { display: block; font-size: 13px; }
+.gacha-wish-row small { font-size: 11px; opacity: 0.68; }
+.gacha-wish-btns { display: flex; gap: 6px; }
+.gacha-wish-btns button {
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f7f3ea;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.gacha-wish-btns button.is-redeem { background: #ffe08a; color: #161410; border-color: #ffe08a; }
+.gacha-gift-wrap { display: flex; flex-direction: column; gap: 12px; }
+.gacha-code-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: rgba(255, 224, 130, 0.16);
+  border: 1px dashed rgba(255, 224, 130, 0.55);
+}
+.gacha-code-banner strong { font-size: 20px; letter-spacing: 0.18em; color: #ffe49c; }
+.gacha-code-banner button {
+  border-radius: 999px;
+  border: none;
+  background: #ffe08a;
+  color: #161410;
+  font-weight: 800;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.gacha-dup-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+/* Poster V5 extras */
+.ps-top-actions { display: flex; gap: 6px; align-items: center; }
+.ps-mode-tabs.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ps-mode-tabs.is-five button { font-size: 11.5px; padding: 8px 2px; }
+.ps-gallery-drawer { margin-bottom: 12px; }
+
+/* Atlas 6-slot skins */
+.atlas-skin-row { display: flex; gap: 4px; }
+.atlas-skin-row button {
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4eee1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.atlas-skin-row button.is-active { background: #ffe08a; color: #161410; border-color: #ffe08a; }
+.atlas-showcase-slots.is-six {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.atlas-box-slot-img { width: 58px; height: 58px; object-fit: contain; }
+.atlas-box-pick-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-top: 10px;
+  max-width: 100%;
+}
+.atlas-box-chip {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  cursor: pointer;
+}
+.atlas-box-chip.is-active { border-color: #ffe08a; background: rgba(255, 224, 130, 0.22); }
+.atlas-box-chip img { width: 100%; height: 100%; object-fit: contain; }
+
+/* Hub V5 new trio & egg */
+.ea-egg-img { width: 58px; height: 58px; object-fit: contain; border-radius: 16px; }
+.ea-trio-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ea-tile-mini {
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+  border-radius: 22px;
+  text-decoration: none;
+  color: #f6f2e8;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+.ea-tile-mini.is-amber { background: linear-gradient(155deg, rgba(242, 186, 98, 0.22), rgba(20, 18, 22, 0.92)); }
+.ea-tile-mini.is-mint { background: linear-gradient(155deg, rgba(116, 228, 192, 0.22), rgba(14, 22, 20, 0.92)); }
+.ea-tile-mini.is-sky { background: linear-gradient(155deg, rgba(124, 204, 255, 0.22), rgba(14, 20, 30, 0.92)); }
+.ea-mini-3d { width: 38px; height: 38px; object-fit: contain; }
+.ea-tile-mini h3 { margin: 0; font-size: 13.5px; }
+.ea-tile-mini p { margin: 0; font-size: 10.5px; opacity: 0.72; }
+
+/* Scrapbook Wall DIY */
+.sb-layout { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 16px; align-items: start; }
+.sb-board-col, .sb-tray-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; }
+.sb-title-input {
+  width: 100%; box-sizing: border-box; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05); color: #fff; font-size: 15px; font-weight: 800; padding: 10px 14px;
+}
+.sb-board {
+  position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 24px; overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.18); touch-action: none; user-select: none;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.36);
+}
+.sb-item {
+  position: absolute; cursor: grab; touch-action: none;
+  border: 1.5px dashed transparent; border-radius: 14px; padding: 4px;
+}
+.sb-item.is-selected { border-color: rgba(255, 224, 130, 0.9); background: rgba(255, 255, 255, 0.12); }
+.sb-item img { width: 84px; height: 84px; object-fit: contain; display: block; pointer-events: none; filter: drop-shadow(0 8px 14px rgba(0,0,0,0.22)); }
+.sb-text-sticker { font-family: "LXGW WenKai", "Kaiti SC", serif; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.sb-item-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  width: 100%;
+  box-sizing: border-box;
+}
+.sb-item-bar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.sb-item-bar label span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.sb-item-bar input[type="range"] {
+  flex: 1 1 0;
+  min-width: 48px;
+}
+.sb-item-bar button {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.sb-actions {
+  display: flex;
+  gap: 8px;
+}
+.sb-actions > button {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.sb-theme-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.sb-theme-btn {
+  border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04);
+  color: #f5f2eb; padding: 6px 2px; font-size: 10.5px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer;
+}
+.sb-theme-btn.is-active { border-color: #ffe08a; background: rgba(255, 224, 130, 0.16); }
+.sb-theme-btn i { width: 22px; height: 22px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.15); }
+.sb-note-row { display: flex; gap: 8px; align-items: center; width: 100%; }
+.sb-note-row .ps-custom-input { flex: 1; min-width: 0; }
+.sb-note-row button { flex: 0 0 auto; white-space: nowrap; }
+.sb-asset-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; max-height: 300px; overflow-y: auto; }
+.sb-asset-btn {
+  border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05);
+  color: #f5f2eb; padding: 6px 3px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; cursor: pointer;
+}
+.sb-asset-btn img { width: 42px; height: 42px; object-fit: contain; }
+.sb-empty { margin: 8px 0; font-size: 12px; opacity: 0.65; grid-column: 1 / -1; text-align: center; }
+.sb-saved-list { display: flex; flex-direction: column; gap: 6px; }
+.sb-saved-row {
+  display: flex; justify-content: space-between; align-items: center; width: 100%;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04); color: #f5f2eb; font-size: 12.5px; cursor: pointer;
+}
+.sb-saved-row small { opacity: 0.62; }
+
+/* FlipBook & Mood Diary */
+.bk-magazine {
+  display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 26px;
+  background: linear-gradient(135deg, rgba(116, 228, 192, 0.2), rgba(16, 24, 24, 0.94));
+  border: 1px solid rgba(116, 228, 192, 0.36);
+}
+.bk-mag-sticker { width: 76px; height: 76px; object-fit: contain; flex: 0 0 auto; }
+.bk-mag-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.bk-mag-body h2 { margin: 0; font-size: 20px; }
+.bk-mag-stats { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.bk-mag-stats b { color: #ffe08a; }
+.bk-mag-body small { font-size: 11px; opacity: 0.72; }
+.bk-sheet {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 26px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.bk-sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.bk-turn-btn {
+  display: inline-flex; align-items: center; gap: 3px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.06);
+  color: #f5f2eb; padding: 6px 12px; font-size: 12px; cursor: pointer;
+}
+.bk-oracle-card {
+  padding: 16px; border-radius: 18px; background: rgba(246, 242, 232, 0.92); color: #202736;
+  font-family: "LXGW WenKai", "Kaiti SC", serif;
+}
+.bk-oracle-meta { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; color: #a33a2b; }
+.bk-oracle-card p { margin: 8px 0; font-size: 16px; line-height: 1.5; }
+.bk-oracle-card small { font-size: 11.5px; color: #525969; }
+.bk-mood-stamp { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 16px; background: rgba(255, 224, 130, 0.1); }
+.bk-mood-stamp img { width: 46px; height: 46px; object-fit: contain; }
+.bk-mood-stamp p { margin: 2px 0 0; font-size: 12.5px; opacity: 0.85; }
+.bk-mood-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.bk-mood-btn {
+  border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04);
+  color: #f5f2eb; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; cursor: pointer;
+}
+.bk-mood-btn.is-active { border-color: #ffe08a; background: rgba(255, 224, 130, 0.18); }
+.bk-mood-btn img { width: 32px; height: 32px; object-fit: contain; }
+.bk-weather-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.bk-weather-cell {
+  aspect-ratio: 1; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04); color: rgba(245, 242, 235, 0.56);
+  display: flex; align-items: center; justify-content: center; font-size: 11px; padding: 3px; cursor: pointer;
+}
+.bk-weather-cell.is-active { border-color: #ffe08a; }
+.bk-weather-cell img { width: 100%; height: 100%; object-fit: contain; }
+
+/* Drift Bottles + Story Wall reactions + Duo Quiz */
+.bt-textarea { resize: none; }
+.bt-mood-strip { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding: 4px 0; }
+.bt-mood-dot {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.05); padding: 4px; cursor: pointer;
+}
+.bt-mood-dot.is-active { border-color: #9edbff; background: rgba(158, 219, 255, 0.22); }
+.bt-mood-dot img { width: 100%; height: 100%; object-fit: contain; }
+.bt-list { display: flex; flex-direction: column; gap: 10px; }
+.bt-card { padding: 14px; border-radius: 20px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); }
+.bt-card-top { display: flex; align-items: center; gap: 8px; }
+.bt-card-mood { width: 34px; height: 34px; object-fit: contain; }
+.bt-date { font-size: 11px; opacity: 0.62; }
+.bt-content { margin: 8px 0 10px; font-size: 14px; line-height: 1.55; }
+.bt-react-row, .chain-stamp-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.bt-react-pill, .chain-stamp-btn {
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06);
+  color: #f5f2eb; padding: 3px 9px 3px 5px; font-size: 11px; cursor: pointer;
+}
+.bt-react-pill.is-mine { border-color: #ffe08a; background: rgba(255, 224, 130, 0.2); }
+.bt-react-pill img, .chain-stamp-btn img { width: 20px; height: 20px; object-fit: contain; }
+.dq-list { display: flex; flex-direction: column; gap: 10px; }
+.dq-q-card { padding: 10px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); display: flex; flex-direction: column; gap: 7px; }
+.dq-q-card strong { font-size: 13px; }
+.dq-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.dq-opts button {
+  border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05);
+  color: #f5f2eb; padding: 8px; font-size: 12px; cursor: pointer;
+}
+.dq-opts button.is-active { background: #cbb8ff; color: #18122b; border-color: #cbb8ff; font-weight: 800; }
+.dq-result {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px;
+  border-radius: 18px; background: rgba(203, 184, 255, 0.18); border: 1px solid rgba(203, 184, 255, 0.42);
+}
+.dq-result strong { font-size: 24px; color: #ffe08a; }
+
+@media (max-width: 780px) {
+  .sb-layout { grid-template-columns: minmax(0, 1fr); }
+  .gacha-series-grid { grid-template-columns: minmax(0, 1fr); }
+  .ea-trio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .sb-asset-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

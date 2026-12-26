@@ -74,7 +74,7 @@ export default function GoalsRoomClient() {
 
   return (
     <SubPageShell
-      kicker="WEEKLY QUESTS"
+      kicker="每周闯关"
       title="贴纸闯关板"
       accent="mint"
       right={

@@ -17,7 +17,7 @@ export default function SubPageShell({
   right,
   children,
 }: {
-  kicker: string;
+  kicker?: string;
   title: string;
   accent?: "gold" | "pink" | "mint" | "sky" | "amber" | "violet";
   backHref?: string;
@@ -44,7 +44,7 @@ export default function SubPageShell({
               <ArrowLeft size={16} />
               <span>{backLabel}</span>
             </Link>
-            <span className="ex-sub-kicker">{kicker}</span>
+            <span className="ex-sub-kicker">{kicker || title}</span>
             <div className="ex-sub-nav-right">{right}</div>
           </nav>
         )}

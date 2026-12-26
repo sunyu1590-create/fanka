@@ -64,7 +64,7 @@ export default function FootprintRoomClient() {
 
   return (
     <SubPageShell
-      kicker="STICKER CALENDAR"
+      kicker="贴纸日历"
       title="贴纸日历本"
       accent="sky"
       right={

@@ -21,7 +21,7 @@ export type PosterThemeId =
   | "emerald"
   | "amber";
 
-export type PosterMode = "recap" | "achievement" | "creator" | "oracle";
+export type PosterMode = "recap" | "achievement" | "creator" | "oracle" | "collage";
 export type PosterFontStyle = "wenkai" | "serif" | "sans";
 export type PosterQuoteMood = "poetic" | "warm" | "minimal";
 export type PosterCornerSticker = StickerAssetKey | "none";
@@ -360,6 +360,7 @@ export type StudioRenderOptions = {
   quoteMood?: PosterQuoteMood;
   customQuote?: string;
   cornerSticker?: PosterCornerSticker;
+  cornerStickerUrl?: string | null;
 };
 
 const MOOD_POETIC_LINES: Record<PosterMode, Record<PosterQuoteMood, string>> = {
@@ -382,6 +383,11 @@ const MOOD_POETIC_LINES: Record<PosterMode, Record<PosterQuoteMood, string>> = {
     poetic: "日子如拆信，折痕里总藏着一两句温柔提醒。",
     warm: "今天不用急着变厉害，先遇见一个新鲜念头就好。",
     minimal: "今日宜停留。",
+  },
+  collage: {
+    poetic: "把零碎的偏爱拼在一起，就是这一季的纪念册。",
+    warm: "收集每一个闪闪发光的小物件，日子也会亮起来。",
+    minimal: "四格珍藏。",
   },
 };
 
@@ -614,11 +620,11 @@ function drawEditorialHeaderFooter(
 
   ctx.fillStyle = theme.ink;
   ctx.font = `700 30px ${fontStack}`;
-  ctx.fillText("黑卡 · HEIKA", 160, fy + 24);
+  ctx.fillText("黑卡", 160, fy + 24);
 
   ctx.fillStyle = theme.inkSoft;
   ctx.font = `400 20px ${fontStack}`;
-  ctx.fillText("把偶然遇见，留在纸页之间  //  heika.cloud", 160, fy + 54);
+  ctx.fillText("把偶然遇见，留在纸页之间", 160, fy + 54);
 
   if (stickerImg) {
     ctx.save();
@@ -664,7 +670,11 @@ export async function renderStudioPosterDataUrl(
 
   const [bgImg, stickerImg, badgeImg] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
-    cornerSticker !== "none" ? loadImage(STICKER_ARTWORK[cornerSticker]) : Promise.resolve(null),
+    options?.cornerStickerUrl
+      ? loadImage(options.cornerStickerUrl)
+      : cornerSticker !== "none"
+        ? loadImage(STICKER_ARTWORK[cornerSticker])
+        : Promise.resolve(null),
     input.mode === "achievement"
       ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
       : Promise.resolve(null),
@@ -763,7 +773,7 @@ export async function renderStudioPosterDataUrl(
     });
   } else if (input.mode === "achievement") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "STAMP COLLECTION", d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg);
     drawVerticalSeal(ctx, "珍藏", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.title, 92, 306, 98);
@@ -824,7 +834,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else if (input.mode === "creator") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `PAST ${d.days} DAYS`, d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg);
     drawVerticalSeal(ctx, "回响", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.milestoneBadge || "被看见的光", 92, 294, 78);
@@ -923,5 +933,84 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   }
 
+  return canvas.toDataURL("image/png");
+}
+
+/** 3:4 Four-up Stamp & Blind-Box Magazine Collage Card (#9). */
+export async function renderFourUpCollageDataUrl(opts: {
+  themeId: PosterThemeId;
+  fontStyle: PosterFontStyle;
+  title: string;
+  nickname: string;
+  items: Array<{ label: string; image: string }>;
+  quote: string;
+  cornerStickerUrl?: string | null;
+}): Promise<string> {
+  const W = 1080;
+  const H = 1440;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法创建拼图画布");
+  const theme = getPosterTheme(opts.themeId);
+  const fontStack = getFontStack(opts.fontStyle);
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]);
+  }
+  ctx.fillStyle = theme.bgFallback;
+  ctx.fillRect(0, 0, W, H);
+  const [bgImg, stickerImg, ...tileImgs] = await Promise.all([
+    loadImage(theme.image, theme.fallbackImage),
+    opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
+    ...opts.items.slice(0, 4).map((it) => loadImage(it.image)),
+  ]);
+  if (bgImg) drawCoverImage(ctx, bgImg, W, H);
+  const scrim = ctx.createLinearGradient(0, 0, 0, H);
+  scrim.addColorStop(0, theme.scrimTop);
+  scrim.addColorStop(0.5, theme.scrimMid);
+  scrim.addColorStop(1, theme.scrimBot);
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, W, H);
+
+  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg);
+  drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的收藏四格", 92, 286, 68);
+
+  const gap = 28;
+  const boxW = (W - 184 - gap) / 2;
+  const boxH = 382;
+  opts.items.slice(0, 4).forEach((it, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const x = 92 + col * (boxW + gap);
+    const y = 368 + row * (boxH + gap);
+    ctx.fillStyle = theme.panelFill;
+    drawRoundedRect(ctx, x, y, boxW, boxH, 26);
+    ctx.fill();
+    ctx.strokeStyle = theme.panelStroke;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    const img = tileImgs[idx];
+    if (img) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.2)";
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 10;
+      ctx.drawImage(img, x + (boxW - 230) / 2, y + 40, 230, 230);
+      ctx.restore();
+    }
+    ctx.fillStyle = theme.ink;
+    ctx.font = `600 28px ${fontStack}`;
+    ctx.textAlign = "center";
+    ctx.fillText(it.label.slice(0, 8), x + boxW / 2, y + 334);
+    ctx.textAlign = "left";
+  });
+
+  ctx.fillStyle = theme.inkMuted;
+  ctx.font = `500 30px ${fontStack}`;
+  ctx.textAlign = "center";
+  ctx.fillText(`“${opts.quote || "收集热爱，日子就会发光。"}”`, W / 2, 1244);
+  ctx.textAlign = "left";
   return canvas.toDataURL("image/png");
 }
