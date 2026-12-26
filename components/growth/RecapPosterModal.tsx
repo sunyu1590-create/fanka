@@ -195,6 +195,7 @@ export default function RecapPosterModal({
         input = {
           mode: "achievement",
           data: {
+            badgeKey: badge.key,
             title: badge.title,
             subtitle: badge.subtitle,
             hint: badge.hint,

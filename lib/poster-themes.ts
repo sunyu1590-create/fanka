@@ -13,6 +13,8 @@
  * and sticker treatments rather than slapping identical white text on 6 photos.
  */
 
+import { getBadgeArtwork, STICKER_ARTWORK } from "./badge-assets";
+
 export type PosterThemeId =
   | "prism"
   | "risograph"
@@ -227,6 +229,7 @@ export type RecapPosterPayload = {
 };
 
 export type AchievementPosterPayload = {
+  badgeKey?: string;
   title: string;
   subtitle: string;
   hint: string;
@@ -348,31 +351,27 @@ function drawCoverImage(
   ctx.drawImage(img, dx, dy, dw, dh);
 }
 
-function drawSmileStamp(
+function drawMascotFooterStamp(
   ctx: CanvasRenderingContext2D,
+  stickerImg: HTMLImageElement | null,
   cx: number,
   cy: number,
-  r: number,
-  fill: string,
-  face: string,
+  size: number,
 ) {
+  if (stickerImg) {
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.28)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.drawImage(stickerImg, cx - size / 2, cy - size / 2, size, size);
+    ctx.restore();
+    return;
+  }
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = "#F4EEE1";
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.arc(cx, cy, size * 0.24, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = face;
-  ctx.beginPath();
-  ctx.arc(-r * 0.28, -r * 0.12, r * 0.1, 0, Math.PI * 2);
-  ctx.arc(r * 0.28, -r * 0.12, r * 0.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = face;
-  ctx.lineWidth = Math.max(2, r * 0.1);
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(0, r * 0.1, r * 0.34, 0.22, Math.PI - 0.22);
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -478,7 +477,12 @@ function drawEditorialFrame(
   ctx.textAlign = "left";
 }
 
-function drawFooter(ctx: CanvasRenderingContext2D, theme: PosterTheme, W: number) {
+function drawFooter(
+  ctx: CanvasRenderingContext2D,
+  theme: PosterTheme,
+  W: number,
+  stickerImg: HTMLImageElement | null,
+) {
   if (theme.id === "collage") {
     ctx.save();
     ctx.fillStyle = "rgba(244,240,232,0.92)";
@@ -501,14 +505,7 @@ function drawFooter(ctx: CanvasRenderingContext2D, theme: PosterTheme, W: number
   ctx.font = `500 24px ${FONT_STACK}`;
   ctx.fillText("遇见新的想法  //  heika.cloud", 242, 1792);
 
-  drawSmileStamp(
-    ctx,
-    W - 148,
-    1782,
-    30,
-    theme.isLight ? theme.accent : "#F4EEE1",
-    theme.isLight ? "#FFFFFF" : "#111216",
-  );
+  drawMascotFooterStamp(ctx, stickerImg, W - 152, 1782, 74);
 }
 
 function drawOverprintAccentTitle(
@@ -696,6 +693,7 @@ function renderAchievementBody(
   W: number,
   data: AchievementPosterPayload,
   hideNumbers: boolean,
+  badgeImg: HTMLImageElement | null,
 ) {
   ctx.fillStyle = theme.chipFill;
   drawRoundedRect(ctx, 108, 286, 260, 58, theme.id === "collage" ? 6 : 29);
@@ -718,42 +716,70 @@ function renderAchievementBody(
     ctx.fillText(line, 108, 594 + i * 58);
   });
 
-  // Big editorial stamp medallion card
-  const boxY = 780;
-  ctx.fillStyle = theme.panelFill;
-  drawRoundedRect(ctx, 108, boxY, W - 216, 520, theme.id === "collage" ? 12 : 34);
+  // Solid, distraction-free display vitrine for the 3D blind-box badge cutout
+  const boxY = 746;
+  const boxH = 568;
+  ctx.save();
+  ctx.fillStyle = theme.isLight ? "rgba(255,253,248,0.92)" : "rgba(10,12,18,0.84)";
+  drawRoundedRect(ctx, 108, boxY, W - 216, boxH, theme.id === "collage" ? 16 : 38);
   ctx.fill();
   ctx.strokeStyle = theme.accent;
   ctx.lineWidth = 2.5;
   ctx.stroke();
-
-  // Concentric seal rings
-  ctx.save();
-  ctx.translate(W / 2, boxY + 230);
-  ctx.strokeStyle = theme.frameStroke;
-  ctx.lineWidth = 2;
-  ctx.setLineDash([12, 10]);
-  ctx.beginPath();
-  ctx.arc(0, 0, 152, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = theme.accent;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(0, 0, 122, 0, Math.PI * 2);
-  ctx.stroke();
-
-  drawSmileStamp(ctx, 0, 0, 74, theme.accent, theme.isLight ? "#FFFFFF" : "#111216");
   ctx.restore();
 
-  ctx.fillStyle = theme.inkMuted;
-  ctx.font = `700 32px ${FONT_STACK}`;
+  // Soft candy aura halo behind the floating 3D badge
+  const centerX = W / 2;
+  const centerY = boxY + 232;
+  const artMeta = getBadgeArtwork(data.badgeKey || "first_flip");
+  ctx.save();
+  const aura = ctx.createRadialGradient(centerX, centerY, 24, centerX, centerY, 200);
+  aura.addColorStop(0, artMeta.glow);
+  aura.addColorStop(0.55, theme.isLight ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.06)");
+  aura.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, 200, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle decorative orbit ring
+  ctx.strokeStyle = theme.isLight ? "rgba(20,20,22,0.12)" : "rgba(255,255,255,0.14)";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([10, 12]);
+  ctx.beginPath();
+  ctx.arc(centerX, centerY, 178, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Render real 3D glossy candy blind-box badge image!
+  if (badgeImg) {
+    ctx.shadowColor = "rgba(0,0,0,0.34)";
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 18;
+    const size = 320;
+    ctx.drawImage(badgeImg, centerX - size / 2, centerY - size / 2, size, size);
+  } else {
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, 96, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Clean readable caption pill below the 3D badge (zero overlap with background patterns!)
+  const captionText = data.unlocked
+    ? "成就印章已永久收入黑卡陈列柜"
+    : `当前进度 ${data.progress} / ${data.target}`;
+  ctx.save();
+  ctx.font = `700 30px ${FONT_STACK}`;
+  const capW = Math.min(W - 280, ctx.measureText(captionText).width + 68);
+  ctx.fillStyle = theme.isLight ? "rgba(20,20,22,0.06)" : "rgba(255,255,255,0.08)";
+  drawRoundedRect(ctx, centerX - capW / 2, boxY + 452, capW, 64, 32);
+  ctx.fill();
+  ctx.fillStyle = theme.ink;
   ctx.textAlign = "center";
-  ctx.fillText(
-    data.unlocked ? "成就印章已永久收入黑卡陈列柜" : `当前进度 ${data.progress} / ${data.target}`,
-    W / 2,
-    boxY + 462,
-  );
+  ctx.fillText(captionText, centerX, boxY + 495);
+  ctx.restore();
   ctx.textAlign = "left";
 
   if (!hideNumbers) {
@@ -938,7 +964,13 @@ export async function renderStudioPosterDataUrl(
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
 
-  const img = await loadImage(theme.image);
+  const [img, stickerImg, badgeImg] = await Promise.all([
+    loadImage(theme.image),
+    loadImage(STICKER_ARTWORK.star),
+    input.mode === "achievement"
+      ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
+      : Promise.resolve(null),
+  ]);
   if (img) {
     drawCoverImage(ctx, img, W, H);
   }
@@ -973,7 +1005,7 @@ export async function renderStudioPosterDataUrl(
       "STAMP COLLECTION",
       input.data.nickname,
     );
-    renderAchievementBody(ctx, theme, W, input.data, hideNumbers);
+    renderAchievementBody(ctx, theme, W, input.data, hideNumbers, badgeImg);
   } else if (input.mode === "creator") {
     drawEditorialFrame(
       ctx,
@@ -998,7 +1030,7 @@ export async function renderStudioPosterDataUrl(
     renderOracleBody(ctx, theme, W, input.data);
   }
 
-  drawFooter(ctx, theme, W);
+  drawFooter(ctx, theme, W, stickerImg);
 
   return canvas.toDataURL("image/png");
 }

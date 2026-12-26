@@ -34,11 +34,22 @@ export async function GET(req: NextRequest) {
     }
     const fallbackTags = activeTags.length ? activeTags : [...defaultTags];
 
+    const todayBjMs = Date.parse(`${todayStr}T00:00:00Z`);
+    const makeOracleHistory = (preferred: string[]) =>
+      Array.from({ length: 7 }, (_, i) => {
+        const dStr = new Date(todayBjMs - i * 86400000).toISOString().slice(0, 10);
+        return {
+          dateKey: dStr,
+          oracle: computeDailyOracle(dStr, preferred, fallbackTags),
+        };
+      });
+
     if (!user) {
       return {
         signedIn: false,
         weekKey: weekStartStr,
         oracle: computeDailyOracle(todayStr, [], fallbackTags),
+        oracleHistory: makeOracleHistory([]),
         weekly: computeWeeklyChallenges({
           weekFlips: 0,
           weekDistinctTags: 0,
@@ -116,6 +127,7 @@ export async function GET(req: NextRequest) {
       signedIn: true,
       weekKey: weekStartStr,
       oracle: computeDailyOracle(todayStr, preferredTags, fallbackTags),
+      oracleHistory: makeOracleHistory(preferredTags),
       weekly: computeWeeklyChallenges({
         weekFlips: weekPostIds.length,
         weekDistinctTags: weekTagSet.size,

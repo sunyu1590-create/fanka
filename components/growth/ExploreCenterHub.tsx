@@ -2,26 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Compass,
-  GitBranch,
-  Sparkles,
-  Target,
-  UsersRound,
-} from "lucide-react";
+import { ArrowUpRight, ChevronRight, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { Post } from "@/lib/content";
-import { markdownToText } from "../MarkdownContent";
 import type { DailyOracle, WeeklyChallengeItem } from "@/lib/growth";
 import type { PosterMode, PosterThemeId } from "@/lib/poster-themes";
 import type { CardRarityTier } from "@/lib/progression";
+import { BADGE_ARTWORK_BY_KEY, SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import ExploreQuickControls from "../ExploreQuickControls";
-import CreatorFeedbackCard from "./CreatorFeedbackCard";
-import { SmilingStarSeal } from "./GrowthSealIcon";
+import { CandySticker, SmilingStarSeal } from "./GrowthSealIcon";
 import RecapPosterModal from "./RecapPosterModal";
 
 type ExploreSummaryResponse = {
@@ -43,7 +32,6 @@ type DiscoveryItem = {
 export default function ExploreCenterHub({
   accountId,
   nickname,
-  today,
   explorationStatsReady,
   explorationTotal,
   explorationStreak,
@@ -51,21 +39,10 @@ export default function ExploreCenterHub({
   dailyFlipped,
   dailyAllowance,
   onSilentBatchFlip,
-  onOpenCardChain,
-  onOpenCoExplore,
-  onOpenPost,
-  onOpenSeries,
-  onJumpToFlip,
   onNotice,
   onLogin,
   calendarDays,
   activeDayCount,
-  selectedDay,
-  setSelectedDay,
-  selectedDayRecords,
-  recentDiscoveries,
-  rarityTiers,
-  revealedMap,
   appDownloadUrl,
 }: {
   accountId: string | null;
@@ -96,9 +73,7 @@ export default function ExploreCenterHub({
   appDownloadUrl: string | null;
 }) {
   const [summary, setSummary] = useState<ExploreSummaryResponse | null>(null);
-  const [oracleRevealed, setOracleRevealed] = useState(true);
-  const [recentExpanded, setRecentExpanded] = useState(false);
-
+  const [unlockedCount, setUnlockedCount] = useState<number | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [posterMode, setPosterMode] = useState<PosterMode>("recap");
   const [posterTheme, setPosterTheme] = useState<PosterThemeId>("prism");
@@ -111,6 +86,16 @@ export default function ExploreCenterHub({
         if (alive && json.data) setSummary(json.data as ExploreSummaryResponse);
       })
       .catch(() => {});
+    if (accountId) {
+      void cloudFetch("/api/v1/me/atlas", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((json) => {
+          if (alive && typeof json.data?.unlockedCount === "number") {
+            setUnlockedCount(json.data.unlockedCount);
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       alive = false;
     };
@@ -123,14 +108,17 @@ export default function ExploreCenterHub({
   };
 
   const oracle = summary?.oracle || null;
-  const weekly = summary?.weekly || null;
+  const weeklyDone = summary?.weekly?.doneCount ?? 0;
+  const weeklyTotal = summary?.weekly?.totalCount ?? 3;
+  const weeklyPct = Math.round((weeklyDone / Math.max(1, weeklyTotal)) * 100);
+  const recentDots = calendarDays.slice(-14);
 
   return (
-    <section className="page explore-studio-page" aria-label="探索中心">
-      {/* 1. Dark Optical Prism Editorial Hero */}
-      <header className="ex-hero">
+    <section className="page explore-arcade-page" aria-label="探索中心">
+      {/* 1. Compact Candy-Editorial Hall Header */}
+      <header className="ea-hero">
         <img
-          className="ex-hero-bg"
+          className="ea-hero-bg"
           src="/images/explore/explore-hero.webp"
           alt=""
           aria-hidden="true"
@@ -138,18 +126,32 @@ export default function ExploreCenterHub({
             e.currentTarget.style.display = "none";
           }}
         />
-        <div className="ex-hero-scrim" aria-hidden="true" />
-        <div className="ex-hero-content">
-          <div className="ex-hero-eyebrow">
-            <span className="ex-dot" aria-hidden="true" />
-            <span>HEIKA  //  探索档案</span>
+        <div className="ea-hero-scrim" aria-hidden="true" />
+        <div className="ea-hero-body">
+          <div className="ea-hero-top">
+            <span className="ea-hero-badge">
+              <SmilingStarSeal size={22} />
+              <span>HEIKA ARCADE</span>
+            </span>
+            <button
+              type="button"
+              className="ea-poster-pill"
+              onClick={() => openStudio("recap", "prism")}
+            >
+              <Sparkles size={14} />
+              <span>海报工坊</span>
+            </button>
           </div>
-          <h1>探索中心<span className="ex-accent-dot">.</span></h1>
-          <p className="ex-hero-sub">
-            把翻卡成就、灵感签、创作回响和好友玩法，收进同一张桌面。
-          </p>
 
-          <div className="ex-hero-metrics" aria-label="探索概览">
+          <div className="ea-hero-title-row">
+            <div>
+              <h1>探索中心<span className="ea-accent-dot">.</span></h1>
+              <p>7 个好玩的小房间，点哪张卡就推开哪扇门。</p>
+            </div>
+            <CandySticker name="crown" size={58} className="ea-hero-mascot" />
+          </div>
+
+          <div className="ea-hero-stats" aria-label="探索概览">
             {explorationStatsReady ? (
               <>
                 <div>
@@ -164,6 +166,10 @@ export default function ExploreCenterHub({
                   <strong>{recentSevenDayCount}</strong>
                   <span>近 7 天</span>
                 </div>
+                <div>
+                  <strong>{unlockedCount ?? "—"}</strong>
+                  <span>已亮印章</span>
+                </div>
               </>
             ) : (
               <div className="ex-metrics-skeleton" aria-hidden="true">
@@ -171,348 +177,187 @@ export default function ExploreCenterHub({
               </div>
             )}
           </div>
-
-          <div className="ex-hero-actions">
-            <Link href="/atlas" className="growth-btn-primary">
-              <Compass size={15} />
-              成就与图鉴
-            </Link>
-            <button
-              type="button"
-              className="growth-btn-ghost"
-              onClick={() => openStudio("recap", "prism")}
-            >
-              <Sparkles size={15} />
-              多风格海报
-            </button>
-          </div>
         </div>
       </header>
 
-      {/* 2. Daily Oracle Card (今日灵感签) + Weekly Mini Challenges */}
-      <div className="ex-top-duo">
-        <section className="ex-oracle-card" aria-label="今日灵感签">
-          <img
-            className="ex-oracle-bg"
-            src="/images/explore/explore-oracle-bg.webp"
-            alt=""
-            aria-hidden="true"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
-          />
-          <div className="ex-oracle-scrim" aria-hidden="true" />
-          <div className="ex-oracle-inner">
-            <div className="ex-oracle-head">
-              <span className="ex-oracle-kicker">
-                今日灵感签 · NO.{oracle?.signNumber || "01"}
-              </span>
-              <span className="ex-oracle-date">{oracle?.dateLabel || "今日"}</span>
-            </div>
-
-            {oracleRevealed ? (
-              <>
-                <div className="ex-oracle-keyword">{oracle?.keyword || "破框"}</div>
-                <p className="ex-oracle-quote">
-                  {oracle?.quote || "今天适合跳出熟门熟路，翻一张平时不会点开的方向。"}
-                </p>
-                <div className="ex-oracle-foot">
-                  <button
-                    type="button"
-                    className="ex-oracle-tag-btn"
-                    onClick={() => onJumpToFlip(oracle?.recommendedTag)}
-                  >
-                    今日宜翻 #{oracle?.recommendedTag || "AI 知识"}
-                    <ArrowUpRight size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ex-oracle-poster-btn"
-                    onClick={() => openStudio("oracle", oracle?.suggestedTheme || "risograph")}
-                  >
-                    存签海报
-                  </button>
-                </div>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="ex-oracle-draw-btn"
-                onClick={() => setOracleRevealed(true)}
-              >
-                <Sparkles size={16} />
-                抽一张今日灵感签
-              </button>
-            )}
-          </div>
-        </section>
-
-        <section className="ex-weekly-card" aria-label="本周小目标">
-          <header className="ex-weekly-head">
-            <div>
-              <span className="ex-section-kicker">WEEKLY GOALS</span>
-              <h2>
-                <Target size={16} />
-                本周小目标
-              </h2>
-            </div>
-            <span className="ex-weekly-badge">
-              {weekly ? `${weekly.doneCount}/${weekly.totalCount}` : "0/3"}
-            </span>
-          </header>
-
-          <div className="ex-weekly-list">
-            {(weekly?.items || [
-              { key: "w1", title: "本周翻满 7 张", hint: "保持轻量节奏，每天一张就稳", progress: Math.min(7, recentSevenDayCount), target: 7, completed: recentSevenDayCount >= 7, percent: Math.min(100, Math.round((recentSevenDayCount / 7) * 100)), sticker: "7 CARDS" },
-              { key: "w2", title: "探索 2 个不同方向", hint: "顺手点开一个平时少看的分类", progress: 0, target: 2, completed: false, percent: 0, sticker: "MIX" },
-              { key: "w3", title: "留下 1 次轻互动", hint: "收藏、催更或参与一次卡片接龙", progress: 0, target: 1, completed: false, percent: 0, sticker: "ECHO" },
-            ]).map((goal) => (
-              <div key={goal.key} className={`ex-weekly-item${goal.completed ? " is-done" : ""}`}>
-                <div className="ex-weekly-item-top">
-                  <strong>
-                    {goal.completed ? <CheckCircle2 size={14} /> : null}
-                    {goal.title}
-                  </strong>
-                  <span>{goal.completed ? "已完成" : `${goal.progress}/${goal.target}`}</span>
-                </div>
-                <small>{goal.hint}</small>
-                <div className="ex-weekly-bar">
-                  <i style={{ width: `${goal.percent}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* 3. Creator Feedback Card (moved here from 我的作品!) */}
-      {accountId && (
-        <CreatorFeedbackCard
-          accountId={accountId}
-          onOpenPost={(cid) => onOpenPost(cid, "discover")}
-          onOpenSeries={onOpenSeries}
-          onOpenPoster={() => openStudio("creator", "amber")}
-        />
-      )}
-
-      {/* 4. Cream Gold-Grid Atlas Feature Card (Tactile Overprint Contrast!) */}
-      <Link href="/atlas" className="ex-atlas-feature" aria-label="进入翻卡成就与图鉴">
+      {/* 2. Featured Bento Tile: 3D Blind-Box Stamp Gallery (/atlas) */}
+      <Link href="/atlas" className="ea-tile ea-tile-atlas" aria-label="进入闪卡陈列馆与图鉴">
         <img
-          className="ex-atlas-feature-bg"
           src="/images/explore/explore-atlas-entry.webp"
           alt=""
           aria-hidden="true"
+          className="ea-tile-bg"
           loading="lazy"
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}
         />
-        <div className="ex-atlas-feature-scrim" aria-hidden="true" />
-        <div className="ex-atlas-feature-copy">
-          <span className="ex-atlas-kicker">
-            <SmilingStarSeal size={15} />
-            HEIKA ATLAS
-          </span>
+        <div className="ea-tile-scrim is-cream" aria-hidden="true" />
+        <div className="ea-tile-body">
+          <div className="ea-tile-head">
+            <span className="ea-pill is-gold">闪卡陈列馆</span>
+            <span className="ea-tile-arrow">
+              进入 <ChevronRight size={14} />
+            </span>
+          </div>
           <h2>翻卡成就与图鉴</h2>
-          <p>印章墙 · 探索偏好画像 · 高光里程碑时间轴</p>
+          <p>10 枚 Q 弹 3D 盲盒徽章 · 镭射闪卡 · 画像与时间轴</p>
+          <div className="ea-badge-preview-row" aria-hidden="true">
+            <img src={BADGE_ARTWORK_BY_KEY.first_flip.src} alt="" className="ea-mini-toy" />
+            <img src={BADGE_ARTWORK_BY_KEY.flip_10.src} alt="" className="ea-mini-toy" />
+            <img src={BADGE_ARTWORK_BY_KEY.streak_3.src} alt="" className="ea-mini-toy" />
+            <img src={BADGE_ARTWORK_BY_KEY.rare_hunter.src} alt="" className="ea-mini-toy" />
+            <span className="ea-mini-count">{unlockedCount ?? 0}/10</span>
+          </div>
         </div>
-        <span className="ex-atlas-cta">
-          进入 <ChevronRight size={15} />
-        </span>
       </Link>
 
-      {/* 5. Dual Play Cards: Collage Chain + Blush Risograph Co-Explore (no duplicate Monthly Recap!) */}
-      <div className="ex-play-grid" aria-label="探索玩法">
-        <button
-          type="button"
-          className="ex-play-card is-collage"
-          onClick={onOpenCardChain}
-        >
+      {/* 3. Playful 2x2 Bento Arcade Grid */}
+      <div className="ea-bento-grid" aria-label="探索玩法房间">
+        {/* Oracle Blind-Box Room */}
+        <Link href="/explore/oracle" className="ea-tile ea-tile-oracle">
           <img
-            src="/images/explore/explore-chain-card.webp"
+            src={SUBPAGE_ARTWORK.oracleClosed}
             alt=""
             aria-hidden="true"
+            className="ea-tile-bg"
             loading="lazy"
             onError={(e) => {
-              e.currentTarget.style.display = "none";
+              e.currentTarget.src = "/images/explore/explore-oracle-bg.webp";
             }}
           />
-          <div className="ex-play-scrim" aria-hidden="true" />
-          <div className="ex-play-content">
-            <span className="ex-play-pill">
-              <GitBranch size={13} />
-              CO-WRITE
-            </span>
-            <strong>卡片接龙</strong>
-            <small>从一张卡片出发，和大家续写下一段</small>
+          <div className="ea-tile-scrim is-pink" aria-hidden="true" />
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-pink">NO.{oracle?.signNumber || "01"}</span>
+              <CandySticker name="lucky" size={34} />
+            </div>
+            <h3>灵感签抽签厅</h3>
+            <p>{oracle ? `今日关键词 · 「${oracle.keyword}」` : "撕开今日盲盒封签"}</p>
+            <span className="ea-tile-foot-link">去抽签 <ArrowUpRight size={13} /></span>
           </div>
-          <ChevronRight size={18} className="ex-play-arrow" />
-        </button>
+        </Link>
 
-        <button
-          type="button"
-          className="ex-play-card is-riso"
-          onClick={onOpenCoExplore}
-        >
+        {/* Weekly Sticker Quest Board */}
+        <Link href="/explore/goals" className="ea-tile ea-tile-goals">
           <img
-            src="/images/explore/explore-friends-card.webp"
+            src={SUBPAGE_ARTWORK.goalsHero}
             alt=""
             aria-hidden="true"
+            className="ea-tile-bg"
+            loading="lazy"
+          />
+          <div className="ea-tile-scrim is-mint" aria-hidden="true" />
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-mint">{weeklyDone}/{weeklyTotal} 关</span>
+              <CandySticker name="crown" size={34} />
+            </div>
+            <h3>贴纸闯关板</h3>
+            <p>完成小目标贴上 3D 完成章</p>
+            <div className="ea-mini-bar" aria-hidden="true">
+              <i style={{ width: `${weeklyPct}%` }} />
+            </div>
+          </div>
+        </Link>
+
+        {/* Duo Flip Room */}
+        <Link href="/explore/friends" className="ea-tile ea-tile-friends">
+          <img
+            src={SUBPAGE_ARTWORK.friendsBackPink}
+            alt=""
+            aria-hidden="true"
+            className="ea-tile-bg"
             loading="lazy"
             onError={(e) => {
-              e.currentTarget.style.display = "none";
+              e.currentTarget.src = "/images/explore/explore-friends-card.webp";
             }}
           />
-          <div className="ex-play-scrim" aria-hidden="true" />
-          <div className="ex-play-content">
-            <span className="ex-play-pill">
-              <UsersRound size={13} />
-              FRIENDS
-            </span>
-            <strong>与好友一起探索</strong>
-            <small>同步今日卡片，撞见同样的好内容</small>
+          <div className="ea-tile-scrim is-violet" aria-hidden="true" />
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-violet">双人盲选</span>
+              <CandySticker name="star" size={34} />
+            </div>
+            <h3>默契翻牌屋</h3>
+            <p>背对背盖卡，齐了同时揭晓</p>
+            <span className="ea-tile-foot-link">约朋友 <ArrowUpRight size={13} /></span>
           </div>
-          <ChevronRight size={18} className="ex-play-arrow" />
-        </button>
+        </Link>
+
+        {/* Story Wall Chain */}
+        <Link href="/explore/chain" className="ea-tile ea-tile-chain">
+          <img
+            src={SUBPAGE_ARTWORK.chainHero}
+            alt=""
+            aria-hidden="true"
+            className="ea-tile-bg"
+            loading="lazy"
+            onError={(e) => {
+              e.currentTarget.src = "/images/explore/explore-chain-card.webp";
+            }}
+          />
+          <div className="ea-tile-scrim is-collage" aria-hidden="true" />
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-amber">便利贴接龙</span>
+              <CandySticker name="megaphone" size={32} />
+            </div>
+            <h3>撕纸故事墙</h3>
+            <p>挑张卡片开篇，大家接下去</p>
+            <span className="ea-tile-foot-link">去逛墙 <ArrowUpRight size={13} /></span>
+          </div>
+        </Link>
       </div>
 
-      {/* 6. Quick Flip Controls */}
+      {/* 4. Wide Bottom Duo: Creator Lounge + Sticker Footprint Calendar */}
+      <div className="ea-wide-duo">
+        <Link href="/explore/creator" className="ea-tile ea-tile-creator">
+          <img
+            src={SUBPAGE_ARTWORK.creatorTrophy}
+            alt=""
+            aria-hidden="true"
+            className="ea-tile-bg"
+            loading="lazy"
+            onError={(e) => {
+              e.currentTarget.src = "/images/explore/explore-creator-card.webp";
+            }}
+          />
+          <div className="ea-tile-scrim is-amber" aria-hidden="true" />
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-amber">创作回响</span>
+            </div>
+            <h3>胶片战报馆</h3>
+            <p>看谁翻开、点赞、悄悄催更了你的作品</p>
+          </div>
+          <ChevronRight size={18} className="ea-row-chevron" />
+        </Link>
+
+        <Link href="/explore/footprint" className="ea-tile ea-tile-footprint">
+          <div className="ea-tile-body">
+            <div className="ea-tile-head">
+              <span className="ea-pill is-sky">近 28 天 · {activeDayCount} 天点亮</span>
+              <CandySticker name="star" size={30} />
+            </div>
+            <h3>贴纸日历本</h3>
+            <div className="ea-dot-strip" aria-hidden="true">
+              {recentDots.map((d) => (
+                <i key={d.key} className={`level-${Math.min(5, d.count)}`} />
+              ))}
+            </div>
+          </div>
+          <ChevronRight size={18} className="ea-row-chevron" />
+        </Link>
+      </div>
+
+      {/* 5. Compact Quick Flip Controls */}
       <ExploreQuickControls
         signedIn={Boolean(accountId)}
         onSilentBatchFlip={onSilentBatchFlip}
         dailyFlipped={dailyFlipped}
         dailyTarget={dailyAllowance}
       />
-
-      {/* 7. Unified Exploration Footprint (28-day heatmap + compact recent discoveries) */}
-      <section className="ex-footprint-card" aria-label="探索足迹">
-        <div className="ex-footprint-head">
-          <div>
-            <span className="ex-section-kicker">FOOTPRINT</span>
-            <h2>28 天探索足迹</h2>
-          </div>
-          <span className="ex-footprint-meta">{activeDayCount} 天有记录</span>
-        </div>
-
-        <div className="explore-heatmap" role="group" aria-label="最近 28 天的探索热力图">
-          {calendarDays.map(({ key, count }) => (
-            <button
-              key={key}
-              type="button"
-              className={`explore-heat-day level-${Math.min(count, 5)}${selectedDay === key ? " is-selected" : ""}${key === today ? " is-today" : ""}`}
-              aria-label={`${key}，翻开 ${count} 张${key === today ? "，今天" : ""}`}
-              aria-pressed={selectedDay === key}
-              title={`${key} · ${count} 张`}
-              onClick={() => setSelectedDay(key)}
-            />
-          ))}
-        </div>
-
-        <div className="explore-heat-legend" aria-hidden="true">
-          <span>少</span>
-          {[0, 1, 2, 3, 4, 5].map((level) => (
-            <i key={level} className={`level-${level}`} />
-          ))}
-          <span>多</span>
-        </div>
-
-        <div className="ex-day-panel">
-          <div className="ex-day-panel-head">
-            <strong>
-              {(() => {
-                const [y, m, d] = selectedDay.split("-");
-                return `${y} 年 ${Number(m)} 月 ${Number(d)} 日`;
-              })()}
-            </strong>
-            <span>{selectedDayRecords.length ? `${selectedDayRecords.length} 张` : "空档日"}</span>
-          </div>
-          {selectedDayRecords.length ? (
-            <div className="ex-day-list">
-              {selectedDayRecords.map((item) => {
-                const tier = rarityTiers[item.id] || item.rarityTier;
-                const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenPost(item.id, "today", item)}
-                  >
-                    <span className="ex-day-tag">#{item.tag}</span>
-                    {rareTier && (
-                      <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>
-                    )}
-                    <strong>{item.title}</strong>
-                    <ChevronRight size={14} />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="explore-empty-art-box is-inline">
-              <img
-                src="/images/explore/explore-empty-art.webp"
-                alt=""
-                aria-hidden="true"
-                loading="lazy"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-              />
-              <p>这一天留了白，回到首页翻一张补上今日份灵感。</p>
-            </div>
-          )}
-        </div>
-
-        {recentDiscoveries.length > 0 && (
-          <div className="ex-recent-wrap">
-            <div className="ex-recent-head">
-              <h3>近期翻过的卡</h3>
-              <span>{recentDiscoveries.length} 条</span>
-            </div>
-            <div className="ex-recent-list">
-              {recentDiscoveries
-                .slice(0, recentExpanded ? recentDiscoveries.length : 3)
-                .map(({ date, post }) => {
-                  const tier = rarityTiers[post.id] || revealedMap[post.id]?.rarityTier || post.rarityTier;
-                  const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                  const excerpt = markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 62);
-                  return (
-                    <button
-                      key={`${date}-${post.id}`}
-                      type="button"
-                      className="ex-recent-row"
-                      onClick={() => onOpenPost(post.id, revealedMap[post.id] ? "today" : "discover", post)}
-                    >
-                      <div className="ex-recent-meta">
-                        <small>#{post.tag}</small>
-                        <small>{date.slice(5).replace("-", ".")}</small>
-                        {rareTier && (
-                          <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>
-                        )}
-                      </div>
-                      <strong>{post.title}</strong>
-                      {excerpt && <span>{excerpt}…</span>}
-                    </button>
-                  );
-                })}
-            </div>
-            {recentDiscoveries.length > 3 && (
-              <button
-                type="button"
-                className="explore-fold-toggle"
-                aria-expanded={recentExpanded}
-                onClick={() => setRecentExpanded((v) => !v)}
-              >
-                {recentExpanded ? "收起" : `展开其余 ${recentDiscoveries.length - 3} 条`}
-                <ChevronDown
-                  size={15}
-                  style={{ transform: recentExpanded ? "rotate(180deg)" : undefined }}
-                />
-              </button>
-            )}
-          </div>
-        )}
-      </section>
 
       {appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && (
         <a

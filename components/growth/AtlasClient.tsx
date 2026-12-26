@@ -126,9 +126,9 @@ export default function AtlasClient() {
     <main className="growth-atlas-page">
       <div className="growth-atlas-shell">
         <nav className="growth-atlas-nav" aria-label="图鉴导航">
-          <Link href="/" className="growth-nav-back">
+          <Link href="/?mine=explore" className="growth-nav-back">
             <ArrowLeft size={16} />
-            <span>返回黑卡</span>
+            <span>探索中心</span>
           </Link>
           <span className="growth-nav-kicker">HEIKA ARCHIVE</span>
           <button
@@ -283,8 +283,13 @@ export default function AtlasClient() {
                 onClick={() => setSelectedAchievement(item)}
               >
                 <div className="growth-badge-top">
-                  <span className="growth-badge-icon">
-                    <GrowthSealIcon icon={item.icon} size={20} />
+                  <span className="growth-badge-icon is-toy">
+                    <GrowthSealIcon
+                      icon={item.icon}
+                      badgeKey={item.key}
+                      size={56}
+                      locked={!item.unlocked}
+                    />
                   </span>
                   <span className="growth-badge-sticker">
                     {item.unlocked ? item.sticker : <Lock size={11} />}
@@ -453,9 +458,18 @@ export default function AtlasClient() {
               />
               <div className="atlas-timeline-banner-copy">
                 <span className="atlas-timeline-kicker">
-                  {data?.nextBadge ? "下一枚待解锁印章" : "全部成就已达成"}
+                  {!data?.signedIn
+                    ? "开启你的收藏路线"
+                    : data.nextBadge
+                      ? "下一枚待解锁印章"
+                      : "全部成就已达成"}
                 </span>
-                {data?.nextBadge ? (
+                {!data?.signedIn ? (
+                  <>
+                    <strong>登录后逐一点亮 10 枚 3D 盲盒印章</strong>
+                    <p>每一次翻卡、连击、收藏和创作回响都会自动记进时间轴。</p>
+                  </>
+                ) : data.nextBadge ? (
                   <>
                     <strong>{data.nextBadge.title}</strong>
                     <p>
@@ -479,7 +493,10 @@ export default function AtlasClient() {
                 {data.timeline.map((item) => (
                   <li key={item.id} className={`atlas-timeline-item tone-${item.tone}`}>
                     <span className="atlas-timeline-node" aria-hidden="true">
-                      <GrowthSealIcon icon={item.icon} size={15} />
+                      <GrowthSealIcon
+                        icon={item.icon}
+                        size={30}
+                      />
                     </span>
                     <div className="atlas-timeline-card">
                       <div className="atlas-timeline-meta">
