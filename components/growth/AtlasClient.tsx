@@ -1,18 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  Clock3,
+  Compass,
   Flame,
   Lock,
   Sparkles,
-  Star,
+  Target,
 } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
-import type { AchievementView } from "@/lib/growth";
+import {
+  formatLevelHeadline,
+  type AchievementView,
+  type HourBucket,
+  type MilestoneTimelineItem,
+} from "@/lib/growth";
+import type { PosterMode } from "@/lib/poster-themes";
 import AnimatedNotice from "../AnimatedNotice";
 import { GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
 import AchievementUnlockModal from "./AchievementUnlockModal";
@@ -32,6 +40,7 @@ type AtlasResponse = {
   };
   level: {
     level: number;
+    headline?: string;
     totalXp: number;
     percent: number;
     reward: string;
@@ -47,25 +56,27 @@ type AtlasResponse = {
   }>;
   achievements: AchievementView[];
   unlockedCount: number;
-  cards: Array<{
-    id: string;
-    clientId: number;
-    title: string;
-    tag: string;
-    image: string | null;
-    rarityTier: string;
-    openedAt: string;
-    liked: boolean;
-  }>;
+  nextBadge: AchievementView | null;
+  portrait: {
+    personaTitle: string;
+    personaDesc: string;
+    personaTag: string;
+    peakSlot: string;
+    peakNote: string;
+    hourBuckets: HourBucket[];
+    topTags: Array<{ tag: string; count: number; percent: number }>;
+  };
+  timeline: MilestoneTimelineItem[];
 };
 
 export default function AtlasClient() {
   const [data, setData] = useState<AtlasResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [cardFilter, setCardFilter] = useState<"all" | "rare" | "liked">("all");
   const [selectedAchievement, setSelectedAchievement] = useState<AchievementView | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [posterMode, setPosterMode] = useState<PosterMode>("recap");
+  const [posterAchievement, setPosterAchievement] = useState<AchievementView | null>(null);
   const [notice, setNotice] = useState("");
 
   const showNotice = useCallback((msg: string) => {
@@ -94,18 +105,22 @@ export default function AtlasClient() {
     void load();
   }, [load]);
 
-  const filteredCards = useMemo(() => {
-    const cards = data?.cards || [];
-    if (cardFilter === "rare") {
-      return cards.filter((c) => c.rarityTier === "S" || c.rarityTier === "SS" || c.rarityTier === "SSS");
-    }
-    if (cardFilter === "liked") {
-      return cards.filter((c) => c.liked);
-    }
-    return cards;
-  }, [data, cardFilter]);
-
   const totalAchievements = data?.achievements.length || 10;
+  const levelHeadline = data?.signedIn
+    ? data.level.headline || formatLevelHeadline(data.level.level, data.level.reward)
+    : null;
+
+  const openRecapPoster = () => {
+    setPosterMode("recap");
+    setPosterAchievement(null);
+    setPosterOpen(true);
+  };
+
+  const openBadgePoster = (badge: AchievementView) => {
+    setPosterMode("achievement");
+    setPosterAchievement(badge);
+    setPosterOpen(true);
+  };
 
   return (
     <main className="growth-atlas-page">
@@ -119,10 +134,10 @@ export default function AtlasClient() {
           <button
             type="button"
             className="growth-nav-poster-btn"
-            onClick={() => setPosterOpen(true)}
+            onClick={openRecapPoster}
           >
             <Sparkles size={14} />
-            <span>回顾海报</span>
+            <span>海报工坊</span>
           </button>
         </nav>
 
@@ -152,8 +167,8 @@ export default function AtlasClient() {
             </div>
 
             <h1>
-              {data?.signedIn ? (
-                `LV.${data.level.level} · ${data.level.reward}`
+              {levelHeadline ? (
+                levelHeadline
               ) : (
                 <>
                   把每一张好卡，
@@ -166,7 +181,7 @@ export default function AtlasClient() {
             <p className="growth-hero-desc">
               {data?.signedIn
                 ? `已点亮 ${data.unlockedCount} / ${totalAchievements} 枚印章，累计揭开 ${data.stats.totalOpened} 张内容卡片。`
-                : "记录连续探索天数、点亮纪念印章，一键生成杂志感黑卡回顾海报。"}
+                : "记录连续探索天数、点亮纪念印章，用 6 套杂志风格海报留住每一次灵感。"}
             </p>
 
             {data?.signedIn ? (
@@ -191,10 +206,10 @@ export default function AtlasClient() {
                   <button
                     type="button"
                     className="growth-btn-primary"
-                    onClick={() => setPosterOpen(true)}
+                    onClick={openRecapPoster}
                   >
                     <Sparkles size={15} />
-                    生成黑卡回顾海报
+                    打开海报工坊
                   </button>
                   <Link href="/" className="growth-btn-ghost">
                     继续去翻卡
@@ -288,6 +303,92 @@ export default function AtlasClient() {
           </div>
         </section>
 
+        {/* Explorer Preference Portrait (replaces ugly coverless cards grid!) */}
+        <section className="growth-section" aria-labelledby="atlas-portrait-heading">
+          <header className="growth-section-head">
+            <div>
+              <span className="growth-section-kicker">TASTE PORTRAIT</span>
+              <h2 id="atlas-portrait-heading">
+                <Compass size={18} />
+                探索偏好画像
+              </h2>
+            </div>
+            <span className="growth-section-meta">
+              {data?.portrait.peakSlot ? `活跃时段：${data.portrait.peakSlot}` : "自动统计中"}
+            </span>
+          </header>
+
+          <div className="atlas-portrait-card">
+            <img
+              className="atlas-portrait-bg"
+              src="/images/explore/atlas-portrait-bg.webp"
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+            />
+            <div className="atlas-portrait-scrim" aria-hidden="true" />
+            <div className="atlas-portrait-body">
+              <div className="atlas-persona-block">
+                <span className="atlas-persona-tag">{data?.portrait.personaTag || "NEW"}</span>
+                <h3>{data?.portrait.personaTitle || "待启程的探索者"}</h3>
+                <p>{data?.portrait.personaDesc || "翻开第一张卡，你的黑卡性格标签就会亮起来。"}</p>
+                <div className="atlas-peak-note">
+                  <Clock3 size={14} />
+                  <span>
+                    {data?.portrait.peakSlot || "待开启"} · {data?.portrait.peakNote || "翻几张卡就知道你的灵感钟点"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="atlas-portrait-columns">
+                <div className="atlas-subpanel">
+                  <span className="atlas-subpanel-title">出没时段节奏</span>
+                  <div className="atlas-hour-bars">
+                    {(data?.portrait.hourBuckets || []).map((b) => (
+                      <div key={b.label} className="atlas-hour-col">
+                        <div className="atlas-hour-track">
+                          <i
+                            style={{
+                              height: `${b.count > 0 ? Math.max(12, b.percent) : 6}%`,
+                            }}
+                            className={b.label === data?.portrait.peakSlot && b.count > 0 ? "is-peak" : ""}
+                          />
+                        </div>
+                        <strong>{b.label}</strong>
+                        <small>{b.count}</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="atlas-subpanel">
+                  <span className="atlas-subpanel-title">最常翻的方向</span>
+                  {data?.portrait.topTags?.length ? (
+                    <div className="atlas-top-tags">
+                      {data.portrait.topTags.map((t) => (
+                        <div key={t.tag} className="atlas-top-tag-row">
+                          <div className="atlas-top-tag-meta">
+                            <strong>#{t.tag}</strong>
+                            <span>{t.count} 张 · {t.percent}%</span>
+                          </div>
+                          <div className="atlas-top-tag-bar">
+                            <i style={{ width: `${Math.max(8, t.percent)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="atlas-subpanel-empty">多翻几张卡片，这里会自动绘出你的兴趣分布。</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Category Collection Progress */}
         <section className="growth-section" aria-labelledby="atlas-categories-heading">
           <header className="growth-section-head">
@@ -324,94 +425,110 @@ export default function AtlasClient() {
           </div>
         </section>
 
-        {/* Recent Unlocked Cards */}
-        {data?.signedIn && (
-          <section className="growth-section" aria-labelledby="atlas-cards-heading">
-            <header className="growth-section-head">
-              <div>
-                <span className="growth-section-kicker">UNLOCKED DECK</span>
-                <h2 id="atlas-cards-heading">最近揭开的卡片</h2>
-              </div>
-              <div className="growth-filter-pills" role="tablist" aria-label="卡片筛选">
-                {(
-                  [
-                    ["all", "全部"],
-                    ["rare", "稀有"],
-                    ["liked", "已赞"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={cardFilter === key}
-                    className={cardFilter === key ? "is-active" : ""}
-                    onClick={() => setCardFilter(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </header>
+        {/* Next Goal + Highlight Milestones Timeline */}
+        <section className="growth-section" aria-labelledby="atlas-timeline-heading">
+          <header className="growth-section-head">
+            <div>
+              <span className="growth-section-kicker">HIGHLIGHT TIMELINE</span>
+              <h2 id="atlas-timeline-heading">
+                <Target size={18} />
+                高光里程碑与下一站
+              </h2>
+            </div>
+            <span className="growth-section-meta">
+              不依赖封面，只留高光
+            </span>
+          </header>
 
-            {filteredCards.length ? (
-              <div className="growth-card-grid">
-                {filteredCards.map((card) => {
-                  const isRare = card.rarityTier === "S" || card.rarityTier === "SS" || card.rarityTier === "SSS";
-                  return (
-                    <Link
-                      key={card.id}
-                      href={`/p/${card.clientId}`}
-                      className="growth-unlocked-card"
-                    >
-                      <div className="growth-unlocked-thumb">
-                        {card.image ? (
-                          <img src={card.image} alt="" loading="lazy" />
-                        ) : (
-                          <span>{card.tag.slice(0, 1)}</span>
-                        )}
-                        {isRare && (
-                          <em className={`growth-rare-chip tier-${card.rarityTier}`}>
-                            <Star size={10} fill="currentColor" />
-                            {card.rarityTier}
-                          </em>
-                        )}
-                      </div>
-                      <div className="growth-unlocked-info">
-                        <small>#{card.tag}</small>
-                        <strong>{card.title}</strong>
-                      </div>
-                    </Link>
-                  );
-                })}
+          <div className="atlas-timeline-shell">
+            <div className="atlas-timeline-banner">
+              <img
+                src="/images/explore/atlas-timeline-header.webp"
+                alt=""
+                aria-hidden="true"
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+              <div className="atlas-timeline-banner-copy">
+                <span className="atlas-timeline-kicker">
+                  {data?.nextBadge ? "下一枚待解锁印章" : "全部成就已达成"}
+                </span>
+                {data?.nextBadge ? (
+                  <>
+                    <strong>{data.nextBadge.title}</strong>
+                    <p>
+                      {data.nextBadge.hint} · 当前 {data.nextBadge.progress} / {data.nextBadge.target}
+                    </p>
+                    <div className="atlas-next-track">
+                      <i style={{ width: `${Math.max(4, data.nextBadge.percent)}%` }} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <strong>10 枚印章已全部收入囊中</strong>
+                    <p>你已经走完了黑卡第一季的全部成就路线。</p>
+                  </>
+                )}
               </div>
+            </div>
+
+            {data?.timeline?.length ? (
+              <ol className="atlas-timeline-list">
+                {data.timeline.map((item) => (
+                  <li key={item.id} className={`atlas-timeline-item tone-${item.tone}`}>
+                    <span className="atlas-timeline-node" aria-hidden="true">
+                      <GrowthSealIcon icon={item.icon} size={15} />
+                    </span>
+                    <div className="atlas-timeline-card">
+                      <div className="atlas-timeline-meta">
+                        <time dateTime={item.date}>{item.date.replace(/-/g, ".")}</time>
+                        <span className="atlas-timeline-sticker">{item.sticker}</span>
+                      </div>
+                      <strong>{item.title}</strong>
+                      <p>{item.subtitle}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             ) : (
-              <div className="growth-empty-box">
-                <p>
-                  {cardFilter === "all"
-                    ? "还没有揭开卡片，回首页翻一张试试看。"
-                    : cardFilter === "rare"
-                      ? "暂未解锁稀有卡，再多翻几张说不定就撞见了。"
-                      : "还没有点过赞的卡片，遇到喜欢的记得留个心。"}
-                </p>
-                <Link href="/" className="growth-btn-ghost">
-                  去发现好内容
+              <div className="explore-empty-art-box">
+                <img
+                  src="/images/explore/explore-empty-art.webp"
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+                <p>翻开你的第一张卡后，属于你的时间轴会从这里生长起来。</p>
+                <Link href="/" className="growth-btn-primary">
+                  去翻第一张卡
                 </Link>
               </div>
             )}
-          </section>
-        )}
+          </div>
+        </section>
       </div>
 
       <AchievementUnlockModal
         achievement={selectedAchievement}
         onClose={() => setSelectedAchievement(null)}
-        onOpenPoster={() => setPosterOpen(true)}
+        onOpenPoster={() => {
+          if (selectedAchievement) openBadgePoster(selectedAchievement);
+        }}
       />
 
       <RecapPosterModal
         open={posterOpen}
+        initialMode={posterMode}
+        achievement={posterAchievement}
         signedIn={Boolean(data?.signedIn)}
+        unlockedCount={data?.unlockedCount ?? 0}
+        totalAchievements={totalAchievements}
+        streakDays={data?.stats.currentStreak ?? 0}
         onClose={() => setPosterOpen(false)}
         onNotice={showNotice}
         onLogin={() => {
@@ -419,7 +536,7 @@ export default function AtlasClient() {
         }}
       />
 
-      {notice && <AnimatedNotice message={notice} />}
+      <AnimatedNotice message={notice} />
     </main>
   );
 }

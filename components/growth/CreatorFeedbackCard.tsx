@@ -41,11 +41,13 @@ export default function CreatorFeedbackCard({
   accountId,
   onOpenPost,
   onOpenSeries,
+  onOpenPoster,
   compact = false,
 }: {
   accountId: string | null;
   onOpenPost?: (clientId: number) => void;
   onOpenSeries?: (seriesId: string) => void;
+  onOpenPoster?: () => void;
   compact?: boolean;
 }) {
   const [days, setDays] = useState<7 | 30>(7);
@@ -82,11 +84,16 @@ export default function CreatorFeedbackCard({
     >
       <img
         className="growth-creator-card-bg"
-        src="/images/growth/creator-card.webp"
+        src="/images/explore/explore-creator-card.webp"
         alt=""
         aria-hidden="true"
         onError={(e) => {
-          e.currentTarget.style.display = "none";
+          if (!e.currentTarget.dataset.fallback) {
+            e.currentTarget.dataset.fallback = "1";
+            e.currentTarget.src = "/images/growth/creator-card.webp";
+          } else {
+            e.currentTarget.style.display = "none";
+          }
         }}
       />
       <div className="growth-creator-card-scrim" aria-hidden="true" />
@@ -103,21 +110,32 @@ export default function CreatorFeedbackCard({
               </span>
             )}
           </div>
-          <div className="growth-mini-period" role="group" aria-label="统计周期">
-            <button
-              type="button"
-              className={days === 7 ? "is-active" : ""}
-              onClick={() => setDays(7)}
-            >
-              7 天
-            </button>
-            <button
-              type="button"
-              className={days === 30 ? "is-active" : ""}
-              onClick={() => setDays(30)}
-            >
-              30 天
-            </button>
+          <div className="growth-creator-head-right">
+            {onOpenPoster && (
+              <button
+                type="button"
+                className="growth-creator-share-btn"
+                onClick={onOpenPoster}
+              >
+                战报海报
+              </button>
+            )}
+            <div className="growth-mini-period" role="group" aria-label="统计周期">
+              <button
+                type="button"
+                className={days === 7 ? "is-active" : ""}
+                onClick={() => setDays(7)}
+              >
+                7 天
+              </button>
+              <button
+                type="button"
+                className={days === 30 ? "is-active" : ""}
+                onClick={() => setDays(30)}
+              >
+                30 天
+              </button>
+            </div>
           </div>
         </header>
 
@@ -159,8 +177,7 @@ export default function CreatorFeedbackCard({
                 onClick={() => onOpenPost?.(data.topPost!.clientId)}
               >
                 <Flame size={13} />
-                <span className="growth-highlight-label">最受欢迎</span>
-                <span className="growth-highlight-text">{data.topPost.title}</span>
+                <span>最受欢迎：《{data.topPost.title}》</span>
                 <ArrowUpRight size={13} />
               </button>
             )}
@@ -171,9 +188,8 @@ export default function CreatorFeedbackCard({
                 onClick={() => onOpenSeries?.(data.mostUrgedSeries!.id)}
               >
                 <BellRing size={13} />
-                <span className="growth-highlight-label">催更最多</span>
-                <span className="growth-highlight-text">
-                  {data.mostUrgedSeries.title} · {data.mostUrgedSeries.urgeCount} 人
+                <span>
+                  催更最多：《{data.mostUrgedSeries.title}》({data.mostUrgedSeries.urgeCount})
                 </span>
                 <ArrowUpRight size={13} />
               </button>

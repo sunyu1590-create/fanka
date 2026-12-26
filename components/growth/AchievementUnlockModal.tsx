@@ -105,7 +105,7 @@ export default function AchievementUnlockModal({
                 }}
               >
                 <Sparkles size={15} />
-                生成回顾海报
+                生成印章海报
               </button>
             ) : null}
             <button

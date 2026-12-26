@@ -160,9 +160,8 @@ import type { ProfileDetails } from "./AccountProfile";
 const PublicProfile = dynamic(() => import("./PublicProfile"), { loading: () => <div className="empty">正在加载…</div> });
 const MessagingPreferences = dynamic(() => import("./MessagingPreferences"), { loading: () => <div className="empty">正在加载…</div> });
 const InboxBadge = dynamic(() => import("./InboxBadge"));
-const DailyMissions = dynamic(() => import("./DailyMissions"), { loading: () => <div className="daily-missions-loading" aria-hidden="true" /> });
 const CreatorFeedbackCard = dynamic(() => import("./growth/CreatorFeedbackCard"), { ssr: false });
-import { SmilingStarSeal } from "./growth/GrowthSealIcon";
+const ExploreCenterHub = dynamic(() => import("./growth/ExploreCenterHub"), { ssr: false });
 const NotificationCenter = dynamic(() => import("./NotificationCenter"), { loading: () => <div className="empty">正在加载…</div> });
 const CoExplore = dynamic(() => import("./CoExplore"), { loading: () => <div className="empty">正在加载…</div> });
 const SharedCollection = dynamic(() => import("./SharedCollection"), { loading: () => <div className="empty">正在加载…</div> });
@@ -219,7 +218,6 @@ import { normalizeCachedPost, normalizeRevealedSnapshots, stableCardMediaUrl } f
 import { cacheCoverFromUrl, clearCoverCache, coverCacheObjectUrl, readCoverCache, type CoverCacheRecord } from "@/lib/cover-cache";
 import { rememberSession } from "@/lib/saved-accounts";
 const MembershipCenter = dynamic(() => import("./MembershipCenter"), { loading: () => <div className="empty">正在加载会员中心…</div> });
-const MemberNewsModule = dynamic(() => import("./MemberNewsModule"), { loading: () => null });
 const CertificationSettings = dynamic(() => import("./CertificationSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { baseDailyFlipAllowance } from "@/lib/membership-plans";
 const AboutHeika = dynamic(() => import("./AboutHeika"));
@@ -876,10 +874,6 @@ export default function Community({
     >("default");
   const [recentExperienceOpen, setRecentExperienceOpen] = useState(false);
   const [recentFlipsExpanded, setRecentFlipsExpanded] = useState(false);
-  const [explorationHistoryOpen, setExplorationHistoryOpen] = useState(false);
-  const [recentExpanded, setRecentExpanded] = useState(false);
-  // 历史按天分页：先展示最近 5 天，避免一次性渲染全部记录。
-  const [explorationHistoryLimit, setExplorationHistoryLimit] = useState(5);
   // 探索档案的服务端口径：本地 opened 只覆盖这台设备，换设备会全部归零。
   const [explorationServer, setExplorationServer] = useState<null | {
     lifetimeTotal: number;
@@ -1048,8 +1042,6 @@ export default function Community({
     [mineWorkMenuPost, setMineWorkMenuPost] = useState<Post | null>(null),
     [discoverMediaFilter, setDiscoverMediaFilter] = useState<"all" | "video" | "resource">("all"),
     [scheduledAt, setScheduledAt] = useState<string>(""),
-    [missionsOpen, setMissionsOpen] = useState(false),
-    [missionSummary, setMissionSummary] = useState(""),
     [decorOpen, setDecorOpen] = useState(false),
     [decorTab, setDecorTab] = useState<"official" | "community" | "mine" | "submissions" | "studio">("official"),
     [decorKind, setDecorKind] = useState<"all" | "bottom" | "card">("all"),
@@ -1799,19 +1791,6 @@ export default function Community({
   const explorationTotal = explorationServer?.lifetimeTotal ?? openedIds.length;
   const explorationStreak = explorationServer?.streak ?? streak;
   const explorationStatsReady = Boolean(explorationServer) || !explorationServerLoading;
-  const explorationHistoryDays = (() => {
-    const byDate = new Map<string, number[]>();
-    for (const [date, ids] of Object.entries(state.opened)) {
-      if (ids.length) byDate.set(date, [...ids]);
-    }
-    for (const row of explorationServer?.records || []) {
-      if (!row.post) continue;
-      const list = byDate.get(row.date) || [];
-      if (!list.includes(row.post.id)) list.push(row.post.id);
-      byDate.set(row.date, list);
-    }
-    return [...byDate.entries()].sort(([a], [b]) => b.localeCompare(a));
-  })();
   const favoritePosts = all.filter((post) =>
     state.saved.includes(post.id) &&
     (favoriteSource === "全部" ||
@@ -2701,8 +2680,7 @@ export default function Community({
     if (target === "explore") {
       openExplorationCenter();
     } else if (target === "missions") {
-      setTab("mine");
-      setMissionsOpen(true);
+      window.location.href = "/benefits";
     } else if (target === "profile") {
       // APP 小铅笔进入应用内网页编辑个人资料，保存成功后由桥接返回并刷新原生主页。
       openSettingsDetail("profile", "mine");
@@ -7057,31 +7035,17 @@ export default function Community({
                 <strong>草稿箱</strong>
                 <small>{localDraftCount > 0 ? `${localDraftCount} 篇草稿` : "暂无草稿"}</small>
               </button>
-              <button type="button" className="mine-exploration-entry" aria-expanded={missionsOpen} onClick={() => setMissionsOpen((open) => !open)}>
+              <Link href="/benefits" className="mine-exploration-entry">
                 <span className="mine-exploration-entry-icon"><Gift size={19}/></span>
-                <strong>今日任务</strong>
-                <small>{missionSummary || "查看进度"}</small>
-              </button>
+                <strong>福利中心</strong>
+                <small>签到 · 领黑卡币</small>
+              </Link>
               <button type="button" className="mine-exploration-entry" onClick={openExplorationCenter}>
                 <span className="mine-exploration-entry-icon"><Compass size={19}/></span>
                 <strong>探索中心</strong>
-                <small>好友 · 月报 · 接龙</small>
+                <small>图鉴 · 灵签 · 回响</small>
               </button>
             </div>
-            <DailyMissions accountId={accountId} onNotice={toast} hideToggle open={missionsOpen} onOpenChange={setMissionsOpen} onSummary={setMissionSummary} />
-            <Link href="/atlas" className="growth-atlas-banner" aria-label="进入翻卡成就与图鉴">
-              <div className="growth-atlas-banner-left">
-                <SmilingStarSeal size={28} />
-                <div className="growth-atlas-banner-copy">
-                  <strong>
-                    翻卡成就与图鉴
-                    {streak >= 3 ? <span className="growth-streak-chip">连续 {streak} 天</span> : null}
-                  </strong>
-                  <small>已解锁 {openedIds.length} 张卡片 · 点亮纪念印章与回顾海报</small>
-                </div>
-              </div>
-              <span className="growth-atlas-banner-go">进入 <ChevronRight size={14} /></span>
-            </Link>
           </section>
           <section className="mine-apps-card" aria-label="应用中心">
             <div className="mine-apps-card-head">
@@ -7162,12 +7126,6 @@ export default function Community({
               const pinnedAppSet = new Set(pinnedItems.filter((i) => i.type === "app").map((i) => i.id));
               return (
               <div className="mine-tab-content">
-                <CreatorFeedbackCard
-                  accountId={accountId}
-                  compact
-                  onOpenPost={(cid) => openPost(cid, "discover")}
-                  onOpenSeries={(sid) => openCollection(sid)}
-                />
                 {/* Row 1: 与「我的收藏」完全一致的下划线分段 + 右侧轻量圆钮 */}
                 <div className="mine-fav-top-bar">
                   <div className="mine-fav-tabs" role="tablist" aria-label="作品筛选">
@@ -7493,202 +7451,37 @@ export default function Community({
         </button>
       ) : null}
             {tab === "exploration-center" && (
-        <section className="page exploration-center-page explore-page">
-          <header className="explore-hero">
-            <span className="explore-hero-kicker">探索档案</span>
-            <h1>探索中心<span className="red-dot">.</span></h1>
-          </header>
-
-          <div className="explore-metrics" aria-label="探索概览">
-            {explorationStatsReady ? (
-              <>
-                <div><strong>{explorationTotal}</strong><span>累计翻卡</span></div>
-                <div><strong>{explorationStreak}</strong><span>连续探索</span></div>
-                <div><strong>{recentSevenDayCount}</strong><span>最近发现</span></div>
-              </>
-            ) : (
-              <div className="explore-metrics-skeleton" aria-hidden="true">
-                {[0, 1, 2].map((index) => <span key={index}><i /><b /></span>)}
-              </div>
-            )}
-          </div>
-
-          <Link href="/benefits" className="explore-welfare-banner" data-tour="explore-welfare" aria-label="进入黑卡福利中心">
-            <div className="explore-welfare-left">
-              <span className="explore-welfare-icon" aria-hidden="true">
-                <Gift size={18} />
-              </span>
-              <div className="explore-welfare-copy">
-                <strong>
-                  福利中心
-                  <span className="explore-welfare-tag">签到 · 新用户 Pro</span>
-                </strong>
-                <small>每周签到领应用黑卡币、新用户福利、学生专属与会员礼遇</small>
-              </div>
-            </div>
-            <span className="explore-welfare-go">
-              进入 <ChevronRight size={15} />
-            </span>
-          </Link>
-
-          <Link href="/atlas" className="growth-atlas-banner" aria-label="进入翻卡成就与图鉴">
-            <div className="growth-atlas-banner-left">
-              <SmilingStarSeal size={30} />
-              <div className="growth-atlas-banner-copy">
-                <strong>翻卡成就与图鉴</strong>
-                <small>收藏进度、成就印章墙与一键生成黑卡回顾海报</small>
-              </div>
-            </div>
-            <span className="growth-atlas-banner-go">进入 <ChevronRight size={15} /></span>
-          </Link>
-
-          <div className="explore-feature-grid" aria-label="探索功能">
-            <button type="button" className="explore-feature-card is-primary" onClick={() => openMineFeature("card-chain", "exploration-center")}>
-              <span className="explore-feature-icon"><GitBranch size={19} /></span>
-              <strong>卡片接龙</strong>
-              <ChevronRight size={16} />
-            </button>
-            <button type="button" className="explore-feature-card" onClick={() => openCoExplore("exploration-center")}>
-              <span className="explore-feature-icon"><UsersRound size={19} /></span>
-              <strong>与好友一起探索</strong>
-              <ChevronRight size={16} />
-            </button>
-            <button type="button" className="explore-feature-card" onClick={() => openMineFeature("monthly-recap", "exploration-center")}>
-              <span className="explore-feature-icon"><Sparkles size={19} /></span>
-              <strong>探索月报</strong>
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          <MemberNewsModule onOpenMembership={() => openSettingsDetail("membership", "mine")} />
-
-          <ExploreQuickControls signedIn={Boolean(accountId)} onSilentBatchFlip={runSilentBatchFlip} dailyFlipped={(state.opened[today] || []).length} dailyTarget={dailyAllowance} />
-
-          <section className="explore-block explore-section-card" aria-label="最近发现">
-            <div className="explore-block-head">
-              <h2>最近发现</h2>
-              <span>{recentDiscoveries.length} 条</span>
-            </div>
-            {recentDiscoveries.length ? (
-              <>
-                <div className="explore-discoveries">
-                  {recentDiscoveries.slice(0, recentExpanded ? recentDiscoveries.length : 2).map(({ date, post }) => {
-                    const tier = state.rarityTiers[post.id] || state.revealed[post.id]?.rarityTier || post.rarityTier;
-                    const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                    const excerpt = markdownToText(post.body || "").replace(/\s+/g, " ").trim().slice(0, 88);
-                    return (
-                      <button
-                        key={`${date}-${post.id}`}
-                        type="button"
-                        className="explore-discovery"
-                        onClick={() => openPost(post.id, state.revealed[post.id] ? "today" : "discover", null, post)}
-                      >
-                        <span className="explore-discovery-meta">
-                          <small>{post.tag}</small>
-                          <small>{date.slice(5).replace("-", ".")}</small>
-                          {rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}
-                        </span>
-                        <strong>{post.title}</strong>
-                        {excerpt && <span className="explore-discovery-excerpt">{excerpt}{markdownToText(post.body || "").length > 88 ? "…" : ""}</span>}
-                        <span className="explore-discovery-open">查看详情 <ChevronRight size={14} /></span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {recentDiscoveries.length > 2 ? (
-                  <button type="button" className="explore-fold-toggle" aria-expanded={recentExpanded} onClick={() => setRecentExpanded((open) => !open)}>
-                    {recentExpanded ? "收起" : `展开其余 ${recentDiscoveries.length - 2} 条`}
-                    <ChevronDown size={15} style={{ transform: recentExpanded ? "rotate(180deg)" : undefined }} />
-                  </button>
-                ) : null}
-              </>
-            ) : <div className="empty">翻开第一张卡片后，这里会留下你的近期发现。</div>}
-          </section>
-
-          <section className="explore-block explore-section-card" aria-label="28 天探索轨迹">
-            <div className="explore-block-head">
-              <h2>28 天探索轨迹</h2>
-              <span>{activeDayCount} 天有记录</span>
-            </div>
-            <div className="explore-heatmap" role="group" aria-label="最近 28 天的探索热力图">
-              {calendarDays.map(({ key, count }) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`explore-heat-day level-${Math.min(count, 5)}${selectedDay === key ? " is-selected" : ""}${key === today ? " is-today" : ""}`}
-                  aria-label={`${key}，翻开 ${count} 张${key === today ? "，今天" : ""}`}
-                  aria-pressed={selectedDay === key}
-                  title={`${key} · ${count} 张`}
-                  onClick={() => setSelectedCalendarDate(key)}
-                />
-              ))}
-            </div>
-            <div className="explore-heat-legend" aria-hidden="true">
-              <span>少</span>
-              {[0, 1, 2, 3, 4, 5].map((level) => <i key={level} className={`level-${level}`} />)}
-              <span>多</span>
-            </div>
-            <div className="explore-day-detail">
-              <div className="explore-day-detail-head">
-                <strong>{(() => { const [year, month, day] = selectedDay.split("-"); return `${year}年${Number(month)}月${Number(day)}日`; })()}</strong>
-                <span>{selectedDayRecords.length ? `${selectedDayRecords.length} 张` : "还没有记录"}</span>
-              </div>
-              {selectedDayRecords.length ? (
-                <div className="explore-day-posts">
-                  {selectedDayRecords.map((item) => {
-                    const tier = state.rarityTiers[item.id] || item.rarityTier;
-                    const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                    return <button key={item.id} type="button" onClick={() => openPost(item.id, "today", null, item)}><span>{item.tag}</span>{rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}<strong>{item.title}</strong><ChevronRight size={15} /></button>;
-                  })}
-                </div>
-              ) : <p className="explore-empty-line">这一天还没有翻开新卡片。</p>}
-            </div>
-          </section>
-
-          {appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && (
-            <a className="mine-download-card exploration-download-card" href={appDownloadUrl} target="_blank" rel="noopener noreferrer">
-              <span className="mine-download-icon"><Smartphone size={17} /></span>
-              <span className="mine-download-copy"><strong>下载黑卡 App</strong></span>
-              <span className="mine-download-go">去下载<ChevronRight size={14} /></span>
-            </a>
-          )}
-
-          <section className="explore-block" aria-label="探索历史">
-            <div className="explore-block-head">
-              <button type="button" className="explore-history-toggle" aria-expanded={explorationHistoryOpen} onClick={() => setExplorationHistoryOpen((open) => !open)}>
-                <h2>探索历史</h2>
-                <span>{explorationHistoryDays.length} 天 <ChevronDown size={15} style={{ transform: explorationHistoryOpen ? "rotate(180deg)" : undefined }} /></span>
-              </button>
-            </div>
-            {explorationHistoryOpen ? (
-              explorationHistoryDays.length ? (
-                <>
-                  {explorationHistoryDays.slice(0, explorationHistoryLimit).map(([day, values]) => (
-                    <div className="explore-history-day" key={day}>
-                      <div className="explore-history-date"><strong>{day}</strong><span>{values.length} 张</span></div>
-                      {values.map((id) => {
-                        const tier = state.rarityTiers[id] || state.revealed[id]?.rarityTier || lookupPost(id)?.rarityTier;
-                        const rareTier = tier === "S" || tier === "SS" || tier === "SSS" ? tier : null;
-                        return (
-                          <button key={id} type="button" onClick={() => { const resolved = lookupPost(id); if (resolved) openPost(id, undefined, null, resolved); }}>
-                            {rareTier && <i className={`rarity-history-chip rarity-tier-${rareTier}`}>{rareTier}</i>}
-                            <span>{lookupPost(id)?.title || "已移除内容"}</span>
-                            <ChevronRight size={14} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                  {explorationHistoryDays.length > explorationHistoryLimit && (
-                    <button type="button" className="explore-history-more" onClick={() => setExplorationHistoryLimit((limit) => limit + 5)}>
-                      加载更多（还有 {explorationHistoryDays.length - explorationHistoryLimit} 天）
-                    </button>
-                  )}
-                </>
-              ) : <div className="empty">翻开第一张卡，开始记录。</div>
-            ) : null}
-          </section>
-        </section>
+        <ExploreCenterHub
+          accountId={accountId}
+          nickname={state.name || "黑卡探索者"}
+          today={today}
+          explorationStatsReady={explorationStatsReady}
+          explorationTotal={explorationTotal}
+          explorationStreak={explorationStreak}
+          recentSevenDayCount={recentSevenDayCount}
+          dailyFlipped={(state.opened[today] || []).length}
+          dailyAllowance={dailyAllowance}
+          onSilentBatchFlip={runSilentBatchFlip}
+          onOpenCardChain={() => openMineFeature("card-chain", "exploration-center")}
+          onOpenCoExplore={() => openCoExplore("exploration-center")}
+          onOpenPost={(pid, from, fallbackPost) => openPost(pid, from, null, fallbackPost)}
+          onOpenSeries={(sid) => openCollection(sid)}
+          onJumpToFlip={() => {
+            setTab("today");
+            requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          }}
+          onNotice={toast}
+          onLogin={() => setTab("messages")}
+          calendarDays={calendarDays}
+          activeDayCount={activeDayCount}
+          selectedDay={selectedDay}
+          setSelectedDay={setSelectedCalendarDate}
+          selectedDayRecords={selectedDayRecords}
+          recentDiscoveries={recentDiscoveries}
+          rarityTiers={state.rarityTiers}
+          revealedMap={state.revealed}
+          appDownloadUrl={appDownloadUrl || null}
+        />
       )}
       {tab === "monthly-recap" && <ExplorationRecap accountId={accountId} opened={state.opened} rarityTiers={state.rarityTiers} posts={all} onNotice={toast} onBack={returnToSecondaryTab} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
       {tab === "card-chain" && <CardChainPanel accountId={accountId} posts={all} onLogin={() => setTab("messages")} onBack={returnToSecondaryTab} onNotice={toast} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}

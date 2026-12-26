@@ -1,342 +1,95 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy, Download, Loader2, Share2, X } from "lucide-react";
+import {
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  Share2,
+  Shuffle,
+  X,
+} from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
+import type { AchievementView, DailyOracle } from "@/lib/growth";
+import {
+  POSTER_THEMES,
+  renderStudioPosterDataUrl,
+  type CreatorPosterPayload,
+  type PosterMode,
+  type PosterThemeId,
+  type RecapPosterPayload,
+  type StudioPosterInput,
+} from "@/lib/poster-themes";
 import { SmilingStarSeal } from "./GrowthSealIcon";
 
-type RecapData = {
-  period: "week" | "month";
-  label: string;
-  dateRange: string;
-  nickname: string;
-  avatarUrl: string | null;
-  openedCount: number;
-  activeDays: number;
-  totalDays: number;
-  likedCount: number;
-  savedCount: number;
-  streakDays: number;
-  rareCounts: { S: number; SS: number; SSS: number };
-  rareTotal: number;
-  topTags: Array<{ tag: string; count: number }>;
-  peakSlot: string;
-  peakNote: string;
-  dailyBars: Array<{ date: string; count: number }>;
-  comment: string;
+type CreatorSummaryResponse = {
+  days: number;
+  sentence: string;
+  periodViews: number;
+  periodLikes: number;
+  periodSaves: number;
+  periodFollowers: number;
+  totalFollowers: number;
+  totalUrges: number;
+  topPost: { title: string } | null;
+  milestone: { badge: string } | null;
 };
-
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines = 3,
-): string[] {
-  const chars = [...text];
-  const lines: string[] = [];
-  let line = "";
-  for (const ch of chars) {
-    const test = line + ch;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line);
-      line = ch;
-      if (lines.length >= maxLines - 1) break;
-    } else {
-      line = test;
-    }
-  }
-  const consumed = lines.join("").length;
-  const rest = text.slice(consumed);
-  if (rest) {
-    let tail = rest;
-    while (ctx.measureText(tail).width > maxWidth && tail.length > 1) {
-      tail = `${tail.slice(0, -2)}…`;
-    }
-    lines.push(tail);
-  }
-  return lines;
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
-
-async function renderRecapPosterDataUrl(data: RecapData): Promise<string> {
-  const W = 1080;
-  const H = 1920;
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("无法创建海报画布");
-
-  // Base fallback gradient
-  const base = ctx.createLinearGradient(0, 0, W, H);
-  base.addColorStop(0, "#0E0F14");
-  base.addColorStop(0.55, "#090A0D");
-  base.addColorStop(1, "#141114");
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, W, H);
-
-  // Load curated poster background image if available
-  await new Promise<void>((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      const imgRatio = img.width / img.height;
-      const canvasRatio = W / H;
-      let dw = W;
-      let dh = H;
-      let dx = 0;
-      let dy = 0;
-      if (imgRatio > canvasRatio) {
-        dw = H * imgRatio;
-        dx = (W - dw) / 2;
-      } else {
-        dh = W / imgRatio;
-        dy = (H - dh) / 2;
-      }
-      ctx.drawImage(img, dx, dy, dw, dh);
-      resolve();
-    };
-    img.onerror = () => resolve();
-    img.src = "/images/growth/recap-poster.webp";
-  });
-
-  // Editorial contrast scrim keeping top & bottom art visible while text pops
-  const scrim = ctx.createLinearGradient(0, 0, 0, H);
-  scrim.addColorStop(0, "rgba(10,11,15,0.42)");
-  scrim.addColorStop(0.24, "rgba(10,11,15,0.68)");
-  scrim.addColorStop(0.76, "rgba(10,11,15,0.72)");
-  scrim.addColorStop(1, "rgba(10,11,15,0.45)");
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, W, H);
-
-  // Crisp editorial inner frame
-  ctx.strokeStyle = "rgba(244,238,225,0.16)";
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 36);
-  ctx.stroke();
-
-  const fontStack = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif';
-
-  // Header kicker
-  ctx.fillStyle = "#E8C77B";
-  ctx.font = `600 28px ${fontStack}`;
-  ctx.fillText("HEIKA  ·  黑卡探索档案", 104, 152);
-
-  ctx.fillStyle = "rgba(244,238,225,0.62)";
-  ctx.font = `400 24px ${fontStack}`;
-  ctx.fillText(data.dateRange, 104, 198);
-
-  // User badge line
-  ctx.fillStyle = "rgba(244,238,225,0.10)";
-  drawRoundedRect(ctx, W - 340, 118, 236, 62, 31);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(232,199,123,0.34)";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = "#F4EEE1";
-  ctx.font = `500 24px ${fontStack}`;
-  ctx.textAlign = "center";
-  ctx.fillText(data.nickname.slice(0, 8), W - 222, 158);
-  ctx.textAlign = "left";
-
-  // Period title
-  ctx.fillStyle = "#F5F3EE";
-  ctx.font = `700 66px ${fontStack}`;
-  ctx.fillText(data.label, 104, 326);
-
-  // Subtle gold hairline rule
-  ctx.fillStyle = "#E8C77B";
-  drawRoundedRect(ctx, 104, 362, 88, 6, 3);
-  ctx.fill();
-
-  // Giant hero stat
-  ctx.fillStyle = "#F6F1E6";
-  ctx.font = `700 230px ${fontStack}`;
-  ctx.fillText(String(data.openedCount), 96, 636);
-
-  ctx.fillStyle = "rgba(244,238,225,0.78)";
-  ctx.font = `500 38px ${fontStack}`;
-  ctx.fillText("张卡片，走进了你的世界", 108, 706);
-
-  // Frosted editorial stat row
-  const metrics = [
-    { label: "点亮天数", value: `${data.activeDays}/${data.totalDays}` },
-    { label: "收获灵感 · 收藏", value: String(data.savedCount) },
-    { label: "连续探索", value: `${data.streakDays} 天` },
-  ];
-  const cardY = 788;
-  const gap = 24;
-  const cardW = (W - 208 - gap * 2) / 3;
-  metrics.forEach((m, idx) => {
-    const x = 104 + idx * (cardW + gap);
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    drawRoundedRect(ctx, x, cardY, cardW, 174, 24);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(244,238,225,0.12)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = idx === 2 ? "#DF8B73" : "#F5F0E5";
-    ctx.font = `700 54px ${fontStack}`;
-    ctx.fillText(m.value, x + 28, cardY + 86);
-
-    ctx.fillStyle = "rgba(244,238,225,0.58)";
-    ctx.font = `400 24px ${fontStack}`;
-    ctx.fillText(m.label, x + 28, cardY + 136);
-  });
-
-  // Activity sparkline bar block
-  const barCardY = 1006;
-  ctx.fillStyle = "rgba(255,255,255,0.05)";
-  drawRoundedRect(ctx, 104, barCardY, W - 208, 244, 28);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(244,238,225,0.10)";
-  ctx.stroke();
-
-  ctx.fillStyle = "rgba(244,238,225,0.68)";
-  ctx.font = `500 26px ${fontStack}`;
-  ctx.fillText("探索节奏", 138, barCardY + 56);
-  ctx.fillStyle = "#E8C77B";
-  ctx.textAlign = "right";
-  ctx.fillText(`${data.peakSlot} · ${data.peakNote}`, W - 138, barCardY + 56);
-  ctx.textAlign = "left";
-
-  const bars = data.dailyBars.slice(-24);
-  const maxBar = Math.max(1, ...bars.map((b) => b.count));
-  const areaX = 138;
-  const areaW = W - 276;
-  const barGap = 8;
-  const bw = Math.max(8, (areaW - barGap * Math.max(0, bars.length - 1)) / Math.max(1, bars.length));
-  bars.forEach((b, i) => {
-    const h = b.count > 0 ? Math.max(20, Math.round((b.count / maxBar) * 114)) : 10;
-    const bx = areaX + i * (bw + barGap);
-    const by = barCardY + 206 - h;
-    ctx.fillStyle =
-      b.count === 0
-        ? "rgba(244,238,225,0.12)"
-        : b.count === maxBar
-          ? "#E8C77B"
-          : "rgba(223,139,115,0.82)";
-    drawRoundedRect(ctx, bx, by, bw, h, Math.min(10, bw / 2));
-    ctx.fill();
-  });
-
-  // Top tags & rare card badge strip
-  ctx.fillStyle = "rgba(244,238,225,0.62)";
-  ctx.font = `500 26px ${fontStack}`;
-  ctx.fillText("最偏爱的分类", 104, 1326);
-
-  let tx = 104;
-  const tagsToDraw = data.topTags.length ? data.topTags : [{ tag: "待发现", count: 0 }];
-  tagsToDraw.forEach((t, idx) => {
-    const text = `#${t.tag}${t.count > 0 ? `  ${t.count}` : ""}`;
-    ctx.font = `600 28px ${fontStack}`;
-    const tw = ctx.measureText(text).width + 48;
-    ctx.fillStyle =
-      idx === 0
-        ? "rgba(232,199,123,0.18)"
-        : idx === 1
-          ? "rgba(223,139,115,0.16)"
-          : "rgba(255,255,255,0.08)";
-    drawRoundedRect(ctx, tx, 1352, tw, 64, 32);
-    ctx.fill();
-    ctx.strokeStyle =
-      idx === 0 ? "rgba(232,199,123,0.55)" : "rgba(244,238,225,0.18)";
-    ctx.stroke();
-    ctx.fillStyle = idx === 0 ? "#F2DCA7" : "#F4EEE1";
-    ctx.fillText(text, tx + 24, 1394);
-    tx += tw + 18;
-  });
-
-  if (data.rareTotal > 0) {
-    ctx.fillStyle = "#E8C77B";
-    ctx.font = `600 26px ${fontStack}`;
-    ctx.textAlign = "right";
-    ctx.fillText(
-      `稀有卡 · S ${data.rareCounts.S}  SS ${data.rareCounts.SS}  SSS ${data.rareCounts.SSS}`,
-      W - 104,
-      1326,
-    );
-    ctx.textAlign = "left";
-  }
-
-  // Editorial warm comment quote
-  ctx.fillStyle = "rgba(244,238,225,0.14)";
-  ctx.fillRect(104, 1468, 4, 144);
-
-  ctx.fillStyle = "#F4EEE1";
-  ctx.font = `500 34px ${fontStack}`;
-  const lines = wrapText(ctx, data.comment, W - 256, 3);
-  lines.forEach((line, i) => {
-    ctx.fillText(line, 132, 1516 + i * 52);
-  });
-
-  // Footer
-  ctx.fillStyle = "rgba(244,238,225,0.16)";
-  ctx.fillRect(104, 1732, W - 208, 2);
-
-  ctx.fillStyle = "#E8C77B";
-  ctx.font = `700 34px ${fontStack}`;
-  ctx.fillText("HEIKA", 104, 1796);
-  ctx.fillStyle = "rgba(244,238,225,0.56)";
-  ctx.font = `400 24px ${fontStack}`;
-  ctx.fillText("每天精选五张好内容 · heika.cloud", 232, 1794);
-
-  // Subtle cream smiling stamp icon on footer right
-  ctx.save();
-  ctx.translate(W - 148, 1784);
-  ctx.fillStyle = "#F4EEE1";
-  ctx.beginPath();
-  ctx.arc(0, 0, 32, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#111216";
-  ctx.beginPath();
-  ctx.arc(-9, -4, 3.2, 0, Math.PI * 2);
-  ctx.arc(9, -4, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#111216";
-  ctx.lineWidth = 3.2;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.arc(0, 3, 11, 0.25, Math.PI - 0.25);
-  ctx.stroke();
-  ctx.restore();
-
-  return canvas.toDataURL("image/png");
-}
 
 export default function RecapPosterModal({
   open,
+  initialMode = "recap",
   initialPeriod = "month",
+  initialTheme = "prism",
+  achievement = null,
+  oracle = null,
+  nickname = "黑卡探索者",
+  unlockedCount = 0,
+  totalAchievements = 10,
+  streakDays = 0,
   signedIn,
   onClose,
   onNotice,
   onLogin,
 }: {
   open: boolean;
+  initialMode?: PosterMode;
   initialPeriod?: "week" | "month";
+  initialTheme?: PosterThemeId;
+  achievement?: AchievementView | null;
+  oracle?: DailyOracle | null;
+  nickname?: string;
+  unlockedCount?: number;
+  totalAchievements?: number;
+  streakDays?: number;
   signedIn: boolean;
   onClose: () => void;
   onNotice: (message: string) => void;
   onLogin?: () => void;
 }) {
+  const [mode, setMode] = useState<PosterMode>(initialMode);
   const [period, setPeriod] = useState<"week" | "month">(initialPeriod);
-  const [data, setData] = useState<RecapData | null>(null);
-  const [posterUrl, setPosterUrl] = useState<string>("");
+  const [themeId, setThemeId] = useState<PosterThemeId>(initialTheme);
+  const [hideNumbers, setHideNumbers] = useState(false);
+
+  const [recapCache, setRecapCache] = useState<Partial<Record<"week" | "month", RecapPosterPayload>>>({});
+  const [creatorData, setCreatorData] = useState<CreatorPosterPayload | null>(null);
+  const [fallbackOracle, setFallbackOracle] = useState<DailyOracle | null>(oracle);
+  const [fallbackAchievement, setFallbackAchievement] = useState<AchievementView | null>(achievement);
+  const [atlasMeta, setAtlasMeta] = useState({
+    nickname,
+    unlockedCount,
+    totalAchievements,
+    streakDays,
+  });
+
+  const [posterUrl, setPosterUrl] = useState("");
+  const [shareCaption, setShareCaption] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const mountedRef = useRef(true);
+  const renderSeqRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -346,74 +99,221 @@ export default function RecapPosterModal({
   }, []);
 
   useEffect(() => {
-    if (open) setPeriod(initialPeriod);
-  }, [open, initialPeriod]);
+    if (!open) return;
+    setMode(initialMode);
+    setPeriod(initialPeriod);
+    setThemeId(initialTheme);
+    if (oracle) setFallbackOracle(oracle);
+    if (achievement) setFallbackAchievement(achievement);
+    setAtlasMeta({ nickname, unlockedCount, totalAchievements, streakDays });
+  }, [
+    open,
+    initialMode,
+    initialPeriod,
+    initialTheme,
+    oracle,
+    achievement,
+    nickname,
+    unlockedCount,
+    totalAchievements,
+    streakDays,
+  ]);
 
-  const load = useCallback(async (target: "week" | "month") => {
-    if (!signedIn) return;
+  const fetchAndRender = useCallback(async () => {
+    const seq = ++renderSeqRef.current;
     setLoading(true);
     setError("");
+
     try {
-      const res = await cloudFetch(`/api/v1/me/recap?period=${target}`, { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "回顾加载失败");
-      const recap = json.data as RecapData;
-      const url = await renderRecapPosterDataUrl(recap);
-      if (!mountedRef.current) return;
-      setData(recap);
+      let input: StudioPosterInput | null = null;
+      let caption = "";
+
+      if (mode === "oracle") {
+        let activeOracle = oracle || fallbackOracle;
+        if (!activeOracle) {
+          const res = await cloudFetch("/api/v1/me/explore-summary", { cache: "no-store" });
+          const json = await res.json();
+          if (res.ok && json.data?.oracle) {
+            activeOracle = json.data.oracle as DailyOracle;
+            if (mountedRef.current) setFallbackOracle(activeOracle);
+          }
+        }
+        if (!activeOracle) throw new Error("今日灵感签暂时无法加载");
+        input = {
+          mode: "oracle",
+          data: {
+            dateLabel: activeOracle.dateLabel,
+            keyword: activeOracle.keyword,
+            quote: activeOracle.quote,
+            action: activeOracle.action,
+            recommendedTag: activeOracle.recommendedTag,
+            nickname: atlasMeta.nickname || "黑卡探索者",
+            signNumber: activeOracle.signNumber,
+          },
+        };
+        caption = `今日灵感签 · 「${activeOracle.keyword}」：${activeOracle.quote}（今日宜翻 #${activeOracle.recommendedTag}）— heika.cloud`;
+      } else if (!signedIn) {
+        if (mountedRef.current && seq === renderSeqRef.current) {
+          setPosterUrl("");
+          setLoading(false);
+        }
+        return;
+      } else if (mode === "recap") {
+        let recap = recapCache[period];
+        if (!recap) {
+          const res = await cloudFetch(`/api/v1/me/recap?period=${period}`, { cache: "no-store" });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "回顾加载失败");
+          recap = json.data as RecapPosterPayload;
+          if (mountedRef.current) {
+            setRecapCache((prev) => ({ ...prev, [period]: recap! }));
+          }
+        }
+        input = { mode: "recap", data: recap };
+        caption = `${recap.label}：${recap.comment} — heika.cloud`;
+      } else if (mode === "achievement") {
+        let badge = achievement || fallbackAchievement;
+        let meta = atlasMeta;
+        if (!badge) {
+          const res = await cloudFetch("/api/v1/me/atlas", { cache: "no-store" });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "印章数据加载失败");
+          const list = (json.data?.achievements || []) as AchievementView[];
+          badge = list.find((a) => a.unlocked) || list[0] || null;
+          meta = {
+            nickname: atlasMeta.nickname || "黑卡探索者",
+            unlockedCount: Number(json.data?.unlockedCount || 0),
+            totalAchievements: list.length || 10,
+            streakDays: Number(json.data?.stats?.currentStreak || 0),
+          };
+          if (mountedRef.current) {
+            setFallbackAchievement(badge);
+            setAtlasMeta(meta);
+          }
+        }
+        if (!badge) throw new Error("暂无可生成的成就印章");
+        input = {
+          mode: "achievement",
+          data: {
+            title: badge.title,
+            subtitle: badge.subtitle,
+            hint: badge.hint,
+            sticker: badge.sticker,
+            unlocked: badge.unlocked,
+            progress: badge.progress,
+            target: badge.target,
+            nickname: meta.nickname || "黑卡探索者",
+            unlockedCount: meta.unlockedCount,
+            totalCount: meta.totalAchievements,
+            streakDays: meta.streakDays,
+          },
+        };
+        caption = `我在黑卡点亮了成就印章「${badge.title}」：${badge.subtitle} — heika.cloud`;
+      } else if (mode === "creator") {
+        let cData = creatorData;
+        if (!cData) {
+          const res = await cloudFetch("/api/v1/me/creator-summary?days=30", { cache: "no-store" });
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "创作战报加载失败");
+          const raw = json.data as CreatorSummaryResponse;
+          cData = {
+            days: raw.days || 30,
+            nickname: atlasMeta.nickname || "黑卡创作者",
+            sentence: raw.sentence,
+            periodViews: raw.periodViews || 0,
+            periodLikes: raw.periodLikes || 0,
+            periodSaves: raw.periodSaves || 0,
+            periodFollowers: raw.periodFollowers || 0,
+            totalFollowers: raw.totalFollowers || 0,
+            totalUrges: raw.totalUrges || 0,
+            topPostTitle: raw.topPost?.title || null,
+            milestoneBadge: raw.milestone?.badge || null,
+          };
+          if (mountedRef.current) setCreatorData(cData);
+        }
+        input = { mode: "creator", data: cData };
+        caption = `我的黑卡创作回响：${cData.sentence} — heika.cloud`;
+      }
+
+      if (!input) return;
+      const url = await renderStudioPosterDataUrl(input, themeId, { hideNumbers });
+      if (!mountedRef.current || seq !== renderSeqRef.current) return;
       setPosterUrl(url);
+      setShareCaption(caption);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== renderSeqRef.current) return;
       setError(err instanceof Error ? err.message : "海报生成失败");
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current && seq === renderSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [signedIn]);
+  }, [
+    mode,
+    period,
+    themeId,
+    hideNumbers,
+    signedIn,
+    recapCache,
+    creatorData,
+    oracle,
+    fallbackOracle,
+    achievement,
+    fallbackAchievement,
+    atlasMeta,
+  ]);
 
   useEffect(() => {
     if (!open) return;
-    void load(period);
+    void fetchAndRender();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, period, load, onClose]);
+  }, [open, fetchAndRender, onClose]);
 
   if (!open) return null;
+
+  const currentTheme = POSTER_THEMES.find((t) => t.id === themeId) || POSTER_THEMES[0];
+
+  const shuffleTheme = () => {
+    const others = POSTER_THEMES.filter((t) => t.id !== themeId);
+    const next = others[Math.floor(Math.random() * others.length)] || POSTER_THEMES[0];
+    setThemeId(next.id);
+  };
 
   const downloadPoster = () => {
     if (!posterUrl) return;
     const link = document.createElement("a");
     link.href = posterUrl;
-    link.download = `heika-recap-${period}.png`;
+    link.download = `heika-${mode}-${themeId}.png`;
     link.click();
-    onNotice("回顾海报已保存，快去发朋友圈或小红书吧");
+    onNotice(`已保存「${currentTheme.name}」海报，快去分享吧`);
   };
 
   const copyText = async () => {
-    if (!data) return;
-    const text = `${data.label}：${data.comment} — heika.cloud`;
+    if (!shareCaption) return;
     try {
-      await navigator.clipboard.writeText(text);
-      onNotice("回顾文案已复制");
+      await navigator.clipboard.writeText(shareCaption);
+      onNotice("分享文案已复制");
     } catch {
       onNotice("复制失败，请长按保存海报");
     }
   };
 
   const sharePoster = async () => {
-    if (!posterUrl || !data) return;
+    if (!posterUrl) return;
     try {
       const blob = await (await fetch(posterUrl)).blob();
-      const file = new File([blob], `heika-recap-${period}.png`, { type: "image/png" });
+      const file = new File([blob], `heika-${mode}-${themeId}.png`, { type: "image/png" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: data.label, text: data.comment, files: [file] });
+        await navigator.share({ title: "黑卡海报", text: shareCaption, files: [file] });
         onNotice("已打开系统分享");
         return;
       }
       if (navigator.share) {
-        await navigator.share({ title: data.label, text: `${data.comment} heika.cloud` });
+        await navigator.share({ title: "黑卡海报", text: shareCaption });
         onNotice("已打开系统分享");
         return;
       }
@@ -422,6 +322,8 @@ export default function RecapPosterModal({
       /* user canceled */
     }
   };
+
+  const requiresLogin = mode !== "oracle" && !signedIn;
 
   return (
     <div
@@ -440,62 +342,146 @@ export default function RecapPosterModal({
         <header className="growth-poster-head">
           <div className="growth-poster-title-row">
             <SmilingStarSeal size={22} />
-            <h2 id="growth-poster-title">黑卡回顾海报</h2>
+            <h2 id="growth-poster-title">黑卡海报工坊</h2>
           </div>
-          <button type="button" className="growth-modal-close is-inline" aria-label="关闭" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <div className="growth-poster-head-tools">
+            {mode !== "oracle" && (
+              <button
+                type="button"
+                className={`growth-poster-toggle-btn${hideNumbers ? " is-active" : ""}`}
+                onClick={() => setHideNumbers((v) => !v)}
+                aria-pressed={hideNumbers}
+                title="隐藏具体数字"
+              >
+                {hideNumbers ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>{hideNumbers ? "已隐数字" : "隐数字"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="growth-modal-close is-inline"
+              aria-label="关闭"
+              onClick={onClose}
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
-        <div className="growth-period-tabs" role="tablist" aria-label="回顾周期">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === "week"}
-            className={period === "week" ? "is-active" : ""}
-            onClick={() => setPeriod("week")}
-          >
-            本周周报
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={period === "month"}
-            className={period === "month" ? "is-active" : ""}
-            onClick={() => setPeriod("month")}
-          >
-            本月月报
-          </button>
+        {/* Content mode switcher */}
+        <div className="growth-studio-modes" role="tablist" aria-label="海报内容">
+          {(
+            [
+              ["recap", "周/月报"],
+              ["achievement", "成就卡"],
+              ["creator", "创作回响"],
+              ["oracle", "今日签"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={mode === key}
+              className={mode === key ? "is-active" : ""}
+              onClick={() => setMode(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
+        {/* Period sub-switch only for recap */}
+        {mode === "recap" && (
+          <div className="growth-period-tabs" role="tablist" aria-label="回顾周期">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={period === "week"}
+              className={period === "week" ? "is-active" : ""}
+              onClick={() => setPeriod("week")}
+            >
+              本周周报
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={period === "month"}
+              className={period === "month" ? "is-active" : ""}
+              onClick={() => setPeriod("month")}
+            >
+              本月月报
+            </button>
+          </div>
+        )}
+
+        {/* Canvas preview */}
         <div className="growth-poster-stage">
-          {!signedIn ? (
+          {requiresLogin ? (
             <div className="growth-poster-empty">
-              <p>登录后就能一键生成你的专属黑卡回顾海报。</p>
-              {onLogin && (
-                <button type="button" className="growth-btn-primary" onClick={onLogin}>
-                  去登录
+              <p>登录后就能一键生成你的专属回顾、印章与创作海报（也可以先切到「今日签」试试）。</p>
+              <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                {onLogin && (
+                  <button type="button" className="growth-btn-primary" onClick={onLogin}>
+                    去登录
+                  </button>
+                )}
+                <button type="button" className="growth-btn-ghost" onClick={() => setMode("oracle")}>
+                  试玩今日签
                 </button>
-              )}
+              </div>
             </div>
           ) : loading ? (
             <div className="growth-poster-loading">
               <Loader2 size={22} className="spin" />
-              <span>正在排版你的杂志海报…</span>
+              <span>正在用「{currentTheme.name}」排版海报…</span>
             </div>
           ) : error ? (
             <div className="growth-poster-empty">
               <p>{error}</p>
-              <button type="button" className="growth-btn-ghost" onClick={() => void load(period)}>
+              <button type="button" className="growth-btn-ghost" onClick={() => void fetchAndRender()}>
                 重试
               </button>
             </div>
           ) : posterUrl ? (
-            <img src={posterUrl} alt={data?.label || "黑卡回顾海报"} className="growth-poster-img" />
+            <img
+              src={posterUrl}
+              alt={`黑卡${currentTheme.name}海报`}
+              className="growth-poster-img"
+            />
           ) : null}
         </div>
 
-        {signedIn && posterUrl && !loading && (
+        {/* 6 Visual style swatches */}
+        <div className="growth-theme-strip" aria-label="选择海报风格">
+          <div className="growth-theme-swatches">
+            {POSTER_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`growth-theme-chip${themeId === t.id ? " is-active" : ""}`}
+                onClick={() => setThemeId(t.id)}
+                title={`${t.name} · ${t.tag}`}
+              >
+                <span className="growth-theme-orb" style={{ background: t.swatch }}>
+                  <i style={{ background: t.swatchDot }} />
+                </span>
+                <b>{t.name}</b>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="growth-theme-shuffle"
+            onClick={shuffleTheme}
+            title="随机换一款风格"
+            aria-label="随机换一款风格"
+          >
+            <Shuffle size={14} />
+          </button>
+        </div>
+
+        {!requiresLogin && posterUrl && !loading && (
           <footer className="growth-poster-actions">
             <button type="button" className="growth-btn-primary" onClick={downloadPoster}>
               <Download size={15} />

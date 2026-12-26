@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import DailyMissions from "@/components/DailyMissions";
+import MemberNewsModule from "@/components/MemberNewsModule";
 import "@/app/benefits.css";
 
 type WelfareSnapshot = {
@@ -886,6 +887,15 @@ export default function BenefitsCenterClient() {
                 ) : null}
               </section>
             ) : null}
+
+            {/* 8. 会员要闻（自探索中心迁入） */}
+            <div className="wf-member-news-slot">
+              <MemberNewsModule
+                onOpenMembership={() => {
+                  window.location.href = "/membership";
+                }}
+              />
+            </div>
 
             <div style={{ textAlign: "center", padding: "6px 0 10px" }}>
               <button

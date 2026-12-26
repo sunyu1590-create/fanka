@@ -4,12 +4,18 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   ACHIEVEMENT_CATALOG,
+  buildMilestoneTimeline,
   computeCreatorMilestone,
+  computeDailyOracle,
+  computeExplorerPersona,
+  computeHourBuckets,
   computePeakSlot,
   computeRecapComment,
   computeStreaks,
+  computeWeeklyChallenges,
   evaluateAchievements,
   formatCreatorSentence,
+  formatLevelHeadline,
 } from "../lib/growth.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -113,4 +119,82 @@ test("migration keeps all notification types and adds series_urge safely", () =>
   assert.match(sql, /'support_reply'/);
   assert.match(sql, /'series_post'/);
   assert.match(sql, /enable row level security/i);
+});
+
+test("new explore & atlas helpers handle formatting, persona, timeline, oracle, and weekly goals", () => {
+  assert.equal(formatLevelHeadline(2, "LV2 探索徽章"), "LV.2 · 探索徽章");
+  assert.equal(formatLevelHeadline(1, "黑卡探索者"), "LV.1 · 黑卡探索者");
+
+  const buckets = computeHourBuckets([23, 0, 2, 10, 14]);
+  assert.equal(buckets.find((b) => b.label === "深夜")?.count, 3);
+
+  const persona = computeExplorerPersona({
+    totalOpened: 24,
+    bestStreak: 4,
+    distinctTags: 3,
+    rareCount: 0,
+    peakSlot: "深夜",
+  });
+  assert.equal(persona.title, "深夜灵感捕手");
+
+  const timeline = buildMilestoneTimeline({
+    openedDatesAsc: Array.from({ length: 12 }, (_, i) => ({
+      date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+      tag: "AI 知识",
+      isRare: i === 5,
+    })),
+    bestStreak: 4,
+    bestStreakEndDate: "2026-12-12",
+    savedCount: 3,
+    firstSaveDate: "2026-12-03",
+    peakDay: { date: "2026-12-10", count: 5 },
+    publishedCount: 1,
+    firstPublishedDate: "2026-12-08",
+  });
+  assert.ok(timeline.some((e) => e.id === "flip-1"));
+  assert.ok(timeline.some((e) => e.id === "flip-10"));
+  assert.ok(timeline.some((e) => e.id === "first-rare"));
+  assert.ok(timeline.some((e) => e.id === "best-streak"));
+  assert.ok(timeline.some((e) => e.id === "peak-day"));
+  assert.ok(timeline.some((e) => e.id === "first-publish"));
+
+  const o1 = computeDailyOracle("2026-12-26", ["设计", "摄影"], ["AI 知识"]);
+  const o2 = computeDailyOracle("2026-12-26", ["设计", "摄影"], ["AI 知识"]);
+  assert.deepEqual(o1, o2);
+  assert.ok(o1.keyword.length >= 2);
+  assert.ok(["设计", "摄影"].includes(o1.recommendedTag));
+
+  const weekly = computeWeeklyChallenges({
+    weekFlips: 7,
+    weekDistinctTags: 3,
+    weekInteractions: 0,
+  });
+  assert.equal(weekly.doneCount, 2);
+  assert.equal(weekly.totalCount, 3);
+});
+
+test("15 curated explore editorial WebP assets exist and are lightweight", () => {
+  const names = [
+    "poster-prism.webp",
+    "poster-risograph.webp",
+    "poster-collage.webp",
+    "poster-cream.webp",
+    "poster-emerald.webp",
+    "poster-amber.webp",
+    "explore-hero.webp",
+    "explore-atlas-entry.webp",
+    "explore-chain-card.webp",
+    "explore-friends-card.webp",
+    "explore-creator-card.webp",
+    "atlas-portrait-bg.webp",
+    "atlas-timeline-header.webp",
+    "explore-oracle-bg.webp",
+    "explore-empty-art.webp",
+  ];
+  for (const name of names) {
+    const file = path.join(ROOT, "public/images/explore", name);
+    assert.ok(fs.existsSync(file), `missing ${name}`);
+    const stat = fs.statSync(file);
+    assert.ok(stat.size > 5_000 && stat.size < 450_000, `${name} unexpected size: ${stat.size}`);
+  }
 });

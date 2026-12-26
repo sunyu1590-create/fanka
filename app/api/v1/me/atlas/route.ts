@@ -3,7 +3,17 @@ import { context, dbError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { tags as defaultTags } from "@/lib/content";
 import { experienceProgress } from "@/lib/progression";
-import { bjDateString, bjHour, computeStreaks, evaluateAchievements } from "@/lib/growth";
+import {
+  bjDateString,
+  bjHour,
+  buildMilestoneTimeline,
+  computeExplorerPersona,
+  computeHourBuckets,
+  computePeakSlot,
+  computeStreaks,
+  evaluateAchievements,
+  formatLevelHeadline,
+} from "@/lib/growth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -70,6 +80,7 @@ export async function GET(req: NextRequest) {
         },
         level: {
           level: 1,
+          headline: "LV.1 · 黑卡探索者",
           totalXp: 0,
           percent: 0,
           reward: "黑卡探索者",
@@ -82,6 +93,17 @@ export async function GET(req: NextRequest) {
           .map(([tag, total]) => ({ tag, unlocked: 0, total, percent: 0 })),
         achievements,
         unlockedCount: 0,
+        nextBadge: achievements[0] || null,
+        portrait: {
+          personaTitle: "待启程的探索者",
+          personaDesc: "翻开第一张卡，你的黑卡性格标签就会亮起来。",
+          personaTag: "NEW",
+          peakSlot: "待开启",
+          peakNote: "翻几张卡就知道你的灵感钟点",
+          hourBuckets: computeHourBuckets([]),
+          topTags: [],
+        },
+        timeline: [],
         cards: [],
       };
     }
@@ -100,8 +122,8 @@ export async function GET(req: NextRequest) {
         .not("opened_at", "is", null)
         .order("opened_at", { ascending: false })
         .limit(1000),
-      admin.from("bookmarks").select("post_id", { count: "exact", head: true }).eq("user_id", user.id),
-      admin.from("posts").select("id").eq("author_id", user.id).eq("status", "published").limit(200),
+      admin.from("bookmarks").select("post_id,created_at").eq("user_id", user.id).order("created_at", { ascending: true }).limit(500),
+      admin.from("posts").select("id,created_at").eq("author_id", user.id).eq("status", "published").order("created_at", { ascending: true }).limit(200),
       db.rpc("my_experience_summary"),
       db.from("experience_reward_claims").select("level").eq("user_id", user.id),
     ]);
@@ -138,10 +160,13 @@ export async function GET(req: NextRequest) {
     }
 
     const dateSet = new Set<string>();
+    const dayCounts = new Map<string, number>();
+    const hours: number[] = [];
     const unlockedByTag = new Map<string, number>();
     const rareBreakdown = { S: 0, SS: 0, SSS: 0 };
     let nightFlips = 0;
     const seenPosts = new Set<string>();
+    const openedChronological: Array<{ date: string; tag: string; isRare: boolean }> = [];
 
     const cards: Array<{
       id: string;
@@ -156,8 +181,11 @@ export async function GET(req: NextRequest) {
 
     for (const row of interactions) {
       if (!row.opened_at) continue;
-      dateSet.add(bjDateString(row.opened_at));
+      const d = bjDateString(row.opened_at);
+      dateSet.add(d);
+      dayCounts.set(d, (dayCounts.get(d) || 0) + 1);
       const hour = bjHour(row.opened_at);
+      hours.push(hour);
       if (hour >= 22 || hour < 5) nightFlips += 1;
 
       const pid = String(row.post_id);
@@ -171,9 +199,11 @@ export async function GET(req: NextRequest) {
       }
 
       const tier = row.rarity_tier || "pending";
-      if (tier === "S" || tier === "SS" || tier === "SSS") {
+      const isRare = tier === "S" || tier === "SS" || tier === "SSS";
+      if (isRare) {
         rareBreakdown[tier] += 1;
       }
+      openedChronological.push({ date: d, tag, isRare });
 
       if (post && post.status === "published" && cards.length < 36) {
         cards.push({
@@ -191,8 +221,34 @@ export async function GET(req: NextRequest) {
 
     const totalOpened = seenPosts.size;
     const rareCount = rareBreakdown.S + rareBreakdown.SS + rareBreakdown.SSS;
-    const savedCount = Number(bookmarksRes.count || 0);
+    const bookmarkRows = (bookmarksRes.data || []) as Array<{ post_id: string; created_at: string | null }>;
+    const savedCount = bookmarkRows.length;
+    const firstSaveDate = bookmarkRows[0]?.created_at ? bjDateString(bookmarkRows[0].created_at) : null;
+    const ownPostRows = (ownPostsRes.data || []) as Array<{ id: string; created_at: string | null }>;
+    const firstPublishedDate = ownPostRows[0]?.created_at ? bjDateString(ownPostRows[0].created_at) : null;
+
     const { currentStreak, bestStreak } = computeStreaks(dateSet);
+
+    // Find best streak end date for milestone timeline
+    const sortedDates = [...dateSet].sort();
+    let bestStreakEndDate: string | null = sortedDates[0] || null;
+    let run = 1;
+    let maxRun = sortedDates.length ? 1 : 0;
+    for (let i = 1; i < sortedDates.length; i += 1) {
+      const diff = Math.round((Date.parse(`${sortedDates[i]}T00:00:00Z`) - Date.parse(`${sortedDates[i - 1]}T00:00:00Z`)) / 86400000);
+      if (diff === 1) {
+        run += 1;
+        if (run >= maxRun) {
+          maxRun = run;
+          bestStreakEndDate = sortedDates[i];
+        }
+      } else if (diff > 1) {
+        run = 1;
+      }
+    }
+
+    const peakDayEntry = [...dayCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+    const peakDay = peakDayEntry ? { date: peakDayEntry[0], count: peakDayEntry[1] } : null;
 
     const achievements = evaluateAchievements({
       totalOpened,
@@ -202,6 +258,39 @@ export async function GET(req: NextRequest) {
       distinctTags: unlockedByTag.size,
       nightFlips,
       publishedWithEngagement,
+    });
+    const nextBadge =
+      achievements
+        .filter((a) => !a.unlocked)
+        .sort((a, b) => b.percent - a.percent)[0] || null;
+
+    const peak = computePeakSlot(hours);
+    const hourBuckets = computeHourBuckets(hours);
+    const persona = computeExplorerPersona({
+      totalOpened,
+      bestStreak,
+      distinctTags: unlockedByTag.size,
+      rareCount,
+      peakSlot: peak.label,
+    });
+    const topTags = [...unlockedByTag.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([tag, count]) => ({
+        tag,
+        count,
+        percent: totalOpened > 0 ? Math.min(100, Math.round((count / totalOpened) * 100)) : 0,
+      }));
+
+    const timeline = buildMilestoneTimeline({
+      openedDatesAsc: [...openedChronological].reverse(),
+      bestStreak,
+      bestStreakEndDate,
+      savedCount,
+      firstSaveDate,
+      peakDay,
+      publishedCount: ownPostRows.length,
+      firstPublishedDate,
     });
 
     const expTotal = Number((expRes.data as { total?: number } | null)?.total || 0);
@@ -235,6 +324,7 @@ export async function GET(req: NextRequest) {
       },
       level: {
         level: exp.current.level,
+        headline: formatLevelHeadline(exp.current.level, exp.current.reward),
         totalXp: expTotal,
         percent: exp.percent,
         reward: exp.current.reward,
@@ -245,6 +335,17 @@ export async function GET(req: NextRequest) {
       categories,
       achievements,
       unlockedCount: achievements.filter((a) => a.unlocked).length,
+      nextBadge,
+      portrait: {
+        personaTitle: persona.title,
+        personaDesc: persona.desc,
+        personaTag: persona.tag,
+        peakSlot: peak.label,
+        peakNote: peak.note,
+        hourBuckets,
+        topTags,
+      },
+      timeline,
       cards,
     };
   });
