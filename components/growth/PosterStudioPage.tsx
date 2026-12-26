@@ -479,7 +479,7 @@ export default function PosterStudioPage() {
 
           <HoloCollectible maxTilt={7} foilIntensity={0.34} className="ps-holo-frame">
             <div className="ps-canvas-box">
-              {mode !== "oracle" && signedIn === false ? (
+              {mode !== "oracle" && mode !== "collage" && signedIn === false ? (
                 <div className="ps-empty-state">
                   <p>登录后就能用你的真实记录生成专属 3:4 文艺海报，现在可以先体验「今日签」哦。</p>
                   <div className="ps-empty-btns">
