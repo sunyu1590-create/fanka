@@ -75,7 +75,7 @@ export default function OracleRoomClient() {
           className="ex-sub-pill-btn"
         >
           <Sparkles size={14} />
-          <span>3:4 签文海报</span>
+          <span>签文海报</span>
         </Link>
       }
     >
@@ -150,7 +150,7 @@ export default function OracleRoomClient() {
                     className="ora-btn-ghost"
                   >
                     <Sparkles size={15} />
-                    <span>生成 3:4 签文海报</span>
+                    <span>生成签文海报</span>
                   </Link>
                 </div>
 

@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 import { context, ApiError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { bjDateString } from "@/lib/growth";
-import { drawWeightedBlindBox, type BlindBoxItem } from "@/lib/arcade-catalog";
-import { buildSeriesProgress, loadAndSyncArcadeProfile } from "@/lib/arcade-server";
+import { drawWeightedBlindBox, getWeekendFeaturedSeries, type BlindBoxItem } from "@/lib/arcade-catalog";
+import { buildSeriesProgress, loadAndSyncArcadeProfile, pushInboxItem } from "@/lib/arcade-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -45,36 +45,56 @@ export async function POST(req: NextRequest) {
     const buffs = { ...p.active_buffs };
     const luckyBoost = buffs.luckyBoostDate === today || Boolean(buffs.wishlistAuraUnlocked);
 
-    const results: Array<{ item: BlindBoxItem; isNew: boolean; shardGained: boolean }> = [];
+    const results: Array<{ item: BlindBoxItem; isNew: boolean; shardGained: boolean; pityTriggered?: boolean }> = [];
     let shardsGained = 0;
+    const ownedMeta = { ...(p.owned_meta || {}) };
+    const history = Array.isArray(p.pull_history) ? [...p.pull_history] : [];
+    let pityCounter = Math.max(0, Number(p.pity_counter || 0));
 
     for (let i = 0; i < count; i += 1) {
+      const pityHit = pityCounter >= 19;
       const picked = drawWeightedBlindBox({
         ownedIds: [...ownedSet],
         wishlistId: p.wishlist_id,
         luckyBoost,
+        pityHit,
+        dateStr: today,
       });
       const isNew = !ownedSet.has(picked.id);
       if (isNew) {
         ownedSet.add(picked.id);
+        ownedMeta[picked.id] = { serial: ownedSet.size, foundAt: today };
       } else {
         dups[picked.id] = (dups[picked.id] || 0) + 1;
         p.fragments += 1;
         shardsGained += 1;
       }
+      if (picked.rarity === "epic" || picked.rarity === "hidden") pityCounter = 0;
+      else pityCounter += 1;
+
       if (picked.buff) {
         if (picked.buff.type === "lucky_flip") buffs.luckyBoostDate = today;
         if (picked.buff.type === "oracle_reroll") buffs.oracleRerollDate = today;
         if (picked.buff.type === "poster_gold_ink") buffs.goldFontUnlocked = true;
         if (picked.buff.type === "wishlist_aura") buffs.wishlistAuraUnlocked = true;
       }
-      results.push({ item: picked, isNew, shardGained: !isNew });
+      history.unshift({
+        id: picked.id,
+        name: picked.name,
+        rarity: picked.rarity,
+        at: new Date().toISOString(),
+        isNew,
+      });
+      results.push({ item: picked, isNew, shardGained: !isNew, pityTriggered: pityHit });
     }
 
     p.owned_ids = [...ownedSet];
     p.duplicate_counts = dups;
     p.active_buffs = buffs;
     p.draw_count += count;
+    p.owned_meta = ownedMeta;
+    p.pity_counter = pityCounter;
+    p.pull_history = history.slice(0, 50);
 
     const admin = adminClient();
     await admin
@@ -87,14 +107,30 @@ export async function POST(req: NextRequest) {
         last_free_date: p.last_free_date,
         active_buffs: p.active_buffs,
         draw_count: p.draw_count,
+        owned_meta: p.owned_meta,
+        pity_counter: p.pity_counter,
+        pull_history: p.pull_history,
         updated_at: new Date().toISOString(),
       })
       .eq("user_id", user.id);
+
+    const hiddenHit = results.find((r) => r.item.rarity === "hidden");
+    if (hiddenHit) {
+      await pushInboxItem({
+        userId: user.id,
+        kind: "hidden_pull",
+        title: `欧气爆发！抽中隐藏款「${hiddenHit.item.name}」`,
+        body: hiddenHit.item.line,
+        iconPath: hiddenHit.item.image,
+        href: "/explore/gacha",
+      });
+    }
 
     return {
       results,
       shardsGained,
       freeAvailable: p.last_free_date !== today,
+      weekend: getWeekendFeaturedSeries(today),
       profile: p,
       seriesProgress: buildSeriesProgress(p),
     };

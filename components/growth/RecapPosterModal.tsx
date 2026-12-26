@@ -488,7 +488,7 @@ export default function RecapPosterModal({
             <footer className="growth-poster-actions">
               <button type="button" className="growth-btn-primary" onClick={downloadPoster}>
                 <Download size={15} />
-                保存 3:4
+                保存海报
               </button>
               <button type="button" className="growth-btn-ghost" onClick={() => void sharePoster()}>
                 <Share2 size={15} />
@@ -512,7 +512,7 @@ export default function RecapPosterModal({
                 fontWeight: 700,
               }}
             >
-              打开完整 3:4 文艺海报工坊（换字体 · 改题记 · 换贴纸）›
+              打开完整文艺海报工坊（换字体 · 改题记 · 换贴纸）›
             </Link>
           </>
         )}

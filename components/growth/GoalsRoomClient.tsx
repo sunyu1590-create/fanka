@@ -183,7 +183,7 @@ export default function GoalsRoomClient() {
           className="growth-btn-primary"
         >
           <Sparkles size={15} />
-          <span>{allDone ? "制 3:4 周报海报" : "打开海报工坊"}</span>
+          <span>{allDone ? "生成周报海报" : "打开海报工坊"}</span>
         </Link>
       </section>
 

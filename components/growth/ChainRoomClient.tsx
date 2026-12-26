@@ -6,8 +6,10 @@ import { Check, Plus, RefreshCw, Search, Send, Share2, X } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import { STICKER_BY_ID } from "@/lib/arcade-catalog";
+import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
 import AnimatedNotice from "../AnimatedNotice";
 import { CandySticker } from "./GrowthSealIcon";
+import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
 type ChainEntry = {
@@ -57,7 +59,60 @@ export default function ChainRoomClient() {
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [firstEntry, setFirstEntry] = useState("");
+  const [sortMode, setSortMode] = useState<"latest" | "hot" | "mine">("latest");
   const [notice, setNotice] = useState("");
+
+  const exportChainImage = async (item: ChainItem) => {
+    const W = 1080;
+    const rowH = 190;
+    const H = Math.max(960, 420 + item.entries.length * rowH + 180);
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#F5F0E6";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#2A241E";
+    ctx.font = '700 46px "LXGW WenKai", serif';
+    ctx.fillText(item.title, 78, 128);
+    ctx.fillStyle = "#6C5E50";
+    ctx.font = '400 28px "LXGW WenKai", serif';
+    ctx.fillText(`“${item.prompt.slice(0, 32)}”`, 78, 186);
+
+    let y = 260;
+    item.entries.forEach((e, idx) => {
+      ctx.fillStyle = "#FFFDF8";
+      ctx.beginPath();
+      ctx.roundRect(78, y, W - 156, 160, 22);
+      ctx.fill();
+      ctx.fillStyle = "#C24A32";
+      ctx.font = '700 24px "LXGW WenKai", serif';
+      ctx.fillText(`${String(idx + 1).padStart(2, "0")} · ${e.author?.nickname || "探索者"}`, 112, y + 48);
+      ctx.fillStyle = "#2E2720";
+      ctx.font = '400 26px "LXGW WenKai", serif';
+      ctx.fillText(e.content.slice(0, 28), 112, y + 102);
+      y += rowH;
+    });
+
+    ctx.fillStyle = "#7D6F61";
+    ctx.font = '500 24px "LXGW WenKai", serif';
+    ctx.fillText("黑卡 · 撕纸故事墙", 78, H - 72);
+    const qrImg = await loadPosterQrImage();
+    if (qrImg) {
+      drawPosterQrBadge(ctx, qrImg, { x: W - 166, y: H - 158, size: 74, bg: "#FFFFFF", border: "rgba(0,0,0,0.12)", textColor: "#5E5347", label: "扫码来写" });
+    }
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = `heika-story-${item.id.slice(0, 6)}.png`;
+    a.click();
+    showNotice("已导出带二维码的故事杂志长图");
+  };
+
+  const visibleItems = items
+    .filter((it) => (sortMode === "mine" ? userId && (it.owner_id === userId || it.entries.some((e) => e.user_id === userId)) : true))
+    .slice()
+    .sort((a, b) => (sortMode === "hot" ? b.entries.length - a.entries.length : 0));
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -229,8 +284,14 @@ export default function ChainRoomClient() {
       {loading ? (
         <div className="ex-sub-loading">正在展开故事墙…</div>
       ) : items.length > 0 ? (
+        <>
+        <div className="gacha-filter-strip" style={{ marginBottom: 12 }}>
+          {([["latest", "最新开篇"], ["hot", "最多接龙"], ["mine", "我参与过"]] as const).map(([k, label]) => (
+            <button key={k} type="button" className={sortMode === k ? "is-active" : ""} onClick={() => setSortMode(k)}>{label}</button>
+          ))}
+        </div>
         <div className="chain-wall">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const ownEntry = userId ? item.entries.some((e) => e.user_id === userId) : false;
             const isOwner = userId ? item.owner_id === userId : false;
             const seedImg = item.seed?.cover_url || item.seed?.images?.[0] || null;
@@ -298,13 +359,14 @@ export default function ChainRoomClient() {
                           }).then(() => showNotice(`已贴上「${meta.label}」`)).catch(() => {});
                         }}
                       >
-                        <img src={meta.image} alt={meta.label} loading="lazy" />
+                        <SafeStickerImg src={meta.image} alt={meta.label} />
                         <span>{meta.label}</span>
                       </button>
                     );
                   })}
                 </div>
                 <footer className="chain-story-foot">
+                  <button type="button" className="chain-export-mini" onClick={() => void exportChainImage(item)}>导出长图</button>
                   {item.status === "active" && signedIn && !ownEntry && !isOwner ? (
                     <button
                       type="button"
@@ -327,6 +389,7 @@ export default function ChainRoomClient() {
             );
           })}
         </div>
+        </>
       ) : (
         signedIn && (
           <div className="ex-sub-empty">

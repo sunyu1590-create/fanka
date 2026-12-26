@@ -11,8 +11,10 @@ import { BADGE_ARTWORK_BY_KEY, SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import { getTimeOfDayEgg, STICKER_BY_ID } from "@/lib/arcade-catalog";
 import { FOOTPRINT_LEVEL_ICONS, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import ExploreQuickControls from "../ExploreQuickControls";
+import ExploreInboxBell from "./ExploreInboxBell";
 import { CandySticker, SmilingStarSeal } from "./GrowthSealIcon";
 import { NumberTicker, SpringTile } from "./MotionArcade";
+import SafeStickerImg from "./SafeStickerImg";
 
 type ExploreSummaryResponse = {
   signedIn: boolean;
@@ -72,9 +74,14 @@ export default function ExploreCenterHub({
 }) {
   const [summary, setSummary] = useState<ExploreSummaryResponse | null>(null);
   const [unlockedCount, setUnlockedCount] = useState<number | null>(null);
-  const [arcadeMeta, setArcadeMeta] = useState<{ tickets: number; owned: number; unread: number; free: boolean } | null>(null);
+  const [arcadeMeta, setArcadeMeta] = useState<{ tickets: number; owned: number; unread: number; inboxUnread: number; free: boolean; weekendTip: string } | null>(null);
+  const [fromPoster, setFromPoster] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("from") === "poster") setFromPoster(true);
+    }
     let alive = true;
     void cloudFetch("/api/v1/arcade/profile", { cache: "no-store" })
       .then((res) => res.json())
@@ -84,7 +91,9 @@ export default function ExploreCenterHub({
           tickets: Number(json.data.profile?.bonus_tickets || 0),
           owned: Array.isArray(json.data.profile?.owned_ids) ? json.data.profile.owned_ids.length : 0,
           unread: Number(json.data.unreadBadgeCount || 0),
+          inboxUnread: Number(json.data.inboxUnread || 0),
           free: Boolean(json.data.freeAvailable),
+          weekendTip: String(json.data.weekend?.active ? json.data.weekend.tip : ""),
         });
       })
       .catch(() => {});
@@ -138,11 +147,20 @@ export default function ExploreCenterHub({
                 <SmilingStarSeal size={22} />
                 <span>黑卡探索乐园</span>
               </span>
-              <Link href="/explore/poster?mode=recap&theme=ink" className="ea-poster-pill">
-                <Sparkles size={14} />
-                <span>3:4 海报工坊</span>
-              </Link>
+              <div className="ea-hero-actions-right">
+                <ExploreInboxBell unreadHint={arcadeMeta?.inboxUnread || 0} />
+                <Link href="/explore/poster?mode=recap&theme=ink" className="ea-poster-pill">
+                  <Sparkles size={14} />
+                  <span>海报工坊</span>
+                </Link>
+              </div>
             </div>
+            {fromPoster && (
+              <div className="ea-welcome-banner">
+                <SafeStickerImg src="/images/explore/props/prop-crown.webp" alt="" className="ea-welcome-icon" />
+                <span>欢迎通过黑卡海报扫码来到探索乐园！先去免费摇一颗盲盒吧。</span>
+              </div>
+            )}
 
             <div className="ea-hero-title-row">
               <div>
@@ -239,8 +257,8 @@ export default function ExploreCenterHub({
               <img src={UI_3D_ICON.party} alt="" className="ea-pill-3d" />
             </div>
             <h2>盲盒扭蛋机</h2>
-            <p>已收 {arcadeMeta?.owned ?? 0} / 80 款 · 碎片保底 · 十连开盒</p>
-            <span className="ea-tile-foot-link">去摇一颗 <ArrowUpRight size={13} /></span>
+            <p>已收 {arcadeMeta?.owned ?? 0} / 128 款 · 16 套系列 · 20 抽保底</p>
+            <span className="ea-tile-foot-link">{arcadeMeta?.weekendTip || "去摇一颗"} <ArrowUpRight size={13} /></span>
           </div>
         </Link>
       </SpringTile>
@@ -338,27 +356,52 @@ export default function ExploreCenterHub({
         </SpringTile>
       </div>
 
-      {/* 5. Wide New Interactive Trio: Scrapbook Wall + Flipbook Diary + Drift Bottles */}
-      <div className="ea-trio-grid" aria-label="手账与互动房间">
+      {/* 5. New V6 Life Trio: Pet Room + Blind-Box Room + Year Preview */}
+      <div className="ea-trio-grid" aria-label="养成与装扮房间">
         <SpringTile index={7}>
+          <Link href="/explore/pet" className="ea-tile ea-tile-mini is-pink">
+            <SafeStickerImg src="/images/explore/pets/mochi-baby.webp" alt="萌宠小屋" className="ea-mini-3d" />
+            <h3>萌宠小屋</h3>
+            <p>5 只宠物进化旅行寄信</p>
+          </Link>
+        </SpringTile>
+        <SpringTile index={8}>
+          <Link href="/explore/room" className="ea-tile ea-tile-mini is-amber">
+            <SafeStickerImg src="/images/explore/room/furn-sofa.webp" alt="我的小屋" className="ea-mini-3d" />
+            <h3>盲盒小屋</h3>
+            <p>自由装修与好友串门抱抱</p>
+          </Link>
+        </SpringTile>
+        <SpringTile index={9}>
+          <Link href="/explore/year" className="ea-tile ea-tile-mini is-sky">
+            <SafeStickerImg src="/images/explore/props/prop-trophy.webp" alt="年度足迹" className="ea-mini-3d" />
+            <h3>年度足迹</h3>
+            <p>段位总结与九格海报</p>
+          </Link>
+        </SpringTile>
+      </div>
+
+      {/* 6. Interactive Trio: Scrapbook Wall + Flipbook Diary + Drift Bottles */}
+      <div className="ea-trio-grid" aria-label="手账与互动房间">
+        <SpringTile index={10}>
           <Link href="/explore/scrapbook" className="ea-tile ea-tile-mini is-amber">
-            <img src={UI_3D_ICON.quill} alt="" className="ea-mini-3d" />
+            <SafeStickerImg src={UI_3D_ICON.quill} alt="" className="ea-mini-3d" />
             <h3>桌面手账墙</h3>
             <p>拖拽盲盒与贴纸自由摆拍</p>
           </Link>
         </SpringTile>
-        <SpringTile index={8}>
+        <SpringTile index={11}>
           <Link href="/explore/book" className="ea-tile ea-tile-mini is-mint">
-            <img src={UI_3D_ICON.calendar} alt="" className="ea-mini-3d" />
+            <SafeStickerImg src={UI_3D_ICON.calendar} alt="" className="ea-mini-3d" />
             <h3>翻页手账书</h3>
-            <p>心情天气与收集月刊</p>
+            <p>21 日签 · 每日趣味题</p>
           </Link>
         </SpringTile>
-        <SpringTile index={9}>
+        <SpringTile index={12}>
           <Link href="/explore/bottles" className="ea-tile ea-tile-mini is-sky">
-            <img src={UI_3D_ICON.cloud} alt="" className="ea-mini-3d" />
+            <SafeStickerImg src={UI_3D_ICON.cloud} alt="" className="ea-mini-3d" />
             <h3>灵感漂流瓶</h3>
-            <p>匿名纸条与贴纸回礼</p>
+            <p>匿名回信与夸夸信箱</p>
           </Link>
         </SpringTile>
       </div>

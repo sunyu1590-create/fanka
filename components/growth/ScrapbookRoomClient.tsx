@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, Layers, Plus, RotateCw, Save, Trash2, Type } from "lucide-react";
+import { Copy, Download, Eraser, Layers, Plus, Redo2, RotateCw, Save, Trash2, Type, Undo2 } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import { BADGE_ARTWORK_BY_KEY } from "@/lib/badge-assets";
 import {
@@ -10,8 +10,10 @@ import {
   MOOD_STICKERS,
   SCRAPBOOK_THEMES,
 } from "@/lib/arcade-catalog";
+import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
 import AnimatedNotice from "../AnimatedNotice";
 import { SpringTile } from "./MotionArcade";
+import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
 type PlacedItem = {
@@ -20,61 +22,98 @@ type PlacedItem = {
   src?: string;
   text?: string;
   label: string;
-  x: number; // percentage 0..100
-  y: number; // percentage 0..100
-  scale: number; // 0.5..2.2
-  rotate: number; // -45..45
+  x: number;
+  y: number;
+  scale: number;
+  rotate: number;
 };
 
 type SavedPage = {
   id: string;
   title: string;
   bg_theme: string;
-  payload: { items?: PlacedItem[] };
+  payload: { items?: PlacedItem[]; filterMode?: string; shadowAmt?: number };
   updated_at: string;
 };
+
+const FILTER_PRESETS = [
+  { id: "none", label: "原色", css: "none" },
+  { id: "warm", label: "暖胶片", css: "sepia(0.18) saturate(1.12) brightness(1.03)" },
+  { id: "soft", label: "柔雾", css: "contrast(0.94) brightness(1.06) saturate(0.92)" },
+  { id: "crisp", label: "清透", css: "contrast(1.08) saturate(1.14)" },
+] as const;
+
+const INIT_ITEMS: PlacedItem[] = [
+  {
+    uid: "init-1",
+    kind: "img",
+    src: BADGE_ARTWORK_BY_KEY.first_flip.src,
+    label: "初遇黑卡",
+    x: 50,
+    y: 42,
+    scale: 1.25,
+    rotate: -3,
+  },
+  {
+    uid: "init-2",
+    kind: "text",
+    text: "把喜欢的小东西留在这里",
+    label: "手写字",
+    x: 50,
+    y: 72,
+    scale: 1,
+    rotate: 0,
+  },
+];
 
 export default function ScrapbookRoomClient() {
   const [signedIn, setSignedIn] = useState(false);
   const [ownedIds, setOwnedIds] = useState<string[]>([]);
   const [themeId, setThemeId] = useState("linen");
   const [title, setTitle] = useState("今天的手账桌面");
-  const [items, setItems] = useState<PlacedItem[]>([
-    {
-      uid: "init-1",
-      kind: "img",
-      src: BADGE_ARTWORK_BY_KEY.first_flip.src,
-      label: "初遇黑卡",
-      x: 50,
-      y: 42,
-      scale: 1.25,
-      rotate: -3,
-    },
-    {
-      uid: "init-2",
-      kind: "text",
-      text: "把喜欢的小东西留在这里",
-      label: "手写字",
-      x: 50,
-      y: 72,
-      scale: 1,
-      rotate: 0,
-    },
-  ]);
+  const [items, setItems] = useState<PlacedItem[]>(INIT_ITEMS);
+  const [past, setPast] = useState<PlacedItem[][]>([]);
+  const [future, setFuture] = useState<PlacedItem[][]>([]);
   const [selectedUid, setSelectedUid] = useState<string | null>("init-1");
   const [trayTab, setTrayTab] = useState<"box" | "badge" | "mood" | "deco">("deco");
   const [noteInput, setNoteInput] = useState("");
+  const [filterMode, setFilterMode] = useState<string>("none");
+  const [shadowAmt, setShadowAmt] = useState<number>(18);
+  const [snapX, setSnapX] = useState(false);
+  const [snapY, setSnapY] = useState(false);
   const [savedPages, setSavedPages] = useState<SavedPage[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const boardRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ uid: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const dragRef = useRef<{ uid: string; startX: number; startY: number; origX: number; origY: number; snapSnapshot: PlacedItem[] } | null>(null);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2500);
   }, []);
+
+  const commitItems = useCallback((next: PlacedItem[]) => {
+    setPast((p) => [...p.slice(-19), items]);
+    setFuture([]);
+    setItems(next);
+  }, [items]);
+
+  const undo = () => {
+    if (!past.length) return;
+    const prev = past[past.length - 1];
+    setPast((p) => p.slice(0, -1));
+    setFuture((f) => [items, ...f.slice(0, 19)]);
+    setItems(prev);
+  };
+
+  const redo = () => {
+    if (!future.length) return;
+    const nxt = future[0];
+    setFuture((f) => f.slice(1));
+    setPast((p) => [...p.slice(-19), items]);
+    setItems(nxt);
+  };
 
   const loadData = useCallback(async () => {
     const [pJson, jJson] = await Promise.all([
@@ -102,14 +141,14 @@ export default function ScrapbookRoomClient() {
   }, [loadData]);
 
   const activeTheme = SCRAPBOOK_THEMES.find((t) => t.id === themeId) || SCRAPBOOK_THEMES[1];
+  const activeFilter = FILTER_PRESETS.find((f) => f.id === filterMode) || FILTER_PRESETS[0];
   const selectedItem = items.find((i) => i.uid === selectedUid) || null;
 
   const addImageItem = (src: string, label: string) => {
     const uid = `it-${Date.now()}-${Math.floor(Math.random() * 999)}`;
     const x = 30 + Math.random() * 40;
     const y = 26 + Math.random() * 42;
-    const next: PlacedItem = { uid, kind: "img", src, label, x, y, scale: 1, rotate: Math.round((Math.random() - 0.5) * 18) };
-    setItems((prev) => [...prev, next]);
+    commitItems([...items, { uid, kind: "img", src, label, x, y, scale: 1, rotate: Math.round((Math.random() - 0.5) * 14) }]);
     setSelectedUid(uid);
   };
 
@@ -117,7 +156,7 @@ export default function ScrapbookRoomClient() {
     const txt = noteInput.trim().slice(0, 24);
     if (!txt) return showNotice("先写一句话再贴上去");
     const uid = `tx-${Date.now()}`;
-    setItems((prev) => [...prev, { uid, kind: "text", text: txt, label: txt, x: 50, y: 65, scale: 1, rotate: 0 }]);
+    commitItems([...items, { uid, kind: "text", text: txt, label: txt, x: 50, y: 65, scale: 1, rotate: 0 }]);
     setSelectedUid(uid);
     setNoteInput("");
   };
@@ -126,7 +165,7 @@ export default function ScrapbookRoomClient() {
     e.stopPropagation();
     setSelectedUid(item.uid);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { uid: item.uid, startX: e.clientX, startY: e.clientY, origX: item.x, origY: item.y };
+    dragRef.current = { uid: item.uid, startX: e.clientX, startY: e.clientY, origX: item.x, origY: item.y, snapSnapshot: items };
   };
 
   const onPointerMoveBoard = (e: React.PointerEvent) => {
@@ -134,14 +173,27 @@ export default function ScrapbookRoomClient() {
     const rect = boardRef.current.getBoundingClientRect();
     const dx = ((e.clientX - dragRef.current.startX) / rect.width) * 100;
     const dy = ((e.clientY - dragRef.current.startY) / rect.height) * 100;
+    let nx = Math.min(92, Math.max(8, dragRef.current.origX + dx));
+    let ny = Math.min(92, Math.max(8, dragRef.current.origY + dy));
+    // Snap-to-center guides
+    const nearX = Math.abs(nx - 50) < 2.2;
+    const nearY = Math.abs(ny - 50) < 2.2;
+    if (nearX) nx = 50;
+    if (nearY) ny = 50;
+    setSnapX(nearX);
+    setSnapY(nearY);
     const uid = dragRef.current.uid;
-    const nx = Math.min(92, Math.max(8, dragRef.current.origX + dx));
-    const ny = Math.min(92, Math.max(8, dragRef.current.origY + dy));
     setItems((prev) => prev.map((it) => (it.uid === uid ? { ...it, x: nx, y: ny } : it)));
   };
 
   const onPointerUpBoard = () => {
+    if (dragRef.current) {
+      setPast((p) => [...p.slice(-19), dragRef.current!.snapSnapshot]);
+      setFuture([]);
+    }
     dragRef.current = null;
+    setSnapX(false);
+    setSnapY(false);
   };
 
   const updateSelected = (patch: Partial<PlacedItem>) => {
@@ -151,11 +203,9 @@ export default function ScrapbookRoomClient() {
 
   const bringForward = () => {
     if (!selectedUid) return;
-    setItems((prev) => {
-      const target = prev.find((i) => i.uid === selectedUid);
-      if (!target) return prev;
-      return [...prev.filter((i) => i.uid !== selectedUid), target];
-    });
+    const target = items.find((i) => i.uid === selectedUid);
+    if (!target) return;
+    commitItems([...items.filter((i) => i.uid !== selectedUid), target]);
   };
 
   const saveToCloud = async () => {
@@ -170,7 +220,7 @@ export default function ScrapbookRoomClient() {
           kind: "scrapbook",
           title: title.trim() || "我的手账桌面",
           bgTheme: themeId,
-          payload: { items },
+          payload: { items, filterMode, shadowAmt },
         }),
       });
       const json = await res.json();
@@ -185,14 +235,14 @@ export default function ScrapbookRoomClient() {
     }
   };
 
-  const exportPng = async () => {
+  const renderCanvas = async (): Promise<HTMLCanvasElement | null> => {
     const W = 1080;
     const H = 1440;
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return null;
     ctx.fillStyle = activeTheme.bg;
     ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = activeTheme.ink + "24";
@@ -227,10 +277,12 @@ export default function ScrapbookRoomClient() {
       if (it.kind === "img" && it.src) {
         const img = await loadImg(it.src);
         if (img) {
-          ctx.shadowColor = "rgba(0,0,0,0.22)";
-          ctx.shadowBlur = 22;
-          ctx.shadowOffsetY = 10;
+          ctx.filter = activeFilter.css;
+          ctx.shadowColor = "rgba(0,0,0,0.24)";
+          ctx.shadowBlur = shadowAmt * 1.1;
+          ctx.shadowOffsetY = Math.round(shadowAmt * 0.45);
           ctx.drawImage(img, -120, -120, 240, 240);
+          ctx.filter = "none";
         }
       } else if (it.text) {
         ctx.font = '600 42px "LXGW WenKai", "Kaiti SC", serif';
@@ -241,16 +293,48 @@ export default function ScrapbookRoomClient() {
       ctx.restore();
     }
 
-    ctx.fillStyle = activeTheme.ink + "80";
-    ctx.font = '400 24px "LXGW WenKai", "Kaiti SC", serif';
-    ctx.textAlign = "center";
-    ctx.fillText("黑卡 · 桌面手账墙", W / 2, H - 54);
+    ctx.fillStyle = activeTheme.ink + "99";
+    ctx.font = '500 24px "LXGW WenKai", "Kaiti SC", serif';
+    ctx.textAlign = "left";
+    ctx.fillText("黑卡 · 桌面手账墙", 72, H - 72);
+    const qrImg = await loadPosterQrImage();
+    if (qrImg) {
+      drawPosterQrBadge(ctx, qrImg, {
+        x: W - 166,
+        y: H - 162,
+        size: 74,
+        bg: "#FFFFFF",
+        border: activeTheme.ink + "24",
+        textColor: activeTheme.ink + "CC",
+        label: "扫码来玩",
+      });
+    }
+    return canvas;
+  };
 
+  const exportPng = async () => {
+    const canvas = await renderCanvas();
+    if (!canvas) return;
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
     a.download = `${title || "黑卡手账"}.png`;
     a.click();
-    showNotice("已保存 3:4 手账图片");
+    showNotice("已保存手账图片");
+  };
+
+  const copyPng = async () => {
+    const canvas = await renderCanvas();
+    if (!canvas || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      return showNotice("当前浏览器暂不支持复制图片，请直接保存");
+    }
+    try {
+      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
+      if (!blob) throw new Error("fail");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      showNotice("已复制高清手账图到剪贴板");
+    } catch {
+      showNotice("复制失败，请点「导出图片」保存");
+    }
   };
 
   const ownedBoxes = ownedIds.map((id) => BLIND_BOX_BY_ID.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -269,14 +353,32 @@ export default function ScrapbookRoomClient() {
       <SpringTile index={0}>
         <div className="sb-layout">
           <div className="sb-board-col">
-            <input
-              type="text"
-              value={title}
-              maxLength={20}
-              onChange={(e) => setTitle(e.target.value)}
-              className="sb-title-input"
-              aria-label="手账标题"
-            />
+            <div className="sb-top-tools">
+              <input
+                type="text"
+                value={title}
+                maxLength={20}
+                onChange={(e) => setTitle(e.target.value)}
+                className="sb-title-input"
+                aria-label="手账标题"
+              />
+              <div className="sb-undo-group">
+                <button type="button" onClick={undo} disabled={!past.length} aria-label="撤销"><Undo2 size={14} /></button>
+                <button type="button" onClick={redo} disabled={!future.length} aria-label="重做"><Redo2 size={14} /></button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!items.length) return;
+                    commitItems([]);
+                    setSelectedUid(null);
+                  }}
+                  aria-label="清空"
+                >
+                  <Eraser size={14} />
+                </button>
+              </div>
+            </div>
+
             <div
               ref={boardRef}
               className="sb-board"
@@ -290,6 +392,8 @@ export default function ScrapbookRoomClient() {
               onPointerUp={onPointerUpBoard}
               onPointerDown={() => setSelectedUid(null)}
             >
+              {snapX && <span className="sb-guide is-x" aria-hidden="true" />}
+              {snapY && <span className="sb-guide is-y" aria-hidden="true" />}
               {items.map((it) => (
                 <div
                   key={it.uid}
@@ -298,11 +402,14 @@ export default function ScrapbookRoomClient() {
                     left: `${it.x}%`,
                     top: `${it.y}%`,
                     transform: `translate(-50%, -50%) scale(${it.scale}) rotate(${it.rotate}deg)`,
+                    filter: it.kind === "img"
+                      ? `${activeFilter.css === "none" ? "" : activeFilter.css + " "}drop-shadow(0 ${Math.round(shadowAmt * 0.4)}px ${shadowAmt}px rgba(0,0,0,0.24))`
+                      : "none",
                   }}
                   onPointerDown={(e) => onPointerDownItem(e, it)}
                 >
                   {it.kind === "img" && it.src ? (
-                    <img src={it.src} alt={it.label} draggable={false} />
+                    <SafeStickerImg src={it.src} alt={it.label} draggable={false} />
                   ) : (
                     <span className="sb-text-sticker" style={{ color: activeTheme.ink }}>{it.text}</span>
                   )}
@@ -310,53 +417,73 @@ export default function ScrapbookRoomClient() {
               ))}
             </div>
 
+            {/* Clean 2-row studio dock (replaces awkward wrapping icon row!) */}
             {selectedItem && (
-              <div className="sb-item-bar">
-                <label>
-                  <span>大小</span>
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="2"
-                    step="0.05"
-                    value={selectedItem.scale}
-                    onChange={(e) => updateSelected({ scale: Number(e.target.value) })}
-                  />
-                </label>
-                <label>
-                  <span>角度</span>
-                  <input
-                    type="range"
-                    min="-45"
-                    max="45"
-                    step="1"
-                    value={selectedItem.rotate}
-                    onChange={(e) => updateSelected({ rotate: Number(e.target.value) })}
-                  />
-                </label>
-                <button type="button" onClick={bringForward} aria-label="置顶"><Layers size={15} /></button>
-                <button type="button" onClick={() => updateSelected({ rotate: selectedItem.rotate + 15 })} aria-label="旋转"><RotateCw size={15} /></button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setItems((prev) => prev.filter((i) => i.uid !== selectedUid));
-                    setSelectedUid(null);
-                  }}
-                  aria-label="删除"
-                >
-                  <Trash2 size={15} />
-                </button>
+              <div className="sb-dock-panel">
+                <div className="sb-dock-sliders">
+                  <label>
+                    <span>大小</span>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="2"
+                      step="0.05"
+                      value={selectedItem.scale}
+                      onChange={(e) => updateSelected({ scale: Number(e.target.value) })}
+                    />
+                  </label>
+                  <label>
+                    <span>角度</span>
+                    <input
+                      type="range"
+                      min="-45"
+                      max="45"
+                      step="1"
+                      value={selectedItem.rotate}
+                      onChange={(e) => updateSelected({ rotate: Number(e.target.value) })}
+                    />
+                  </label>
+                </div>
+                <div className="sb-dock-actions">
+                  <button type="button" className="sb-dock-btn" onClick={bringForward}>
+                    <Layers size={14} />
+                    <span>置顶</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="sb-dock-btn"
+                    onClick={() => updateSelected({ rotate: Math.min(45, selectedItem.rotate + 15) })}
+                  >
+                    <RotateCw size={14} />
+                    <span>转 15°</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="sb-dock-btn is-danger"
+                    onClick={() => {
+                      commitItems(items.filter((i) => i.uid !== selectedUid));
+                      setSelectedUid(null);
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span>删除</span>
+                  </button>
+                </div>
               </div>
             )}
 
-            <div className="sb-actions">
+            <div className="sb-actions is-three">
               <button type="button" className="growth-btn-primary" disabled={saving} onClick={() => void saveToCloud()}>
                 <Save size={15} />
-                <span>{saving ? "保存中…" : "存进云端作品册"}</span>
+                <span>{saving ? "保存中…" : "存进云端"}</span>
               </button>
               <button type="button" className="growth-btn-ghost" onClick={() => void exportPng()}>
                 <Download size={15} />
-                <span>导出 3:4 图片</span>
+                <span>导出图片</span>
+              </button>
+              <button type="button" className="growth-btn-ghost" onClick={() => void copyPng()}>
+                <Copy size={15} />
+                <span>复制图片</span>
               </button>
             </div>
           </div>
@@ -377,6 +504,33 @@ export default function ScrapbookRoomClient() {
                   </button>
                 ))}
               </div>
+            </section>
+
+            <section className="ps-ctrl-block">
+              <div className="ps-ctrl-label">画面氛围与阴影</div>
+              <div className="sb-filter-row">
+                {FILTER_PRESETS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`sb-filter-btn${filterMode === f.id ? " is-active" : ""}`}
+                    onClick={() => setFilterMode(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <label className="sb-shadow-slider">
+                <span>阴影立体感</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="32"
+                  step="2"
+                  value={shadowAmt}
+                  onChange={(e) => setShadowAmt(Number(e.target.value))}
+                />
+              </label>
             </section>
 
             <section className="ps-ctrl-block">
@@ -415,21 +569,21 @@ export default function ScrapbookRoomClient() {
                 {trayTab === "deco" &&
                   DECO_STICKERS.map((s) => (
                     <button key={s.id} type="button" className="sb-asset-btn" onClick={() => addImageItem(s.image, s.label)}>
-                      <img src={s.image} alt={s.label} loading="lazy" />
+                      <SafeStickerImg src={s.image} alt={s.label} />
                       <span>{s.label}</span>
                     </button>
                   ))}
                 {trayTab === "mood" &&
                   MOOD_STICKERS.map((s) => (
                     <button key={s.id} type="button" className="sb-asset-btn" onClick={() => addImageItem(s.image, s.label)}>
-                      <img src={s.image} alt={s.label} loading="lazy" />
+                      <SafeStickerImg src={s.image} alt={s.label} />
                       <span>{s.label}</span>
                     </button>
                   ))}
                 {trayTab === "badge" &&
                   Object.entries(BADGE_ARTWORK_BY_KEY).map(([k, v]) => (
                     <button key={k} type="button" className="sb-asset-btn" onClick={() => addImageItem(v.src, v.tag)}>
-                      <img src={v.src} alt={v.tag} loading="lazy" />
+                      <SafeStickerImg src={v.src} alt={v.tag} />
                       <span>{v.tag}</span>
                     </button>
                   ))}
@@ -439,7 +593,7 @@ export default function ScrapbookRoomClient() {
                   ) : (
                     ownedBoxes.map((b) => (
                       <button key={b.id} type="button" className="sb-asset-btn" onClick={() => addImageItem(b.image, b.name)}>
-                        <img src={b.image} alt={b.name} loading="lazy" />
+                        <SafeStickerImg src={b.image} alt={b.name} />
                         <span>{b.name}</span>
                       </button>
                     ))
@@ -457,7 +611,7 @@ export default function ScrapbookRoomClient() {
                     onClick={() => {
                       setEditingId(null);
                       setTitle("新的手账桌面");
-                      setItems([]);
+                      commitItems([]);
                     }}
                   >
                     <Plus size={12} />
@@ -474,6 +628,8 @@ export default function ScrapbookRoomClient() {
                         setEditingId(pg.id);
                         setTitle(pg.title);
                         setThemeId(pg.bg_theme || "linen");
+                        setFilterMode(pg.payload?.filterMode || "none");
+                        setShadowAmt(Number(pg.payload?.shadowAmt ?? 18));
                         setItems(Array.isArray(pg.payload?.items) ? pg.payload.items : []);
                       }}
                     >

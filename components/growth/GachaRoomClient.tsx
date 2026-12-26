@@ -3,20 +3,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
-import { Gift, Heart, Sparkles, Ticket } from "lucide-react";
+import { Gift, Heart, History, Sparkles, Ticket } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import {
   BLIND_BOX_BY_ID,
   BLIND_BOX_CATALOG,
   BLIND_BOX_SERIES,
+  PROP_ICONS,
   RARITY_META,
+  computeCollectorTier,
   type BlindBoxItem,
+  type RarityCode,
 } from "@/lib/arcade-catalog";
 import { V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import AnimatedNotice from "../AnimatedNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
-import { SparkleHalo, SpringTile } from "./MotionArcade";
+import { PopReveal, SparkleHalo, SpringTile } from "./MotionArcade";
+import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
 const LOCAL_STORAGE_KEY = "heika_gacha_collection_v1";
@@ -40,6 +44,9 @@ type ArcadeProfile = {
   last_free_date: string | null;
   claimed_series: string[];
   draw_count: number;
+  owned_meta?: Record<string, { serial: number; foundAt: string }>;
+  pity_counter?: number;
+  pull_history?: Array<{ id: string; name: string; rarity: string; at: string; isNew: boolean }>;
 };
 
 type DrawEntry = { item: BlindBoxItem; isNew: boolean; shardGained: boolean };
@@ -63,8 +70,13 @@ export default function GachaRoomClient() {
   const [results, setResults] = useState<DrawEntry[]>([]);
   const [focusItem, setFocusItem] = useState<BlindBoxItem | null>(null);
   const [burstKey, setBurstKey] = useState(0);
-  const [activeTab, setActiveTab] = useState<"shelf" | "series" | "wish" | "gift">("shelf");
+  const [activeTab, setActiveTab] = useState<"shelf" | "series" | "wish" | "gift" | "log">("shelf");
   const [seriesFilter, setSeriesFilter] = useState<string>("all");
+  const [rarityFilter, setRarityFilter] = useState<"all" | RarityCode>("all");
+  const [weekendTip, setWeekendTip] = useState("");
+  const [luckyBonus, setLuckyBonus] = useState<{ colorName: string; colorHex: string; itemName: string; tip: string; rewardLabel: string; claimed: boolean } | null>(null);
+  const [chestOpened, setChestOpened] = useState(false);
+  const [chestReward, setChestReward] = useState("");
   const [giftCodeInput, setGiftCodeInput] = useState("");
   const [giftNote, setGiftNote] = useState("");
   const [generatedCode, setGeneratedCode] = useState("");
@@ -95,6 +107,14 @@ export default function GachaRoomClient() {
     setFreeAvailable(Boolean(json.data.freeAvailable));
     setTodayFlips(Number(json.data.todayFlips || 0));
     if (json.data.seriesProgress) setSeriesProgress(json.data.seriesProgress as SeriesProgress[]);
+    if (json.data.weekend?.tip) setWeekendTip(String(json.data.weekend.tip));
+    if (json.data.lucky) setLuckyBonus(json.data.lucky);
+    void cloudFetch("/api/v1/arcade/dailies", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((dj) => {
+        if (dj?.data) setChestOpened(Boolean(dj.data.chestOpenedToday));
+      })
+      .catch(() => {});
 
     if (isAuth && json.data.profile) {
       const p = json.data.profile as ArcadeProfile;
@@ -270,9 +290,62 @@ export default function GachaRoomClient() {
     return BLIND_BOX_CATALOG.filter(
       (i) =>
         profile.owned_ids.includes(i.id) &&
-        (seriesFilter === "all" || i.seriesId === seriesFilter),
+        (seriesFilter === "all" || i.seriesId === seriesFilter) &&
+        (rarityFilter === "all" || i.rarity === rarityFilter),
     );
-  }, [profile.owned_ids, seriesFilter]);
+  }, [profile.owned_ids, seriesFilter, rarityFilter]);
+
+  const totalDupCopies = useMemo(
+    () => Object.values(profile.duplicate_counts).reduce((a, b) => a + b, 0),
+    [profile.duplicate_counts],
+  );
+  const tierInfo = useMemo(() => computeCollectorTier(profile.owned_ids.length), [profile.owned_ids.length]);
+  const pityCount = Number(profile.pity_counter || 0);
+
+  const openChest = async () => {
+    if (!signedIn) return showNotice("登录后每天可免费开启 1 次幸运宝箱");
+    const res = await cloudFetch("/api/v1/arcade/dailies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "chest" }),
+    });
+    const json = await res.json();
+    if (!res.ok) return showNotice(json.error || "开箱失败");
+    setChestOpened(true);
+    setChestReward(String(json.data.rewardTitle || ""));
+    setBurstKey((k) => k + 1);
+    showNotice(json.data.notice || "开出好礼啦！");
+    void loadProfile();
+  };
+
+  const claimLucky = async () => {
+    if (!signedIn) return showNotice("登录后即可领取今日幸运物加成");
+    const res = await cloudFetch("/api/v1/arcade/dailies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "lucky" }),
+    });
+    const json = await res.json();
+    if (!res.ok) return showNotice(json.error || "领取失败");
+    setLuckyBonus((prev) => (prev ? { ...prev, claimed: true } : prev));
+    showNotice(json.data.notice || "好运已到账");
+    void loadProfile();
+  };
+
+  const runSynthesize = async () => {
+    if (!signedIn) return showNotice("登录后就能三合一升阶合成啦");
+    const res = await cloudFetch("/api/v1/arcade/dailies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "synthesize" }),
+    });
+    const json = await res.json();
+    if (!res.ok) return showNotice(json.error || "合成失败");
+    if (json.data?.profile) setProfile(json.data.profile as ArcadeProfile);
+    if (json.data?.result) setFocusItem(json.data.result as BlindBoxItem);
+    setBurstKey((k) => k + 1);
+    showNotice(json.data.notice || "升阶合成成功！");
+  };
 
   const unownedItems = useMemo(
     () => BLIND_BOX_CATALOG.filter((i) => !profile.owned_ids.includes(i.id)),
@@ -320,18 +393,15 @@ export default function GachaRoomClient() {
               {wishItem && <span><Heart size={12} /> 心愿：{wishItem.name}</span>}
             </div>
             <div className="gacha-hero-actions">
-              <motion.button
+              <button
                 type="button"
                 className="growth-btn-primary gacha-spin-btn"
                 onClick={() => void spin(1)}
                 disabled={shaking}
-                whileTap={{ scale: 0.94 }}
-                animate={shaking ? { rotate: [-4, 4, -5, 5, 0], scale: [1, 1.05, 0.98, 1] } : {}}
-                transition={{ duration: 0.7 }}
               >
                 <Sparkles size={16} />
                 <span>{shaking ? "摇球中…" : freeAvailable ? "免费抽 1 颗" : "用券抽 1 颗"}</span>
-              </motion.button>
+              </button>
               <button
                 type="button"
                 className="growth-btn-ghost gacha-ten-btn"
@@ -377,7 +447,12 @@ export default function GachaRoomClient() {
                 {RARITY_META[focusItem.rarity].label}
               </span>
               <h2>{focusItem.name}</h2>
-              <p>“{focusItem.line}”</p>
+              {profile.owned_meta?.[focusItem.id] && (
+                <small className="gacha-reveal-meta">
+                  编号 #{String(profile.owned_meta[focusItem.id].serial).padStart(4, "0")} · 首次遇见 {profile.owned_meta[focusItem.id].foundAt}
+                </small>
+              )}
+              <PopReveal delay={0.08}><p>“{focusItem.line}”</p></PopReveal>
               {focusItem.buff && <span className="gacha-buff-pill">{focusItem.buff.label}</span>}
 
               {results.length > 1 && (
@@ -399,12 +474,52 @@ export default function GachaRoomClient() {
         ) : null}
       </AnimatePresence>
 
-      <div className="gacha-sub-tabs">
+      {/* V6 Collector Tier Ladder + 20-pull Hidden Pity + Lucky Chest + Daily Lucky */}
+      <SpringTile index={1}>
+        <section className="gacha-v6-strip">
+          <div className="gacha-tier-card">
+            <SafeStickerImg src={tierInfo.current.icon} alt={tierInfo.current.label} className="gacha-tier-crest" />
+            <div className="gacha-tier-body">
+              <div className="gacha-tier-head">
+                <strong>{tierInfo.current.label}</strong>
+                <small>{tierInfo.next ? `下一档 ${tierInfo.next.label}` : "已登顶"}</small>
+              </div>
+              <div className="ea-mini-bar"><i style={{ width: `${tierInfo.progressPct}%` }} /></div>
+              <div className="gacha-pity-row">
+                <span>20 抽保底：{pityCount} / 20</span>
+                {weekendTip && <span className="gacha-up-tag">{weekendTip}</span>}
+              </div>
+            </div>
+          </div>
+
+          <div className="gacha-daily-duo">
+            <button type="button" className={`gacha-mini-action${chestOpened ? " is-done" : ""}`} disabled={chestOpened} onClick={() => void openChest()}>
+              <SafeStickerImg src={chestOpened ? PROP_ICONS.chestGold : PROP_ICONS.chestWood} alt="" className="gacha-mini-action-img" />
+              <div>
+                <strong>{chestOpened ? "今日宝箱已开" : "每日三选一宝箱"}</strong>
+                <small>{chestReward || "点击随机开出扭蛋券或碎片"}</small>
+              </div>
+            </button>
+            {luckyBonus && (
+              <button type="button" className={`gacha-mini-action${luckyBonus.claimed ? " is-done" : ""}`} disabled={luckyBonus.claimed} onClick={() => void claimLucky()}>
+                <i className="gacha-lucky-dot" style={{ background: luckyBonus.colorHex }} />
+                <div>
+                  <strong>今日幸运 · {luckyBonus.colorName}</strong>
+                  <small>{luckyBonus.claimed ? `已沾好运（${luckyBonus.itemName}）` : `${luckyBonus.itemName} · 领 ${luckyBonus.rewardLabel}`}</small>
+                </div>
+              </button>
+            )}
+          </div>
+        </section>
+      </SpringTile>
+
+      <div className="gacha-sub-tabs is-five">
         {([
           ["shelf", "陈列架"],
-          ["series", "系列端盒"],
-          ["wish", "心愿与碎片"],
+          ["series", "16套端盒"],
+          ["wish", "心愿合成"],
           ["gift", "交换码"],
+          ["log", "记录"],
         ] as const).map(([k, label]) => (
           <button key={k} type="button" className={activeTab === k ? "is-active" : ""} onClick={() => setActiveTab(k)}>
             {label}
@@ -419,7 +534,15 @@ export default function GachaRoomClient() {
             <small>已集 {profile.owned_ids.length} / {BLIND_BOX_CATALOG.length}</small>
           </div>
           <div className="gacha-filter-strip">
-            <button type="button" className={seriesFilter === "all" ? "is-active" : ""} onClick={() => setSeriesFilter("all")}>全部</button>
+            <button type="button" className={rarityFilter === "all" ? "is-active" : ""} onClick={() => setRarityFilter("all")}>全部稀有</button>
+            {(["common", "rare", "epic", "hidden"] as const).map((rc) => (
+              <button key={rc} type="button" className={rarityFilter === rc ? "is-active" : ""} onClick={() => setRarityFilter(rc)}>
+                {RARITY_META[rc].label}
+              </button>
+            ))}
+          </div>
+          <div className="gacha-filter-strip">
+            <button type="button" className={seriesFilter === "all" ? "is-active" : ""} onClick={() => setSeriesFilter("all")}>全部系列</button>
             {BLIND_BOX_SERIES.map((s) => (
               <button key={s.id} type="button" className={seriesFilter === s.id ? "is-active" : ""} onClick={() => setSeriesFilter(s.id)}>
                 {s.name}
@@ -448,8 +571,13 @@ export default function GachaRoomClient() {
                   >
                     {RARITY_META[item.rarity].label}
                   </span>
-                  <img src={item.image} alt={item.name} loading="lazy" />
+                  <SafeStickerImg src={item.image} alt={item.name} />
                   <strong>{item.name}</strong>
+                  {profile.owned_meta?.[item.id] && (
+                    <small className="gacha-serial-tag">
+                      #{String(profile.owned_meta[item.id].serial).padStart(3, "0")} · {profile.owned_meta[item.id].foundAt.slice(5)}
+                    </small>
+                  )}
                 </button>
               ))}
             </div>
@@ -481,7 +609,16 @@ export default function GachaRoomClient() {
 
       {activeTab === "wish" && (
         <section className="ps-ctrl-block">
-          <div className="ps-ctrl-head">
+          <div className="gacha-synth-box">
+            <div>
+              <strong>三合一升阶工坊</strong>
+              <small>重复款当前共 {totalDupCopies} 份 · 消耗 3 份合成 1 款未拥有珍藏/隐藏</small>
+            </div>
+            <button type="button" className="growth-btn-primary" disabled={totalDupCopies < 3} onClick={() => void runSynthesize()}>
+              升阶合成
+            </button>
+          </div>
+          <div className="ps-ctrl-head" style={{ marginTop: 12 }}>
             <span className="ps-ctrl-label">心愿翻倍 · 碎片保底</span>
             <small>当前碎片 {profile.fragments} 枚（满 3 枚可自选）</small>
           </div>
@@ -571,6 +708,28 @@ export default function GachaRoomClient() {
               </div>
             )}
           </div>
+        </section>
+      )}
+
+      {activeTab === "log" && (
+        <section className="ps-ctrl-block">
+          <div className="ps-ctrl-head">
+            <span className="ps-ctrl-label"><History size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />最近 50 抽记录</span>
+            <small>累计 {profile.draw_count} 抽</small>
+          </div>
+          {(profile.pull_history || []).length === 0 ? (
+            <p className="sb-empty">还没有云端抽卡记录，快去扭一颗吧</p>
+          ) : (
+            <div className="gacha-log-list">
+              {(profile.pull_history || []).map((row, idx) => (
+                <div key={`${row.id}-${idx}`} className="gacha-log-row">
+                  <strong>{row.name}</strong>
+                  <span>{RARITY_META[(row.rarity as RarityCode) || "common"]?.label || "普通"}{row.isNew ? " · 新" : ""}</span>
+                  <small>{row.at.slice(5, 16).replace("T", " ")}</small>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

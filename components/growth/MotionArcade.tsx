@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 
 /**
- * Staggered Q-弹 spring card wrapper powered by Motion (Framer Motion v12).
+ * Calm-on-touch entrance tile:
+ * Smooth upward arrival without dizzying tap/press squish so browsing stays restful.
  */
 export function SpringTile({
   children,
@@ -18,17 +19,44 @@ export function SpringTile({
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: 18, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: 0.34,
+        ease: [0.22, 1, 0.36, 1],
+        delay: Math.min(index * 0.035, 0.24),
+      }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/**
+ * Lively elastic pop reserved specifically for display reveals (blind-box open,
+ * chest reward, pet evolution, unlocked milestone).
+ */
+export function PopReveal({
+  children,
+  className = "",
+  delay = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, scale: 0.72, y: 18 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{
         type: "spring",
-        stiffness: 340,
-        damping: 26,
-        mass: 0.8,
-        delay: Math.min(index * 0.045, 0.36),
+        stiffness: 420,
+        damping: 20,
+        mass: 0.78,
+        delay,
       }}
-      whileHover={{ y: -2, scale: 1.012 }}
-      whileTap={{ scale: 0.975 }}
     >
       {children}
     </motion.div>

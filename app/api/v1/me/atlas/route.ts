@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
         portrait: {
           personaTitle: "待启程的探索者",
           personaDesc: "翻开第一张卡，你的黑卡性格标签就会亮起来。",
-          personaTag: "NEW",
+          personaTag: "新芽",
           peakSlot: "待开启",
           peakNote: "翻几张卡就知道你的灵感钟点",
           hourBuckets: computeHourBuckets([]),

@@ -1,10 +1,54 @@
 import { adminClient } from "@/lib/server/admin-client";
 import { bjDateString } from "@/lib/growth";
-import { BLIND_BOX_BY_ID, BLIND_BOX_SERIES, getTimeOfDayEgg } from "@/lib/arcade-catalog";
+import {
+  BLIND_BOX_BY_ID,
+  BLIND_BOX_SERIES,
+  computeCollectorTier,
+  getTimeOfDayEgg,
+} from "@/lib/arcade-catalog";
 
 export type ShowcaseItem = {
   kind: "badge" | "box";
   id: string;
+};
+
+export type PetTravelState = {
+  active: boolean;
+  destName: string;
+  startedAt: string;
+  returnAt: string;
+};
+
+export type PetState = {
+  petId?: "mochi" | "puff" | "yuzu" | "star" | "boba";
+  name?: string;
+  xp?: number;
+  mood?: number;
+  lastFedDate?: string | null;
+  lastPetDate?: string | null;
+  travel?: PetTravelState | null;
+};
+
+export type RoomPlacedItem = {
+  uid: string;
+  kind: "furn" | "box";
+  id: string;
+  x: number;
+  y: number;
+  scale: number;
+};
+
+export type OwnedBoxMeta = {
+  serial: number;
+  foundAt: string;
+};
+
+export type PullHistoryItem = {
+  id: string;
+  name: string;
+  rarity: string;
+  at: string;
+  isNew: boolean;
 };
 
 export type ArcadeBuffs = {
@@ -29,6 +73,19 @@ export type ArcadeProfileRow = {
   draw_count: number;
   flip_bonus_date: string | null;
   flip_bonus_steps: number;
+  pet_state: PetState;
+  room_layout: RoomPlacedItem[];
+  room_skin: string;
+  owned_meta: Record<string, OwnedBoxMeta>;
+  pity_counter: number;
+  pull_history: PullHistoryItem[];
+  checkin_dates: string[];
+  makeup_cards: number;
+  daily_chest_date: string | null;
+  lucky_bonus_date: string | null;
+  trivia_date: string | null;
+  showcase_code: string | null;
+  showcase_hugs: number;
 };
 
 export function isMissingArcadeTable(err: unknown): boolean {
@@ -60,6 +117,19 @@ export function emptyArcadeProfile(userId: string): ArcadeProfileRow {
     draw_count: 0,
     flip_bonus_date: null,
     flip_bonus_steps: 0,
+    pet_state: {},
+    room_layout: [],
+    room_skin: "cream",
+    owned_meta: {},
+    pity_counter: 0,
+    pull_history: [],
+    checkin_dates: [],
+    makeup_cards: 0,
+    daily_chest_date: null,
+    lucky_bonus_date: null,
+    trivia_date: null,
+    showcase_code: null,
+    showcase_hugs: 0,
   };
 }
 
@@ -111,6 +181,19 @@ export function normalizeArcadeProfile(row: Record<string, unknown>, userId: str
     draw_count: Math.max(0, Math.floor(Number(row.draw_count) || 0)),
     flip_bonus_date: row.flip_bonus_date ? String(row.flip_bonus_date).slice(0, 10) : null,
     flip_bonus_steps: Math.max(0, Math.floor(Number(row.flip_bonus_steps) || 0)),
+    pet_state: row.pet_state && typeof row.pet_state === "object" ? (row.pet_state as PetState) : {},
+    room_layout: Array.isArray(row.room_layout) ? (row.room_layout as RoomPlacedItem[]).slice(0, 32) : [],
+    room_skin: typeof row.room_skin === "string" ? row.room_skin : "cream",
+    owned_meta: row.owned_meta && typeof row.owned_meta === "object" ? (row.owned_meta as Record<string, OwnedBoxMeta>) : {},
+    pity_counter: Math.max(0, Math.min(20, Math.floor(Number(row.pity_counter) || 0))),
+    pull_history: Array.isArray(row.pull_history) ? (row.pull_history as PullHistoryItem[]).slice(0, 50) : [],
+    checkin_dates: Array.isArray(row.checkin_dates) ? row.checkin_dates.map(String).slice(-60) : [],
+    makeup_cards: Math.max(0, Math.floor(Number(row.makeup_cards) || 0)),
+    daily_chest_date: row.daily_chest_date ? String(row.daily_chest_date).slice(0, 10) : null,
+    lucky_bonus_date: row.lucky_bonus_date ? String(row.lucky_bonus_date).slice(0, 10) : null,
+    trivia_date: row.trivia_date ? String(row.trivia_date).slice(0, 10) : null,
+    showcase_code: row.showcase_code ? String(row.showcase_code) : null,
+    showcase_hugs: Math.max(0, Math.floor(Number(row.showcase_hugs) || 0)),
   };
 }
 
@@ -133,6 +216,7 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
     rewardLabel: string;
     unlockThemeId: string;
   }>;
+  collectorTier: ReturnType<typeof computeCollectorTier>;
   timeEgg: ReturnType<typeof getTimeOfDayEgg>;
 }> {
   const admin = adminClient();
@@ -160,6 +244,7 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
       earnedToday: 0,
       todayFlips,
       seriesProgress: buildSeriesProgress(empty),
+      collectorTier: computeCollectorTier(0),
       timeEgg,
     };
   }
@@ -215,8 +300,33 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
     earnedToday,
     todayFlips,
     seriesProgress: buildSeriesProgress(profile),
+    collectorTier: computeCollectorTier(profile.owned_ids.length),
     timeEgg,
   };
+}
+
+export async function pushInboxItem(opts: {
+  userId: string;
+  kind: string;
+  title: string;
+  body: string;
+  iconPath?: string;
+  href?: string;
+}) {
+  try {
+    const admin = adminClient();
+    await admin.from("arcade_inbox").insert({
+      user_id: opts.userId,
+      kind: opts.kind,
+      title: opts.title.slice(0, 48),
+      body: opts.body.slice(0, 140),
+      icon_path: opts.iconPath || "/images/explore/props/prop-bell.webp",
+      href: opts.href || "/?mine=explore",
+      is_read: false,
+    });
+  } catch {
+    // Non-fatal if migration hasn't run yet
+  }
 }
 
 export function buildSeriesProgress(profile: ArcadeProfileRow) {

@@ -12,11 +12,11 @@ import {
   pickThreeQuizQuestions,
 } from "../lib/arcade-catalog.ts";
 
-test("arcade catalog has exact 80 blind boxes across 10 series of 8", () => {
-  assert.equal(BLIND_BOX_SERIES.length, 10);
-  assert.equal(BLIND_BOX_CATALOG.length, 80);
+test("arcade catalog has exact 128 blind boxes across 16 series of 8", () => {
+  assert.equal(BLIND_BOX_SERIES.length, 16);
+  assert.equal(BLIND_BOX_CATALOG.length, 128);
   const ids = new Set(BLIND_BOX_CATALOG.map((i) => i.id));
-  assert.equal(ids.size, 80);
+  assert.equal(ids.size, 128);
   for (const s of BLIND_BOX_SERIES) {
     const count = BLIND_BOX_CATALOG.filter((i) => i.seriesId === s.id).length;
     assert.equal(count, 8, `series ${s.id} should have 8 items`);

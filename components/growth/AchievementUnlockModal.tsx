@@ -147,7 +147,7 @@ export default function AchievementUnlockModal({
                     onClick={onClose}
                   >
                     <Sparkles size={15} />
-                    <span>生成 3:4 印章海报</span>
+                    <span>生成印章海报</span>
                   </Link>
                 ) : null}
                 {achievement.unlocked && onTogglePin ? (

@@ -7,6 +7,7 @@ import {
   isMissingArcadeTable,
   loadAndSyncArcadeProfile,
   makeExchangeCode,
+  pushInboxItem,
 } from "@/lib/arcade-server";
 
 export const dynamic = "force-dynamic";
@@ -143,6 +144,15 @@ export async function POST(req: NextRequest) {
           updated_at: new Date().toISOString(),
         })
         .eq("user_id", user.id);
+
+      await pushInboxItem({
+        userId: String(row.sender_id),
+        kind: "gift_claimed",
+        title: `你送出的「${item.name}」已被领取`,
+        body: `交换码 ${code} 已成功送达好友手中。`,
+        iconPath: item.image,
+        href: "/explore/gacha",
+      });
 
       return {
         item,

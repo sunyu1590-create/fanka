@@ -22,6 +22,7 @@ import {
   POSTER_MOOD_OPTIONS,
   POSTER_THEMES,
   renderFourUpCollageDataUrl,
+  renderNineUpCollageDataUrl,
   renderStudioPosterDataUrl,
   type CreatorPosterPayload,
   type PosterCornerSticker,
@@ -73,7 +74,7 @@ export default function PosterStudioPage() {
   const initialSticker = (search.get("sticker") as PosterCornerSticker) || "star";
 
   const [mode, setMode] = useState<PosterMode>(
-    ["recap", "achievement", "creator", "oracle", "collage"].includes(initialMode) ? initialMode : "oracle",
+    ["recap", "achievement", "creator", "oracle", "collage", "collage9"].includes(initialMode) ? initialMode : "oracle",
   );
   const [period, setPeriod] = useState<"week" | "month">(initialPeriod);
   const [themeId, setThemeId] = useState<PosterThemeId>(
@@ -169,7 +170,7 @@ export default function PosterStudioPage() {
         }
       }
       // If guest opens Recap/Achievement/Creator directly, smoothly pivot to guest-friendly Oracle
-      if (!isAuth && mode !== "oracle" && mode !== "collage") {
+      if (!isAuth && mode !== "oracle" && mode !== "collage" && mode !== "collage9") {
         setMode("oracle");
       }
     });
@@ -188,26 +189,47 @@ export default function PosterStudioPage() {
       let input: StudioPosterInput | null = null;
       let caption = "";
 
-      if (mode === "collage") {
+      if (mode === "collage" || mode === "collage9") {
         const defaults = [
           { id: "first_flip", label: "初遇黑卡", image: BADGE_ARTWORK_BY_KEY.first_flip.src },
           { id: "flip_10", label: "渐入佳境", image: BADGE_ARTWORK_BY_KEY.flip_10.src },
-          { id: "streak_3", label: "三日小火苗", image: BADGE_ARTWORK_BY_KEY.streak_3.src },
+          { id: "streak_3", label: "三日火苗", image: BADGE_ARTWORK_BY_KEY.streak_3.src },
           { id: "rare_hunter", label: "稀有猎人", image: BADGE_ARTWORK_BY_KEY.rare_hunter.src },
+          { id: "nm-tanghulu", label: "冰糖葫芦", image: "/images/explore/gacha-v3/nm-tanghulu.webp" },
+          { id: "mp-potion", label: "星沙药水", image: "/images/explore/gacha-v3/mp-potion.webp" },
+          { id: "mb-swan", label: "天鹅音盒", image: "/images/explore/gacha-v3/mb-swan.webp" },
+          { id: "rb-koi", label: "珠光锦鲤", image: "/images/explore/gacha-v3/rb-koi.webp" },
+          { id: "hv-crown", label: "星钻皇冠", image: "/images/explore/gacha-v2/hv-crown.webp" },
         ];
-        const useItems = collagePicks.length >= 4 ? collagePicks.slice(0, 4) : [...collagePicks, ...defaults].slice(0, 4);
-        const url = await renderFourUpCollageDataUrl({
-          themeId,
-          fontStyle,
-          title: collageTitle,
-          nickname,
-          items: useItems,
-          quote: customQuote.trim() || "收集热爱，日子就会发光。",
-          cornerStickerUrl,
-        });
+        const targetCount = mode === "collage9" ? 9 : 4;
+        const ownedItems = ownedBoxIds
+          .map((id) => BLIND_BOX_BY_ID.get(id))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
+          .map((b) => ({ id: b.id, label: b.name, image: b.image }));
+        const merged = [...collagePicks, ...ownedItems, ...defaults];
+        const useItems = merged.slice(0, targetCount);
+        const url = mode === "collage9"
+          ? await renderNineUpCollageDataUrl({
+              themeId,
+              fontStyle,
+              title: collageTitle === "我的珍藏四格" ? "我的九格珍藏" : collageTitle,
+              nickname,
+              items: useItems,
+              quote: customQuote.trim() || "把每一枚心动，排列成诗。",
+              cornerStickerUrl,
+            })
+          : await renderFourUpCollageDataUrl({
+              themeId,
+              fontStyle,
+              title: collageTitle,
+              nickname,
+              items: useItems,
+              quote: customQuote.trim() || "收集热爱，日子就会发光。",
+              cornerStickerUrl,
+            });
         if (seq !== seqRef.current) return;
         setPosterUrl(url);
-        setShareCaption(`我的黑卡四宫格珍藏 · ${collageTitle}`);
+        setShareCaption(`我的黑卡${mode === "collage9" ? "九宫格画报" : "四宫格珍藏"} · ${collageTitle}`);
         setLoading(false);
         return;
       }
@@ -350,9 +372,22 @@ export default function PosterStudioPage() {
     if (!posterUrl) return;
     const link = document.createElement("a");
     link.href = posterUrl;
-    link.download = `heika-3x4-${mode}-${themeId}.png`;
+    link.download = `heika-poster-${mode}-${themeId}.png`;
     link.click();
-    showNotice(`已保存 3:4 「${activeTheme.name}」海报`);
+    showNotice(`已保存「${activeTheme.name}」海报`);
+  };
+
+  const copyPosterImage = async () => {
+    if (!posterUrl || typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      return showNotice("请点「保存海报」下载图片");
+    }
+    try {
+      const blob = await (await fetch(posterUrl)).blob();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      showNotice("已复制海报图片到剪贴板");
+    } catch {
+      showNotice("复制失败，请点「保存海报」");
+    }
   };
 
   const copyCaption = async () => {
@@ -456,7 +491,7 @@ export default function PosterStudioPage() {
       <div className="ps-layout">
         {/* Left / Top: Spacious 3:4 Live Canvas Preview */}
         <SpringTile index={0} className="ps-preview-col">
-          <div className="ps-mode-tabs is-five" role="tablist" aria-label="海报类型">
+          <div className="ps-mode-tabs is-six" role="tablist" aria-label="海报类型">
             {(
               [
                 ["recap", "周/月报"],
@@ -464,6 +499,7 @@ export default function PosterStudioPage() {
                 ["creator", "回响"],
                 ["oracle", "今日签"],
                 ["collage", "四宫格"],
+                ["collage9", "九宫格"],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -479,9 +515,9 @@ export default function PosterStudioPage() {
 
           <HoloCollectible maxTilt={7} foilIntensity={0.34} className="ps-holo-frame">
             <div className="ps-canvas-box">
-              {mode !== "oracle" && mode !== "collage" && signedIn === false ? (
+              {mode !== "oracle" && mode !== "collage" && mode !== "collage9" && signedIn === false ? (
                 <div className="ps-empty-state">
-                  <p>登录后就能用你的真实记录生成专属 3:4 文艺海报，现在可以先体验「今日签」哦。</p>
+                  <p>登录后就能用你的真实记录生成专属文艺海报，现在可以先体验「今日签」或拼图哦。</p>
                   <div className="ps-empty-btns">
                     <Link href="/?auth=login" className="growth-btn-primary">去登录</Link>
                     <button type="button" className="growth-btn-ghost" onClick={() => setMode("oracle")}>
@@ -500,15 +536,19 @@ export default function PosterStudioPage() {
                   <button type="button" className="growth-btn-ghost" onClick={() => void renderPoster()}>重试</button>
                 </div>
               ) : (
-                posterUrl && <img src={posterUrl} alt="黑卡 3:4 文艺海报预览" className="ps-preview-img" />
+                posterUrl && <img src={posterUrl} alt="黑卡文艺海报预览" className="ps-preview-img" />
               )}
             </div>
           </HoloCollectible>
 
-          <div className="ps-export-bar">
+          <div className="ps-export-bar is-four">
             <button type="button" className="growth-btn-primary" disabled={!posterUrl || loading} onClick={downloadPoster}>
               <Download size={15} />
-              <span>保存 3:4 海报</span>
+              <span>保存海报</span>
+            </button>
+            <button type="button" className="growth-btn-ghost" disabled={!posterUrl || loading} onClick={() => void copyPosterImage()}>
+              <Copy size={15} />
+              <span>复制图</span>
             </button>
             <button type="button" className="growth-btn-ghost" disabled={!posterUrl || loading} onClick={() => void sharePoster()}>
               <Share2 size={15} />

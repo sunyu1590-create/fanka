@@ -218,7 +218,7 @@ export default function AtlasClient() {
             <span className="growth-nav-kicker">闪卡陈列馆</span>
             <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
               <Sparkles size={14} />
-              <span>3:4 海报</span>
+              <span>生成海报</span>
             </Link>
           </nav>
         )}
@@ -263,7 +263,7 @@ export default function AtlasClient() {
               <p className="growth-hero-desc">
                 {data?.signedIn
                   ? `已点亮 ${data.unlockedCount} / ${totalAchievements} 枚盲盒徽章，累计揭开 ${data.stats.totalOpened} 张卡片。`
-                  : "记录连续探索天数、集齐 10 枚 Q 弹 3D 盲盒徽章，生成 3:4 文艺海报。"}
+                  : "记录连续探索天数、集齐 10 枚 Q 弹 3D 盲盒徽章，生成文艺海报。"}
               </p>
 
               {data?.signedIn ? (
@@ -291,7 +291,7 @@ export default function AtlasClient() {
                   <>
                     <Link href="/explore/poster?mode=recap&theme=ink" className="growth-btn-primary">
                       <Sparkles size={15} />
-                      <span>3:4 海报工坊</span>
+                      <span>海报工坊</span>
                     </Link>
                     <Link href="/explore/gacha" className="growth-btn-ghost">
                       <span>每日扭蛋机</span>

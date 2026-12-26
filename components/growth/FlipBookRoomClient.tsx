@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, Sparkles, Star } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { DailyOracle } from "@/lib/growth";
-import { MOOD_STICKERS, STICKER_BY_ID } from "@/lib/arcade-catalog";
+import { CHECKIN_MILESTONES, MOOD_STICKERS, STICKER_BY_ID } from "@/lib/arcade-catalog";
 import AnimatedNotice from "../AnimatedNotice";
 import { SpringTile } from "./MotionArcade";
+import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
 type BookEntry = {
@@ -29,10 +30,21 @@ type MonthlyMagazine = {
   peakLabel: string;
 };
 
+type DailyState = {
+  today: string;
+  trivia: { id: string; q: string; options: [string, string, string]; answered: boolean };
+  checkinDates: string[];
+  makeupCards: number;
+  fragments: number;
+  milestones: Array<{ id: string; label: string; value: number; targets: readonly [number, number, number]; unit: string; stars: number }>;
+};
+
 export default function FlipBookRoomClient() {
   const [signedIn, setSignedIn] = useState(false);
   const [entries, setEntries] = useState<BookEntry[]>([]);
   const [magazine, setMagazine] = useState<MonthlyMagazine | null>(null);
+  const [dailies, setDailies] = useState<DailyState | null>(null);
+  const [triviaResult, setTriviaResult] = useState<{ correct: boolean; fact: string; answer: number } | null>(null);
   const [pageIdx, setPageIdx] = useState(0);
   const [moodSticker, setMoodSticker] = useState("mood-smile");
   const [moodNote, setMoodNote] = useState("");
@@ -41,22 +53,25 @@ export default function FlipBookRoomClient() {
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2500);
+    window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2600);
   }, []);
 
   const loadBook = useCallback(async () => {
-    const res = await cloudFetch("/api/v1/arcade/mood", { cache: "no-store" });
-    const json = await res.json().catch(() => null);
-    if (json?.data) {
-      setSignedIn(Boolean(json.data.signedIn));
-      const list = (json.data.entries || []) as BookEntry[];
+    const [mJson, dJson] = await Promise.all([
+      cloudFetch("/api/v1/arcade/mood", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+      cloudFetch("/api/v1/arcade/dailies", { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+    ]);
+    if (mJson?.data) {
+      setSignedIn(Boolean(mJson.data.signedIn));
+      const list = (mJson.data.entries || []) as BookEntry[];
       setEntries(list);
-      setMagazine((json.data.monthlyMagazine as MonthlyMagazine) || null);
+      setMagazine((mJson.data.monthlyMagazine as MonthlyMagazine) || null);
       if (list[0]?.mood) {
         setMoodSticker(list[0].mood.stickerId);
         setMoodNote(list[0].mood.note);
       }
     }
+    if (dJson?.data) setDailies(dJson.data as DailyState);
   }, []);
 
   useEffect(() => {
@@ -87,6 +102,25 @@ export default function FlipBookRoomClient() {
     }
   };
 
+  const dailyAct = async (payload: Record<string, unknown>) => {
+    if (!signedIn) return showNotice("登录后就能领取打卡奖励和答题扭蛋券哦");
+    const res = await cloudFetch("/api/v1/arcade/dailies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (!res.ok) return showNotice(json.error || "操作失败");
+    if (payload.action === "trivia" && json.data) {
+      setTriviaResult({ correct: Boolean(json.data.correct), fact: String(json.data.fact || ""), answer: Number(json.data.answer || 0) });
+    }
+    if (json.data?.notice) showNotice(String(json.data.notice));
+    await loadBook();
+  };
+
+  const checkedCount = dailies?.checkinDates.length || 0;
+  const checkedToday = Boolean(dailies && dailies.checkinDates.includes(dailies.today));
+
   return (
     <SubPageShell
       title="翻页手账历书"
@@ -98,10 +132,116 @@ export default function FlipBookRoomClient() {
         </Link>
       }
     >
-      {magazine && (
+      {/* 21-Day Check-In Book + Shard Makeup Card (#19) */}
+      {dailies && (
         <SpringTile index={0}>
+          <section className="ps-ctrl-block bk-checkin-card">
+            <div className="ps-ctrl-head">
+              <span className="ps-ctrl-label">
+                <CalendarCheck size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />
+                21 日打卡集章（{checkedCount} / 21）
+              </span>
+              <span className="bk-makeup-pill">
+                <SafeStickerImg src="/images/explore/props/prop-makeup.webp" alt="" className="bk-pill-img" />
+                补签卡 {dailies.makeupCards}
+              </span>
+            </div>
+            <div className="bk-21-grid">
+              {Array.from({ length: 21 }, (_, idx) => {
+                const day = idx + 1;
+                const lit = day <= checkedCount;
+                const ms = CHECKIN_MILESTONES.find((m) => m.day === day);
+                return (
+                  <div key={day} className={`bk-21-cell${lit ? " is-lit" : ""}${ms ? " is-milestone" : ""}`}>
+                    <span>{lit ? "✓" : day}</span>
+                    {ms && <small>{ms.day}天礼</small>}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="bk-checkin-actions">
+              <button
+                type="button"
+                className="growth-btn-primary"
+                disabled={checkedToday}
+                onClick={() => void dailyAct({ action: "checkin" })}
+              >
+                {checkedToday ? "今日已打卡" : "今日打卡领章"}
+              </button>
+              <button
+                type="button"
+                className="growth-btn-ghost"
+                onClick={() => void dailyAct({ action: "buy_makeup" })}
+              >
+                2 碎片换补签卡
+              </button>
+            </div>
+          </section>
+        </SpringTile>
+      )}
+
+      {/* Daily 3-Choice Trivia Quiz (#20) */}
+      {dailies?.trivia && (
+        <SpringTile index={1}>
+          <section className="ps-ctrl-block bk-trivia-card">
+            <div className="ps-ctrl-head">
+              <span className="ps-ctrl-label">每日趣味小问答</span>
+              <SafeStickerImg src="/images/explore/props/prop-quiz.webp" alt="" className="bk-pill-img is-lg" />
+            </div>
+            <p className="bk-trivia-q">{dailies.trivia.q}</p>
+            <div className="bk-trivia-opts">
+              {dailies.trivia.options.map((opt, idx) => (
+                <button
+                  key={opt}
+                  type="button"
+                  disabled={dailies.trivia.answered}
+                  className={`bk-trivia-btn${triviaResult && triviaResult.answer === idx ? " is-correct" : ""}`}
+                  onClick={() => void dailyAct({ action: "trivia", selected: idx })}
+                >
+                  {opt}
+                </button>
+              ))}
+            </div>
+            {(triviaResult?.fact || dailies.trivia.answered) && (
+              <small className="bk-trivia-fact">
+                {triviaResult?.fact || "今天的趣味问答已完成，明天有新题哦！"}
+              </small>
+            )}
+          </section>
+        </SpringTile>
+      )}
+
+      {/* 3-Star Bronze / Silver / Gold Milestones (#22) */}
+      {dailies?.milestones && (
+        <SpringTile index={2}>
+          <section className="ps-ctrl-block">
+            <div className="ps-ctrl-label">三星成就阶梯</div>
+            <div className="bk-star-grid">
+              {dailies.milestones.map((m) => (
+                <div key={m.id} className="bk-star-card">
+                  <strong>{m.label}</strong>
+                  <div className="bk-stars-row">
+                    {[1, 2, 3].map((n) => (
+                      <Star
+                        key={n}
+                        size={14}
+                        fill={m.stars >= n ? "#FFD87A" : "none"}
+                        color={m.stars >= n ? "#FFD87A" : "rgba(255,255,255,0.28)"}
+                      />
+                    ))}
+                  </div>
+                  <small>{m.value} / {m.targets[2]} {m.unit}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+        </SpringTile>
+      )}
+
+      {magazine && (
+        <SpringTile index={3}>
           <section className="bk-magazine">
-            <img src={magazine.topMood.image} alt={magazine.topMood.label} className="bk-mag-sticker" />
+            <SafeStickerImg src={magazine.topMood.image} alt={magazine.topMood.label} className="bk-mag-sticker" />
             <div className="bk-mag-body">
               <span className="ea-pill is-mint">{magazine.monthLabel}</span>
               <h2>本月收集月刊</h2>
@@ -118,7 +258,7 @@ export default function FlipBookRoomClient() {
       )}
 
       {current && (
-        <SpringTile index={1}>
+        <SpringTile index={4}>
           <section className="bk-sheet">
             <div className="bk-sheet-head">
               <button
@@ -163,7 +303,7 @@ export default function FlipBookRoomClient() {
 
             {activeMoodMeta && (
               <div className="bk-mood-stamp">
-                <img src={activeMoodMeta.image} alt={activeMoodMeta.label} />
+                <SafeStickerImg src={activeMoodMeta.image} alt={activeMoodMeta.label} />
                 <div>
                   <strong>{activeMoodMeta.label}</strong>
                   {current.mood?.note && <p>{current.mood.note}</p>}
@@ -181,7 +321,7 @@ export default function FlipBookRoomClient() {
                     className={`bk-mood-btn${moodSticker === m.id ? " is-active" : ""}`}
                     onClick={() => setMoodSticker(m.id)}
                   >
-                    <img src={m.image} alt={m.label} loading="lazy" />
+                    <SafeStickerImg src={m.image} alt={m.label} />
                     <span>{m.label}</span>
                   </button>
                 ))}
@@ -204,7 +344,7 @@ export default function FlipBookRoomClient() {
         </SpringTile>
       )}
 
-      <SpringTile index={2}>
+      <SpringTile index={5}>
         <section className="ps-ctrl-block">
           <div className="ps-ctrl-label">近 30 天心情天气图</div>
           <div className="bk-weather-grid">
@@ -221,7 +361,7 @@ export default function FlipBookRoomClient() {
                     setMoodNote(e.mood?.note || "");
                   }}
                 >
-                  {s ? <img src={s.image} alt={s.label} loading="lazy" /> : <span>{e.date.slice(8)}</span>}
+                  {s ? <SafeStickerImg src={s.image} alt={s.label} /> : <span>{e.date.slice(8)}</span>}
                 </button>
               );
             })}

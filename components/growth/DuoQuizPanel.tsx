@@ -13,6 +13,7 @@ export default function DuoQuizPanel({ onNotice }: { onNotice: (msg: string) => 
   const [activeJoinQuiz, setActiveJoinQuiz] = useState<{ code: string; questions: DuoQuizQuestion[] } | null>(null);
   const [joinAnswers, setJoinAnswers] = useState<Record<string, "a" | "b">>({});
   const [result, setResult] = useState<{ score: number; matches: number; code: string } | null>(null);
+  const [recent, setRecent] = useState<Array<{ code: string; status: string; score: number | null; created_at: string }>>([]);
   const [busy, setBusy] = useState(false);
 
   const loadSample = useCallback(async () => {
@@ -20,6 +21,9 @@ export default function DuoQuizPanel({ onNotice }: { onNotice: (msg: string) => 
     const json = await res.json().catch(() => null);
     if (json?.data?.sampleQuestions) {
       setQuestions(json.data.sampleQuestions as DuoQuizQuestion[]);
+    }
+    if (Array.isArray(json?.data?.recent)) {
+      setRecent(json.data.recent);
     }
   }, []);
 
@@ -150,6 +154,26 @@ export default function DuoQuizPanel({ onNotice }: { onNotice: (msg: string) => 
             />
             <button type="button" className="growth-btn-ghost" onClick={() => void fetchQuizToAnswer()}>答朋友题</button>
           </div>
+          {recent.length > 0 && (
+            <div className="dq-history">
+              <small className="dq-history-title">最近测验记录</small>
+              {recent.slice(0, 6).map((h) => (
+                <button
+                  key={h.code}
+                  type="button"
+                  className="dq-history-row"
+                  onClick={() => { setJoinCode(h.code); void cloudFetch(`/api/v1/arcade/duo-quiz?code=${encodeURIComponent(h.code)}`).then((r) => r.json()).then((j) => {
+                    const q = j?.data?.quiz;
+                    if (q?.status === "matched") setResult({ code: q.code, score: Number(q.score || 0), matches: q.score === 100 ? 3 : q.score === 78 ? 2 : q.score === 45 ? 1 : 0 });
+                  }); }}
+                >
+                  <strong>{h.code}</strong>
+                  <span>{h.status === "matched" ? `默契度 ${h.score}%` : "等待朋友作答"}</span>
+                  <small>{h.created_at.slice(0, 10)}</small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -21,7 +21,7 @@ export type PosterThemeId =
   | "emerald"
   | "amber";
 
-export type PosterMode = "recap" | "achievement" | "creator" | "oracle" | "collage";
+export type PosterMode = "recap" | "achievement" | "creator" | "oracle" | "collage" | "collage9";
 export type PosterFontStyle = "wenkai" | "serif" | "sans";
 export type PosterQuoteMood = "poetic" | "warm" | "minimal";
 export type PosterCornerSticker = StickerAssetKey | "none";
@@ -389,6 +389,11 @@ const MOOD_POETIC_LINES: Record<PosterMode, Record<PosterQuoteMood, string>> = {
     warm: "收集每一个闪闪发光的小物件，日子也会亮起来。",
     minimal: "四格珍藏。",
   },
+  collage9: {
+    poetic: "九枚心动画作一页诗，留给未来的自己翻看。",
+    warm: "这一年喜欢的每一件小物，都在这里发光。",
+    minimal: "九格画报。",
+  },
 };
 
 function getFontStack(style: PosterFontStyle): string {
@@ -544,6 +549,8 @@ function drawTitleWithAccent(
   ctx.fillText(text, x, y);
 }
 
+import { drawPosterQrBadge, loadPosterQrImage } from "./poster-qr";
+
 function drawEditorialHeaderFooter(
   ctx: CanvasRenderingContext2D,
   theme: PosterTheme,
@@ -554,6 +561,7 @@ function drawEditorialHeaderFooter(
   nickname: string,
   fontStack: string,
   stickerImg: HTMLImageElement | null,
+  qrImg?: HTMLImageElement | null,
 ) {
   // Delicate double-margin art frame (lighter on light literary themes!)
   ctx.save();
@@ -572,11 +580,17 @@ function drawEditorialHeaderFooter(
   }
   ctx.restore();
 
-  // Header left
+  // Header left — subtle translucent paper halo on bright/watercolor washes so date always reads crisply
   if (theme.id === "collage") {
     ctx.save();
     ctx.fillStyle = "rgba(255,253,248,0.92)";
     drawRoundedRect(ctx, 78, 84, 420, 96, 12);
+    ctx.fill();
+    ctx.restore();
+  } else if (theme.isLight) {
+    ctx.save();
+    ctx.fillStyle = "rgba(255,253,248,0.72)";
+    drawRoundedRect(ctx, 76, 88, 396, 88, 18);
     ctx.fill();
     ctx.restore();
   }
@@ -604,35 +618,48 @@ function drawEditorialHeaderFooter(
   ctx.fillText(name, W - 92 - pillW / 2, 128);
   ctx.textAlign = "left";
 
-  // Footer hairline + literary brand mark + real 3D sticker!
-  const fy = H - 118;
+  // Footer hairline + literary brand mark + real 3D sticker + scannable QR code
+  const fy = H - 134;
   ctx.save();
   if (theme.id === "collage") {
     ctx.fillStyle = "rgba(255,253,248,0.92)";
-    drawRoundedRect(ctx, 78, fy - 24, W - 156, 86, 12);
+    drawRoundedRect(ctx, 78, fy - 24, W - 156, 114, 14);
     ctx.fill();
   }
   ctx.fillStyle = theme.panelStroke;
   ctx.fillRect(92, fy - 22, W - 184, 1.5);
   ctx.restore();
 
-  drawArtSealStamp(ctx, 92, fy - 2, "卡", theme.accent, fontStack);
+  drawArtSealStamp(ctx, 92, fy + 4, "卡", theme.accent, fontStack);
 
   ctx.fillStyle = theme.ink;
   ctx.font = `700 30px ${fontStack}`;
-  ctx.fillText("黑卡", 160, fy + 24);
+  ctx.fillText("黑卡", 160, fy + 28);
 
   ctx.fillStyle = theme.inkSoft;
   ctx.font = `400 20px ${fontStack}`;
-  ctx.fillText("把偶然遇见，留在纸页之间", 160, fy + 54);
+  ctx.fillText("把偶然遇见，留在纸页之间", 160, fy + 58);
 
   if (stickerImg) {
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.22)";
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 5;
-    ctx.drawImage(stickerImg, W - 166, fy - 14, 76, 76);
+    ctx.drawImage(stickerImg, qrImg ? W - 294 : W - 168, fy + 2, 68, 68);
     ctx.restore();
+  }
+
+  if (qrImg) {
+    drawPosterQrBadge(ctx, qrImg, {
+      x: W - 196,
+      y: fy - 14,
+      size: 76,
+      bg: "#FFFFFF",
+      border: theme.panelStroke,
+      textColor: theme.inkSoft,
+      label: "扫码来玩",
+      fontStack,
+    });
   }
 }
 
@@ -668,7 +695,7 @@ export async function renderStudioPosterDataUrl(
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
 
-  const [bgImg, stickerImg, badgeImg] = await Promise.all([
+  const [bgImg, stickerImg, badgeImg, qrImg] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     options?.cornerStickerUrl
       ? loadImage(options.cornerStickerUrl)
@@ -678,6 +705,7 @@ export async function renderStudioPosterDataUrl(
     input.mode === "achievement"
       ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
       : Promise.resolve(null),
+    loadPosterQrImage(),
   ]);
 
   if (bgImg) drawCoverImage(ctx, bgImg, W, H);
@@ -696,7 +724,7 @@ export async function renderStudioPosterDataUrl(
 
   if (input.mode === "recap") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg, qrImg);
     drawVerticalSeal(ctx, d.period === "week" ? "周记" : "月记", W - 112, 230, fontStack, theme.inkSoft);
     drawTitleWithAccent(ctx, theme, fontStack, d.label, 92, 286, 72);
 
@@ -773,7 +801,7 @@ export async function renderStudioPosterDataUrl(
     });
   } else if (input.mode === "achievement") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg, qrImg);
     drawVerticalSeal(ctx, "珍藏", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.title, 92, 306, 98);
@@ -834,7 +862,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else if (input.mode === "creator") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg, qrImg);
     drawVerticalSeal(ctx, "回响", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.milestoneBadge || "被看见的光", 92, 294, 78);
@@ -891,7 +919,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg, qrImg);
     drawVerticalSeal(ctx, `签${d.signNumber}`, W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.keyword, 92, 344, 136);
@@ -960,9 +988,10 @@ export async function renderFourUpCollageDataUrl(opts: {
   }
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
-  const [bgImg, stickerImg, ...tileImgs] = await Promise.all([
+  const [bgImg, stickerImg, qrImg, ...tileImgs] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
+    loadPosterQrImage(),
     ...opts.items.slice(0, 4).map((it) => loadImage(it.image)),
   ]);
   if (bgImg) drawCoverImage(ctx, bgImg, W, H);
@@ -973,7 +1002,7 @@ export async function renderFourUpCollageDataUrl(opts: {
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
 
-  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg);
+  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg, qrImg);
   drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的收藏四格", 92, 286, 68);
 
   const gap = 28;
@@ -1011,6 +1040,87 @@ export async function renderFourUpCollageDataUrl(opts: {
   ctx.font = `500 30px ${fontStack}`;
   ctx.textAlign = "center";
   ctx.fillText(`“${opts.quote || "收集热爱，日子就会发光。"}”`, W / 2, 1244);
+  ctx.textAlign = "left";
+  return canvas.toDataURL("image/png");
+}
+
+/** Nine-up magazine collage poster (V6 feature #17) with scannable QR code. */
+export async function renderNineUpCollageDataUrl(opts: {
+  themeId: PosterThemeId;
+  fontStyle: PosterFontStyle;
+  title: string;
+  nickname: string;
+  items: Array<{ label: string; image: string }>;
+  quote: string;
+  cornerStickerUrl?: string | null;
+}): Promise<string> {
+  const W = 1080;
+  const H = 1440;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("无法创建九宫格画布");
+  const theme = getPosterTheme(opts.themeId);
+  const fontStack = getFontStack(opts.fontStyle);
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]);
+  }
+  ctx.fillStyle = theme.bgFallback;
+  ctx.fillRect(0, 0, W, H);
+  const [bgImg, stickerImg, qrImg, ...tileImgs] = await Promise.all([
+    loadImage(theme.image, theme.fallbackImage),
+    opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
+    loadPosterQrImage(),
+    ...opts.items.slice(0, 9).map((it) => loadImage(it.image)),
+  ]);
+  if (bgImg) drawCoverImage(ctx, bgImg, W, H);
+  const scrim = ctx.createLinearGradient(0, 0, 0, H);
+  scrim.addColorStop(0, theme.scrimTop);
+  scrim.addColorStop(0.5, theme.scrimMid);
+  scrim.addColorStop(1, theme.scrimBot);
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, W, H);
+
+  drawEditorialHeaderFooter(ctx, theme, W, H, "九宫格画报", "年度珍藏", opts.nickname, fontStack, stickerImg, qrImg);
+  drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的九格珍藏", 92, 276, 62);
+
+  const gap = 20;
+  const boxW = (W - 184 - gap * 2) / 3;
+  const boxH = 262;
+  for (let idx = 0; idx < 9; idx += 1) {
+    const it = opts.items[idx];
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const x = 92 + col * (boxW + gap);
+    const y = 342 + row * (boxH + gap);
+    ctx.fillStyle = theme.panelFill;
+    drawRoundedRect(ctx, x, y, boxW, boxH, 22);
+    ctx.fill();
+    ctx.strokeStyle = theme.panelStroke;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    const img = tileImgs[idx];
+    if (img) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.18)";
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 8;
+      ctx.drawImage(img, x + (boxW - 166) / 2, y + 24, 166, 166);
+      ctx.restore();
+    }
+    ctx.fillStyle = it ? theme.ink : theme.inkSoft;
+    ctx.font = `600 22px ${fontStack}`;
+    ctx.textAlign = "center";
+    ctx.fillText((it?.label || "待点亮").slice(0, 7), x + boxW / 2, y + 228);
+    ctx.textAlign = "left";
+  }
+
+  ctx.fillStyle = theme.inkMuted;
+  ctx.font = `500 28px ${fontStack}`;
+  ctx.textAlign = "center";
+  ctx.fillText(`“${opts.quote || "把每一枚心动，排列成诗。"}”`, W / 2, 1236);
   ctx.textAlign = "left";
   return canvas.toDataURL("image/png");
 }

@@ -2,7 +2,14 @@ import { NextRequest } from "next/server";
 import { context, respond, ApiError } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { bjDateString } from "@/lib/growth";
-import { BLIND_BOX_BY_ID, BLIND_BOX_SERIES, getTimeOfDayEgg } from "@/lib/arcade-catalog";
+import {
+  BLIND_BOX_BY_ID,
+  BLIND_BOX_SERIES,
+  computeCollectorTier,
+  getDailyLuckyBonus,
+  getTimeOfDayEgg,
+  getWeekendFeaturedSeries,
+} from "@/lib/arcade-catalog";
 import {
   bjHourNow,
   buildSeriesProgress,
@@ -31,6 +38,10 @@ export async function GET(req: NextRequest) {
         earnedToday: 0,
         profile: guest,
         seriesProgress: buildSeriesProgress(guest),
+        collectorTier: computeCollectorTier(0),
+        lucky: { ...getDailyLuckyBonus(today), claimed: false },
+        weekend: getWeekendFeaturedSeries(today),
+        inboxUnread: 0,
         timeEgg,
         unreadBadgeCount: 1,
       };
@@ -40,6 +51,12 @@ export async function GET(req: NextRequest) {
     const freeAvailable = synced.profile.last_free_date !== today;
     const claimableSeries = synced.seriesProgress.filter((s) => s.completed && !s.claimed).length;
     const canRedeemFragment = synced.profile.fragments >= 3 ? 1 : 0;
+    const admin = adminClient();
+    const { count: inboxUnread } = await admin
+      .from("arcade_inbox")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("is_read", false);
 
     return {
       signedIn: true,
@@ -50,12 +67,17 @@ export async function GET(req: NextRequest) {
       earnedToday: synced.earnedToday,
       profile: synced.profile,
       seriesProgress: synced.seriesProgress,
+      collectorTier: synced.collectorTier,
+      lucky: { ...getDailyLuckyBonus(today), claimed: synced.profile.lucky_bonus_date === today },
+      weekend: getWeekendFeaturedSeries(today),
+      inboxUnread: Number(inboxUnread || 0),
       timeEgg,
       unreadBadgeCount:
         (freeAvailable ? 1 : 0) +
         (synced.profile.bonus_tickets > 0 ? 1 : 0) +
         claimableSeries +
-        canRedeemFragment,
+        canRedeemFragment +
+        Number(inboxUnread || 0),
     };
   });
 }

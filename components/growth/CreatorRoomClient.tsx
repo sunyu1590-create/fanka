@@ -106,7 +106,7 @@ export default function CreatorRoomClient() {
             <div className="cr-hero-actions">
               <Link href="/explore/poster?mode=creator&theme=amber" className="growth-btn-primary">
                 <Sparkles size={15} />
-                <span>生成 3:4 战报海报</span>
+                <span>生成战报海报</span>
               </Link>
               <Link href="/atlas" className="growth-btn-ghost">
                 闪卡图鉴

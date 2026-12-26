@@ -36,6 +36,387 @@ export type BlindBoxSeries = {
   rewardLabel: string;
 };
 
+/**
+ * HEIKA Explore Arcade V6 Extended Catalog:
+ * - 6 new blind-box series x 8 = 48 new blind boxes (combined total: 16 series · 128 boxes)
+ * - 5 adoptable pets x 4 evolution stages (egg -> baby -> grown -> crown = 20 images)
+ * - 20 3D tier crests, chests, keys, props & milestone badges
+ * - 12 3D room furniture items for My Blind-Box Room
+ * - Daily lucky bonus table, 5-tier collector ladder, daily trivia quiz bank,
+ *   pet travel postcard destinations, 21-day check-in rewards, 3-star achievements.
+ *
+ * Pure Chinese UI copy. Zero English filler tags.
+ */
+
+type RawV6Item = [string, string, RarityCode, string, string, string];
+
+function buildV3Series(seriesId: string, rows: RawV6Item[]): BlindBoxItem[] {
+  return rows.map(([id, name, rarity, file, line, hue]) => ({
+    id,
+    name,
+    seriesId,
+    rarity,
+    image: `/images/explore/gacha-v3/${file}.webp`,
+    line,
+    hue,
+  }));
+}
+
+export const V6_BLIND_BOX_SERIES: BlindBoxSeries[] = [
+  { id: "nightmarket", name: "夜市小吃街", tagline: "暖黄灯火与烟火小甜食", hue: "#FFB38A", unlockThemeId: "amber", rewardLabel: "暖灯夜市框" },
+  { id: "potion", name: "魔法药水铺", tagline: "星沙冒泡的奇思妙想瓶", hue: "#C2A8FF", unlockThemeId: "prism", rewardLabel: "星雾魔法框" },
+  { id: "musicbox", name: "音乐八音盒", tagline: "轻轻旋开的温柔旋律", hue: "#FFD89B", unlockThemeId: "cream", rewardLabel: "金线琴谱框" },
+  { id: "camping", name: "露营小森林", tagline: "篝火晚风与草木清香", hue: "#9CE0B6", unlockThemeId: "emerald", rewardLabel: "松林露营框" },
+  { id: "konbini", name: "甜品便利店", tagline: "街角亮灯的治愈小补给", hue: "#FFC1D4", unlockThemeId: "risograph", rewardLabel: "糖果小票框" },
+  { id: "auspicious", name: "祥云瑞兽馆", tagline: "东方锦鲤与福气小萌兽", hue: "#FFE28F", unlockThemeId: "ink", rewardLabel: "祥云宣纸框" },
+];
+
+export const V6_BLIND_BOX_ITEMS: BlindBoxItem[] = [
+  ...buildV3Series("nightmarket", [
+    ["nm-tanghulu", "冰糖小葫芦", "common", "nm-tanghulu", "咔嚓一口，把今天的烦恼裹成甜。", "#FF9BA8"],
+    ["nm-takoyaki", "章鱼小丸子", "common", "nm-takoyaki", "冒着热气的小圆满，趁热分享。", "#F4C28E"],
+    ["nm-eggwaffle", "港式鸡蛋仔", "rare", "nm-eggwaffle", "外酥里软，掰一颗好运给你。", "#FFD882"],
+    ["nm-bao", "蒸笼小笼包", "common", "nm-bao", "鼓鼓的肚子里装满今日开心。", "#F5E9D3"],
+    ["nm-noodle", "暖盒烤冷面", "rare", "nm-noodle", "下班路上的小确幸永远准时。", "#E7B57E"],
+    ["nm-icejelly", "樱花冰粉碗", "epic", "nm-icejelly", "透亮清凉，一口降温所有焦躁。", "#FFB8D2"],
+    ["nm-lantern", "夜市小灯笼", "epic", "nm-lantern", "再晚回家，街口也有暖光等你。", "#FFA488"],
+    ["nm-dango", "三色糯团子", "rare", "nm-dango", "粉白绿一串，日子也要软糯一点。", "#C2E6B8"],
+  ]),
+  ...buildV3Series("potion", [
+    ["mp-potion", "星沙药水瓶", "rare", "mp-potion", "摇一摇，把好灵感晃到最亮。", "#9BB8FF"],
+    ["mp-hat", "星缀小女巫", "epic", "mp-hat", "戴上它，今天允许自己多点幻想。", "#BFA2FF"],
+    ["mp-broom", "丝带小扫帚", "common", "mp-broom", "轻轻一扫，把杂念留在昨天。", "#E3B88E"],
+    ["mp-orb", "琥珀水晶灯", "epic", "mp-orb", "照见你心里最笃定的那个答案。", "#FFD180"],
+    ["mp-book", "烫金咒语书", "rare", "mp-book", "翻开这一页，念出你自己的名字。", "#D6B692"],
+    ["mp-quill", "发光羽毛笔", "common", "mp-quill", "落笔不迟疑，好句子会自己长出来。", "#FFF2C8"],
+    ["mp-elixir", "粉红心动剂", "rare", "mp-elixir", "噗噗冒泡，给今天加一点喜欢。", "#FFACC6"],
+    ["mp-bat", "领结小蝙蝠", "common", "mp-bat", "夜行小绅士，陪你守着安静时分。", "#A9A6DE"],
+  ]),
+  ...buildV3Series("musicbox", [
+    ["mb-swan", "天鹅八音盒", "hidden", "mb-swan", "旋转三圈，让温柔准时开场。", "#FFE7B8"],
+    ["mb-guitar", "薄荷小吉他", "rare", "mb-guitar", "扫一个简单和弦，心情立刻放晴。", "#9EE5D5"],
+    ["mb-violin", "圆润小提琴", "epic", "mb-violin", "把没说出口的话交给琴弦去讲。", "#E6B38A"],
+    ["mb-horn", "金色小圆号", "common", "mb-horn", "嘀嘀嗒嗒，宣布好消息登场。", "#FFD87A"],
+    ["mb-bear", "耳机小棕熊", "rare", "mb-bear", "戴上耳机，世界调成静音模式。", "#DFBD9C"],
+    ["mb-kalimba", "拇指卡林巴", "common", "mb-kalimba", "叮叮咚咚，每颗音符都在微笑。", "#F2C69C"],
+    ["mb-drum", "波点小手鼓", "common", "mb-drum", "拍拍节奏，不开心也能跳走。", "#FFB4C2"],
+    ["mb-stand", "音符乐谱架", "epic", "mb-stand", "今天的旋律由你自己谱写。", "#EBD28F"],
+  ]),
+  ...buildV3Series("camping", [
+    ["cp-tent", "奶油小帐篷", "rare", "cp-tent", "支起一顶小小屋顶，风就吹进来。", "#B8DEC2"],
+    ["cp-lamp", "复古露营灯", "common", "cp-lamp", "晚风微凉，暖黄灯火正好。", "#FFE090"],
+    ["cp-campfire", "烤棉花糖火", "epic", "cp-campfire", "噼啪作响，把烦恼丢进夜色里。", "#FFB088"],
+    ["cp-mug", "松树搪瓷杯", "common", "cp-mug", "喝一口热茶，抬头就是满天星。", "#8CC9AA"],
+    ["cp-binocular", "焦糖望远镜", "rare", "cp-binocular", "把远方的山和云都拉近一点看。", "#D6B08E"],
+    ["cp-chair", "帆布折叠椅", "common", "cp-chair", "坐下来，什么也不做也很好。", "#ECE2CC"],
+    ["cp-pack", "姜黄小背包", "rare", "cp-pack", "轻装出发，总有新风景在路上。", "#F5C672"],
+    ["cp-compass", "黄铜指南针", "epic", "cp-compass", "方向不在地图上，在你心里。", "#D8BE82"],
+  ]),
+  ...buildV3Series("konbini", [
+    ["cv-sandwich", "草莓三明治", "common", "cv-sandwich", "厚厚奶油，早安的第一口满足。", "#FFB4C8"],
+    ["cv-bun", "黄油菠萝包", "common", "cv-bun", "脆脆酥皮，像阳光一样暖烘烘。", "#FAD08C"],
+    ["cv-sundae", "抹茶冰淇淋", "rare", "cv-sundae", "一点微苦一点甜，刚刚好。", "#A5DEB2"],
+    ["cv-bag", "烘焙小纸袋", "common", "cv-bag", "拎着香喷喷的晚餐走过街角。", "#DFBC96"],
+    ["cv-cocoa", "棉花糖可可", "rare", "cv-cocoa", "捧在手心里，整个人都暖下来。", "#C99F84"],
+    ["cv-popsicle", "双拼小冰棒", "rare", "cv-popsicle", "咬开夏天，藏着彩色的脆光。", "#9BD8FF"],
+    ["cv-tin", "曲奇小铁盒", "epic", "cv-tin", "留一块最酥的饼干给明天的自己。", "#9EC8F5"],
+    ["cv-onigiri", "微笑小饭团", "epic", "cv-onigiri", "简单朴素，却最能填满能量。", "#EBE5D8"],
+  ]),
+  ...buildV3Series("auspicious", [
+    ["rb-lion", "红金小醒狮", "epic", "rb-lion", "咚咚锵！霉运退散好运到。", "#FFA18C"],
+    ["rb-neko", "福气招财猫", "rare", "rb-neko", "摇一摇小铃铛，好消息快快来。", "#FFE29A"],
+    ["rb-rabbit", "玉兔捣仙药", "rare", "rb-rabbit", "月光温柔洒在每个晚归的肩头。", "#E8E2F6"],
+    ["rb-koi", "珠光小锦鲤", "epic", "rb-koi", "转个好运圈，所愿皆如期而至。", "#FFB394"],
+    ["rb-qilin", "青玉小麒麟", "hidden", "rb-qilin", "踏云而来，把整年的福气送给你。", "#8CE6CC"],
+    ["rb-panda", "竹笋小熊猫", "common", "rb-panda", "慢慢嚼，慢慢过，生活不赶路。", "#C4E6B8"],
+    ["rb-bird", "朱雀小灯笼", "hidden", "rb-bird", "流光振羽，点亮下一个好季节。", "#FFA878"],
+    ["rb-dragon", "薄荷小龙宝", "hidden", "rb-dragon", "抱着小珍珠，守护你的每次出发。", "#90E6CE"],
+  ]),
+];
+
+export type PetSpecies = {
+  id: "mochi" | "puff" | "yuzu" | "star" | "boba";
+  name: string;
+  title: string;
+  hue: string;
+  desc: string;
+  lines: string[];
+};
+
+export const PET_SPECIES: PetSpecies[] = [
+  {
+    id: "mochi",
+    name: "团子猫",
+    title: "糯米小白猫",
+    hue: "#FFD6E2",
+    desc: "软软粘人，最爱蹲在你手账角角打呼噜。",
+    lines: ["喵～今天也翻到了好故事吗？", "呼噜呼噜，摸摸头就有灵感啦。", "我替你把小烦恼藏进枕头底下了。", "陪你喝口温水，慢慢来呀。"],
+  },
+  {
+    id: "puff",
+    name: "云朵兔",
+    title: "垂耳棉花兔",
+    hue: "#FFE5EE",
+    desc: "竖起长耳朵，替你先听见每一个好消息。",
+    lines: ["蹦蹦～今天天气很适合笑一下！", "刚叼来一根甜甜的小胡萝卜。", "悄悄告诉你，运气正在靠近。", "累了就靠着我软软的耳朵休息吧。"],
+  },
+  {
+    id: "yuzu",
+    name: "柚子犬",
+    title: "元气小柴犬",
+    hue: "#FFD38C",
+    desc: "永远摇着短尾巴，是乐园里的气氛担当。",
+    lines: ["汪！今天也要元气满满出发！", "我帮你守着今天的小幸运呢。", "走累了吗？去草坪晒会太阳吧。", "刚刚闻到好消息的味道啦！"],
+  },
+  {
+    id: "star",
+    name: "星尘狐",
+    title: "微光小星狐",
+    hue: "#C8B8FF",
+    desc: "来自夜航星河，尾巴尖藏着一点点星光。",
+    lines: ["嘘，今晚的星星在眨眼睛哦。", "把愿望写下来，我替你寄去银河。", "安静的时刻往往最容易遇见好点子。", "尾巴亮一下，送你一颗小幸运。"],
+  },
+  {
+    id: "boba",
+    name: "珍珠熊",
+    title: "焦糖奶茶熊",
+    hue: "#E6C19C",
+    desc: "甜度七分刚好的小棕熊，最懂治愈午后。",
+    lines: ["叮～你点的微甜好心情送到啦。", "抱抱我，今天辛苦啦。", "来颗QQ弹弹的快乐珍珠吗？", "下午三点，记得伸个懒腰哦。"],
+  },
+];
+
+export const PET_STAGE_META = [
+  { stage: 0, key: "egg", label: "宠物蛋", minXp: 0 },
+  { stage: 1, key: "baby", label: "幼崽期", minXp: 20 },
+  { stage: 2, key: "grown", label: "成长期", minXp: 80 },
+  { stage: 3, key: "crown", label: "王冠形态", minXp: 180 },
+] as const;
+
+export function getPetStage(xp: number): (typeof PET_STAGE_META)[number] {
+  if (xp >= 180) return PET_STAGE_META[3];
+  if (xp >= 80) return PET_STAGE_META[2];
+  if (xp >= 20) return PET_STAGE_META[1];
+  return PET_STAGE_META[0];
+}
+
+export function getPetImage(petId: string, xp: number): string {
+  const safeId = PET_SPECIES.some((p) => p.id === petId) ? petId : "mochi";
+  const stage = getPetStage(xp).key;
+  return `/images/explore/pets/${safeId}-${stage}.webp`;
+}
+
+export const PET_DESTINATIONS = [
+  { name: "海边灯塔", title: "海风寄来的咸味问候", line: "在薄荷色灯塔下捡到一颗亮贝壳，想着带给你。", stickerId: "mood-sun" },
+  { name: "旧书街角", title: "纸页间的下午茶", line: "在二楼窗边晒了一小时太阳，听完一张老唱片。", stickerId: "mood-idea" },
+  { name: "云端森林", title: "松风与露珠小信", line: "穿过青苔小路遇见会唱歌的风铃，开心转圈圈。", stickerId: "mood-flower" },
+  { name: "夜市灯巷", title: "暖灯下的一串小团子", line: "逛完满街糖果色灯笼，把最甜那颗留给了你。", stickerId: "mood-firework" },
+  { name: "星河车站", title: "晚班车上的星光", line: "窗外划过一道橘色彗星，默默替你许了个好愿。", stickerId: "mood-goodnight" },
+];
+
+export const ROOM_FURNITURE = [
+  { id: "furn-sofa", name: "奶油小沙发", image: "/images/explore/room/furn-sofa.webp", slot: "floor" },
+  { id: "furn-lamp", name: "百褶落地灯", image: "/images/explore/room/furn-lamp.webp", slot: "floor" },
+  { id: "furn-plant", name: "琴叶榕绿植", image: "/images/explore/room/furn-plant.webp", slot: "floor" },
+  { id: "furn-rug", name: "杏色波浪毯", image: "/images/explore/room/furn-rug.webp", slot: "floor" },
+  { id: "furn-shelf", name: "胡桃木书架", image: "/images/explore/room/furn-shelf.webp", slot: "wall" },
+  { id: "furn-window", name: "拱形蓝天窗", image: "/images/explore/room/furn-window.webp", slot: "wall" },
+  { id: "furn-clock", name: "薄荷小挂钟", image: "/images/explore/room/furn-clock.webp", slot: "wall" },
+  { id: "furn-tea-table", name: "云朵矮茶几", image: "/images/explore/room/furn-tea-table.webp", slot: "floor" },
+  { id: "furn-cushion", name: "花朵小抱枕", image: "/images/explore/room/furn-cushion.webp", slot: "deco" },
+  { id: "furn-radio", name: "复古小收音", image: "/images/explore/room/furn-radio.webp", slot: "deco" },
+  { id: "furn-picture", name: "晚霞小挂画", image: "/images/explore/room/furn-picture.webp", slot: "wall" },
+  { id: "furn-books", name: "丝带精装书", image: "/images/explore/room/furn-books.webp", slot: "deco" },
+] as const;
+
+export const ROOM_SKINS = [
+  { id: "cream", label: "奶油阳光", wall: "linear-gradient(180deg,#F9F1E4 0%,#EFE0C8 64%,#DFC5A2 64%,#CFAF88 100%)", ink: "#3A2B1D" },
+  { id: "mint", label: "薄荷书房", wall: "linear-gradient(180deg,#E5F3EE 0%,#CDE6DD 64%,#B9CDBF 64%,#9FB7A7 100%)", ink: "#1F3B33" },
+  { id: "peach", label: "蜜桃甜屋", wall: "linear-gradient(180deg,#FBEAEF 0%,#F3D1DC 64%,#DEC4BE 64%,#CBA9A2 100%)", ink: "#472330" },
+  { id: "night", label: "星夜阁楼", wall: "linear-gradient(180deg,#1F233A 0%,#2B304F 64%,#2A211F 64%,#1E1715 100%)", ink: "#F5F1E6" },
+] as const;
+
+export const PROP_ICONS = {
+  tierBronze: "/images/explore/props/tier-bronze.webp",
+  tierSilver: "/images/explore/props/tier-silver.webp",
+  tierGold: "/images/explore/props/tier-gold.webp",
+  tierStar: "/images/explore/props/tier-star.webp",
+  tierMaster: "/images/explore/props/tier-master.webp",
+  chestWood: "/images/explore/props/chest-wood.webp",
+  chestSilver: "/images/explore/props/chest-silver.webp",
+  chestGold: "/images/explore/props/chest-gold.webp",
+  key: "/images/explore/props/prop-key.webp",
+  makeup: "/images/explore/props/prop-makeup.webp",
+  ticket: "/images/explore/props/prop-ticket.webp",
+  shard: "/images/explore/props/prop-shard.webp",
+  bell: "/images/explore/props/prop-bell.webp",
+  letter: "/images/explore/props/prop-letter.webp",
+  hug: "/images/explore/props/prop-hug.webp",
+  quiz: "/images/explore/props/prop-quiz.webp",
+  camera: "/images/explore/props/prop-camera.webp",
+  trophy: "/images/explore/props/prop-trophy.webp",
+  crown: "/images/explore/props/prop-crown.webp",
+  postcard: "/images/explore/props/prop-postcard.webp",
+} as const;
+
+export type CollectorTier = {
+  id: string;
+  label: string;
+  minCount: number;
+  icon: string;
+  hue: string;
+  perk: string;
+};
+
+export const COLLECTOR_TIERS: CollectorTier[] = [
+  { id: "bronze", label: "青铜收藏家", minCount: 0, icon: PROP_ICONS.tierBronze, hue: "#D5A177", perk: "每日免费 1 抽" },
+  { id: "silver", label: "白银收藏家", minCount: 10, icon: PROP_ICONS.tierSilver, hue: "#CBD7E6", perk: "碎片合成加速体验" },
+  { id: "gold", label: "黄金收藏家", minCount: 28, icon: PROP_ICONS.tierGold, hue: "#FFD87A", perk: "解锁金色展台徽记" },
+  { id: "star", label: "星耀收藏家", minCount: 56, icon: PROP_ICONS.tierStar, hue: "#BDA8FF", perk: "每日好运加成光环" },
+  { id: "master", label: "大师收藏家", minCount: 90, icon: PROP_ICONS.tierMaster, hue: "#FFE79B", perk: "黑卡殿堂专属头衔" },
+];
+
+export function computeCollectorTier(ownedCount: number): {
+  current: CollectorTier;
+  next: CollectorTier | null;
+  progressPct: number;
+} {
+  let current = COLLECTOR_TIERS[0];
+  let next: CollectorTier | null = COLLECTOR_TIERS[1];
+  for (let i = 0; i < COLLECTOR_TIERS.length; i += 1) {
+    if (ownedCount >= COLLECTOR_TIERS[i].minCount) {
+      current = COLLECTOR_TIERS[i];
+      next = COLLECTOR_TIERS[i + 1] || null;
+    }
+  }
+  const progressPct = next
+    ? Math.min(100, Math.round(((ownedCount - current.minCount) / Math.max(1, next.minCount - current.minCount)) * 100))
+    : 100;
+  return { current, next, progressPct };
+}
+
+/** Daily lucky color & item bonus based on Beijing date string. */
+export function getDailyLuckyBonus(dateStr: string): {
+  colorName: string;
+  colorHex: string;
+  itemName: string;
+  tip: string;
+  rewardLabel: string;
+} {
+  const pool = [
+    { colorName: "奶黄", colorHex: "#FFE08A", itemName: "一杯温茶", tip: "慢一点决定，今天更容易踩中好节奏。", rewardLabel: "+1 糖果碎片" },
+    { colorName: "薄荷", colorHex: "#8BE6CE", itemName: "旧书一页", tip: "清爽的心情是最好的幸运符。", rewardLabel: "+1 扭蛋券" },
+    { colorName: "樱粉", colorHex: "#FFB3C6", itemName: "小甜点", tip: "给今天的自己多一点点偏爱。", rewardLabel: "+1 糖果碎片" },
+    { colorName: "海盐蓝", colorHex: "#9BD8FF", itemName: "窗边散步", tip: "抬头看一眼云，灵感就会飘过来。", rewardLabel: "+1 扭蛋券" },
+    { colorName: "柔紫", colorHex: "#C8B8FF", itemName: "老歌单", tip: "温柔地收尾今天，明天更有力量。", rewardLabel: "+1 糖果碎片" },
+  ];
+  let h = 0;
+  for (let i = 0; i < dateStr.length; i += 1) h = (h * 31 + dateStr.charCodeAt(i)) >>> 0;
+  return pool[h % pool.length];
+}
+
+/** Weekend featured series boost (Sat/Sun in Beijing time). */
+export function getWeekendFeaturedSeries(dateStr: string): {
+  active: boolean;
+  seriesId: string;
+  seriesName: string;
+  tip: string;
+} {
+  const d = new Date(`${dateStr}T12:00:00+08:00`);
+  const day = d.getUTCDay();
+  const active = day === 0 || day === 6;
+  const featuredList = [
+    { id: "nightmarket", name: "夜市小吃街" },
+    { id: "potion", name: "魔法药水铺" },
+    { id: "auspicious", name: "祥云瑞兽馆" },
+    { id: "camping", name: "露营小森林" },
+    { id: "musicbox", name: "音乐八音盒" },
+    { id: "konbini", name: "甜品便利店" },
+  ];
+  const weekIdx = Math.floor(d.getTime() / (7 * 86400 * 1000)) % featuredList.length;
+  const pick = featuredList[Math.abs(weekIdx)];
+  return {
+    active,
+    seriesId: pick.id,
+    seriesName: pick.name,
+    tip: active ? `周末概率UP：「${pick.name}」出现几率翻倍` : `本周末预告：「${pick.name}」将开启概率UP`,
+  };
+}
+
+export type TriviaQuestion = {
+  id: string;
+  q: string;
+  options: [string, string, string];
+  answer: number;
+  fact: string;
+};
+
+export const DAILY_TRIVIA_BANK: TriviaQuestion[] = [
+  { id: "t1", q: "在黑卡乐园里，多少张主站翻卡可以换 1 张扭蛋券？", options: ["每 2 张", "每 3 张", "每 5 张"], answer: 1, fact: "每天最多可领 5 张翻卡扭蛋券哦。" },
+  { id: "t2", q: "收集重复盲盒得到的碎片，攒够几枚能直接换未拥有款式？", options: ["2 枚", "3 枚", "6 枚"], answer: 1, fact: "3 枚糖果碎片就能稳稳抱走心仪款！" },
+  { id: "t3", q: "黑卡盲盒扭蛋机的隐藏款保底机制是最多多少抽？", options: ["10 抽", "20 抽", "50 抽"], answer: 1, fact: "第 20 抽必出稀有/隐藏好礼，进度随时可看。" },
+  { id: "t4", q: "以下哪一项最适合放进「桌面手账墙」自由拖拽？", options: ["只有纯文字", "盲盒、贴纸与印章", "只有背景色"], answer: 1, fact: "手账墙支持全部贴纸、印章、已拆盲盒和手写字。" },
+  { id: "t5", q: "宠物在乐园里共有几个进化形态？", options: ["2 个", "3 个", "4 个"], answer: 2, fact: "从宠物蛋、幼崽、成长一路养成到王冠形态。" },
+  { id: "t6", q: "想要把自己的展台分享给朋友点「贴抱抱」，需要发给对方什么？", options: ["6 位参观口令", "账号密码", "邮箱地址"], answer: 0, fact: "用 6 位参观口令就能安全串门贴抱抱！" },
+  { id: "t7", q: "以下哪个成语和「夜航甜点铺」最搭？", options: ["苦尽甘来", "甜而不腻", "画饼充饥"], answer: 1, fact: "适度的甜感最能点亮日常好心情。" },
+  { id: "t8", q: "「三合一升阶工坊」需要几款重复普通盲盒才能合成？", options: ["2 款", "3 款", "4 款"], answer: 1, fact: "凑齐 3 份重复款就能向更高稀有度冲刺！" },
+];
+
+export function getTodayTrivia(dateStr: string): TriviaQuestion {
+  let h = 0;
+  for (let i = 0; i < dateStr.length; i += 1) h = (h * 131 + dateStr.charCodeAt(i)) >>> 0;
+  return DAILY_TRIVIA_BANK[h % DAILY_TRIVIA_BANK.length];
+}
+
+export const CHECKIN_MILESTONES = [
+  { day: 3, reward: "ticket", amount: 1, label: "1 张扭蛋券" },
+  { day: 7, reward: "shard", amount: 2, label: "2 枚碎片" },
+  { day: 14, reward: "ticket", amount: 2, label: "2 张扭蛋券" },
+  { day: 21, reward: "shard", amount: 4, label: "4 枚碎片 + 满签纪念" },
+] as const;
+
+export function getThreeStarMilestones(stats: {
+  ownedCount: number;
+  checkinCount: number;
+  petXp: number;
+  roomCount: number;
+}) {
+  return [
+    {
+      id: "collect",
+      label: "盲盒收藏家",
+      value: stats.ownedCount,
+      targets: [5, 25, 60] as const,
+      unit: "款",
+    },
+    {
+      id: "checkin",
+      label: "手账打卡星",
+      value: stats.checkinCount,
+      targets: [3, 7, 21] as const,
+      unit: "天",
+    },
+    {
+      id: "pet",
+      label: "软萌饲养员",
+      value: stats.petXp,
+      targets: [20, 80, 180] as const,
+      unit: "成长",
+    },
+    {
+      id: "room",
+      label: "小屋布景师",
+      value: stats.roomCount,
+      targets: [3, 6, 12] as const,
+      unit: "件",
+    },
+  ].map((m) => {
+    const stars = m.targets.filter((t) => m.value >= t).length;
+    return { ...m, stars };
+  });
+}
+
+
 export const BLIND_BOX_SERIES: BlindBoxSeries[] = [
   { id: "classic", name: "星夜首发", tagline: "黑卡第一弹经典小物", hue: "#FFE08A", unlockThemeId: "ink", rewardLabel: "水墨底纸镶边" },
   { id: "dessert", name: "夜航甜点铺", tagline: "蓬松奶油与微甜梦境", hue: "#FFB3C6", unlockThemeId: "risograph", rewardLabel: "草莓粉纸边框" },
@@ -47,6 +428,7 @@ export const BLIND_BOX_SERIES: BlindBoxSeries[] = [
   { id: "teatime", name: "午后茶歇馆", tagline: "温热茶烟与玻璃汽水", hue: "#FFA8B8", unlockThemeId: "amber", rewardLabel: "暖琥珀茶框" },
   { id: "seaside", name: "海边汽水摊", tagline: "咸海风与冰爽贝壳", hue: "#7AD8FF", unlockThemeId: "emerald", rewardLabel: "海风玻璃框" },
   { id: "hidden_vault", name: "珠光隐藏柜", tagline: "流光溢彩的限量奇迹", hue: "#FFE69C", unlockThemeId: "prism", rewardLabel: "珠光典藏框" },
+  ...V6_BLIND_BOX_SERIES,
 ];
 
 export type BlindBoxItem = {
@@ -189,6 +571,7 @@ export const BLIND_BOX_CATALOG: BlindBoxItem[] = [
     ["hv-music", "彩虹水晶琴", "hidden", "hv-music", "轻拨一下，整晚都是好梦。", "#FFBFE0", { type: "poster_gold_ink", label: "解锁海报烫金题字" }],
     ["hv-hourglass", "星沙时间漏", "hidden", "hv-hourglass", "慢一点没关系，好东西正在落下。", "#BFE8FF", { type: "wishlist_aura", label: "心愿池概率再加码" }],
   ]),
+  ...V6_BLIND_BOX_ITEMS,
 ];
 
 export const BLIND_BOX_BY_ID = new Map(BLIND_BOX_CATALOG.map((i) => [i.id, i]));
@@ -327,20 +710,29 @@ export function drawWeightedBlindBox(opts: {
   ownedIds: string[];
   wishlistId?: string | null;
   luckyBoost?: boolean;
+  pityHit?: boolean;
+  dateStr?: string;
 }): BlindBoxItem {
   const owned = new Set(opts.ownedIds);
-  const weights = BLIND_BOX_CATALOG.map((item) => {
+  const featured = opts.dateStr ? getWeekendFeaturedSeries(opts.dateStr) : null;
+  const pool = opts.pityHit
+    ? BLIND_BOX_CATALOG.filter((i) => i.rarity === "epic" || i.rarity === "hidden")
+    : BLIND_BOX_CATALOG;
+  const safePool = pool.length ? pool : BLIND_BOX_CATALOG;
+
+  const weights = safePool.map((item) => {
     let w = RARITY_META[item.rarity].weight;
-    if (!owned.has(item.id)) w *= 1.45;
+    if (!owned.has(item.id)) w *= opts.pityHit ? 2.4 : 1.45;
     if (opts.luckyBoost && (item.rarity === "epic" || item.rarity === "hidden")) w *= 2.0;
     if (opts.wishlistId && item.id === opts.wishlistId) w *= 2.6;
+    if (featured?.active && item.seriesId === featured.seriesId) w *= 2.0;
     return w;
   });
   const total = weights.reduce((a, b) => a + b, 0);
   let r = Math.random() * total;
-  for (let i = 0; i < BLIND_BOX_CATALOG.length; i += 1) {
+  for (let i = 0; i < safePool.length; i += 1) {
     r -= weights[i];
-    if (r <= 0) return BLIND_BOX_CATALOG[i];
+    if (r <= 0) return safePool[i];
   }
-  return BLIND_BOX_CATALOG[0];
+  return safePool[0];
 }
