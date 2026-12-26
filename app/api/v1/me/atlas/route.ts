@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
           claimedLevels: [],
         },
         categories: [...totalByTag.entries()]
-          .filter(([name]) => (defaultTags as readonly string[]).includes(name) || (totalByTag.get(name) || 0) > 0)
+          .filter(([, total]) => total > 0)
           .map(([tag, total]) => ({ tag, unlocked: 0, total, percent: 0 })),
         achievements,
         unlockedCount: 0,
@@ -209,7 +209,7 @@ export async function GET(req: NextRequest) {
     const claimedLevels = (claimsRes.data || []).map((c) => Number(c.level));
 
     const categories = [...totalByTag.entries()]
-      .filter(([name, total]) => (defaultTags as readonly string[]).includes(name) || total > 0 || (unlockedByTag.get(name) || 0) > 0)
+      .filter(([name, total]) => total > 0 || (unlockedByTag.get(name) || 0) > 0)
       .map(([tag, total]) => {
         const unlocked = unlockedByTag.get(tag) || 0;
         const safeTotal = Math.max(total, unlocked);

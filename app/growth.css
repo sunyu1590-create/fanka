@@ -118,7 +118,7 @@
   position: relative;
   z-index: 2;
   padding: 36px 40px;
-  max-width: 600px;
+  max-width: 620px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1051,7 +1051,7 @@
 .growth-unlock-scrim {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 42%, rgba(15, 16, 22, 0.18), rgba(11, 12, 16, 0.82));
+  background: radial-gradient(circle at 50% 44%, rgba(15, 16, 22, 0.28) 0%, rgba(11, 12, 16, 0.68) 54%, rgba(11, 12, 16, 0.88) 100%);
   pointer-events: none;
 }
 
@@ -1152,7 +1152,8 @@
   margin: 0;
   font-size: 14px;
   line-height: 1.6;
-  color: rgba(244, 238, 225, 0.78);
+  color: rgba(247, 243, 234, 0.92);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.65);
   max-width: 300px;
 }
 
@@ -1380,15 +1381,19 @@
     display: none;
   }
   .growth-atlas-hero {
-    min-height: 250px;
+    min-height: 256px;
     border-radius: 22px;
+  }
+  .growth-atlas-hero-bg {
+    object-position: 86% center;
+    opacity: 0.78;
   }
   .growth-atlas-hero-scrim {
     background: linear-gradient(
-      180deg,
-      rgba(11, 12, 16, 0.48) 0%,
-      rgba(11, 12, 16, 0.88) 44%,
-      rgba(11, 12, 16, 0.94) 100%
+      115deg,
+      rgba(11, 12, 16, 0.92) 0%,
+      rgba(11, 12, 16, 0.74) 55%,
+      rgba(11, 12, 16, 0.28) 100%
     );
   }
   .growth-atlas-hero-content {

@@ -152,15 +152,21 @@ export default function AtlasClient() {
             </div>
 
             <h1>
-              {data?.signedIn
-                ? `LV.${data.level.level} · ${data.level.reward}`
-                : "把每一张好卡，收进你的陈列柜"}
+              {data?.signedIn ? (
+                `LV.${data.level.level} · ${data.level.reward}`
+              ) : (
+                <>
+                  把每一张好卡，
+                  <br />
+                  收进你的陈列柜
+                </>
+              )}
             </h1>
 
             <p className="growth-hero-desc">
               {data?.signedIn
                 ? `已点亮 ${data.unlockedCount} / ${totalAchievements} 枚印章，累计揭开 ${data.stats.totalOpened} 张内容卡片。`
-                : "登录后记录你的连续探索天数、点亮纪念印章，并一键生成杂志感黑卡回顾海报。"}
+                : "记录连续探索天数、点亮纪念印章，一键生成杂志感黑卡回顾海报。"}
             </p>
 
             {data?.signedIn ? (
