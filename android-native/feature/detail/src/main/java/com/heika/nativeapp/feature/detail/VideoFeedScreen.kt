@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,11 +104,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.cos
@@ -150,6 +153,8 @@ import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
+import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.heikaGaussianBlur
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
@@ -698,6 +703,8 @@ fun VideoFeedScreen(
                 } else 0f
 
                 Box(modifier = Modifier.fillMaxSize()) {
+                    val bgMotion = LocalHeikaMotion.current
+                    val bgBlurEnabled = bgMotion.glass && !bgMotion.turboPerformance && bgMotion.mode != "reduce"
                     if (!entry.posterUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = entry.posterUrl,
@@ -706,14 +713,15 @@ fun VideoFeedScreen(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .blur(32.dp),
+                                .clipToBounds()
+                                .heikaGaussianBlur(28.dp, enabled = bgBlurEnabled),
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0x8806080B), Color(0x4406080B), Color(0xCC06080B)),
+                                        listOf(Color(0x9906080B), Color(0x5506080B), Color(0xD606080B)),
                                     ),
                                 ),
                         )
@@ -919,14 +927,14 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // 严格按当前条 URL 判定首帧就绪：仅在新页尚未渲染首帧时显示封面，滑离页不回闪静态封面
-                    val showPoster = !isThisVideoReady && !isDeparting
+                    // 严格按当前条 URL 判定首帧就绪：仅视频条目在新页尚未渲染首帧时显示封面（图文条目严禁叠盖全屏封面）
+                    val showPoster = !entry.isArticle && !isThisVideoReady && !isDeparting
                     val posterAlpha by androidx.compose.animation.core.animateFloatAsState(
                         targetValue = if (showPoster) 1f else 0f,
                         animationSpec = tween(durationMillis = if (isThisVideoReady) 180 else 0),
                         label = "posterAlpha",
                     )
-                    if (!entry.posterUrl.isNullOrBlank() && posterAlpha > 0.01f) {
+                    if (!entry.isArticle && !entry.posterUrl.isNullOrBlank() && posterAlpha > 0.01f) {
                         AsyncImage(
                             model = entry.posterUrl,
                             imageLoader = LocalHeikaImageLoader.current,
@@ -950,7 +958,7 @@ fun VideoFeedScreen(
                     }
 
                     AnimatedVisibility(
-                        visible = isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x && heartBursts.isEmpty(),
+                        visible = !entry.isArticle && isActive && !controller.isPlaying && !controller.isBuffering && !isHolding2x && heartBursts.isEmpty(),
                         enter = fadeIn(spring(stiffness = 500f)) + scaleIn(initialScale = 0.9f),
                         exit = fadeOut(spring(stiffness = 500f)) + scaleOut(targetScale = 0.94f),
                         modifier = Modifier.align(Alignment.Center),
@@ -1367,15 +1375,18 @@ fun VideoFeedScreen(
                                     )
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
+                                SlidersHorizontalGlyph(
+                                    color = Color(0xFF0B0D11),
+                                    modifier = Modifier.size(12.5.dp),
+                                )
                                 Text(
                                     streamPrefs.modeLabel,
                                     color = Color(0xFF0B0D11),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Text("▾", color = Color(0xFF0B0D11).copy(alpha = 0.72f), fontSize = 10.sp)
                             }
                         }
                     }
@@ -2803,7 +2814,7 @@ private fun ArticleFeedCard(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = 74.dp, start = 14.dp, end = 74.dp, bottom = 22.dp)
+                .padding(top = 74.dp, bottom = 22.dp)
                 .navigationBarsPadding()
                 .nestedScroll(seamlessPagerHandoff)
                 .verticalScroll(scrollState),
@@ -2811,27 +2822,38 @@ private fun ArticleFeedCard(
         ) {
             if (gallery.isNotEmpty()) {
                 val imgPager = rememberPagerState(pageCount = { gallery.size })
+                val imgMotion = LocalHeikaMotion.current
+                val imgBlurEnabled = imgMotion.glass && !imgMotion.turboPerformance && imgMotion.mode != "reduce"
+                val imgShape = RoundedCornerShape(16.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 210.dp, max = 300.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF141820)),
+                        .padding(horizontal = 14.dp)
+                        .aspectRatio(1.38f)
+                        .graphicsLayer {
+                            clip = true
+                            shape = imgShape
+                        }
+                        .clip(imgShape)
+                        .background(Color(0xFF141820))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.14f), imgShape),
                 ) {
                     HorizontalPager(
                         state = imgPager,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
                     ) { imgIdx ->
                         val url = gallery[imgIdx]
-                        Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
                             AsyncImage(
                                 model = url,
                                 imageLoader = LocalHeikaImageLoader.current,
-                                contentDescription = entry.title,
+                                contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize().blur(20.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .heikaGaussianBlur(20.dp, enabled = imgBlurEnabled),
                             )
-                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (imgBlurEnabled) 0.24f else 0.42f)))
                             AsyncImage(
                                 model = url,
                                 imageLoader = LocalHeikaImageLoader.current,
@@ -2866,6 +2888,12 @@ private fun ArticleFeedCard(
                 }
             }
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 76.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3041,6 +3069,7 @@ private fun ArticleFeedCard(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
             Spacer(Modifier.height(if (showPaceHint) 62.dp else 28.dp))
+            }
         }
 
         // 智能阅读节奏预测浮条（默认关闭；开启后也绝不拦截滑动）
@@ -3231,5 +3260,28 @@ private fun StreamPrefsLiquidSheet(
                 }
             }
         }
+    }
+}
+
+/** 极简滑杆设置图标（对齐网页端混刷胶囊左侧图标）。 */
+@Composable
+private fun SlidersHorizontalGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = (h * 0.11f).coerceAtLeast(1.2f)
+        val y1 = h * 0.24f
+        val y2 = h * 0.50f
+        val y3 = h * 0.76f
+        val r = stroke * 1.15f
+        drawLine(color, Offset(w * 0.08f, y1), Offset(w * 0.92f, y1), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.08f, y2), Offset(w * 0.92f, y2), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.08f, y3), Offset(w * 0.92f, y3), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawCircle(color, radius = r, center = Offset(w * 0.34f, y1))
+        drawCircle(color, radius = r, center = Offset(w * 0.68f, y2))
+        drawCircle(color, radius = r, center = Offset(w * 0.42f, y3))
     }
 }

@@ -3,6 +3,7 @@
 package com.heika.nativeapp.feature.profile
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,8 +44,11 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +70,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,10 +101,17 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
+import com.heika.nativeapp.data.ContentControlAppCard
+import com.heika.nativeapp.data.ContentControlSeriesCard
+import com.heika.nativeapp.data.ContentControlsState
+import com.heika.nativeapp.data.HeikaCollection
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.feature.discovery.FeedCard
 import com.heika.nativeapp.ui.BackHeader
+import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.LiquidGlassTier
+import com.heika.nativeapp.ui.LocalHeikaDark
 import androidx.compose.ui.zIndex
 import com.heika.nativeapp.feature.collection.AuthorCollectionsSection
 import com.heika.nativeapp.ui.HeikaRadii
@@ -109,7 +125,7 @@ import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseRow
 
-private val ProfileTabs = listOf("我的作品" to "works", "我的收藏" to "bookmarks", "我的点赞" to "liked", "合集" to "collections", "应用" to "apps")
+private val ProfileTabs = listOf("我的作品" to "works", "我的收藏" to "bookmarks", "我的点赞" to "liked", "合集" to "collections")
 
 /**
  * 只在绘制时向左右各外扩 [gutter]，上报给 Lazy 的宽度仍然是槽位宽度。
@@ -156,7 +172,21 @@ fun ProfileScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(userId) { mutableStateOf("works") }
+    var worksFilter by rememberSaveable(userId) { mutableStateOf("all") }
+    var worksSearch by rememberSaveable(userId) { mutableStateOf("") }
+    var favFilter by rememberSaveable(userId) { mutableStateOf("posts") }
+    var favSearch by rememberSaveable(userId) { mutableStateOf("") }
+    var favFilterOpen by rememberSaveable(userId) { mutableStateOf(false) }
+    var favMediaFilter by rememberSaveable(userId) { mutableStateOf("all") }
+    var favVisMenuOpen by remember { mutableStateOf(false) }
+    var colFilter by rememberSaveable(userId) { mutableStateOf("created") }
+    var colCardView by rememberSaveable(userId) { mutableStateOf(false) }
+    var createSeriesOpen by remember { mutableStateOf(false) }
+    var newSeriesTitle by remember { mutableStateOf("") }
+    var newSeriesDesc by remember { mutableStateOf("") }
+    var newSeriesKind by remember { mutableStateOf("serial") }
     var actionPost by remember { mutableStateOf<HeikaPost?>(null) }
+    var actionSeries by remember { mutableStateOf<HeikaCollection?>(null) }
     var deleteWorkTarget by remember { mutableStateOf<HeikaPost?>(null) }
     var hasResumedOnce by remember(userId) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -214,7 +244,58 @@ fun ProfileScreen(
     }
 
     val profile = state.profile!!
-    val posts = when (selected) { "bookmarks" -> state.bookmarks; "liked" -> state.liked; "collections", "apps" -> emptyList(); else -> state.posts }
+    val articleWorksCount = remember(state.posts) { state.posts.count { !it.isVideoOnly && !it.isAppCard } }
+    val videoWorksCount = remember(state.posts) { state.posts.count { it.isVideoOnly && !it.isAppCard } }
+    val worksQuery = worksSearch.trim().lowercase()
+    val filteredWorks = remember(state.posts, worksFilter, worksQuery, state.contentControls.pinnedItems) {
+        state.posts
+            .filter { p ->
+                val kindOk = when (worksFilter) {
+                    "article" -> !p.isVideoOnly && !p.isAppCard
+                    "video" -> p.isVideoOnly && !p.isAppCard
+                    else -> true
+                }
+                val qOk = worksQuery.isEmpty() ||
+                    p.title.lowercase().contains(worksQuery) ||
+                    p.tag.lowercase().contains(worksQuery) ||
+                    p.tags.any { it.lowercase().contains(worksQuery) }
+                kindOk && qOk
+            }
+            .sortedBy { if (state.contentControls.isPinned("post", it.cloudId)) 0 else 1 }
+    }
+    val filteredPublishedApps = remember(state.contentControls.publishedApps, worksQuery) {
+        if (worksQuery.isEmpty()) state.contentControls.publishedApps
+        else state.contentControls.publishedApps.filter {
+            it.name.lowercase().contains(worksQuery) ||
+                it.tagline.lowercase().contains(worksQuery) ||
+                it.slug.lowercase().contains(worksQuery)
+        }
+    }
+    val favQuery = favSearch.trim().lowercase()
+    val filteredBookmarks = remember(state.bookmarks, favMediaFilter, favQuery) {
+        state.bookmarks.filter { p ->
+            val kindOk = when (favMediaFilter) {
+                "article" -> !p.isVideoOnly
+                "video" -> p.isVideoOnly
+                else -> true
+            }
+            val qOk = favQuery.isEmpty() ||
+                p.title.lowercase().contains(favQuery) ||
+                p.tag.lowercase().contains(favQuery) ||
+                p.author.lowercase().contains(favQuery) ||
+                p.tags.any { it.lowercase().contains(favQuery) }
+            kindOk && qOk
+        }
+    }
+    val orderedSeries = remember(state.mySeries, state.contentControls.pinnedItems) {
+        state.mySeries.sortedBy { if (state.contentControls.isPinned("series", it.id)) 0 else 1 }
+    }
+    val posts = when (selected) {
+        "works" -> if (worksFilter == "apps") emptyList() else filteredWorks
+        "bookmarks" -> if (favFilter == "posts") filteredBookmarks else emptyList()
+        "liked" -> state.liked
+        else -> emptyList()
+    }
     // 顶栏回到最朴素的一版：实心背景条 + 正常占位，不做毛玻璃、不压封面。
     // 之前为了「通透」把顶栏做成 haze 悬浮条，顶栏不再占位，只能靠负偏移把
     // 列表整体上提——列表底部因此少掉一个顶栏高度，底栏那段永远没有内容经过，
@@ -494,6 +575,7 @@ fun ProfileScreen(
                                         onDeveloperStudio = { onOpenAppsPath("/apps/developer?app=1") },
                                         onAcquisitions = { onOpenAppsPath("/apps/acquisitions?app=1") },
                                         onCuratedPlayback = onOpenCuratedPlayback,
+                                        hazeState = profileHaze,
                                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                                     )
                                 } else {
@@ -519,163 +601,380 @@ fun ProfileScreen(
                         }
                     }
                 }
-                // 标签栏与「N 篇作品 / 作品管理」合成一个栅格项：
-                // 拆成两项时中间会多出一整个 verticalItemSpacing，标签与作品数看起来被拉开一截。
+                // 标签栏与对应二级筛选栏合成一个栅格项，严格对齐网页端结构并接入液态玻璃与 Q 弹交互。
                 item(span = StaggeredGridItemSpan.FullLine) {
-                    Column(Modifier.fillMaxWidth()) {
-                        ProfileTabBar(selected, compact = true, horizontalInset = 0.dp) {
-                            if (selected != it) {
-                                selected = it
-                                HeikaNoticeBus.showSelection("已切换到${ProfileTabs.firstOrNull { tab -> tab.second == it }?.first ?: "个人内容"}")
+                    val darkMode = LocalHeikaDark.current
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
+                            ProfileTabBar(selected, compact = true, horizontalInset = 0.dp) {
+                                if (selected != it) selected = it
                             }
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.22f else 0.16f))
                         }
-                        if (state.own && selected == "works") {
+
+                        if (selected == "works") {
                             Row(
-                                Modifier.fillMaxWidth().padding(top = 0.dp, bottom = 6.dp),
+                                Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                val pinInfo = if (state.contentControls.pinnedItems.isNotEmpty()) " · 已置顶 ${state.contentControls.pinnedItems.size}/${state.contentControls.maxPinned}" else ""
-                                Text("${state.posts.size} 篇作品$pinInfo", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                                Text("作品管理", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onManageWorks).padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
-                            }
-                        }
-                        if (state.own && (selected == "bookmarks" || selected == "liked")) {
-                            val currentVis = if (selected == "bookmarks") state.contentControls.bookmarksVisibility else state.contentControls.likesVisibility
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(if (selected == "bookmarks") "收藏可见度" else "点赞可见度", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, modifier = Modifier.padding(end = 4.dp))
-                                listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
-                                    val active = currentVis == code
-                                    Text(
-                                        label,
-                                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                Row(
+                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProfileSubTab("全部", state.posts.size, worksFilter == "all") { worksFilter = "all" }
+                                    ProfileSubTab("图文", articleWorksCount, worksFilter == "article") { worksFilter = "article" }
+                                    ProfileSubTab("视频", videoWorksCount, worksFilter == "video") { worksFilter = "video" }
+                                    if (state.own) {
+                                        ProfileSubTab("应用", state.contentControls.publishedApps.size, worksFilter == "apps") { worksFilter = "apps" }
+                                    }
+                                }
+                                if (state.own) {
+                                    val mgmtInteraction = remember { MutableInteractionSource() }
+                                    val mgmtPressed by mgmtInteraction.collectIsPressedAsState()
+                                    HeikaLiquidGlassBox(
+                                        hazeState = profileHaze,
+                                        tier = LiquidGlassTier.Navigation,
+                                        shape = RoundedCornerShape(999.dp),
+                                        tintAlpha = if (darkMode) 0.28f else 0.58f,
+                                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
+                                        shadowElevation = 0.dp,
                                         modifier = Modifier
+                                            .heikaElasticPress(mgmtPressed, pressedScale = 0.94f)
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                            .clickable {
-                                                if (selected == "bookmarks") viewModel.updateProfileListPrivacy(bookmarksVisibility = code)
-                                                else viewModel.updateProfileListPrivacy(likesVisibility = code)
+                                            .clickable(interactionSource = mgmtInteraction, indication = null, onClick = onManageWorks),
+                                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("作品管理", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                            Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            ProfileGlassSearchBar(
+                                value = worksSearch,
+                                placeholder = "搜标题、分类或话题",
+                                onValueChange = { worksSearch = it },
+                                hazeState = profileHaze,
+                            )
+                        }
+
+                        if (selected == "bookmarks") {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProfileSubTab("图文·视频", state.bookmarks.size, favFilter == "posts") { favFilter = "posts" }
+                                    if (state.own) {
+                                        ProfileSubTab("合集", state.contentControls.savedCollections.size, favFilter == "collections") { favFilter = "collections" }
+                                        ProfileSubTab("应用", state.contentControls.favoriteApps.size, favFilter == "apps") { favFilter = "apps" }
+                                    }
+                                }
+                                if (state.own) {
+                                    val visLabel = ContentControlsState.visibilityLabel(state.contentControls.bookmarksVisibility)
+                                    val visInteraction = remember { MutableInteractionSource() }
+                                    val visPressed by visInteraction.collectIsPressedAsState()
+                                    Box {
+                                        HeikaLiquidGlassBox(
+                                            hazeState = profileHaze,
+                                            tier = LiquidGlassTier.Navigation,
+                                            shape = RoundedCornerShape(999.dp),
+                                            tintAlpha = if (darkMode) 0.28f else 0.58f,
+                                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
+                                            shadowElevation = 0.dp,
+                                            modifier = Modifier
+                                                .heikaElasticPress(visPressed, pressedScale = 0.94f)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable(interactionSource = visInteraction, indication = null) { favVisMenuOpen = true },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                EyeGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                                Text(visLabel, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                                ChevronDownGlyph(color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(10.dp))
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        }
+                                        DropdownMenu(
+                                            expanded = favVisMenuOpen,
+                                            onDismissRequest = { favVisMenuOpen = false },
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                        ) {
+                                            listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
+                                                val active = state.contentControls.bookmarksVisibility == code
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            label,
+                                                            color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                        )
+                                                    },
+                                                    trailingIcon = if (active) {
+                                                        { Icon(HeikaIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp)) }
+                                                    } else null,
+                                                    onClick = {
+                                                        favVisMenuOpen = false
+                                                        viewModel.updateProfileListPrivacy(bookmarksVisibility = code)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (favFilter == "posts") {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    ProfileGlassSearchBar(
+                                        value = favSearch,
+                                        placeholder = "搜标题、话题或作者",
+                                        onValueChange = { favSearch = it },
+                                        hazeState = profileHaze,
+                                        modifier = Modifier.weight(1f),
                                     )
+                                    val filterInteraction = remember { MutableInteractionSource() }
+                                    val filterPressed by filterInteraction.collectIsPressedAsState()
+                                    val filterActive = favFilterOpen || favMediaFilter != "all"
+                                    HeikaLiquidGlassBox(
+                                        hazeState = profileHaze,
+                                        tier = LiquidGlassTier.Navigation,
+                                        shape = RoundedCornerShape(12.dp),
+                                        tintAlpha = if (filterActive) (if (darkMode) 0.42f else 0.78f) else (if (darkMode) 0.26f else 0.56f),
+                                        borderColor = if (filterActive) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.36f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+                                        shadowElevation = 0.dp,
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .heikaElasticPress(filterPressed, pressedScale = 0.94f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(interactionSource = filterInteraction, indication = null) { favFilterOpen = !favFilterOpen },
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Icon(HeikaIcons.Filter, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
+                                            Text("筛选", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            if (favMediaFilter != "all") {
+                                                Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                            }
+                                        }
+                                    }
+                                }
+                                if (favFilterOpen) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        listOf("all" to "全部", "article" to "图文", "video" to "视频").forEach { (code, label) ->
+                                            val active = favMediaFilter == code
+                                            val pillInteraction = remember { MutableInteractionSource() }
+                                            val pillPressed by pillInteraction.collectIsPressedAsState()
+                                            Text(
+                                                label,
+                                                color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                modifier = Modifier
+                                                    .heikaElasticPress(pillPressed, pressedScale = 0.93f)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                                    .clickable(interactionSource = pillInteraction, indication = null) { favMediaFilter = code }
+                                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selected == "liked") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "共 ${state.liked.size} 篇点赞",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.own) {
+                                    val currentVis = state.contentControls.likesVisibility
+                                    HeikaLiquidGlassBox(
+                                        hazeState = profileHaze,
+                                        tier = LiquidGlassTier.Navigation,
+                                        shape = RoundedCornerShape(999.dp),
+                                        tintAlpha = if (darkMode) 0.28f else 0.58f,
+                                        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+                                        shadowElevation = 0.dp,
+                                        contentPadding = PaddingValues(3.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
+                                                val active = currentVis == code
+                                                val segInteraction = remember { MutableInteractionSource() }
+                                                val segPressed by segInteraction.collectIsPressedAsState()
+                                                Box(
+                                                    Modifier
+                                                        .heikaElasticPress(segPressed, pressedScale = 0.93f)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                                        .clickable(interactionSource = segInteraction, indication = null) {
+                                                            viewModel.updateProfileListPrivacy(likesVisibility = code)
+                                                        }
+                                                        .padding(horizontal = 11.dp, vertical = 4.5.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        label,
+                                                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selected == "collections" && state.own) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ProfileSubTab("我创建的", state.mySeries.size, colFilter == "created") { colFilter = "created" }
+                                    ProfileSubTab("我收藏的", state.contentControls.savedCollections.size, colFilter == "saved") { colFilter = "saved" }
+                                }
+                                val viewInteraction = remember { MutableInteractionSource() }
+                                val viewPressed by viewInteraction.collectIsPressedAsState()
+                                HeikaLiquidGlassBox(
+                                    hazeState = profileHaze,
+                                    tier = LiquidGlassTier.Navigation,
+                                    shape = CircleShape,
+                                    tintAlpha = if (darkMode) 0.28f else 0.58f,
+                                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+                                    shadowElevation = 0.dp,
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .heikaElasticPress(viewPressed, pressedScale = 0.90f)
+                                        .clip(CircleShape)
+                                        .clickable(interactionSource = viewInteraction, indication = null) { colCardView = !colCardView },
+                                ) {
+                                    if (colCardView) {
+                                        Icon(HeikaIcons.List, contentDescription = "切换列表视图", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
+                                    } else {
+                                        GridGlyph(color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.5.dp))
+                                    }
+                                }
+                                val newInteraction = remember { MutableInteractionSource() }
+                                val newPressed by newInteraction.collectIsPressedAsState()
+                                Box(
+                                    Modifier
+                                        .heikaElasticPress(newPressed, pressedScale = 0.93f)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.onBackground)
+                                        .clickable(interactionSource = newInteraction, indication = null) {
+                                            newSeriesTitle = ""
+                                            newSeriesDesc = ""
+                                            newSeriesKind = "serial"
+                                            createSeriesOpen = true
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(13.dp))
+                                        Text("新建", color = MaterialTheme.colorScheme.background, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
                     }
+                }
+                if (selected == "works" && worksFilter == "apps") item(span = StaggeredGridItemSpan.FullLine) {
+                    ProfileAppListSection(
+                        apps = filteredPublishedApps,
+                        emptyText = if (worksQuery.isNotEmpty()) "没有匹配的应用。" else "还没有发布应用，可在上方「应用中心 → 发布应用」上架。",
+                        canPin = state.own,
+                        contentControls = state.contentControls,
+                        onTogglePin = { viewModel.togglePin("app", it) },
+                        onOpenApp = { slug -> onOpenAppsPath("/apps/$slug?app=1") },
+                    )
+                }
+                if (selected == "bookmarks" && favFilter == "apps") item(span = StaggeredGridItemSpan.FullLine) {
+                    ProfileAppListSection(
+                        apps = state.contentControls.favoriteApps,
+                        emptyText = "还没有收藏应用，去应用中心逛逛吧。",
+                        canPin = false,
+                        contentControls = state.contentControls,
+                        onTogglePin = {},
+                        onOpenApp = { slug -> onOpenAppsPath("/apps/$slug?app=1") },
+                    )
+                }
+                if (selected == "bookmarks" && favFilter == "collections") item(span = StaggeredGridItemSpan.FullLine) {
+                    ProfileSavedCollectionsSection(
+                        collections = state.contentControls.savedCollections,
+                        cardView = false,
+                        emptyText = "还没有收藏合集。",
+                        onOpenCollection = onCollection,
+                    )
                 }
                 if (selected == "collections") item(span = StaggeredGridItemSpan.FullLine) {
-                    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // 合集是独立标签：作者本人可新建与管理，他人只看得到公开合集。
+                    if (!state.own) {
                         AuthorCollectionsSection(
                             creatorId = profile.id,
-                            own = state.own,
+                            own = false,
                             onOpenCollection = onCollection,
                         )
-                        if (state.own && state.contentControls.savedCollections.isNotEmpty()) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("我收藏的合集（${state.contentControls.savedCollections.size}）", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                state.contentControls.savedCollections.forEach { col ->
-                                    Row(
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .clickable { onCollection(col.id) }
-                                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (!col.coverUrl.isNullOrBlank()) {
-                                                AsyncImage(model = col.coverUrl, contentDescription = col.title, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                            } else Text(col.kindLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(col.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${col.kindLabel} · ${col.publishedCount} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
-                                        }
-                                        Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                                    }
-                                }
-                            }
-                        }
+                    } else if (colFilter == "created") {
+                        ProfileCreatedSeriesSection(
+                            seriesList = orderedSeries,
+                            contentControls = state.contentControls,
+                            cardView = colCardView,
+                            onOpenCollection = onCollection,
+                            onMore = { actionSeries = it },
+                        )
+                    } else {
+                        ProfileSavedCollectionsSection(
+                            collections = state.contentControls.savedCollections,
+                            cardView = colCardView,
+                            emptyText = "还没有收藏合集。",
+                            onOpenCollection = onCollection,
+                        )
                     }
                 }
-                if (selected == "apps") item(span = StaggeredGridItemSpan.FullLine) {
-                    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        if (state.own) {
-                            Text("我发布的应用（${state.contentControls.publishedApps.size}）", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            if (state.contentControls.publishedApps.isEmpty()) {
-                                Text("还没有发布过应用。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                            } else {
-                                state.contentControls.publishedApps.forEach { app ->
-                                    val isPinned = state.contentControls.isPinned("app", app.id)
-                                    Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
-                                            .clickable { onOpenAppsPath("/apps/${app.slug}?app=1") }
-                                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                            if (!app.iconUrl.isNullOrBlank()) AsyncImage(model = app.iconUrl, contentDescription = app.name, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                            else Text(app.name.take(1), color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                                if (isPinned) Text("置顶", color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-                                            }
-                                            Text(app.tagline.ifBlank { "${app.acquisitionCount} 获取" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Text(
-                                            if (isPinned) "取消置顶" else "置顶",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontSize = 10.5.sp,
-                                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).clickable { viewModel.togglePin("app", app.id) }.padding(horizontal = 9.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Text("我收藏的应用（${state.contentControls.favoriteApps.size}）", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            if (state.contentControls.favoriteApps.isEmpty()) {
-                                Text("还没有收藏过应用。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                            } else {
-                                state.contentControls.favoriteApps.forEach { app ->
-                                    Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface)
-                                            .clickable { onOpenAppsPath("/apps/${app.slug}?app=1") }
-                                            .padding(horizontal = 11.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                            if (!app.iconUrl.isNullOrBlank()) AsyncImage(model = app.iconUrl, contentDescription = app.name, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                            else Text(app.name.take(1), color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(app.tagline.ifBlank { "${app.acquisitionCount} 获取" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-                                    }
-                                }
-                            }
-                        } else {
-                            Text("暂不展示该用户的应用列表。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                        }
-                    }
-                }
-                if (posts.isEmpty() && selected != "collections" && selected != "apps") item(span = StaggeredGridItemSpan.FullLine) {
-                    Text(when (selected) { "works" -> "还没有公开作品。"; "bookmarks" -> "还没有可见收藏。"; "liked" -> "还没有点赞内容。"; else -> "" }, Modifier.fillMaxWidth().padding(vertical = 28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                if (posts.isEmpty() && selected != "collections" && !(selected == "works" && worksFilter == "apps") && !(selected == "bookmarks" && favFilter != "posts")) item(span = StaggeredGridItemSpan.FullLine) {
+                    Text(
+                        when (selected) {
+                            "works" -> if (worksQuery.isNotEmpty()) "没有匹配的作品。" else "还没有公开作品。"
+                            "bookmarks" -> if (favQuery.isNotEmpty() || favMediaFilter != "all") "没有符合条件的收藏。" else "还没有可见收藏。"
+                            "liked" -> "还没有点赞内容。"
+                            else -> ""
+                        },
+                        Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                    )
                 }
                 items(posts, key = { it.cloudId.ifBlank { it.id.toString() } }, contentType = { "feed-card" }) { post ->
                     val isDraft = post.status == "draft"
@@ -721,21 +1020,30 @@ fun ProfileScreen(
                                     }
                                 }
                             }
-                            Box(
+                            val moreInteraction = remember { MutableInteractionSource() }
+                            val morePressed by moreInteraction.collectIsPressedAsState()
+                            HeikaLiquidGlassBox(
+                                hazeState = profileHaze,
+                                tier = LiquidGlassTier.Navigation,
+                                shape = CircleShape,
+                                tintAlpha = 0.44f,
+                                shadowElevation = 2.dp,
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
                                     .padding(6.dp)
                                     .size(28.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                                    .clickable { if (isDraft) onDraft(post) else actionPost = post },
-                                contentAlignment = Alignment.Center,
+                                    .heikaElasticPress(morePressed, pressedScale = 0.88f)
+                                    .clip(CircleShape)
+                                    .clickable(interactionSource = moreInteraction, indication = null) {
+                                        if (isDraft) onDraft(post) else actionPost = post
+                                    },
                             ) {
                                 Icon(
                                     com.heika.nativeapp.ui.HeikaIcons.More,
                                     contentDescription = "更多操作",
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                         }
@@ -751,17 +1059,24 @@ fun ProfileScreen(
         // 此时品牌栏收起，两者不会叠在一起。
         val stuckTabs by remember(gridState) { androidx.compose.runtime.derivedStateOf { gridState.firstVisibleItemIndex >= 2 } }
         if (stuckTabs) {
-            Box(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
+            val stickyDark = LocalHeikaDark.current
+            HeikaLiquidGlassBox(
+                hazeState = profileHaze,
+                tier = LiquidGlassTier.Navigation,
+                shape = RoundedCornerShape(0.dp),
+                tintAlpha = if (stickyDark) 0.72f else 0.82f,
+                rimWidth = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
                     .zIndex(3f),
             ) {
-                ProfileTabBar(selected, modifier = Modifier.fillMaxWidth(), compact = true) {
-                    if (selected != it) {
-                        selected = it
-                        HeikaNoticeBus.showSelection("已切换到${ProfileTabs.firstOrNull { tab -> tab.second == it }?.first ?: "个人内容"}")
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                    ProfileTabBar(selected, modifier = Modifier.fillMaxWidth(), compact = true) {
+                        if (selected != it) selected = it
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                 }
             }
         }
@@ -816,6 +1131,82 @@ fun ProfileScreen(
                     deleteWorkTarget = post
                 },
                 onDismiss = { actionPost = null },
+            )
+        }
+        actionSeries?.let { series ->
+            ContentActionLiquidSheet(
+                title = series.title.ifBlank { "未命名合集" },
+                isPinned = state.contentControls.isPinned("series", series.id),
+                pinnedCount = state.contentControls.pinnedItems.size,
+                maxPinned = state.contentControls.maxPinned,
+                currentVisibility = series.visibility,
+                hazeState = profileHaze,
+                onTogglePin = {
+                    viewModel.togglePin("series", series.id)
+                    actionSeries = null
+                },
+                onSelectVisibility = { vis ->
+                    viewModel.updateContentVisibility("series", series.id, vis, series.visibleToUserIds)
+                    actionSeries = null
+                },
+                onEdit = {
+                    actionSeries = null
+                    onCollection(series.id)
+                },
+                onDelete = null,
+                onDismiss = { actionSeries = null },
+            )
+        }
+        if (createSeriesOpen) {
+            AlertDialog(
+                onDismissRequest = { createSeriesOpen = false },
+                title = { Text("新建合集") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = newSeriesTitle,
+                            onValueChange = { newSeriesTitle = it },
+                            label = { Text("合集标题") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = newSeriesDesc,
+                            onValueChange = { newSeriesDesc = it },
+                            label = { Text("简介（选填）") },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("serial" to "连载", "tutorial" to "教程", "resource" to "资源").forEach { (code, label) ->
+                                val active = newSeriesKind == code
+                                Text(
+                                    label,
+                                    color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                        .clickable { newSeriesKind = code }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = newSeriesTitle.trim().isNotEmpty() && !state.saving,
+                        onClick = {
+                            viewModel.createSeries(newSeriesTitle, newSeriesDesc, newSeriesKind)
+                            createSeriesOpen = false
+                        },
+                    ) { Text("创建") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { createSeriesOpen = false }) { Text("取消") }
+                },
             )
         }
         deleteWorkTarget?.let { post ->
@@ -877,9 +1268,9 @@ private fun ProfileTabBar(
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Box(
-                    Modifier.padding(top = if (compact) 5.dp else 6.dp).height(1.5.dp).width(15.dp)
+                    Modifier.padding(top = if (compact) 6.dp else 7.dp).height(2.dp).width(24.dp)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = .85f) else Color.Transparent),
+                        .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent),
                 )
             }
         }
@@ -1038,48 +1429,61 @@ private fun ProfileAppsCard(
     onDeveloperStudio: () -> Unit,
     onAcquisitions: () -> Unit,
     onCuratedPlayback: () -> Unit,
+    hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
 ) {
+    val dark = LocalHeikaDark.current
     val cardShape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), cardShape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        tier = LiquidGlassTier.Menu,
+        shape = cardShape,
+        tintAlpha = if (dark) 0.50f else 0.76f,
+        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.30f else 0.22f),
+        rimIntensity = 0.65f,
+        shadowElevation = 2.dp,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Row(
+        Column(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                "应用中心",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
             Row(
-                Modifier.clip(RoundedCornerShape(999.dp))
-                    .clickable(onClick = onOpenHome)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text("进入", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                Text(
+                    "应用中心",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                val enterInteraction = remember { MutableInteractionSource() }
+                val enterPressed by enterInteraction.collectIsPressedAsState()
+                Row(
+                    Modifier
+                        .heikaElasticPress(enterPressed, pressedScale = 0.93f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(interactionSource = enterInteraction, indication = null, onClick = onOpenHome)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text("进入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            ProfileAppsEntry(icon = HeikaIcons.Publish, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
-            ProfileAppsEntry(icon = HeikaIcons.List, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
-            ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
-            ProfileAppsEntry(icon = HeikaIcons.Play, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
+            // 对齐网页端 2×2 边框横排按钮布局
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileAppsEntry(icon = HeikaIcons.Upload, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
+                ProfileAppsEntry(icon = HeikaIcons.Admin, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
+                ProfileAppsEntry(icon = HeikaIcons.Sparkles, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
+            }
         }
     }
 }
@@ -1091,29 +1495,373 @@ private fun ProfileAppsEntry(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(
+    val dark = LocalHeikaDark.current
+    val shape = RoundedCornerShape(12.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .height(46.dp)
+            .heikaElasticPress(pressed, pressedScale = 0.96f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.045f else 0.035f))
+            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.28f else 0.22f), shape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Box(
-            Modifier.size(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = .11f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-        }
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         Text(
             label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun ProfileSubTab(
+    label: String,
+    count: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Column(
+        Modifier
+            .heikaElasticPress(pressed, pressedScale = 0.93f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                label,
+                color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.5.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Text(
+                count.toString(),
+                color = if (active) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Normal,
+            )
+        }
+        Box(
+            Modifier
+                .padding(top = 4.dp)
+                .height(2.dp)
+                .width(if (active) 26.dp else 0.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent),
+        )
+    }
+}
+
+@Composable
+private fun ProfileGlassSearchBar(
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalHeikaDark.current
+    val shape = RoundedCornerShape(12.dp)
+    HeikaLiquidGlassBox(
+        hazeState = hazeState,
+        tier = LiquidGlassTier.Navigation,
+        shape = shape,
+        tintAlpha = if (dark) 0.24f else 0.56f,
+        borderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.24f else 0.20f),
+        shadowElevation = 0.dp,
+        modifier = modifier.fillMaxWidth().height(40.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(HeikaIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (value.isNotEmpty()) {
+                Icon(
+                    HeikaIcons.Close,
+                    contentDescription = "清空",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp).clickable { onValueChange("") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileCreatedSeriesSection(
+    seriesList: List<HeikaCollection>,
+    contentControls: ContentControlsState,
+    cardView: Boolean,
+    onOpenCollection: (String) -> Unit,
+    onMore: (HeikaCollection) -> Unit,
+) {
+    if (seriesList.isEmpty()) {
+        Text(
+            "还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+        )
+        return
+    }
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (cardView) 10.dp else 0.dp)) {
+        seriesList.forEachIndexed { index, series ->
+            val isPinned = contentControls.isPinned("series", series.id)
+            val rowInteraction = remember { MutableInteractionSource() }
+            val rowPressed by rowInteraction.collectIsPressedAsState()
+            val cardShape = RoundedCornerShape(14.dp)
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heikaElasticPress(rowPressed, pressedScale = 0.985f)
+                        .then(
+                            if (cardView) Modifier.clip(cardShape).background(MaterialTheme.colorScheme.surface).border(0.6.dp, dividerColor, cardShape).padding(12.dp)
+                            else Modifier.padding(vertical = 11.dp),
+                        )
+                        .clickable(interactionSource = rowInteraction, indication = null) { onOpenCollection(series.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val coverSz = if (cardView) 60.dp else 48.dp
+                    Box(
+                        Modifier.size(coverSz).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!series.coverUrl.isNullOrBlank()) {
+                            AsyncImage(model = series.coverUrl, contentDescription = series.title, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Text(series.kindLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                series.title.ifBlank { "未命名合集" },
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isPinned) {
+                                Text(
+                                    "置顶",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            series.description.ifBlank { "持续更新中" },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val visSuffix = if (series.visibility != "public") " · ${ContentControlsState.visibilityLabel(series.visibility)}" else ""
+                        Text(
+                            "${series.publishedCount} 篇 · ${if (series.awaitingReview) "待审" else series.statusLabel}$visSuffix",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                            fontSize = 10.5.sp,
+                        )
+                    }
+                    Icon(
+                        HeikaIcons.More,
+                        contentDescription = "合集操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp).clip(CircleShape).clickable { onMore(series) }.padding(7.dp),
+                    )
+                }
+                if (!cardView && index < seriesList.lastIndex) {
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSavedCollectionsSection(
+    collections: List<ContentControlSeriesCard>,
+    cardView: Boolean,
+    emptyText: String,
+    onOpenCollection: (String) -> Unit,
+) {
+    if (collections.isEmpty()) {
+        Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp))
+        return
+    }
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (cardView) 10.dp else 0.dp)) {
+        collections.forEachIndexed { index, col ->
+            val cardShape = RoundedCornerShape(14.dp)
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (cardView) Modifier.clip(cardShape).background(MaterialTheme.colorScheme.surface).border(0.6.dp, dividerColor, cardShape).padding(12.dp)
+                            else Modifier.padding(vertical = 11.dp),
+                        )
+                        .clickable { onOpenCollection(col.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val coverSz = if (cardView) 60.dp else 48.dp
+                    Box(Modifier.size(coverSz).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        if (!col.coverUrl.isNullOrBlank()) {
+                            AsyncImage(model = col.coverUrl, contentDescription = col.title, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else Text(col.kindLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(col.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${col.kindLabel} · ${col.publishedCount} 篇 · 已收藏", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                }
+                if (!cardView && index < collections.lastIndex) {
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileAppListSection(
+    apps: List<ContentControlAppCard>,
+    emptyText: String,
+    canPin: Boolean,
+    contentControls: ContentControlsState,
+    onTogglePin: (String) -> Unit,
+    onOpenApp: (String) -> Unit,
+) {
+    if (apps.isEmpty()) {
+        Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp))
+        return
+    }
+    val dividerColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    Column(Modifier.fillMaxWidth()) {
+        apps.forEachIndexed { index, app ->
+            val isPinned = canPin && contentControls.isPinned("app", app.id)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenApp(app.slug) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    if (!app.iconUrl.isNullOrBlank()) AsyncImage(model = app.iconUrl, contentDescription = app.name, imageLoader = LocalHeikaImageLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Text(app.name.take(1), color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (isPinned) Text("置顶", color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(app.tagline.ifBlank { "${app.acquisitionCount} 获取" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (canPin) {
+                    val pinInteraction = remember { MutableInteractionSource() }
+                    val pinPressed by pinInteraction.collectIsPressedAsState()
+                    Text(
+                        if (isPinned) "取消置顶" else "置顶",
+                        color = if (isPinned) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .heikaElasticPress(pinPressed, pressedScale = 0.93f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            .clickable(interactionSource = pinInteraction, indication = null) { onTogglePin(app.id) }
+                            .padding(horizontal = 10.dp, vertical = 4.5.dp),
+                    )
+                } else {
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                }
+            }
+            if (index < apps.lastIndex) {
+                HorizontalDivider(modifier = Modifier.padding(start = 55.dp), thickness = 0.5.dp, color = dividerColor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EyeGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.08f, h * 0.5f)
+            quadraticTo(w * 0.5f, h * 0.06f, w * 0.92f, h * 0.5f)
+            quadraticTo(w * 0.5f, h * 0.94f, w * 0.08f, h * 0.5f)
+            close()
+        }
+        drawPath(path, color = color, style = Stroke(width = (h * 0.11f).coerceAtLeast(1.2f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(color = color, radius = h * 0.14f, center = Offset(w * 0.5f, h * 0.5f))
+    }
+}
+
+@Composable
+private fun ChevronDownGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.16f, h * 0.30f)
+            lineTo(w * 0.50f, h * 0.70f)
+            lineTo(w * 0.84f, h * 0.30f)
+        }
+        drawPath(path, color = color, style = Stroke(width = (h * 0.14f).coerceAtLeast(1.2f), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun GridGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val gap = size.width * 0.14f
+        val cell = (size.width - gap) / 2f
+        val r = androidx.compose.ui.geometry.CornerRadius(cell * 0.24f, cell * 0.24f)
+        val stroke = Stroke(width = (size.width * 0.09f).coerceAtLeast(1.2f))
+        drawRoundRect(color, topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = r, style = stroke)
+        drawRoundRect(color, topLeft = Offset(cell + gap, 0f), size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = r, style = stroke)
+        drawRoundRect(color, topLeft = Offset(0f, cell + gap), size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = r, style = stroke)
+        drawRoundRect(color, topLeft = Offset(cell + gap, cell + gap), size = androidx.compose.ui.geometry.Size(cell, cell), cornerRadius = r, style = stroke)
     }
 }
