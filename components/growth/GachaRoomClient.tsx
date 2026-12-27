@@ -20,7 +20,7 @@ import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
 import ImmersiveStageModal from "./ImmersiveStageModal";
-import { PopReveal, SparkleHalo, SpringTile } from "./MotionArcade";
+import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel, SparkleHalo, SpringTile } from "./MotionArcade";
 import { registerExploreBackHandler } from "./explore-nav";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
@@ -75,6 +75,7 @@ export default function GachaRoomClient() {
   const [inspectFlipped, setInspectFlipped] = useState(false);
   const [inspectFull, setInspectFull] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
+  const [revealReady, setRevealReady] = useState(false);
   const [activeTab, setActiveTab] = useState<"shelf" | "series" | "wish" | "gift" | "log">("shelf");
   const [seriesFilter, setSeriesFilter] = useState<string>("all");
   const [rarityFilter, setRarityFilter] = useState<"all" | RarityCode>("all");
@@ -175,6 +176,33 @@ export default function GachaRoomClient() {
       return true;
     });
   }, [inspectItem, inspectFull]);
+
+  useEffect(() => {
+    if (!focusItem) {
+      setRevealReady(false);
+      return;
+    }
+    let alive = true;
+    setRevealReady(false);
+    const img = new Image();
+    img.src = focusItem.image;
+    const markReady = () => {
+      if (alive) setRevealReady(true);
+    };
+    if (typeof img.decode === "function") {
+      img.decode().then(markReady).catch(markReady);
+    } else if (img.complete) {
+      markReady();
+    } else {
+      img.onload = markReady;
+      img.onerror = markReady;
+    }
+    const fallback = window.setTimeout(markReady, 450);
+    return () => {
+      alive = false;
+      window.clearTimeout(fallback);
+    };
+  }, [focusItem, burstKey]);
 
   const totalDrawsAvailable = (freeAvailable ? 1 : 0) + profile.bonus_tickets;
 
@@ -430,21 +458,21 @@ export default function GachaRoomClient() {
         </section>
       </SpringTile>
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="sync">
         {focusItem ? (
           <motion.section
             key={`${focusItem.id}-${burstKey}`}
             className="gacha-reveal-stage"
-            initial={{ opacity: 0, scale: 0.82, y: 20 }}
+            initial={{ opacity: 0, scale: 0.92, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92 }}
-            transition={{ type: "spring", stiffness: 320, damping: 22 }}
+            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            transition={{ type: "spring", stiffness: 390, damping: 28 }}
           >
             <img src={V4_SCENE_ARTWORK.gachaStage} alt="" aria-hidden="true" className="gacha-stage-bg" />
             <div className="gacha-stage-scrim" aria-hidden="true" />
             <div className="gacha-stage-inner">
               <div className="gacha-toy-burst-anchor">
-                <CandyConfettiBurst trigger={burstKey} count={focusItem.rarity === "hidden" ? 44 : 28} origin="local" delayMs={240} />
+                <CandyConfettiBurst trigger={revealReady ? burstKey : 0} count={focusItem.rarity === "hidden" ? 44 : 28} origin="local" delayMs={80} />
                 <HoloCollectible maxTilt={13} foilIntensity={0.5}>
                   <div className="gacha-toy-pop" onClick={() => { setInspectItem(focusItem); setInspectFlipped(false); }} style={{ cursor: "pointer" }}>
                     <SparkleHalo color={focusItem.hue} />
@@ -452,6 +480,7 @@ export default function GachaRoomClient() {
                       src={focusItem.image}
                       alt={focusItem.name}
                       className="gacha-toy-img"
+                      onLoad={() => setRevealReady(true)}
                       animate={{ y: [0, -7, 0], rotate: [-1.5, 1.5, -1.5] }}
                       transition={{ duration: 3.1, repeat: Infinity, ease: "easeInOut" }}
                     />
@@ -520,10 +549,13 @@ export default function GachaRoomClient() {
             </button>
             {luckyBonus && (
               <button type="button" className={`gacha-mini-action${luckyBonus.claimed ? " is-done" : ""}`} disabled={luckyBonus.claimed} onClick={() => void claimLucky()}>
-                <i className="gacha-lucky-dot" style={{ background: luckyBonus.colorHex }} />
+                <i
+                  className="gacha-lucky-dot is-orb"
+                  style={{ ["--orb" as string]: luckyBonus.colorHex }}
+                />
                 <div>
                   <strong>今日幸运 · {luckyBonus.colorName}</strong>
-                  <small>{luckyBonus.claimed ? `已沾好运（${luckyBonus.itemName}）` : `${luckyBonus.itemName} · 领 ${luckyBonus.rewardLabel}`}</small>
+                  <small>{luckyBonus.claimed ? `已沾好运（${luckyBonus.itemName}）` : `${luckyBonus.itemName} · ${luckyBonus.rewardLabel.replace("糖果碎片", "碎片")}`}</small>
                 </div>
               </button>
             )}
@@ -531,20 +563,22 @@ export default function GachaRoomClient() {
         </section>
       </SpringTile>
 
-      <div className="gacha-sub-tabs is-five">
-        {([
-          ["shelf", "陈列架"],
-          ["series", "16套端盒"],
-          ["wish", "心愿合成"],
-          ["gift", "交换码"],
-          ["log", "记录"],
-        ] as const).map(([k, label]) => (
-          <button key={k} type="button" className={activeTab === k ? "is-active" : ""} onClick={() => setActiveTab(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <SlidingSegmentTabs
+        layoutId="gacha-sub-tab-pill"
+        className="gacha-sub-tabs is-five"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        ariaLabel="扭蛋馆分类"
+        items={[
+          { id: "shelf", label: "陈列架" },
+          { id: "series", label: "16套端盒" },
+          { id: "wish", label: "心愿合成" },
+          { id: "gift", label: "交换码" },
+          { id: "log", label: "记录" },
+        ]}
+      />
 
+      <SmoothPanel panelKey={activeTab} distance={8}>
       {activeTab === "shelf" && (
         <section className="gacha-shelf-section" aria-label="限定盲盒陈列架">
           <div className="ex-sub-section-head">
@@ -567,6 +601,7 @@ export default function GachaRoomClient() {
               </button>
             ))}
           </div>
+          <SmoothPanel panelKey={`${rarityFilter}:${seriesFilter}:${ownedItems.length}`} distance={5}>
           {ownedItems.length === 0 ? (
             <div className="gacha-shelf-empty">
               <p>这个陈列架还没有拆开的盲盒，先去上方扭一颗吧</p>
@@ -600,6 +635,7 @@ export default function GachaRoomClient() {
               ))}
             </div>
           )}
+          </SmoothPanel>
         </section>
       )}
 
@@ -718,7 +754,7 @@ export default function GachaRoomClient() {
                 {duplicateList.map(({ item, count }) => (
                   <button key={item.id} type="button" className="gacha-shelf-card is-owned" onClick={() => void createGiftCode(item.id)}>
                     <span className="gacha-mini-rarity">×{count}</span>
-                    <img src={item.image} alt={item.name} />
+                    <SafeStickerImg src={item.image} alt={item.name} />
                     <strong>{item.name}</strong>
                     <small>生成码</small>
                   </button>
@@ -750,6 +786,7 @@ export default function GachaRoomClient() {
           )}
         </section>
       )}
+      </SmoothPanel>
 
       {/* Flippable 3D Collectible Detail Card Modal */}
       <AnimatePresence>
@@ -791,16 +828,29 @@ export default function GachaRoomClient() {
                 </div>
 
                 <HoloCollectible maxTilt={14} foilIntensity={0.58} className="gacha-modal-holo">
-                  <div className={`gacha-collectible-card${inspectFlipped ? " is-back" : ""}`} style={{ ["--toy-hue" as string]: inspectItem.hue }}>
+                  <motion.div
+                    className={`gacha-collectible-card${inspectFlipped ? " is-back" : ""}`}
+                    style={{ ["--toy-hue" as string]: inspectItem.hue }}
+                    animate={{ rotateY: inspectFlipped ? 180 : 0 }}
+                    transition={{ type: "spring", stiffness: 260, damping: 24 }}
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
                     {!inspectFlipped ? (
-                      <>
+                      <motion.div
+                        key="front"
+                        className="gcc-face"
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
+                        transition={{ duration: 0.16 }}
+                      >
                         <div className="gcc-head">
                           <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{rm.label}</span>
                           <small>{meta ? `#${String(meta.serial).padStart(4, "0")}` : "典藏"}</small>
                         </div>
                         <div className="gcc-stage">
                           <SparkleHalo color={inspectItem.hue} />
-                          <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
+                          <CrossFadeImage src={inspectItem.image} alt={inspectItem.name} className="gcc-img-box" imgClassName="gcc-img" />
                         </div>
                         <h3>{inspectItem.name}</h3>
                         <p className="gcc-line">“{inspectItem.line}”</p>
@@ -809,9 +859,17 @@ export default function GachaRoomClient() {
                           {meta && <span>相遇于 {meta.foundAt}</span>}
                         </div>
                         {inspectItem.buff && <span className="gacha-buff-pill">{inspectItem.buff.label}</span>}
-                      </>
+                      </motion.div>
                     ) : (
-                      <div className="gcc-back-body">
+                      <motion.div
+                        key="back"
+                        className="gcc-back-body"
+                        style={{ transform: "rotateY(180deg)" }}
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
+                        transition={{ duration: 0.16 }}
+                      >
                         <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{seriesMeta?.name || "系列图鉴"}</span>
                         <h3>收集进度 {sp ? `${sp.ownedCount} / ${sp.totalCount}` : "—"}</h3>
                         <div className="ea-mini-bar" style={{ width: "100%" }}>
@@ -819,9 +877,10 @@ export default function GachaRoomClient() {
                         </div>
                         <p>{sp?.rewardLabel || "集齐全套可领取端盒大奖"}</p>
                         <small>持有重复：{profile.duplicate_counts[inspectItem.id] || 0} 份</small>
-                      </div>
+                      </motion.div>
                     )}
-                  </div>
+                    </AnimatePresence>
+                  </motion.div>
                 </HoloCollectible>
 
                 <div className="gcc-actions">

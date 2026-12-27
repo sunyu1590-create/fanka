@@ -460,26 +460,47 @@ function drawVerticalSeal(
   ctx.restore();
 }
 
-function drawArtSealStamp(
+let cachedBrandLogoPromise: Promise<HTMLImageElement | null> | null = null;
+function loadHeikaBrandLogo(): Promise<HTMLImageElement | null> {
+  if (typeof document === "undefined") return Promise.resolve(null);
+  if (!cachedBrandLogoPromise) {
+    cachedBrandLogoPromise = loadImage("/icons/heika-192.png");
+  }
+  return cachedBrandLogoPromise;
+}
+
+function drawHeikaBrandMark(
   ctx: CanvasRenderingContext2D,
+  logoImg: HTMLImageElement | null,
   x: number,
   y: number,
-  label: string,
-  color: string,
-  fontStack: string,
+  size: number,
+  isLight: boolean,
 ) {
   ctx.save();
-  drawRoundedRect(ctx, x, y, 52, 52, 10);
-  ctx.fillStyle = color;
+  drawRoundedRect(ctx, x, y, size, size, 13);
+  ctx.fillStyle = "#06070A";
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.4)";
-  ctx.lineWidth = 1.5;
+  ctx.save();
+  drawRoundedRect(ctx, x, y, size, size, 13);
+  ctx.clip();
+  if (logoImg && logoImg.naturalWidth > 0) {
+    // Tightly crop the official split-diagonal metallic square mark inside heika-192.png
+    // (glyph bounds ~[48..139, 44..142] on 192x192) to avoid any faint outer margin.
+    const rw = logoImg.naturalWidth / 192;
+    const rh = logoImg.naturalHeight / 192;
+    ctx.drawImage(logoImg, 34 * rw, 33 * rh, 120 * rw, 120 * rh, x, y, size, size);
+  } else {
+    ctx.strokeStyle = "#F4F5F8";
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, x + 13, y + 13, size - 26, size - 26, 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+  drawRoundedRect(ctx, x, y, size, size, 13);
+  ctx.strokeStyle = isLight ? "rgba(18, 22, 30, 0.16)" : "rgba(255, 255, 255, 0.24)";
+  ctx.lineWidth = 1.4;
   ctx.stroke();
-  ctx.fillStyle = "#FFFDF8";
-  ctx.font = `700 24px ${fontStack}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label.slice(0, 1), x + 26, y + 27);
   ctx.restore();
 }
 
@@ -562,6 +583,7 @@ function drawEditorialHeaderFooter(
   fontStack: string,
   stickerImg: HTMLImageElement | null,
   qrImg?: HTMLImageElement | null,
+  brandLogoImg?: HTMLImageElement | null,
 ) {
   // Delicate double-margin art frame (lighter on light literary themes!)
   ctx.save();
@@ -616,15 +638,15 @@ function drawEditorialHeaderFooter(
   ctx.fillRect(92, fy - 22, W - 184, 1.5);
   ctx.restore();
 
-  drawArtSealStamp(ctx, 92, fy + 4, "卡", theme.accent, fontStack);
+  drawHeikaBrandMark(ctx, brandLogoImg || null, 92, fy + 2, 56, theme.isLight);
 
   ctx.fillStyle = theme.ink;
   ctx.font = `700 30px ${fontStack}`;
-  ctx.fillText("黑卡", 160, fy + 28);
+  ctx.fillText("黑卡", 164, fy + 27);
 
   ctx.fillStyle = theme.inkSoft;
   ctx.font = `400 20px ${fontStack}`;
-  ctx.fillText("把偶然遇见，留在纸页之间", 160, fy + 58);
+  ctx.fillText("探索未知，遇见新的想法", 164, fy + 58);
 
   if (stickerImg) {
     ctx.save();
@@ -681,7 +703,7 @@ export async function renderStudioPosterDataUrl(
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
 
-  const [bgImg, stickerImg, badgeImg, qrImg] = await Promise.all([
+  const [bgImg, stickerImg, badgeImg, qrImg, brandLogoImg] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     options?.cornerStickerUrl
       ? loadImage(options.cornerStickerUrl)
@@ -692,6 +714,7 @@ export async function renderStudioPosterDataUrl(
       ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
       : Promise.resolve(null),
     loadPosterQrImage(),
+    loadHeikaBrandLogo(),
   ]);
 
   if (bgImg) drawCoverImage(ctx, bgImg, W, H);
@@ -710,7 +733,7 @@ export async function renderStudioPosterDataUrl(
 
   if (input.mode === "recap") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg, qrImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
     drawVerticalSeal(ctx, d.period === "week" ? "周记" : "月记", W - 112, 230, fontStack, theme.inkSoft);
     drawTitleWithAccent(ctx, theme, fontStack, d.label, 92, 286, 72);
 
@@ -787,7 +810,7 @@ export async function renderStudioPosterDataUrl(
     });
   } else if (input.mode === "achievement") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg, qrImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
     drawVerticalSeal(ctx, "珍藏", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.title, 92, 306, 98);
@@ -848,7 +871,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else if (input.mode === "creator") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg, qrImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
     drawVerticalSeal(ctx, "回响", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.milestoneBadge || "被看见的光", 92, 294, 78);
@@ -905,7 +928,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg, qrImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
     drawVerticalSeal(ctx, `签${d.signNumber}`, W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.keyword, 92, 344, 136);
@@ -974,10 +997,11 @@ export async function renderFourUpCollageDataUrl(opts: {
   }
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
-  const [bgImg, stickerImg, qrImg, ...tileImgs] = await Promise.all([
+  const [bgImg, stickerImg, qrImg, brandLogoImg, ...tileImgs] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
     loadPosterQrImage(),
+    loadHeikaBrandLogo(),
     ...opts.items.slice(0, 4).map((it) => loadImage(it.image)),
   ]);
   if (bgImg) drawCoverImage(ctx, bgImg, W, H);
@@ -988,7 +1012,7 @@ export async function renderFourUpCollageDataUrl(opts: {
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
 
-  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg, qrImg);
+  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
   drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的收藏四格", 92, 286, 68);
 
   const gap = 28;
@@ -1054,10 +1078,11 @@ export async function renderNineUpCollageDataUrl(opts: {
   }
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
-  const [bgImg, stickerImg, qrImg, ...tileImgs] = await Promise.all([
+  const [bgImg, stickerImg, qrImg, brandLogoImg, ...tileImgs] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
     loadPosterQrImage(),
+    loadHeikaBrandLogo(),
     ...opts.items.slice(0, 9).map((it) => loadImage(it.image)),
   ]);
   if (bgImg) drawCoverImage(ctx, bgImg, W, H);
@@ -1068,7 +1093,7 @@ export async function renderNineUpCollageDataUrl(opts: {
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
 
-  drawEditorialHeaderFooter(ctx, theme, W, H, "九宫格画报", "年度珍藏", opts.nickname, fontStack, stickerImg, qrImg);
+  drawEditorialHeaderFooter(ctx, theme, W, H, "九宫格画报", "年度珍藏", opts.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
   drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的九格珍藏", 92, 276, 62);
 
   const gap = 20;

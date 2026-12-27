@@ -37,7 +37,7 @@ import {
 import ExploreNotice from "./ExploreNotice";
 import { HoloCollectible } from "./HoloCollectible";
 import ImmersiveStageModal from "./ImmersiveStageModal";
-import { SpringTile } from "./MotionArcade";
+import { CrossFadeImage, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
 import SubPageShell from "./SubPageShell";
 
 const FONT_LINKS = [
@@ -494,27 +494,21 @@ export default function PosterStudioPage() {
       <div className="ps-layout">
         {/* Left / Top: Spacious 3:4 Live Canvas Preview */}
         <SpringTile index={0} className="ps-preview-col">
-          <div className="ps-mode-tabs is-six" role="tablist" aria-label="海报类型">
-            {(
-              [
-                ["recap", "周/月报"],
-                ["achievement", "成就卡"],
-                ["creator", "回响"],
-                ["oracle", "今日签"],
-                ["collage", "四宫格"],
-                ["collage9", "九宫格"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                className={mode === k ? "is-active" : ""}
-                onClick={() => setMode(k)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SlidingSegmentTabs
+            layoutId="ps-mode-tab-pill"
+            className="ps-mode-tabs is-six"
+            ariaLabel="海报类型"
+            activeId={mode}
+            onChange={setMode}
+            items={[
+              { id: "recap", label: "周/月报" },
+              { id: "achievement", label: "成就卡" },
+              { id: "creator", label: "回响" },
+              { id: "oracle", label: "今日签" },
+              { id: "collage", label: "四宫格" },
+              { id: "collage9", label: "九宫格" },
+            ]}
+          />
 
           <HoloCollectible maxTilt={7} foilIntensity={0.34} className="ps-holo-frame">
             <div className="ps-canvas-box">
@@ -528,40 +522,51 @@ export default function PosterStudioPage() {
                     </button>
                   </div>
                 </div>
-              ) : loading ? (
-                <div className="ps-loading">
-                  <Loader2 size={24} className="spin" />
-                  <span>正在用「{activeTheme.name} · {POSTER_FONT_OPTIONS.find((f) => f.id === fontStyle)?.label}」排版…</span>
-                </div>
-              ) : error ? (
+              ) : error && !posterUrl ? (
                 <div className="ps-empty-state">
                   <p>{error}</p>
                   <button type="button" className="growth-btn-ghost" onClick={() => void renderPoster()}>重试</button>
                 </div>
+              ) : posterUrl ? (
+                <>
+                  <CrossFadeImage
+                    src={posterUrl}
+                    alt="黑卡文艺海报预览"
+                    className="ps-preview-xfade"
+                    imgClassName="ps-preview-img"
+                    onClick={() => setImmersiveOpen(true)}
+                    style={{ cursor: "zoom-in" }}
+                  />
+                  {loading && (
+                    <div className="ps-updating-pill" aria-live="polite">
+                      <Loader2 size={13} className="spin" />
+                      <span>排版中…</span>
+                    </div>
+                  )}
+                </>
               ) : (
-                posterUrl && (
-                  <>
-                    <img
-                      src={posterUrl}
-                      alt="黑卡文艺海报预览"
-                      className="ps-preview-img"
-                      onClick={() => setImmersiveOpen(true)}
-                      style={{ cursor: "zoom-in" }}
-                    />
-                    <button
-                      type="button"
-                      className="ps-fullscreen-btn"
-                      onClick={() => setImmersiveOpen(true)}
-                      aria-label="全屏沉浸观看"
-                    >
-                      <Maximize2 size={14} />
-                      <span>全屏 3D 看</span>
-                    </button>
-                  </>
-                )
+                <div className="ps-loading">
+                  <Loader2 size={24} className="spin" />
+                  <span>正在用「{activeTheme.name} · {POSTER_FONT_OPTIONS.find((f) => f.id === fontStyle)?.label}」排版…</span>
+                </div>
               )}
             </div>
           </HoloCollectible>
+
+          {posterUrl && (
+            <div className="ps-stage-subbar">
+              <span>轻点海报可放大流光预览</span>
+              <button
+                type="button"
+                className="ps-fullscreen-pill"
+                onClick={() => setImmersiveOpen(true)}
+                aria-label="全屏沉浸观看"
+              >
+                <Maximize2 size={13} />
+                <span>全屏 3D 看</span>
+              </button>
+            </div>
+          )}
 
           <div className="ps-export-bar is-four">
             <button type="button" className="growth-btn-primary" disabled={!posterUrl || loading} onClick={downloadPoster}>
@@ -585,6 +590,7 @@ export default function PosterStudioPage() {
 
         {/* Right / Bottom: Rich Creative Atelier Controls */}
         <SpringTile index={1} className="ps-controls-col">
+          <SmoothPanel panelKey={mode === "recap" || mode === "achievement" ? mode : "base"} distance={5}>
           {mode === "recap" && signedIn && (
             <section className="ps-ctrl-block">
               <div className="ps-ctrl-label">回顾周期</div>
@@ -613,6 +619,7 @@ export default function PosterStudioPage() {
               </div>
             </section>
           )}
+          </SmoothPanel>
 
           <section className="ps-ctrl-block">
             <div className="ps-ctrl-head">

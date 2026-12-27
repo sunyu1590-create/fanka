@@ -11,7 +11,7 @@ import {
   STICKER_BY_ID,
 } from "@/lib/arcade-catalog";
 import ExploreNotice from "./ExploreNotice";
-import { PopReveal } from "./MotionArcade";
+import { PopReveal, SlidingSegmentTabs, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -262,19 +262,21 @@ export default function BottlesRoomClient() {
 
         {/* Right: Clean 4-tab Workbench */}
         <section className="bt-work-col">
-          <div className="bt-tabs-4">
-            {([
-              ["sea", "漂流海"],
-              ["write", "投瓶子"],
-              ["mail", "夸夸信箱"],
-              ["fav", "收藏夹"],
-            ] as const).map(([k, label]) => (
-              <button key={k} type="button" className={tab === k ? "is-active" : ""} onClick={() => setTab(k)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <SlidingSegmentTabs
+            layoutId="bt-tab-pill"
+            className="bt-tabs-4"
+            activeId={tab}
+            onChange={setTab}
+            ariaLabel="漂流海功能"
+            items={[
+              { id: "sea", label: "漂流海" },
+              { id: "write", label: "投瓶子" },
+              { id: "mail", label: "夸夸信箱" },
+              { id: "fav", label: "收藏夹" },
+            ]}
+          />
 
+          <SmoothPanel panelKey={tab} distance={6}>
           {tab === "write" && (
             <section className="ps-ctrl-block bt-composer">
               <div className="ps-ctrl-label">选一只主题瓶身</div>
@@ -445,6 +447,7 @@ export default function BottlesRoomClient() {
               </section>
             </>
           )}
+          </SmoothPanel>
         </section>
       </div>
 

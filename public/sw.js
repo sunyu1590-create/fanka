@@ -1,4 +1,4 @@
-const VERSION = '2.96.0';
+const VERSION = '2.97.0';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 const MEDIA_CACHE = `heika-media-${VERSION}`;
@@ -170,6 +170,18 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })(),
+    );
+    return;
+  }
+
+  const isFreshExploreNav =
+    request.mode === 'navigate' &&
+    (url.pathname === '/atlas' || url.pathname === '/explore' || url.pathname.startsWith('/explore/'));
+
+  if (isFreshExploreNav) {
+    event.respondWith(
+      raceWithTimeout(fetch(request, { cache: 'no-store' }), NAV_TIMEOUT_MS)
+        .catch(async () => (await caches.match(request)) || offlineFallbackResponse()),
     );
     return;
   }

@@ -26,7 +26,7 @@ import {
   STICKER_BY_ID,
 } from "@/lib/arcade-catalog";
 import ExploreNotice from "./ExploreNotice";
-import { PopReveal } from "./MotionArcade";
+import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -239,11 +239,12 @@ export default function PetRoomClient() {
               onClick={() => void act({ action: "pet" })}
             >
               {skin.bgImage && !bgFailed && (
-                <img
+                <CrossFadeImage
                   src={skin.bgImage}
                   alt=""
-                  aria-hidden="true"
-                  className="pet-arena-bg"
+                  ariaHidden
+                  className="pet-arena-bg-xfade"
+                  imgClassName="pet-arena-bg"
                   onError={() => setBgFailed(true)}
                 />
               )}
@@ -260,7 +261,7 @@ export default function PetRoomClient() {
                 animate={{ scale: 1, y: 0 }}
                 transition={{ type: "spring", stiffness: 360, damping: 18 }}
               >
-                {pet.image && <SafeStickerImg src={pet.image} alt={pet.name} className="pet-hero-img" />}
+                {pet.image && <CrossFadeImage src={pet.image} alt={pet.name} className="pet-hero-xfade" imgClassName="pet-hero-img" />}
                 {pet.outfit.length > 0 && (
                   <div className="pet-outfit-badges">
                     {pet.outfit.map((accId) => {
@@ -340,21 +341,23 @@ export default function PetRoomClient() {
 
           {/* Right: Tabbed Game Console */}
           <section className="pet-console-card">
-            <div className="pet-tab-strip">
-              {([
-                ["food", "零食屋"],
-                ["toy", "玩具互动"],
-                ["outfit", "换装衣橱"],
-                ["travel", "8地旅行"],
-                ["diary", "日记明信片"],
-                ["roster", "小伙伴"],
-              ] as const).map(([k, label]) => (
-                <button key={k} type="button" className={tab === k ? "is-active" : ""} onClick={() => setTab(k)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SlidingSegmentTabs
+              layoutId="pet-console-tab-pill"
+              className="pet-tab-strip"
+              ariaLabel="萌宠功能"
+              activeId={tab}
+              onChange={setTab}
+              items={[
+                { id: "food", label: "零食屋" },
+                { id: "toy", label: "玩具互动" },
+                { id: "outfit", label: "换装衣橱" },
+                { id: "travel", label: "8地旅行" },
+                { id: "diary", label: "日记明信片" },
+                { id: "roster", label: "小伙伴" },
+              ]}
+            />
 
+            <SmoothPanel panelKey={tab} distance={6}>
             {tab === "food" && (
               <div className="pet-shop-grid">
                 {PET_FOODS.map((f) => {
@@ -507,6 +510,7 @@ export default function PetRoomClient() {
                 })}
               </div>
             )}
+            </SmoothPanel>
           </section>
         </div>
       )}

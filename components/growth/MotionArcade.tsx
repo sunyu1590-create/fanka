@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 
 /**
  * Calm-on-touch entrance tile:
@@ -178,5 +178,171 @@ export function BlurRevealText({
     >
       {text}
     </motion.span>
+  );
+}
+
+/**
+ * Refined gliding segment tab bar with shared-element layoutId capsule.
+ * Tap/press stays calm and restrained while the active pill glides seamlessly.
+ */
+export function SlidingSegmentTabs<T extends string>({
+  items,
+  activeId,
+  onChange,
+  layoutId,
+  className = "",
+  pillClassName = "",
+  role = "tablist",
+  ariaLabel,
+}: {
+  items: ReadonlyArray<{ id: T; label: ReactNode }>;
+  activeId: T;
+  onChange: (id: T) => void;
+  layoutId: string;
+  className?: string;
+  pillClassName?: string;
+  role?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <div className={`ea-seg-tabs ${className}`} role={role} aria-label={ariaLabel}>
+      {items.map((item) => {
+        const active = item.id === activeId;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`ea-seg-tab${active ? " is-active" : ""}`}
+            onClick={() => onChange(item.id)}
+          >
+            {active && (
+              <motion.span
+                layoutId={layoutId}
+                className={`ea-seg-pill ${pillClassName}`}
+                transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.72 }}
+                aria-hidden="true"
+              />
+            )}
+            <span className="ea-seg-label">{item.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Smooth cross-fade content panel so tab/filter/view switches never hard-cut.
+ */
+export function SmoothPanel({
+  panelKey,
+  className = "",
+  distance = 8,
+  children,
+}: {
+  panelKey: string;
+  className?: string;
+  distance?: number;
+  children: ReactNode;
+}) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={panelKey}
+        className={className}
+        initial={{ opacity: 0, y: distance, filter: "blur(3px)" }}
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        exit={{ opacity: 0, y: -Math.round(distance * 0.5), filter: "blur(2px)" }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Dual-layer cross-fade image swapper (posters, room wallpapers, pet hero, icon badges).
+ * Keeps the previous frame crisp while the incoming image decodes, then dissolves seamlessly.
+ */
+export function CrossFadeImage({
+  src,
+  alt,
+  className = "",
+  imgClassName = "",
+  style,
+  onClick,
+  onError,
+  ariaHidden,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  imgClassName?: string;
+  style?: CSSProperties;
+  onClick?: () => void;
+  onError?: () => void;
+  ariaHidden?: boolean;
+}) {
+  const [shownSrc, setShownSrc] = useState(src);
+  const [prevSrc, setPrevSrc] = useState<string | null>(null);
+  const swapTimer = useRef<number | null>(null);
+  const reqId = useRef(0);
+
+  useEffect(() => {
+    if (!src || src === shownSrc) return;
+    const id = ++reqId.current;
+    const img = new Image();
+    img.src = src;
+    const commit = () => {
+      if (id !== reqId.current) return;
+      setPrevSrc(shownSrc);
+      setShownSrc(src);
+      if (swapTimer.current !== null) window.clearTimeout(swapTimer.current);
+      swapTimer.current = window.setTimeout(() => {
+        if (id === reqId.current) setPrevSrc(null);
+      }, 380);
+    };
+    if (typeof img.decode === "function") {
+      img.decode().then(commit).catch(() => {
+        if (img.complete && img.naturalWidth > 0) commit();
+        else onError?.();
+      });
+    } else {
+      img.onload = commit;
+      img.onerror = () => onError?.();
+    }
+    return () => {
+      if (swapTimer.current !== null) window.clearTimeout(swapTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  return (
+    <span className={`ea-xfade-wrap ${className}`} style={style} onClick={onClick} aria-hidden={ariaHidden}>
+      {prevSrc && (
+        <img
+          key={`prev-${prevSrc}`}
+          src={prevSrc}
+          alt=""
+          aria-hidden="true"
+          className={`ea-xfade-img is-prev ${imgClassName}`}
+          draggable={false}
+        />
+      )}
+      <motion.img
+        key={`cur-${shownSrc}`}
+        src={shownSrc}
+        alt={alt}
+        className={`ea-xfade-img is-cur ${imgClassName}`}
+        draggable={false}
+        initial={prevSrc ? { opacity: 0, scale: 1.018 } : false}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+        onError={onError}
+      />
+    </span>
   );
 }

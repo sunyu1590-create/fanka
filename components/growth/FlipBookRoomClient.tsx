@@ -16,6 +16,7 @@ import {
   WEATHER_STICKERS,
 } from "@/lib/arcade-catalog";
 import ExploreNotice from "./ExploreNotice";
+import { CrossFadeImage, SlidingSegmentTabs, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -257,7 +258,7 @@ export default function FlipBookRoomClient() {
           <span>前一天</span>
         </button>
         <div className="bk-date-badge">
-          <SafeStickerImg src={activeWxMeta.image} alt={activeWxMeta.label} className="bk-date-wx" />
+          <CrossFadeImage src={activeWxMeta.image} alt={activeWxMeta.label} className="bk-date-wx-xfade" imgClassName="bk-date-wx" />
           <strong>{current.date}</strong>
         </div>
         <button
@@ -324,11 +325,19 @@ export default function FlipBookRoomClient() {
       <div className="bk-field">
         <div className="ps-ctrl-head">
           <span className="bk-field-label">心情贴纸</span>
-          <div className="bk-mini-toggle">
-            <button type="button" className={moodGroup === "basic" ? "is-active" : ""} onClick={() => setMoodGroup("basic")}>基础20</button>
-            <button type="button" className={moodGroup === "more" ? "is-active" : ""} onClick={() => setMoodGroup("more")}>扩展20</button>
-          </div>
+          <SlidingSegmentTabs
+            layoutId="bk-mood-group-pill"
+            className="bk-mini-toggle"
+            activeId={moodGroup}
+            onChange={setMoodGroup}
+            ariaLabel="心情贴纸包"
+            items={[
+              { id: "basic", label: "基础20" },
+              { id: "more", label: "扩展20" },
+            ]}
+          />
         </div>
+        <SmoothPanel panelKey={moodGroup} distance={4}>
         <div className="bk-mood-strip">
           {(moodGroup === "basic" ? MOOD_STICKERS : MOOD_STICKERS_V2).map((m) => (
             <button
@@ -342,6 +351,7 @@ export default function FlipBookRoomClient() {
             </button>
           ))}
         </div>
+        </SmoothPanel>
       </div>
 
       {/* 200-char cream paper diary + tag chips + stamp */}
@@ -414,12 +424,20 @@ export default function FlipBookRoomClient() {
       }
     >
       {/* Clean 3-tab mobile switcher; landscape shows open 2-page book spread! */}
-      <div className="bk-view-tabs">
-        <button type="button" className={viewTab === "today" ? "is-active" : ""} onClick={() => setViewTab("today")}>今日手账</button>
-        <button type="button" className={viewTab === "calendar" ? "is-active" : ""} onClick={() => setViewTab("calendar")}>心情月历</button>
-        <button type="button" className={viewTab === "challenge" ? "is-active" : ""} onClick={() => setViewTab("challenge")}>打卡与问答</button>
-      </div>
+      <SlidingSegmentTabs
+        layoutId="bk-view-tab-pill"
+        className="bk-view-tabs"
+        activeId={viewTab}
+        onChange={setViewTab}
+        ariaLabel="手账视图"
+        items={[
+          { id: "today", label: "今日手账" },
+          { id: "calendar", label: "心情月历" },
+          { id: "challenge", label: "打卡与问答" },
+        ]}
+      />
 
+      <SmoothPanel panelKey={viewTab} distance={6}>
       {viewTab === "challenge" ? (
         <div className="bk-challenge-stack">
           {dailies && (
@@ -510,10 +528,13 @@ export default function FlipBookRoomClient() {
             {calendarSection}
           </div>
           <div className={`bk-spread-col${viewTab === "today" ? " is-shown" : " is-hide-mobile"}`}>
-            {todaySection}
+            <SmoothPanel panelKey={current?.date || "empty"} distance={6}>
+              {todaySection}
+            </SmoothPanel>
           </div>
         </div>
       )}
+      </SmoothPanel>
 
       <ExploreNotice message={notice} />
     </SubPageShell>

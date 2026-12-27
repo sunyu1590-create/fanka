@@ -33,6 +33,7 @@ import {
 } from "@/lib/arcade-catalog";
 import { mapRotatedDelta, registerExploreBackHandler } from "./explore-nav";
 import ExploreNotice from "./ExploreNotice";
+import { CrossFadeImage, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -376,11 +377,12 @@ export default function BlindBoxRoomClient() {
       onPointerDown={() => setSelectedUid(null)}
     >
       {skin.bgImage && !bgFailed[skin.id] && (
-        <img
+        <CrossFadeImage
           src={skin.bgImage}
           alt=""
-          aria-hidden="true"
-          className="room-bg-img"
+          ariaHidden
+          className="room-bg-xfade"
+          imgClassName="room-bg-img"
           onError={() => setBgFailed((prev) => ({ ...prev, [skin.id]: true }))}
         />
       )}
@@ -667,6 +669,7 @@ export default function BlindBoxRoomClient() {
                     盲盒({ownedBoxes.length})
                   </button>
                 </div>
+                <SmoothPanel panelKey={trayTab} distance={5}>
                 <div className="sb-asset-grid is-compact-room">
                   {trayTab === "box"
                     ? ownedBoxes.length === 0
@@ -684,6 +687,7 @@ export default function BlindBoxRoomClient() {
                         </button>
                       ))}
                 </div>
+                </SmoothPanel>
               </section>
 
               <section className="ps-ctrl-block">

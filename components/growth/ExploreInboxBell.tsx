@@ -14,6 +14,7 @@ import {
   subscribeNativeEvent,
 } from "@/lib/native-bridge";
 import { registerExploreBackHandler } from "./explore-nav";
+import { SlidingSegmentTabs, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 
 type InboxRow = {
@@ -209,18 +210,14 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
             </div>
 
             <div className="ea-inbox-meta-bar">
-              <div className="ea-inbox-filters">
-                {KIND_FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={filter === f.id ? "is-active" : ""}
-                    onClick={() => setFilter(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+              <SlidingSegmentTabs
+                items={KIND_FILTERS}
+                activeId={filter}
+                onChange={setFilter}
+                layoutId="inbox-filter-pill"
+                className="ea-inbox-filters"
+                ariaLabel="信箱分类"
+              />
               <button
                 type="button"
                 className={`ea-inbox-sync-toggle${syncEnabled ? " is-on" : ""}`}
@@ -239,6 +236,7 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
             )}
 
             <div className="ea-inbox-body">
+              <SmoothPanel panelKey={loading ? "loading" : `${filter}-${groups.length}`} distance={6}>
               {loading ? (
                 <p className="ea-inbox-empty">正在拆信封…</p>
               ) : groups.length === 0 ? (
@@ -300,6 +298,7 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
                   );
                 })
               )}
+              </SmoothPanel>
             </div>
           </motion.div>
         </motion.div>
