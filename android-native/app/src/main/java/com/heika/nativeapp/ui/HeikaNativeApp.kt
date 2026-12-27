@@ -656,9 +656,10 @@ fun HeikaNativeApp(
                         onMessage = { id -> openDestination(HeikaDestination.StartConversation(id)) },
                         onLogin = { nav.navigate("account") },
                         onEditProfile = { nav.navigate("edit-profile-web") },
-                        // 今日任务进原生二级页（需求 7），探索中心也进原生页
+                        // 今日任务保留原生快捷页；探索乐园与福利中心统一走网页端架构（预热复用池 + system.back）。
                         onExplore = { nav.navigate("web/explore-center") },
                         onDailyTasks = { nav.navigate("exploration/tasks") },
+                        onWelfare = { nav.navigate("web/benefits") },
                         onManageWorks = { nav.navigate("manage-works") },
                         onDrafts = { nav.navigate("drafts") },
                         onCollection = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -1390,6 +1391,7 @@ fun HeikaNativeApp(
                         bridgeTicket = webState.ticket,
                         sessionReady = webState.ready,
                         stageText = webStageText(webState.stage),
+                        autoHideHeaderOnSubpaths = feature == "explore-center" || feature == "atlas",
                         decorSynced = decorViewModel.appliedTick,
                         onBack = { nav.popBackStack() },
                         onEvent = { type, _ ->
@@ -1542,7 +1544,7 @@ fun HeikaNativeApp(
                         onStoryChains = { nav.navigate("exploration/chains-graph") },
                         onRecap = { nav.navigate("exploration/recap") },
                         onRecord = openRecord,
-                        onWelfare = { nav.navigate("webpage?path=${Uri.encode("/benefits?app=1")}") },
+                        onWelfare = { nav.navigate("web/benefits") },
                     )
                 }
                 heikaDepthRoute("exploration/recap") {
@@ -1918,7 +1920,7 @@ fun HeikaNativeApp(
                     }
                 },
                 onOpenWelfare = {
-                    nav.navigate("webpage?path=${Uri.encode("/benefits?app=1")}") { launchSingleTop = true }
+                    nav.navigate("web/benefits") { launchSingleTop = true }
                 },
                 onFinish = { goHome ->
                     welcomeTourVisible = false
@@ -2280,16 +2282,19 @@ private fun webStageText(stage: String): String = when (stage) {
 
 private fun webTitle(feature: String): String = when (feature) {
     "missions" -> "今日任务"
-    "explore-center" -> "探索中心"
+    "explore-center" -> "探索乐园"
+    "atlas" -> "翻卡图鉴"
+    "benefits" -> "福利中心"
     else -> "黑卡"
 }
 
 private fun webPath(feature: String): String = when (feature) {
-    // 任务与探索中心复用网页实现（需求 6.3：替换旧原生处理）。
-    // requireAuth=1：这两个入口都依赖账号数据，未登录时网页直接弹登录门，
-    // 登录完成后原地继续，不再依赖容器注入 APP 的令牌。
+    // 任务、探索乐园、图鉴与福利中心统一复用网页端实现。
+    // requireAuth=1：依赖账号数据的入口在未登录时由网页直接弹登录门。
     "missions" -> "/?app=1&mine=missions&requireAuth=1"
     "explore-center" -> "/?app=1&mine=explore&requireAuth=1"
+    "atlas" -> "/atlas?app=1"
+    "benefits" -> "/benefits?app=1"
     else -> "/?app=1&requireAuth=1"
 }
 

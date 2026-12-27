@@ -269,6 +269,12 @@ fun InAppBrowserScreen(
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
+                            if (!url.isNullOrBlank() && url != "about:blank" && view != null) {
+                                val list = view.copyBackForwardList()
+                                if (list.size > 1 && list.getItemAtIndex(0)?.url == "about:blank") {
+                                    view.clearHistory()
+                                }
+                            }
                             pageCommitted = true
                             progress = 100
                             canGoBack = view?.canGoBack() == true

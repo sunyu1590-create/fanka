@@ -51,6 +51,9 @@ class HeikaApplication : Application() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::feedCache.isInitialized) {
             startupScope.launch { runCatching { feedCache.trimIfNeeded() } }
         }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            com.heika.nativeapp.feature.web.HeikaWebViewPool.clear()
+        }
     }
 
     override fun onLowMemory() {
@@ -58,6 +61,7 @@ class HeikaApplication : Application() {
         if (::imageCache.isInitialized) {
             imageCache.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         }
+        com.heika.nativeapp.feature.web.HeikaWebViewPool.clear()
     }
 
     companion object {

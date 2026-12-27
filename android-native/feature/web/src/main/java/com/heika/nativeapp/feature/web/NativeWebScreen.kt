@@ -7,8 +7,14 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -18,7 +24,10 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.core.app.NotificationManagerCompat
+import java.util.UUID
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -35,6 +44,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.widget.EditText
@@ -91,10 +102,15 @@ fun NativeWebScreen(
     stageText: String? = null,
     // 网页自带完整顶栏时（如管理后台）隐藏原生头，避免同时出现两个返回键。
     showHeader: Boolean = true,
+    // 探索乐园进入 /atlas 或 /explore/* 等自带紧凑返回栏的子空间时自动收起原生顶栏。
+    autoHideHeaderOnSubpaths: Boolean = false,
     onBack: () -> Unit,
     onEvent: (type: String, payload: JSONObject) -> Unit,
 ) {
+    val hostContext = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var progress by remember(path) { mutableFloatStateOf(0f) }
+    var committed by remember(path) { mutableStateOf(false) }
     var failed by remember(path) { mutableStateOf<String?>(null) }
     var reloadKey by remember(path) { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -102,32 +118,246 @@ fun NativeWebScreen(
     val themeName = if (isDarkTheme) "dark" else "light"
     val themeColorHex = if (isDarkTheme) "#101115" else "#F6F5F1"
     LaunchedEffect(isDarkTheme, webView) {
-        webView?.evaluateJavascript(themeSyncJs(themeName, themeColorHex), null)
+        webView?.let { wv ->
+            HeikaWebViewPool.applyThemeBackground(wv, isDarkTheme, allowForceDark = false)
+            wv.evaluateJavascript(themeSyncJs(themeName, themeColorHex), null)
+        }
+    }
+    LaunchedEffect(path) {
+        HeikaWebViewPool.preconnect(BuildConfig.API_BASE_URL)
     }
     var canGoBack by remember(path) { mutableStateOf(false) }
     var lastBackUrl by remember(path) { mutableStateOf<String?>(null) }
+    var currentWebPath by remember(path) { mutableStateOf(path.substringBefore("?").trimEnd('/').ifEmpty { "/" }) }
+    var bridgeActive by remember(path) { mutableStateOf(false) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    val originalOrientation = remember { hostContext.findActivity()?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    val pendingBackResults = remember { mutableMapOf<String, Runnable>() }
     val entryPath = remember(path) { path.substringBefore("?").trimEnd('/').ifEmpty { "/" } }
     // 会话是异步恢复的：桥接对象在 factory 里创建一次，用 State 读取最新值，
     // 避免网页脚本拿到创建时还没准备好的空会话。
     val latestSession = rememberUpdatedState(sessionJson)
     val latestEvent = rememberUpdatedState(onEvent)
+    val latestOnBack = rememberUpdatedState(onBack)
+    val latestLastBackUrl = rememberUpdatedState(lastBackUrl)
 
-    // 需求五：APP 内网页的文件选择支持。网页 <input type="file"> 由系统选择器接管，
-    // 选中的图片回传给 WebView；取消时必须回传 null，否则网页侧回调泄漏。
-    // 系统返回键防卡死协议：若当前已处于入口路径或连续后退未发生 URL 变化（SPA/设置页重定向死循环），
-    // 立即调用 onBack() 退回原生 APP，避免卡死在网页设置页。
-    BackHandler(enabled = canGoBack) {
-        val current = webView?.url.orEmpty()
+    val hideCustomView: () -> Unit = {
+        val cb = customViewCallback
+        customViewCallback = null
+        customFullscreenView = null
+        runCatching { cb?.onCustomViewHidden() }
+    }
+
+    val nativeGoBackOrClose: () -> Unit = {
+        val wv = webView
+        val current = wv?.url.orEmpty()
         val currentPath = runCatching { Uri.parse(current).path.orEmpty().trimEnd('/').ifEmpty { "/" } }.getOrDefault("/")
-        val atEntry = current.isBlank() || (currentPath == entryPath && !current.contains("settings="))
-        if (atEntry || current == lastBackUrl) {
+        val atEntry = current.isBlank() || current == "about:blank" || (currentPath == entryPath && !current.contains("settings="))
+        val prevIsBlank = wv?.let { view ->
+            val list = view.copyBackForwardList()
+            val prevIdx = list.currentIndex - 1
+            prevIdx < 0 || list.getItemAtIndex(prevIdx)?.url == "about:blank"
+        } ?: true
+        if (atEntry || prevIsBlank || current == latestLastBackUrl.value || wv?.canGoBack() != true) {
             lastBackUrl = null
-            onBack()
+            latestOnBack.value()
         } else {
             lastBackUrl = current
-            webView?.goBack()
+            wv.goBack()
         }
     }
+
+    val sendBridgeMessage: (JSONObject) -> Unit = { message ->
+        val wv = webView
+        if (wv != null) {
+            val quoted = JSONObject.quote(message.toString())
+            mainHandler.post {
+                wv.evaluateJavascript(
+                    "(function(){var b=window.HeikaNative;if(b&&typeof b.onmessage==='function'){b.onmessage(new MessageEvent('message',{data:$quoted}));return true;}return false;})();",
+                    null,
+                )
+            }
+        }
+    }
+
+    // 统一协议返回键：先问网页 explore-nav / 弹窗 / 横屏返回栈（system.back），
+    // 网页未消费或超时 220ms 后再执行原生防卡死回退。
+    BackHandler(enabled = true) {
+        if (customFullscreenView != null) {
+            hideCustomView()
+            return@BackHandler
+        }
+        val wv = webView
+        if (bridgeActive && wv != null) {
+            val reqId = UUID.randomUUID().toString()
+            val fallbackRunnable = Runnable {
+                if (pendingBackResults.remove(reqId) != null) {
+                    nativeGoBackOrClose()
+                }
+            }
+            pendingBackResults[reqId] = fallbackRunnable
+            mainHandler.postDelayed(fallbackRunnable, 220L)
+            val eventJson = JSONObject()
+                .put("version", 2)
+                .put("id", reqId)
+                .put("type", "event")
+                .put("event", "system.back")
+                .put("payload", JSONObject().put("requestId", reqId))
+            val quoted = JSONObject.quote(eventJson.toString())
+            wv.evaluateJavascript(
+                "(function(){var b=window.HeikaNative;if(b&&typeof b.onmessage==='function'){b.onmessage(new MessageEvent('message',{data:$quoted}));return true;}return false;})();",
+            ) { result ->
+                if (result != "true") {
+                    mainHandler.removeCallbacks(fallbackRunnable)
+                    if (pendingBackResults.remove(reqId) != null) {
+                        nativeGoBackOrClose()
+                    }
+                }
+            }
+        } else {
+            nativeGoBackOrClose()
+        }
+    }
+
+    val handleBridgeMessage: (String) -> Unit = { raw ->
+        val msg = runCatching { JSONObject(raw) }.getOrNull()
+        if (msg != null) {
+            val type = msg.optString("type")
+            val id = msg.optString("id")
+            val payload = msg.optJSONObject("payload") ?: JSONObject()
+            mainHandler.post {
+                when (type) {
+                    "bridge.ready" -> bridgeActive = true
+                    "capabilities.get" -> {
+                        bridgeActive = true
+                        sendBridgeMessage(
+                            JSONObject()
+                                .put("version", 2)
+                                .put("id", id)
+                                .put("type", "result")
+                                .put("requestType", type)
+                                .put("ok", true)
+                                .put("data", JSONObject().put("platform", "android").put("nativeShell", true)),
+                        )
+                    }
+                    "page.state" -> {
+                        bridgeActive = true
+                        val reportedPath = payload.optString("path")
+                        if (reportedPath.isNotBlank()) {
+                            currentWebPath = reportedPath.substringBefore("?").trimEnd('/').ifEmpty { "/" }
+                        }
+                    }
+                    "system.back.result" -> {
+                        val reqId = payload.optString("requestId")
+                        val consumed = payload.optBoolean("consumed", false)
+                        val r = pendingBackResults.remove(reqId)
+                        if (r != null) {
+                            mainHandler.removeCallbacks(r)
+                            if (!consumed) nativeGoBackOrClose()
+                        }
+                    }
+                    "notifications.status" -> {
+                        val enabled = runCatching { NotificationManagerCompat.from(hostContext).areNotificationsEnabled() }.getOrDefault(false)
+                        sendBridgeMessage(
+                            JSONObject()
+                                .put("version", 2)
+                                .put("id", id)
+                                .put("type", "result")
+                                .put("requestType", type)
+                                .put("ok", true)
+                                .put(
+                                    "data",
+                                    JSONObject()
+                                        .put("granted", enabled)
+                                        .put("enabled", enabled)
+                                        .put("permission", if (enabled) "granted" else "denied"),
+                                ),
+                        )
+                    }
+                    "notifications.openSettings" -> {
+                        val opened = runCatching {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, hostContext.packageName)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            hostContext.startActivity(intent)
+                        }.isSuccess
+                        sendBridgeMessage(
+                            JSONObject()
+                                .put("version", 2)
+                                .put("id", id)
+                                .put("type", "result")
+                                .put("requestType", type)
+                                .put("ok", opened)
+                                .put("data", JSONObject().put("opened", opened)),
+                        )
+                    }
+                    "theme.sync" -> {
+                        sendBridgeMessage(
+                            JSONObject()
+                                .put("version", 2)
+                                .put("id", id)
+                                .put("type", "result")
+                                .put("requestType", type)
+                                .put("ok", true)
+                                .put("data", JSONObject().put("applied", true)),
+                        )
+                    }
+                    "system.share" -> {
+                        val shareText = listOf(payload.optString("title"), payload.optString("text"), payload.optString("url"))
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n")
+                        val shared = shareText.isNotBlank() && runCatching {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                this.type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            hostContext.startActivity(Intent.createChooser(intent, "分享"))
+                        }.isSuccess
+                        sendBridgeMessage(
+                            JSONObject()
+                                .put("version", 2)
+                                .put("id", id)
+                                .put("type", "result")
+                                .put("requestType", type)
+                                .put("ok", shared)
+                                .put("data", JSONObject().put("shared", shared)),
+                        )
+                    }
+                    "system.orientation" -> {
+                        val mode = payload.optString("mode")
+                        hostContext.findActivity()?.requestedOrientation = when (mode) {
+                            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            else -> originalOrientation
+                        }
+                    }
+                    else -> {
+                        // 兼容旧协议：直接把 {type, ...} 交给上层处理
+                        if (type.isNotBlank()) latestEvent.value(type, msg)
+                    }
+                }
+            }
+        }
+    }
+    val latestBridgeMessage = rememberUpdatedState(handleBridgeMessage)
+    val latestOnOrientation = rememberUpdatedState<(String) -> Unit> { mode ->
+        mainHandler.post {
+            hostContext.findActivity()?.requestedOrientation = when (mode) {
+                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else -> originalOrientation
+            }
+        }
+    }
+
+    val isSubpageWithOwnHeader = autoHideHeaderOnSubpaths && (
+        currentWebPath == "/atlas" ||
+            currentWebPath.startsWith("/atlas/") ||
+            currentWebPath.startsWith("/explore/")
+        )
+    val showEffectiveHeader = showHeader && !isSubpageWithOwnHeader && customFullscreenView == null
     var pendingFileChooser by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val fileChooserLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -144,8 +374,13 @@ fun NativeWebScreen(
         callback?.onReceiveValue(uris)
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        if (showHeader) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .then(if (customFullscreenView == null) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier),
+    ) {
+        if (showEffectiveHeader) {
             BackHeader(
                 title = title,
                 onBack = onBack,
@@ -178,33 +413,47 @@ fun NativeWebScreen(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    // 用 Activity 作为 WebView 的 context：原生 select 选择器与文件选择器
-                    // 都是 Dialog，必须挂在 Activity 窗口上；Application context 会静默不弹。
-                    WebView(context.findActivity() ?: context).apply {
-                        layoutParams = android.view.ViewGroup.LayoutParams(
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    // 从统一预热复用池取出站内 WebView（已动态切换至 live Activity Context，
+                    // 原生 select 选择器、AlertDialog 与文件选择器均正常弹出）。
+                    HeikaWebViewPool.acquireInternal(context, isDarkTheme).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        settings.builtInZoomControls = false
-                        settings.displayZoomControls = false
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = true
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.setSupportMultipleWindows(true)
                         setDownloadListener { url, _, _, _, _ ->
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }
                         }
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        addJavascriptInterface(Bridge({ latestSession.value }, { type, payload -> latestEvent.value(type, payload) }), "HeikaNative")
+                        addJavascriptInterface(
+                            Bridge(
+                                session = { latestSession.value },
+                                onEvent = { type, payload ->
+                                    mainHandler.post { latestEvent.value(type, payload) }
+                                },
+                                onPostMessage = { raw -> latestBridgeMessage.value(raw) },
+                                onOrientation = { mode -> latestOnOrientation.value(mode) },
+                            ),
+                            "HeikaNative",
+                        )
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView, newProgress: Int) {
                                 progress = newProgress / 100f
+                                if (newProgress >= 85) committed = true
+                            }
+
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                if (view == null) {
+                                    callback?.onCustomViewHidden()
+                                    return
+                                }
+                                customViewCallback?.onCustomViewHidden()
+                                customFullscreenView = view
+                                customViewCallback = callback
+                            }
+
+                            override fun onHideCustomView() {
+                                hideCustomView()
                             }
 
                             override fun onCreateWindow(
@@ -323,6 +572,16 @@ fun NativeWebScreen(
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
                                 canGoBack = view?.canGoBack() == true
+                                if (!url.isNullOrBlank() && url != "about:blank") {
+                                    currentWebPath = runCatching { Uri.parse(url).path.orEmpty().trimEnd('/').ifEmpty { "/" } }.getOrDefault(currentWebPath)
+                                }
+                            }
+
+                            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                super.onPageCommitVisible(view, url)
+                                if (!url.isNullOrBlank() && url != "about:blank") {
+                                    committed = true
+                                }
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -353,6 +612,14 @@ fun NativeWebScreen(
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
+                                if (!url.isNullOrBlank() && url != "about:blank") {
+                                    // 清除复用池过渡的 about:blank 首条历史，避免返回落在白页。
+                                    val list = view.copyBackForwardList()
+                                    if (list.size > 1 && list.getItemAtIndex(0)?.url == "about:blank") {
+                                        view.clearHistory()
+                                    }
+                                    committed = true
+                                }
                                 progress = 1f
                                 // 双保险：隐藏重复导航 + 修复部分 Android WebView 下 dvh 弹窗被压扁截断的问题
                                 val wvFixJs = """
@@ -389,6 +656,7 @@ fun NativeWebScreen(
                 if (lastLoadedKey == loadKey) return@LaunchedEffect
                 lastLoadedKey = loadKey
                 progress = 0f
+                committed = false
                 failed = null
                 val normalizedPath = if (path.startsWith("/apps")) {
                     var p = path
@@ -418,7 +686,7 @@ fun NativeWebScreen(
                 animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                 label = "heika-web-smooth-progress",
             )
-            if ((progress < 1f || !sessionReady) && failed == null) {
+            if ((!sessionReady || (!committed && progress < 1f)) && failed == null) {
                 val lowerPath = path.lowercase()
                 val stageIcon = when {
                     !sessionReady -> HeikaIcons.Shield
@@ -473,14 +741,42 @@ fun NativeWebScreen(
                     }
                 }
             }
+            customFullscreenView?.let { fsView ->
+                AndroidView(
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                        }
+                    },
+                    update = { container ->
+                        if (fsView.parent !== container) {
+                            (fsView.parent as? ViewGroup)?.removeView(fsView)
+                            container.removeAllViews()
+                            container.addView(
+                                fsView,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
-    DisposableEffect(Unit) {
+    DisposableEffect(hostContext) {
         onDispose {
-            webView?.apply {
-                stopLoading()
-                removeJavascriptInterface("HeikaNative")
-                destroy()
+            pendingBackResults.values.forEach { mainHandler.removeCallbacks(it) }
+            pendingBackResults.clear()
+            hideCustomView()
+            hostContext.findActivity()?.requestedOrientation = originalOrientation
+            webView?.let { wv ->
+                HeikaWebViewPool.recycleInternal(hostContext, wv)
             }
             webView = null
         }
@@ -491,9 +787,16 @@ fun NativeWebScreen(
 private class Bridge(
     private val session: () -> String?,
     private val onEvent: (String, JSONObject) -> Unit,
+    private val onPostMessage: (String) -> Unit,
+    private val onOrientation: (String) -> Unit,
 ) {
     @JavascriptInterface
     fun session(): String = session().orEmpty()
+
+    @JavascriptInterface
+    fun postMessage(message: String) {
+        onPostMessage(message)
+    }
 
     @JavascriptInterface
     fun post(message: String) {
@@ -524,6 +827,12 @@ private class Bridge(
     @JavascriptInterface
     fun haptic(style: String) {
         onEvent("haptic", JSONObject().put("style", style))
+    }
+
+    /** 探索乐园横屏小游戏申请切换屏幕方向。 */
+    @JavascriptInterface
+    fun setOrientation(mode: String) {
+        onOrientation(mode)
     }
 }
 

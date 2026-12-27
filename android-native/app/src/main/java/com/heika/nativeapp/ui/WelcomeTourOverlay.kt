@@ -110,12 +110,12 @@ private val WELCOME_TOUR_STEPS = listOf(
     ),
     WelcomeTourStep(
         id = "explore",
-        badge = "05 / 07 · 探索与福利",
-        title = "探索日历、每日任务与福利中心",
-        description = "这里汇总你的连续翻卡日历、每日任务与月度回望，点击高亮卡片即可进入「福利中心」领应用黑卡币与会员权益。",
+        badge = "05 / 07 · 探索乐园与福利",
+        title = "探索乐园、图鉴与福利中心",
+        description = "探索乐园（图鉴、盲盒扭蛋、萌宠小屋与海报工坊）与福利中心已统一接入网页端预热容器，与网页实时同步体验。",
         route = "web/explore-center",
-        targetKey = "explore-welfare",
-        pills = listOf("探索日历", "每日任务", "福利中心"),
+        targetKey = null,
+        pills = listOf("探索乐园", "翻卡图鉴", "福利中心"),
     ),
     WelcomeTourStep(
         id = "apps",

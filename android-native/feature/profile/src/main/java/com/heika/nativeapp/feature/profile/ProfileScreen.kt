@@ -157,6 +157,7 @@ fun ProfileScreen(
     onEditProfile: () -> Unit = {},
     onExplore: () -> Unit = {},
     onDailyTasks: () -> Unit = onExplore,
+    onWelfare: () -> Unit = {},
     onManageWorks: () -> Unit = {},
     onDrafts: () -> Unit = {},
     onCollection: (String) -> Unit = {},
@@ -542,10 +543,10 @@ fun ProfileScreen(
                                         ProfileStat(state.stats.streak.toString(), "连续探索", Modifier.weight(1f))
                                         ProfileStat(state.stats.bookmarks.toString(), "我的收藏", Modifier.weight(1f))
                                     }
-                                    // 三个轻量入口横向等宽：图标 + 名称 + 状态，不套大背景卡片（需求 2.6）。
+                                    // 四个轻量入口横向等宽：图标 + 名称 + 状态，不套大背景卡片（对齐网页端探索乐园 / 福利中心）。
                                     Row(
                                         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         QuickEntry(
                                             icon = HeikaIcons.Content,
@@ -563,10 +564,17 @@ fun ProfileScreen(
                                         )
                                         QuickEntry(
                                             icon = HeikaIcons.Discovery,
-                                            title = "探索中心",
-                                            detail = "好友 · 月报 · 接龙",
+                                            title = "探索乐园",
+                                            detail = "图鉴 · 扭蛋",
                                             modifier = Modifier.weight(1f),
                                             onClick = onExplore,
+                                        )
+                                        QuickEntry(
+                                            icon = HeikaIcons.StarFilled,
+                                            title = "福利中心",
+                                            detail = "签到 · 权益",
+                                            modifier = Modifier.weight(1f),
+                                            onClick = onWelfare,
                                         )
                                     }
                                     ProfileAppsCard(
