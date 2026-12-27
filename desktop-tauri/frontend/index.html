@@ -7,12 +7,13 @@
     <style>
       :root {
         color-scheme: dark light;
-        --bg: #101115;
+        --bg: #070709;
         --ink: #f4f4f6;
         --muted: #9a9da6;
-        --card: #181a20;
+        --card: #121318;
         --line: rgba(255, 255, 255, 0.1);
         --accent: #d4af37;
+        --ghost-bg: rgba(255, 255, 255, 0.06);
       }
       @media (prefers-color-scheme: light) {
         :root {
@@ -22,6 +23,7 @@
           --card: #ffffff;
           --line: rgba(15, 23, 42, 0.1);
           --accent: #9a7b1f;
+          --ghost-bg: rgba(15, 23, 42, 0.05);
         }
       }
       * { box-sizing: border-box; }
@@ -36,35 +38,49 @@
         place-items: center;
       }
       .shell {
-        width: min(360px, 88vw);
-        padding: 32px 28px;
+        width: min(390px, 88vw);
+        padding: 34px 28px 28px;
         border-radius: 18px;
         border: 1px solid var(--line);
         background: var(--card);
         text-align: center;
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.3);
       }
       h1 {
         margin: 0 0 8px;
-        font-size: 22px;
-        letter-spacing: 0.08em;
+        font-size: 21px;
+        letter-spacing: 0.1em;
       }
       p {
-        margin: 0 0 20px;
+        margin: 0 0 22px;
         color: var(--muted);
         font-size: 13px;
-        line-height: 1.6;
+        line-height: 1.65;
+      }
+      .actions {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
       }
       button {
-        height: 38px;
-        padding: 0 22px;
-        border: 0;
+        height: 36px;
+        padding: 0 20px;
         border-radius: 999px;
-        background: var(--accent);
-        color: #101115;
-        font-size: 13.5px;
+        font-size: 13px;
         font-weight: 600;
         cursor: pointer;
+        border: 1px solid transparent;
+        font-family: inherit;
+      }
+      .primary {
+        background: var(--accent);
+        color: #101115;
+      }
+      .ghost {
+        background: var(--ghost-bg);
+        color: var(--ink);
+        border-color: var(--line);
       }
       button:active { transform: scale(0.97); }
     </style>
@@ -72,8 +88,26 @@
   <body>
     <main class="shell">
       <h1>HEIKA</h1>
-      <p>正在连接黑卡服务… 如长时间未响应，请检查网络后重试。</p>
-      <button type="button" onclick="location.href='https://heika.cloud'">重新连接</button>
+      <p id="desc">暂时无法连接到 heika.cloud，请检查网络设置后重试。点击下方「清除缓存并重连」不会退出登录。</p>
+      <div class="actions">
+        <button class="primary" type="button" id="btn-retry">重新连接</button>
+        <button class="ghost" type="button" id="btn-reset">清除缓存并重连</button>
+      </div>
     </main>
+    <script>
+      document.getElementById("btn-retry").addEventListener("click", () => {
+        location.href = "https://heika.cloud/";
+      });
+      document.getElementById("btn-reset").addEventListener("click", () => {
+        const api = window.__TAURI_INTERNALS__;
+        if (api && typeof api.invoke === "function") {
+          void api.invoke("clear_cache_and_reload").catch(() => {
+            location.href = "https://heika.cloud/";
+          });
+        } else {
+          location.href = "https://heika.cloud/";
+        }
+      });
+    </script>
   </body>
 </html>

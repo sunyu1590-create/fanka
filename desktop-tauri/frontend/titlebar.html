@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HEIKA Titlebar</title>
+    <style>
+      :root {
+        --tb-bg: #070709;
+        --tb-bg-blur: #0c0c10;
+        --tb-border: rgba(255, 255, 255, 0.08);
+        --tb-frame: rgba(255, 255, 255, 0.09);
+        --tb-ink: #f1f2f5;
+        --tb-muted: #989ca8;
+        --tb-dim: #686d78;
+        --tb-hover: rgba(255, 255, 255, 0.075);
+        --tb-active: rgba(255, 255, 255, 0.12);
+        --tb-accent: #d4af37;
+        --tb-accent-soft: rgba(212, 175, 55, 0.14);
+        --tb-accent-border: rgba(212, 175, 55, 0.36);
+        --tb-accent-ink: #f3d999;
+        --tb-accent-btn-ink: #101115;
+        --tb-danger: #e5484d;
+        --tb-ok: #34d399;
+        --tb-ok-soft: rgba(52, 211, 153, 0.14);
+        --tb-warn: #f59e0b;
+        --tb-warn-soft: rgba(245, 158, 11, 0.15);
+      }
+      html[data-theme="light"] {
+        --tb-bg: #f5f4f0;
+        --tb-bg-blur: #ecebe6;
+        --tb-border: rgba(15, 23, 42, 0.09);
+        --tb-frame: rgba(15, 23, 42, 0.12);
+        --tb-ink: #17181c;
+        --tb-muted: #565a66;
+        --tb-dim: #8a8f9b;
+        --tb-hover: rgba(15, 23, 42, 0.06);
+        --tb-active: rgba(15, 23, 42, 0.1);
+        --tb-accent: #8c6d14;
+        --tb-accent-soft: rgba(154, 123, 31, 0.12);
+        --tb-accent-border: rgba(154, 123, 31, 0.34);
+        --tb-accent-ink: #6e550e;
+        --tb-accent-btn-ink: #ffffff;
+        --tb-ok: #059669;
+        --tb-ok-soft: rgba(5, 150, 105, 0.12);
+        --tb-warn: #b45309;
+        --tb-warn-soft: rgba(180, 83, 9, 0.12);
+      }
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--tb-bg);
+        color: var(--tb-ink);
+        font-family: "Microsoft YaHei UI", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        font-size: 12px;
+        transition: background-color 180ms ease, color 180ms ease;
+      }
+      html.is-blur body {
+        background: var(--tb-bg-blur);
+      }
+      .tb {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid var(--tb-border);
+        border-top: 1px solid var(--tb-frame);
+        border-left: 1px solid var(--tb-frame);
+        border-right: 1px solid var(--tb-frame);
+      }
+      html.is-max .tb {
+        border-top: 0;
+        border-left: 0;
+        border-right: 0;
+      }
+      .tb-left,
+      .tb-right {
+        display: flex;
+        align-items: center;
+        height: 100%;
+        flex-shrink: 0;
+      }
+      .tb-brand {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 10px 0 12px;
+        cursor: grab;
+        color: var(--tb-ink);
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        font-size: 11.5px;
+      }
+      .tb-brand svg {
+        flex-shrink: 0;
+        pointer-events: none;
+      }
+      .tb-brand span {
+        pointer-events: none;
+      }
+      html.is-blur .tb-brand,
+      html.is-blur .tb-nav-group,
+      html.is-blur .tb-tools {
+        opacity: 0.72;
+      }
+      .tb-sep {
+        width: 1px;
+        height: 15px;
+        background: var(--tb-border);
+        margin: 0 4px;
+        flex-shrink: 0;
+      }
+      .tb-icon-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--tb-muted);
+        width: 28px;
+        height: 26px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .tb-icon-btn:hover {
+        background: var(--tb-hover);
+        color: var(--tb-ink);
+      }
+      .tb-icon-btn:active {
+        background: var(--tb-active);
+      }
+      .tb-icon-btn.is-active {
+        color: var(--tb-accent-ink);
+        background: var(--tb-accent-soft);
+      }
+      .tb-icon-btn svg {
+        width: 14px;
+        height: 14px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: none;
+      }
+      .tb-nav-group {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 100%;
+      }
+      .tb-tab {
+        position: relative;
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--tb-muted);
+        height: 24px;
+        padding: 0 8px;
+        border-radius: 6px;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .tb-tab:hover {
+        background: var(--tb-hover);
+        color: var(--tb-ink);
+      }
+      .tb-tab.is-active {
+        background: var(--tb-active);
+        color: var(--tb-ink);
+        font-weight: 600;
+      }
+      .tb-badge {
+        display: none;
+        min-width: 15px;
+        height: 15px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: #ef4444;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 15px;
+        text-align: center;
+        pointer-events: none;
+      }
+      .tb-badge.is-show {
+        display: inline-block;
+      }
+      .tb-drag {
+        flex: 1;
+        min-width: 48px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 8px;
+        cursor: default;
+        overflow: hidden;
+      }
+      .tb-pill {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        height: 22px;
+        padding: 0 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1;
+        white-space: nowrap;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        border: 1px solid var(--tb-border);
+        background: var(--tb-hover);
+        color: var(--tb-muted);
+      }
+      .tb-pill.is-show {
+        display: inline-flex;
+      }
+      .tb-pill.is-info {
+        color: var(--tb-ink);
+        background: var(--tb-active);
+      }
+      .tb-pill.is-ok {
+        color: var(--tb-ok);
+        background: var(--tb-ok-soft);
+        border-color: transparent;
+      }
+      .tb-pill.is-warn {
+        color: var(--tb-warn);
+        background: var(--tb-warn-soft);
+        border-color: transparent;
+      }
+      .tb-pill.is-update {
+        color: var(--tb-accent-ink);
+        background: var(--tb-accent-soft);
+        border-color: var(--tb-accent-border);
+        padding: 0 8px 0 10px;
+      }
+      .tb-pill-btn {
+        appearance: none;
+        border: 0;
+        background: var(--tb-accent);
+        color: var(--tb-accent-btn-ink);
+        font-family: inherit;
+        font-size: 10.5px;
+        font-weight: 700;
+        height: 16px;
+        padding: 0 8px;
+        border-radius: 999px;
+        cursor: pointer;
+        line-height: 1;
+      }
+      .tb-pill-btn:hover {
+        filter: brightness(1.08);
+      }
+      .tb-pill-ghost {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        opacity: 0.72;
+        font-family: inherit;
+        font-size: 10.5px;
+        padding: 0 2px;
+        cursor: pointer;
+      }
+      .tb-pill-ghost:hover {
+        opacity: 1;
+      }
+      .tb-tools {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding-right: 4px;
+      }
+      .tb-zoom {
+        display: none;
+        appearance: none;
+        border: 1px solid var(--tb-border);
+        background: var(--tb-hover);
+        color: var(--tb-muted);
+        height: 22px;
+        padding: 0 6px;
+        border-radius: 6px;
+        font-family: inherit;
+        font-size: 10.5px;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .tb-zoom.is-show {
+        display: inline-flex;
+        align-items: center;
+      }
+      .tb-zoom:hover {
+        color: var(--tb-ink);
+        background: var(--tb-active);
+      }
+      .tb-caption {
+        display: flex;
+        align-items: stretch;
+        height: 100%;
+      }
+      .tb-win-btn {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--tb-ink);
+        width: 44px;
+        height: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 120ms ease, color 120ms ease;
+      }
+      .tb-win-btn:hover {
+        background: var(--tb-hover);
+      }
+      .tb-win-btn.is-close:hover {
+        background: var(--tb-danger);
+        color: #fff;
+      }
+      .tb-win-btn svg {
+        width: 11px;
+        height: 11px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.3;
+        pointer-events: none;
+      }
+      @media (max-width: 820px) {
+        .tb-tab-hide-sm {
+          display: none;
+        }
+      }
+      @keyframes tb-spin {
+        to { transform: rotate(360deg); }
+      }
+      .is-spinning svg {
+        animation: tb-spin 0.85s linear infinite;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="tb" id="tb-root">
+      <div class="tb-left">
+        <div class="tb-brand" id="drag-brand" title="黑卡 HEIKA 桌面端">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="5.5" fill="currentColor" opacity="0.14" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8 7v10M16 7v10M8 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <span>HEIKA</span>
+        </div>
+
+        <span class="tb-sep" aria-hidden="true"></span>
+
+        <button class="tb-icon-btn" id="btn-back" title="后退 (Alt+←)" aria-label="后退">
+          <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <button class="tb-icon-btn" id="btn-forward" title="前进 (Alt+→)" aria-label="前进">
+          <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" /></svg>
+        </button>
+        <button class="tb-icon-btn" id="btn-reload" title="刷新 (F5 / Ctrl+R)" aria-label="刷新">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+        </button>
+
+        <span class="tb-sep" aria-hidden="true"></span>
+
+        <nav class="tb-nav-group" aria-label="主导航">
+          <button class="tb-tab is-active" data-nav="home" title="今日翻卡">首页</button>
+          <button class="tb-tab" data-nav="discover" title="发现内容">发现</button>
+          <button class="tb-tab" data-nav="videos" title="视频流">视频</button>
+          <button class="tb-tab" data-nav="apps" title="应用中心">应用</button>
+          <button class="tb-tab tb-tab-hide-sm" data-nav="atlas" title="探索与图鉴">乐园</button>
+          <button class="tb-tab" data-nav="messages" title="消息与通知">
+            消息<span class="tb-badge" id="msg-badge">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="tb-drag" id="drag-area">
+        <div class="tb-pill" id="status-pill" data-no-drag></div>
+      </div>
+
+      <div class="tb-right">
+        <div class="tb-tools">
+          <button class="tb-zoom" id="btn-zoom" title="点击重置为 100% (Ctrl+0)">100%</button>
+          <button class="tb-icon-btn" id="btn-cache" title="清除网页缓存并强刷 (Ctrl+Shift+R，保留登录)" aria-label="清除缓存">
+            <svg viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M6 6l1 14h10l1-14" /></svg>
+          </button>
+          <button class="tb-icon-btn" id="btn-pin" title="窗口置顶" aria-label="窗口置顶">
+            <svg viewBox="0 0 24 24"><path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1V4H8v2h1z" /></svg>
+          </button>
+          <button class="tb-icon-btn" id="btn-update" title="检查更新" aria-label="检查更新">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></svg>
+          </button>
+        </div>
+
+        <span class="tb-sep" aria-hidden="true"></span>
+
+        <div class="tb-caption">
+          <button class="tb-win-btn" id="btn-min" title="最小化" aria-label="最小化">
+            <svg viewBox="0 0 12 12"><line x1="1.5" y1="6" x2="10.5" y2="6" /></svg>
+          </button>
+          <button class="tb-win-btn" id="btn-max" title="最大化" aria-label="最大化">
+            <svg id="icon-max" viewBox="0 0 12 12"><rect x="1.8" y="1.8" width="8.4" height="8.4" rx="0.8" /></svg>
+          </button>
+          <button class="tb-win-btn is-close" id="btn-close" title="最小化到托盘" aria-label="关闭到托盘">
+            <svg viewBox="0 0 12 12"><line x1="2" y1="2" x2="10" y2="10" /><line x1="10" y1="2" x2="2" y2="10" /></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <script>
+      (() => {
+        const invoke = (cmd, args) => {
+          const api = window.__TAURI_INTERNALS__;
+          if (api && typeof api.invoke === "function") {
+            return api.invoke(cmd, args || {}).catch(() => {});
+          }
+          return Promise.resolve();
+        };
+
+        const bindDrag = (el) => {
+          if (!el) return;
+          el.addEventListener("mousedown", (e) => {
+            if (e.button !== 0) return;
+            if (e.target.closest("button, [data-no-drag]")) return;
+            e.preventDefault();
+            if (e.detail === 2) {
+              void invoke("window_toggle_maximize");
+            } else if (e.detail === 1) {
+              void invoke("window_start_drag");
+            }
+          });
+        };
+        bindDrag(document.getElementById("drag-brand"));
+        bindDrag(document.getElementById("drag-area"));
+
+        document.getElementById("btn-back").addEventListener("click", () => void invoke("content_go_back"));
+        document.getElementById("btn-forward").addEventListener("click", () => void invoke("content_go_forward"));
+        document.getElementById("btn-reload").addEventListener("click", () => void invoke("content_reload"));
+        document.getElementById("btn-zoom").addEventListener("click", () => void invoke("adjust_zoom", { delta: 0 }));
+        document.getElementById("btn-cache").addEventListener("click", () => void invoke("clear_cache_and_reload"));
+        document.getElementById("btn-pin").addEventListener("click", () => void invoke("window_toggle_pin"));
+        document.getElementById("btn-update").addEventListener("click", () => void invoke("check_for_updates", { manual: true }));
+        document.getElementById("btn-min").addEventListener("click", () => void invoke("window_minimize"));
+        document.getElementById("btn-max").addEventListener("click", () => void invoke("window_toggle_maximize"));
+        document.getElementById("btn-close").addEventListener("click", () => void invoke("window_hide"));
+
+        const navButtons = [...document.querySelectorAll("[data-nav]")];
+        navButtons.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const target = btn.getAttribute("data-nav");
+            void invoke("navigate_content", { section: target });
+          });
+        });
+
+        const iconMax = document.getElementById("icon-max");
+        const btnMax = document.getElementById("btn-max");
+        const btnPin = document.getElementById("btn-pin");
+        const btnUpdate = document.getElementById("btn-update");
+        const btnZoom = document.getElementById("btn-zoom");
+        const msgBadge = document.getElementById("msg-badge");
+        const pill = document.getElementById("status-pill");
+        let toastTimer = 0;
+
+        const clearChildren = (node) => {
+          while (node.firstChild) node.removeChild(node.firstChild);
+        };
+
+        const renderPill = (state) => {
+          clearChildren(pill);
+          pill.className = "tb-pill";
+          window.clearTimeout(toastTimer);
+
+          if (state.toast && state.toast.text) {
+            pill.classList.add("is-show", state.toast.kind === "ok" ? "is-ok" : state.toast.kind === "warn" ? "is-warn" : "is-info");
+            pill.textContent = state.toast.text;
+            if (!state.toast.sticky) {
+              toastTimer = window.setTimeout(() => renderPill({ ...window.__HEIKA_BAR_STATE__, toast: null }), 3500);
+            }
+            return;
+          }
+
+          if (state.update && state.update.version) {
+            const u = state.update;
+            pill.classList.add("is-show", "is-update");
+            const label = document.createElement("span");
+            label.textContent = u.downloading ? `正在下载 v${u.version}…` : `发现新版 v${u.version}`;
+            pill.appendChild(label);
+            if (!u.downloading) {
+              const go = document.createElement("button");
+              go.type = "button";
+              go.className = "tb-pill-btn";
+              go.textContent = "立即更新";
+              go.addEventListener("click", () => void invoke("download_and_install_update"));
+              pill.appendChild(go);
+              const skip = document.createElement("button");
+              skip.type = "button";
+              skip.className = "tb-pill-ghost";
+              skip.title = "跳过此版本";
+              skip.textContent = "跳过";
+              skip.addEventListener("click", () => void invoke("dismiss_update"));
+              pill.appendChild(skip);
+            }
+            return;
+          }
+
+          if (state.network === "offline") {
+            pill.classList.add("is-show", "is-warn");
+            const label = document.createElement("span");
+            label.textContent = "网络已断开";
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "tb-pill-ghost";
+            retry.textContent = "重试";
+            retry.addEventListener("click", () => void invoke("content_reload"));
+            pill.append(label, retry);
+            return;
+          }
+
+          if (state.network === "online_recovered") {
+            pill.classList.add("is-show", "is-ok");
+            const label = document.createElement("span");
+            label.textContent = "网络已恢复";
+            const refresh = document.createElement("button");
+            refresh.type = "button";
+            refresh.className = "tb-pill-ghost";
+            refresh.textContent = "刷新";
+            refresh.addEventListener("click", () => void invoke("content_reload"));
+            pill.append(label, refresh);
+          }
+        };
+
+        window.__HEIKA_BAR_STATE__ = {
+          theme: "dark",
+          maximized: false,
+          focused: true,
+          pinned: false,
+          unread: 0,
+          zoom: 100,
+          activeNav: "home",
+          network: "online",
+          checkingUpdate: false,
+          update: null,
+          toast: null,
+          version: "0.4.0",
+        };
+
+        const apply = () => {
+          const s = window.__HEIKA_BAR_STATE__;
+          document.documentElement.dataset.theme = s.theme === "light" ? "light" : "dark";
+          document.documentElement.classList.toggle("is-max", !!s.maximized);
+          document.documentElement.classList.toggle("is-blur", s.focused === false);
+
+          btnMax.title = s.maximized ? "还原" : "最大化";
+          iconMax.innerHTML = s.maximized
+            ? '<path d="M3.5 1.8h6.7v6.7" /><rect x="1.8" y="3.5" width="6.7" height="6.7" rx="0.6" />'
+            : '<rect x="1.8" y="1.8" width="8.4" height="8.4" rx="0.8" />';
+
+          btnPin.classList.toggle("is-active", !!s.pinned);
+          btnPin.title = s.pinned ? "取消置顶" : "窗口置顶";
+          btnUpdate.classList.toggle("is-spinning", !!s.checkingUpdate);
+          btnUpdate.title = s.checkingUpdate ? "正在检查更新…" : `检查更新（当前 v${s.version || "0.4.0"}）`;
+
+          const zoom = Number(s.zoom) || 100;
+          btnZoom.textContent = `${zoom}%`;
+          btnZoom.classList.toggle("is-show", zoom !== 100);
+
+          const unread = Number(s.unread) || 0;
+          msgBadge.textContent = unread > 99 ? "99+" : String(unread);
+          msgBadge.classList.toggle("is-show", unread > 0);
+
+          navButtons.forEach((btn) => {
+            btn.classList.toggle("is-active", btn.getAttribute("data-nav") === s.activeNav);
+          });
+
+          renderPill(s);
+        };
+
+        window.__HEIKA_BAR__ = {
+          update(patch) {
+            Object.assign(window.__HEIKA_BAR_STATE__, patch || {});
+            apply();
+          },
+        };
+
+        apply();
+        void invoke("titlebar_ready");
+      })();
+    </script>
+  </body>
+</html>

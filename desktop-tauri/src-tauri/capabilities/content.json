@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "content",
+  "description": "Minimal sandboxed capabilities for HEIKA remote content webview",
+  "webviews": ["content"],
+  "remote": {
+    "urls": ["https://heika.cloud/*", "https://*.heika.cloud/*"]
+  },
+  "permissions": [
+    "core:default"
+  ]
+}
