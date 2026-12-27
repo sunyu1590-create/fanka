@@ -6,7 +6,7 @@ import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { guardedHref } from "./MarkdownContent";
 import type { Post } from "@/lib/content";
 
-type NotificationType = "creator_post" | "topic_post" | "series_post" | "series_urge" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "like" | "bookmark";
+type NotificationType = "creator_post" | "topic_post" | "series_post" | "series_urge" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "explore_arcade" | "like" | "bookmark";
 type Item = { id: string; notification_type: NotificationType; title: string; body?: string | null; image_url?: string | null; action_label?: string | null; action_url?: string | null; created_at: string; read_at: string | null; post_id: string | null; actor: { nickname: string; avatar_url?: string | null } | null; post: Post | null };
 type FilterKey = "all" | "unread" | "social";
 
@@ -16,7 +16,7 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "social", label: "互动" },
 ];
 
-const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "series_urge", "comment", "reply", "mention", "like", "bookmark", "app_linked"]);
+const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "series_urge", "comment", "reply", "mention", "like", "bookmark", "app_linked", "explore_arcade"]);
 const MODERATION_TYPES = new Set(["moderation", "post_rejected", "appeal_result", "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired"]);
 
 function inFilter(item: Item, filter: FilterKey) {
@@ -32,6 +32,7 @@ function TypeIcon({ type }: { type: Item["notification_type"] }) {
   if (type === "series_urge") return <BellRing size={17} />;
   if (type === "moderation" || type === "post_rejected" || type === "appeal_result") return <ShieldCheck size={17} />;
   if (type === "system_announcement" || type === "help_resolved" || type === "help_expiring_24h" || type === "help_expiring_2h" || type === "help_expired" || type === "app_linked") return <Bell size={17} />;
+  if (type === "explore_arcade") return <Sparkles size={17} />;
   if (type === "reply") return <Reply size={17} />;
   if (type === "mention") return <AtSign size={17} />;
   if (type === "like") return <Heart size={17} />;
@@ -54,6 +55,7 @@ function typeLabel(type: Item["notification_type"]) {
   if (type === "help_expiring_24h" || type === "help_expiring_2h") return "求助到期提醒";
   if (type === "help_expired") return "求助已归档";
   if (type === "app_linked") return "应用已关联";
+  if (type === "explore_arcade") return "探索乐园";
   if (type === "like") return "赞了你的作品";
   if (type === "bookmark") return "收藏了你的作品";
   return "评论了你的内容";
@@ -61,6 +63,7 @@ function typeLabel(type: Item["notification_type"]) {
 
 function actorLabel(item: Item) {
   if (item.notification_type === "system_announcement") return "黑卡官方";
+  if (item.notification_type === "explore_arcade") return "探索乐园";
   if (MODERATION_TYPES.has(item.notification_type)) return "黑卡审核";
   return item.actor?.nickname || "黑卡社区";
 }
@@ -98,6 +101,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selectedNotice, setSelectedNotice] = useState<Item | null>(null);
 
   const load = useCallback(async (nextPage = 1, append = false) => {
@@ -154,6 +158,8 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
     // 先打开再后台标已读，避免已读请求慢/失败时“点了没反应”。
     if (item.notification_type === "system_announcement") {
       setSelectedNotice(item.read_at ? item : { ...item, read_at: "pending" });
+    } else if (item.notification_type === "explore_arcade") {
+      runAction("/?mine=explore");
     } else {
       onOpenPost(item);
     }
@@ -228,22 +234,67 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
                 <span>{group.label}</span>
               </div>
               <div className="nc-list">
-                {group.rows.map((item) => (
-                  <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
-                    <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
-                    <span className="nc-copy">
-                      <span className="nc-row-meta">
-                        <strong>{actorLabel(item)}</strong>
-                        <em className="nc-tag">{typeLabel(item.notification_type)}</em>
-                        <time>{timeLabel(item.created_at)}</time>
+                {(() => {
+                  const arcadeRows = group.rows.filter((r) => r.notification_type === "explore_arcade");
+                  const otherRows = group.rows.filter((r) => r.notification_type !== "explore_arcade");
+                  const foldKey = `arc:${group.label}`;
+                  const foldOpen = Boolean(expandedGroups[foldKey]);
+                  const showFold = arcadeRows.length > 1 && !foldOpen;
+                  const renderRow = (item: Item) => (
+                    <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
+                      <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
+                      <span className="nc-copy">
+                        <span className="nc-row-meta">
+                          <strong>{actorLabel(item)}</strong>
+                          <em className="nc-tag">{typeLabel(item.notification_type)}</em>
+                          <time>{timeLabel(item.created_at)}</time>
+                        </span>
+                        <span className="nc-title">{item.title}</span>
+                        {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
+                        {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
                       </span>
-                      <span className="nc-title">{item.title}</span>
-                      {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
-                      {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
-                    </span>
-                    {!item.read_at && <i className="nc-dot" aria-label="未读" />}
-                  </button>
-                ))}
+                      {!item.read_at && <i className="nc-dot" aria-label="未读" />}
+                    </button>
+                  );
+                  return (
+                    <>
+                      {showFold ? (
+                        <button
+                          type="button"
+                          key={foldKey}
+                          className={`nc-card type-explore_arcade${arcadeRows.some((r) => !r.read_at) ? " is-unread" : ""}`}
+                          onClick={() => setExpandedGroups((prev) => ({ ...prev, [foldKey]: true }))}
+                        >
+                          <span className="nc-icon"><Sparkles size={17} /></span>
+                          <span className="nc-copy">
+                            <span className="nc-row-meta">
+                              <strong>探索乐园</strong>
+                              <em className="nc-tag">已折叠 {arcadeRows.length} 条</em>
+                              <time>{timeLabel(arcadeRows[0].created_at)}</time>
+                            </span>
+                            <span className="nc-title">{arcadeRows[0].title}</span>
+                            <span className="nc-excerpt">点击展开当日全部 {arcadeRows.length} 条探索动态</span>
+                          </span>
+                          {arcadeRows.some((r) => !r.read_at) && <i className="nc-dot" aria-label="未读" />}
+                        </button>
+                      ) : (
+                        <>
+                          {arcadeRows.length > 1 && (
+                            <button
+                              type="button"
+                              className="nc-fold-collapse"
+                              onClick={() => setExpandedGroups((prev) => ({ ...prev, [foldKey]: false }))}
+                            >
+                              收起探索乐园动态（{arcadeRows.length} 条）
+                            </button>
+                          )}
+                          {arcadeRows.map(renderRow)}
+                        </>
+                      )}
+                      {otherRows.map(renderRow)}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           ))}

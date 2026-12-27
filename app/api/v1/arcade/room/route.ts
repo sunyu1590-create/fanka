@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { context, ApiError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { bjDateString } from "@/lib/growth";
-import { BLIND_BOX_BY_ID, ROOM_FURNITURE, ROOM_SKINS } from "@/lib/arcade-catalog";
+import { BLIND_BOX_BY_ID, ROOM_FURNITURE, ROOM_SKINS, computeRoomComfort, getPetImage, getPetStage } from "@/lib/arcade-catalog";
 import {
   isMissingArcadeTable,
   loadAndSyncArcadeProfile,
@@ -23,26 +23,43 @@ export async function GET(req: NextRequest) {
     if (visitCode) {
       const { data: target, error } = await admin
         .from("arcade_profiles")
-        .select("user_id,owned_ids,showcase_items,showcase_skin,showcase_hugs,room_layout,room_skin")
+        .select("user_id,owned_ids,showcase_items,showcase_skin,showcase_hugs,room_layout,room_skin,pet_state,pet_outfit")
         .eq("showcase_code", visitCode)
         .maybeSingle();
       if (error && isMissingArcadeTable(error)) throw new ApiError(503, "串门功能初始化中");
       if (!target) throw new ApiError(404, "没找到这个参观口令");
-      const { data: prof } = await admin
-        .from("profiles")
-        .select("nickname")
-        .eq("id", target.user_id)
-        .maybeSingle();
+      const [profRes, notesRes] = await Promise.all([
+        admin.from("profiles").select("nickname").eq("id", target.user_id).maybeSingle(),
+        admin
+          .from("arcade_room_notes")
+          .select("id,author_name,content,sticker_id,created_at")
+          .eq("target_user_id", target.user_id)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ]);
+      const tPet = (target.pet_state || {}) as { petId?: string; name?: string; xp?: number };
+      const tLayout = Array.isArray(target.room_layout) ? (target.room_layout as RoomPlacedItem[]) : [];
       return {
         visit: {
           code: visitCode,
-          nickname: String(prof?.nickname || "黑卡旅人"),
+          nickname: String(profRes.data?.nickname || "黑卡旅人"),
           ownedCount: Array.isArray(target.owned_ids) ? target.owned_ids.length : 0,
           showcaseItems: Array.isArray(target.showcase_items) ? target.showcase_items : [],
           showcaseSkin: String(target.showcase_skin || "velvet"),
           hugs: Number(target.showcase_hugs || 0),
-          roomLayout: Array.isArray(target.room_layout) ? target.room_layout : [],
+          roomLayout: tLayout,
           roomSkin: String(target.room_skin || "cream"),
+          comfort: computeRoomComfort(tLayout),
+          pet: tPet.petId
+            ? {
+                petId: tPet.petId,
+                name: tPet.name || "小伙伴",
+                image: getPetImage(tPet.petId, Number(tPet.xp || 0)),
+                stageLabel: getPetStage(Number(tPet.xp || 0)).label,
+                outfit: Array.isArray(target.pet_outfit) ? target.pet_outfit : [],
+              }
+            : null,
+          notes: notesRes.error && isMissingArcadeTable(notesRes.error) ? [] : notesRes.data || [],
           isSelf: Boolean(user && String(target.user_id) === user.id),
         },
       };
@@ -69,6 +86,14 @@ export async function GET(req: NextRequest) {
         .eq("user_id", user.id);
     }
 
+    const { data: ownNotes } = await admin
+      .from("arcade_room_notes")
+      .select("id,author_name,content,sticker_id,created_at")
+      .eq("target_user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(12);
+    const pet = synced.profile.pet_state || {};
+
     return {
       signedIn: true,
       roomLayout: synced.profile.room_layout || [],
@@ -76,6 +101,17 @@ export async function GET(req: NextRequest) {
       ownedIds: synced.profile.owned_ids || [],
       showcaseCode: code,
       showcaseHugs: synced.profile.showcase_hugs || 0,
+      comfort: computeRoomComfort(synced.profile.room_layout || []),
+      pet: pet.petId
+        ? {
+            petId: pet.petId,
+            name: pet.name || "小伙伴",
+            image: getPetImage(pet.petId, Number(pet.xp || 0)),
+            stageLabel: getPetStage(Number(pet.xp || 0)).label,
+            outfit: synced.profile.pet_outfit || [],
+          }
+        : null,
+      notes: ownNotes || [],
     };
   });
 }
@@ -124,6 +160,39 @@ export async function POST(req: NextRequest) {
       return { hugs: nextHugs, notice: "已贴上暖心抱抱！" };
     }
 
+    if (action === "leave_note") {
+      const code = String(body.code || "").trim().toUpperCase();
+      const content = String(body.content || "").trim().slice(0, 48);
+      if (!code || content.length < 2) throw new ApiError(400, "留一句暖心串门便利贴吧");
+      const { data: target } = await admin.from("arcade_profiles").select("user_id").eq("showcase_code", code).maybeSingle();
+      if (!target) throw new ApiError(404, "没找到这个参观口令");
+      const { data: meProf } = await admin.from("profiles").select("nickname").eq("id", user.id).maybeSingle();
+      const authorName = String(meProf?.nickname || "路过的朋友").slice(0, 12);
+      const { data: note, error: nErr } = await admin
+        .from("arcade_room_notes")
+        .insert({
+          target_user_id: target.user_id,
+          author_id: user.id,
+          author_name: authorName,
+          content,
+          sticker_id: "sc-note",
+        })
+        .select("id,author_name,content,sticker_id,created_at")
+        .single();
+      if (nErr) throw new ApiError(500, "留言失败，请重试");
+      if (String(target.user_id) !== user.id) {
+        await pushInboxItem({
+          userId: String(target.user_id),
+          kind: "room_note",
+          title: `${authorName} 在你家贴了便利贴`,
+          body: content,
+          iconPath: "/images/explore/bottles/sc-note.webp",
+          href: "/explore/room",
+        });
+      }
+      return { note, notice: "便利贴已贴在朋友家门口！" };
+    }
+
     const synced = await loadAndSyncArcadeProfile(user.id);
     if (!synced.migrationReady) throw new ApiError(503, "小屋云端存档初始化中");
 
@@ -143,19 +212,22 @@ export async function POST(req: NextRequest) {
               uid: String(r.uid || `rm-${Math.random().toString(36).slice(2, 8)}`).slice(0, 24),
               kind,
               id,
-              x: Math.min(92, Math.max(8, Number(r.x) || 50)),
-              y: Math.min(92, Math.max(12, Number(r.y) || 60)),
-              scale: Math.min(1.8, Math.max(0.5, Number(r.scale) || 1)),
+              x: Math.min(94, Math.max(6, Number(r.x) || 50)),
+              y: Math.min(94, Math.max(10, Number(r.y) || 60)),
+              scale: Math.min(1.85, Math.max(0.4, Number(r.scale) || 1)),
+              flipX: Boolean(r.flipX),
+              locked: Boolean(r.locked),
+              z: typeof r.z === "number" ? Math.floor(r.z) : 0,
             } as RoomPlacedItem;
           })
           .filter((x): x is RoomPlacedItem => Boolean(x))
-          .slice(0, 24)
+          .slice(0, 60)
       : [];
 
     await admin
       .from("arcade_profiles")
       .update({ room_layout: layout, room_skin: validSkin, updated_at: new Date().toISOString() })
       .eq("user_id", user.id);
-    return { roomLayout: layout, roomSkin: validSkin, notice: "盲盒小屋已保存到云端" };
+    return { roomLayout: layout, roomSkin: validSkin, comfort: computeRoomComfort(layout), notice: "盲盒小屋已保存到云端" };
   });
 }

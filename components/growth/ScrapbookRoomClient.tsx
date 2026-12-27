@@ -7,11 +7,15 @@ import { BADGE_ARTWORK_BY_KEY } from "@/lib/badge-assets";
 import {
   BLIND_BOX_BY_ID,
   DECO_STICKERS,
+  DECO_STICKERS_V2,
+  DIARY_DECO_STICKERS,
   MOOD_STICKERS,
+  MOOD_STICKERS_V2,
   SCRAPBOOK_THEMES,
+  WEATHER_STICKERS,
 } from "@/lib/arcade-catalog";
 import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { SpringTile } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
@@ -301,12 +305,12 @@ export default function ScrapbookRoomClient() {
     if (qrImg) {
       drawPosterQrBadge(ctx, qrImg, {
         x: W - 166,
-        y: H - 162,
+        y: H - 154,
         size: 74,
         bg: "#FFFFFF",
         border: activeTheme.ink + "24",
         textColor: activeTheme.ink + "CC",
-        label: "扫码来玩",
+        label: "",
       });
     }
     return canvas;
@@ -567,14 +571,14 @@ export default function ScrapbookRoomClient() {
 
               <div className="sb-asset-grid">
                 {trayTab === "deco" &&
-                  DECO_STICKERS.map((s) => (
+                  [...DECO_STICKERS, ...DECO_STICKERS_V2, ...DIARY_DECO_STICKERS].map((s) => (
                     <button key={s.id} type="button" className="sb-asset-btn" onClick={() => addImageItem(s.image, s.label)}>
                       <SafeStickerImg src={s.image} alt={s.label} />
                       <span>{s.label}</span>
                     </button>
                   ))}
                 {trayTab === "mood" &&
-                  MOOD_STICKERS.map((s) => (
+                  [...MOOD_STICKERS, ...MOOD_STICKERS_V2, ...WEATHER_STICKERS].map((s) => (
                     <button key={s.id} type="button" className="sb-asset-btn" onClick={() => addImageItem(s.image, s.label)}>
                       <SafeStickerImg src={s.image} alt={s.label} />
                       <span>{s.label}</span>
@@ -643,7 +647,7 @@ export default function ScrapbookRoomClient() {
           </div>
         </div>
       </SpringTile>
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

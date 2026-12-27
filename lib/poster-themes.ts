@@ -580,43 +580,29 @@ function drawEditorialHeaderFooter(
   }
   ctx.restore();
 
-  // Header left — subtle translucent paper halo on bright/watercolor washes so date always reads crisply
-  if (theme.id === "collage") {
-    ctx.save();
-    ctx.fillStyle = "rgba(255,253,248,0.92)";
-    drawRoundedRect(ctx, 78, 84, 420, 96, 12);
-    ctx.fill();
-    ctx.restore();
-  } else if (theme.isLight) {
-    ctx.save();
-    ctx.fillStyle = "rgba(255,253,248,0.72)";
-    drawRoundedRect(ctx, 76, 88, 396, 88, 18);
-    ctx.fill();
-    ctx.restore();
-  }
+  // Header left & right — pure editorial typography without white pill boxes, larger legible scale
+  ctx.save();
+  ctx.shadowColor = theme.isLight ? "rgba(255,253,248,0.88)" : "rgba(0,0,0,0.42)";
+  ctx.shadowBlur = theme.isLight ? 14 : 10;
 
   ctx.fillStyle = theme.accent;
-  ctx.font = `700 24px ${fontStack}`;
-  ctx.fillText(kicker, 92, 126);
+  ctx.font = `700 30px ${fontStack}`;
+  ctx.fillText(kicker, 92, 128);
 
-  ctx.fillStyle = theme.inkSoft;
-  ctx.font = `400 21px ${fontStack}`;
-  ctx.fillText(subtitle, 92, 162);
+  ctx.fillStyle = theme.ink;
+  ctx.globalAlpha = theme.isLight ? 0.8 : 0.72;
+  ctx.font = `500 24px ${fontStack}`;
+  ctx.fillText(subtitle, 92, 166);
+  ctx.globalAlpha = 1;
 
-  // Subtle vermilion/accent literary stamp in top right alongside nickname
+  // Clean right-aligned nickname without background pill
   const name = nickname.slice(0, 8) || "黑卡探索者";
-  ctx.font = `500 22px ${fontStack}`;
-  const pillW = Math.max(150, ctx.measureText(name).width + 44);
-  ctx.fillStyle = theme.chipFill;
-  drawRoundedRect(ctx, W - 92 - pillW, 96, pillW, 50, 25);
-  ctx.fill();
-  ctx.strokeStyle = theme.chipStroke;
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  ctx.fillStyle = theme.chipText;
-  ctx.textAlign = "center";
-  ctx.fillText(name, W - 92 - pillW / 2, 128);
+  ctx.font = `600 27px ${fontStack}`;
+  ctx.fillStyle = theme.ink;
+  ctx.textAlign = "right";
+  ctx.fillText(name, W - 92, 134);
   ctx.textAlign = "left";
+  ctx.restore();
 
   // Footer hairline + literary brand mark + real 3D sticker + scannable QR code
   const fy = H - 134;
@@ -651,13 +637,13 @@ function drawEditorialHeaderFooter(
 
   if (qrImg) {
     drawPosterQrBadge(ctx, qrImg, {
-      x: W - 196,
-      y: fy - 14,
+      x: W - 190,
+      y: fy - 6,
       size: 76,
       bg: "#FFFFFF",
       border: theme.panelStroke,
       textColor: theme.inkSoft,
-      label: "扫码来玩",
+      label: "",
       fontStack,
     });
   }

@@ -7,7 +7,7 @@ import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import { STICKER_BY_ID } from "@/lib/arcade-catalog";
 import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
@@ -100,7 +100,7 @@ export default function ChainRoomClient() {
     ctx.fillText("黑卡 · 撕纸故事墙", 78, H - 72);
     const qrImg = await loadPosterQrImage();
     if (qrImg) {
-      drawPosterQrBadge(ctx, qrImg, { x: W - 166, y: H - 158, size: 74, bg: "#FFFFFF", border: "rgba(0,0,0,0.12)", textColor: "#5E5347", label: "扫码来写" });
+      drawPosterQrBadge(ctx, qrImg, { x: W - 166, y: H - 150, size: 74, bg: "#FFFFFF", border: "rgba(0,0,0,0.12)", textColor: "#5E5347", label: "" });
     }
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
@@ -506,7 +506,7 @@ export default function ChainRoomClient() {
         </div>
       )}
 
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

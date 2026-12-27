@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Maximize2,
   Share2,
   Shuffle,
   Sparkles,
@@ -33,8 +34,9 @@ import {
   type RecapPosterPayload,
   type StudioPosterInput,
 } from "@/lib/poster-themes";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { HoloCollectible } from "./HoloCollectible";
+import ImmersiveStageModal from "./ImmersiveStageModal";
 import { SpringTile } from "./MotionArcade";
 import SubPageShell from "./SubPageShell";
 
@@ -93,6 +95,7 @@ export default function PosterStudioPage() {
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryPages, setGalleryPages] = useState<Array<{ id: string; title: string; kind: string; bg_theme: string; updated_at: string }>>([]);
   const [hideNumbers, setHideNumbers] = useState(false);
+  const [immersiveOpen, setImmersiveOpen] = useState(false);
 
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [nickname, setNickname] = useState("黑卡探索者");
@@ -448,7 +451,7 @@ export default function PosterStudioPage() {
           <button type="button" className="ex-sub-pill-btn" onClick={() => setGalleryOpen((v) => !v)}>
             <span>海报册({galleryPages.length})</span>
           </button>
-          {mode !== "oracle" && mode !== "collage" ? (
+          {mode !== "oracle" && mode !== "collage" && mode !== "collage9" ? (
             <button
               type="button"
               className="ex-sub-pill-btn"
@@ -536,7 +539,26 @@ export default function PosterStudioPage() {
                   <button type="button" className="growth-btn-ghost" onClick={() => void renderPoster()}>重试</button>
                 </div>
               ) : (
-                posterUrl && <img src={posterUrl} alt="黑卡文艺海报预览" className="ps-preview-img" />
+                posterUrl && (
+                  <>
+                    <img
+                      src={posterUrl}
+                      alt="黑卡文艺海报预览"
+                      className="ps-preview-img"
+                      onClick={() => setImmersiveOpen(true)}
+                      style={{ cursor: "zoom-in" }}
+                    />
+                    <button
+                      type="button"
+                      className="ps-fullscreen-btn"
+                      onClick={() => setImmersiveOpen(true)}
+                      aria-label="全屏沉浸观看"
+                    >
+                      <Maximize2 size={14} />
+                      <span>全屏 3D 看</span>
+                    </button>
+                  </>
+                )
               )}
             </div>
           </HoloCollectible>
@@ -656,9 +678,11 @@ export default function PosterStudioPage() {
             />
           </section>
 
-          {mode === "collage" && (
+          {(mode === "collage" || mode === "collage9") && (
             <section className="ps-ctrl-block">
-              <div className="ps-ctrl-label">四宫格标题与展品（最多选 4 件）</div>
+              <div className="ps-ctrl-label">
+                {mode === "collage9" ? "九宫格标题与展品（最多选 9 件）" : "四宫格标题与展品（最多选 4 件）"}
+              </div>
               <input
                 type="text"
                 maxLength={14}
@@ -675,6 +699,7 @@ export default function PosterStudioPage() {
                   ...Object.entries(BADGE_ARTWORK_BY_KEY).map(([k, v]) => ({ id: `badge:${k}`, label: v.tag, image: v.src })),
                 ].map((opt) => {
                   const picked = collagePicks.some((p) => p.id === opt.id);
+                  const maxPick = mode === "collage9" ? 9 : 4;
                   return (
                     <button
                       key={opt.id}
@@ -684,7 +709,7 @@ export default function PosterStudioPage() {
                         setCollagePicks((prev) =>
                           prev.some((p) => p.id === opt.id)
                             ? prev.filter((p) => p.id !== opt.id)
-                            : prev.length >= 4
+                            : prev.length >= maxPick
                               ? [...prev.slice(1), opt]
                               : [...prev, opt],
                         );
@@ -753,7 +778,15 @@ export default function PosterStudioPage() {
           </section>
         </SpringTile>
       </div>
-      <AnimatedNotice message={notice} />
+      <ImmersiveStageModal
+        open={immersiveOpen && Boolean(posterUrl)}
+        onClose={() => setImmersiveOpen(false)}
+        onSave={downloadPoster}
+        hint="轻晃手机或拖动看 3D 流光倾角 · 轻点画面隐藏按钮方便截图"
+      >
+        {posterUrl && <img src={posterUrl} alt="黑卡全屏海报" className="im-poster-img" />}
+      </ImmersiveStageModal>
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

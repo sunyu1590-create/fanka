@@ -207,34 +207,369 @@ export function getPetImage(petId: string, xp: number): string {
 }
 
 export const PET_DESTINATIONS = [
-  { name: "海边灯塔", title: "海风寄来的咸味问候", line: "在薄荷色灯塔下捡到一颗亮贝壳，想着带给你。", stickerId: "mood-sun" },
-  { name: "旧书街角", title: "纸页间的下午茶", line: "在二楼窗边晒了一小时太阳，听完一张老唱片。", stickerId: "mood-idea" },
-  { name: "云端森林", title: "松风与露珠小信", line: "穿过青苔小路遇见会唱歌的风铃，开心转圈圈。", stickerId: "mood-flower" },
-  { name: "夜市灯巷", title: "暖灯下的一串小团子", line: "逛完满街糖果色灯笼，把最甜那颗留给了你。", stickerId: "mood-firework" },
-  { name: "星河车站", title: "晚班车上的星光", line: "窗外划过一道橘色彗星，默默替你许了个好愿。", stickerId: "mood-goodnight" },
+  { id: "lighthouse", name: "海边灯塔", title: "海风寄来的咸味问候", line: "在薄荷色灯塔下捡到一颗亮贝壳，想着带给你。", stickerId: "mood-sun", dayImage: "/images/explore/pets-v2/sc-lighthouse-day.webp", nightImage: "/images/explore/pets-v2/sc-lighthouse-night.webp" },
+  { id: "bookstore", name: "旧书街角", title: "纸页间的下午茶", line: "在二楼窗边晒了一小时太阳，听完一张老唱片。", stickerId: "mood-idea", dayImage: "/images/explore/pets-v2/sc-bookstore-day.webp", nightImage: "/images/explore/pets-v2/sc-bookstore-night.webp" },
+  { id: "forest", name: "云端森林", title: "松风与露珠小信", line: "穿过青苔小路遇见会唱歌的风铃，开心转圈圈。", stickerId: "mood-flower", dayImage: "/images/explore/pets-v2/sc-forest-day.webp", nightImage: "/images/explore/pets-v2/sc-forest-night.webp" },
+  { id: "market", name: "夜市灯巷", title: "暖灯下的一串小团子", line: "逛完满街糖果色灯笼，把最甜那颗留给了你。", stickerId: "mood-firework", dayImage: "/images/explore/pets-v2/sc-market-day.webp", nightImage: "/images/explore/pets-v2/sc-market-night.webp" },
+  { id: "startrain", name: "星河车站", title: "晚班车上的星光", line: "窗外划过一道橘色彗星，默默替你许了个好愿。", stickerId: "mood-goodnight", dayImage: "/images/explore/pets-v2/sc-startrain-day.webp", nightImage: "/images/explore/pets-v2/sc-startrain-night.webp" },
+  { id: "onsen", name: "雪山温泉", title: "冒热气的小松树池", line: "泡得脸颊红扑扑，把一片洁白小雪花夹在信封里。", stickerId: "mood-rain", dayImage: "/images/explore/pets-v2/sc-onsen-day.webp", nightImage: "/images/explore/pets-v2/sc-onsen-night.webp" },
+  { id: "sakuratram", name: "樱花电车", title: "风吹过粉白车窗", line: "绿色小电车叮当驶过樱花坡，拍下了满满春天。", stickerId: "mood-rainbow", dayImage: "/images/explore/pets-v2/sc-sakuratram-day.webp", nightImage: "/images/explore/pets-v2/sc-sakuratram-night.webp" },
+  { id: "sweetville", name: "甜品小镇", title: "糖霜屋檐下的午后", line: "路过奶油蛋糕屋，忍住没偷吃，带回来分享给你。", stickerId: "mood-milktea", dayImage: "/images/explore/pets-v2/sc-sweetville-day.webp", nightImage: "/images/explore/pets-v2/sc-sweetville-night.webp" },
 ];
 
-export const ROOM_FURNITURE = [
-  { id: "furn-sofa", name: "奶油小沙发", image: "/images/explore/room/furn-sofa.webp", slot: "floor" },
-  { id: "furn-lamp", name: "百褶落地灯", image: "/images/explore/room/furn-lamp.webp", slot: "floor" },
-  { id: "furn-plant", name: "琴叶榕绿植", image: "/images/explore/room/furn-plant.webp", slot: "floor" },
-  { id: "furn-rug", name: "杏色波浪毯", image: "/images/explore/room/furn-rug.webp", slot: "floor" },
-  { id: "furn-shelf", name: "胡桃木书架", image: "/images/explore/room/furn-shelf.webp", slot: "wall" },
-  { id: "furn-window", name: "拱形蓝天窗", image: "/images/explore/room/furn-window.webp", slot: "wall" },
-  { id: "furn-clock", name: "薄荷小挂钟", image: "/images/explore/room/furn-clock.webp", slot: "wall" },
-  { id: "furn-tea-table", name: "云朵矮茶几", image: "/images/explore/room/furn-tea-table.webp", slot: "floor" },
-  { id: "furn-cushion", name: "花朵小抱枕", image: "/images/explore/room/furn-cushion.webp", slot: "deco" },
-  { id: "furn-radio", name: "复古小收音", image: "/images/explore/room/furn-radio.webp", slot: "deco" },
-  { id: "furn-picture", name: "晚霞小挂画", image: "/images/explore/room/furn-picture.webp", slot: "wall" },
-  { id: "furn-books", name: "丝带精装书", image: "/images/explore/room/furn-books.webp", slot: "deco" },
-] as const;
+export const PET_FOODS = [
+  ["food-milk", "温牛奶", 14, 18],
+  ["food-cookie", "小熊曲奇", 16, 20],
+  ["food-fish", "香烤鱼干", 20, 24],
+  ["food-carrot", "脆胡萝卜", 15, 20],
+  ["food-cake", "草莓蛋糕", 28, 30],
+  ["food-pudding", "焦糖布丁", 22, 24],
+  ["food-icecream", "双球脆筒", 20, 26],
+  ["food-bento", "饭团便当", 26, 36],
+  ["food-peach", "水蜜桃", 16, 18],
+  ["food-soup", "蘑菇浓汤", 24, 32],
+  ["food-donut", "彩针甜甜圈", 18, 22],
+  ["food-candy", "星星硬糖", 12, 16],
+  ["food-cheese", "三角奶酪", 16, 20],
+  ["food-pancake", "枫糖松饼", 24, 28],
+  ["food-juice", "气泡橙汁", 15, 18],
+  ["food-honey", "金蜜小罐", 22, 26],
+].map(([id, name, xp, hunger]) => ({
+  id: String(id),
+  name: String(name),
+  xp: Number(xp),
+  hunger: Number(hunger),
+  image: `/images/explore/pets-v2/${id}.webp`,
+}));
+
+export const PET_TOYS = [
+  ["toy-yarn", "毛线球", 14, 16],
+  ["toy-wand", "逗猫棒", 16, 18],
+  ["toy-frisbee", "小飞盘", 18, 20],
+  ["toy-ball", "波点皮球", 14, 16],
+  ["toy-duck", "橡皮小鸭", 15, 18],
+  ["toy-bell", "红丝铃铛", 12, 16],
+  ["toy-tunnel", "布艺隧道", 20, 22],
+  ["toy-swing", "木头秋千", 22, 24],
+  ["toy-blocks", "字母积木", 16, 18],
+  ["toy-bubbles", "彩虹泡泡", 18, 22],
+  ["toy-plush-bear", "布偶小熊", 15, 20],
+  ["toy-pinwheel", "糖果风车", 14, 18],
+].map(([id, name, mood, bond]) => ({
+  id: String(id),
+  name: String(name),
+  mood: Number(mood),
+  bond: Number(bond),
+  image: `/images/explore/pets-v2/${id}.webp`,
+}));
+
+export const PET_OUTFITS = [
+  ["acc-scarf-red", "暖红围巾"],
+  ["acc-bow-pink", "粉蝴蝶结"],
+  ["acc-hat-straw", "雏菊草帽"],
+  ["acc-glasses-round", "琥珀圆镜"],
+  ["acc-crown-gold", "珍珠皇冠"],
+  ["acc-backpack", "姜黄小包"],
+  ["acc-beret-mint", "薄荷贝雷"],
+  ["acc-cape-star", "星点披风"],
+  ["acc-flower-clip", "花朵发夹"],
+  ["acc-bell-collar", "铃铛项圈"],
+  ["acc-headphone", "云朵耳机"],
+  ["acc-sunglasses", "茶色墨镜"],
+].map(([id, name]) => ({
+  id: String(id),
+  name: String(name),
+  image: `/images/explore/pets-v2/${id}.webp`,
+}));
+
+export const PET_CARE_ITEMS = [
+  ["care-bowl-pink", "粉猫爪食盆"],
+  ["care-bowl-mint", "薄荷双格碗"],
+  ["care-brush", "木柄梳毛刷"],
+  ["care-soap", "泡泡香皂"],
+  ["care-towel", "熊耳小浴巾"],
+  ["care-shower", "复古小花洒"],
+  ["care-cushion", "花瓣圆坐垫"],
+  ["care-suitcase", "旅行行李箱"],
+].map(([id, name]) => ({
+  id: String(id),
+  name: String(name),
+  image: `/images/explore/pets-v2/${id}.webp`,
+}));
+
+export type FurnitureCategory =
+  | "desk"
+  | "chair"
+  | "bed"
+  | "storage"
+  | "light"
+  | "decor"
+  | "plant"
+  | "living";
+
+export type RoomFurnitureItem = {
+  id: string;
+  name: string;
+  image: string;
+  slot: "floor" | "wall" | "deco";
+  category: FurnitureCategory;
+  comfort: number;
+  buff?: "mood" | "xp" | "postcard" | "play";
+};
+
+export const FURNITURE_CATEGORIES: Array<{ id: "all" | FurnitureCategory; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "desk", label: "桌几" },
+  { id: "chair", label: "椅凳" },
+  { id: "bed", label: "床榻沙发" },
+  { id: "storage", label: "柜架收纳" },
+  { id: "light", label: "灯具窗景" },
+  { id: "decor", label: "地毯墙饰" },
+  { id: "plant", label: "绿植花艺" },
+  { id: "living", label: "厨具摆件" },
+];
+
+export const ROOM_FURNITURE: RoomFurnitureItem[] = [
+  // Original 12 (V6)
+  { id: "furn-sofa", name: "奶油小沙发", image: "/images/explore/room/furn-sofa.webp", slot: "floor", category: "bed", comfort: 12, buff: "mood" },
+  { id: "furn-lamp", name: "百褶落地灯", image: "/images/explore/room/furn-lamp.webp", slot: "floor", category: "light", comfort: 8, buff: "postcard" },
+  { id: "furn-plant", name: "琴叶榕绿植", image: "/images/explore/room/furn-plant.webp", slot: "floor", category: "plant", comfort: 9, buff: "mood" },
+  { id: "furn-rug", name: "杏色波浪毯", image: "/images/explore/room/furn-rug.webp", slot: "floor", category: "decor", comfort: 10, buff: "mood" },
+  { id: "furn-shelf", name: "胡桃木书架", image: "/images/explore/room/furn-shelf.webp", slot: "wall", category: "storage", comfort: 11, buff: "postcard" },
+  { id: "furn-window", name: "拱形蓝天窗", image: "/images/explore/room/furn-window.webp", slot: "wall", category: "light", comfort: 12, buff: "postcard" },
+  { id: "furn-clock", name: "薄荷小挂钟", image: "/images/explore/room/furn-clock.webp", slot: "wall", category: "decor", comfort: 6 },
+  { id: "furn-tea-table", name: "云朵矮茶几", image: "/images/explore/room/furn-tea-table.webp", slot: "floor", category: "desk", comfort: 9, buff: "xp" },
+  { id: "furn-cushion", name: "花朵小抱枕", image: "/images/explore/room/furn-cushion.webp", slot: "deco", category: "bed", comfort: 7, buff: "play" },
+  { id: "furn-radio", name: "复古小收音", image: "/images/explore/room/furn-radio.webp", slot: "deco", category: "living", comfort: 8, buff: "mood" },
+  { id: "furn-picture", name: "晚霞小挂画", image: "/images/explore/room/furn-picture.webp", slot: "wall", category: "decor", comfort: 7 },
+  { id: "furn-books", name: "丝带精装书", image: "/images/explore/room/furn-books.webp", slot: "deco", category: "living", comfort: 6, buff: "postcard" },
+  // 100 NEW V7 Furniture (room-v2/)
+  ...([
+    // desk (14)
+    ["table-oak", "原木方餐桌", "floor", "desk", 10, "xp"],
+    ["table-round", "奶油圆茶几", "floor", "desk", 9, "xp"],
+    ["desk-mint", "薄荷小书桌", "floor", "desk", 12, "postcard"],
+    ["desk-white", "奶白写字桌", "floor", "desk", 11, "postcard"],
+    ["table-side", "核桃木边几", "floor", "desk", 6],
+    ["table-console", "奶油玄关桌", "floor", "desk", 8],
+    ["table-vanity", "粉色梳妆台", "floor", "desk", 13, "mood"],
+    ["table-coffee-glass", "波浪玻璃几", "floor", "desk", 10, "mood"],
+    ["table-fold", "折叠野餐桌", "floor", "desk", 7, "play"],
+    ["table-craft", "手工木桌", "floor", "desk", 11, "play"],
+    ["table-nightstand", "奶黄床头柜", "floor", "desk", 7],
+    ["table-bar", "迷你吧台桌", "floor", "desk", 10, "xp"],
+    ["table-study", "胡桃阅读桌", "floor", "desk", 13, "postcard"],
+    ["table-picnic", "格纹长餐桌", "floor", "desk", 11, "xp"],
+    // chair (14)
+    ["chair-wood", "日式小餐椅", "floor", "chair", 6],
+    ["chair-velvet", "珊瑚扶手椅", "floor", "chair", 10, "mood"],
+    ["stool-mushroom", "蘑菇圆矮凳", "floor", "chair", 8, "play"],
+    ["stool-cloud", "云朵小矮凳", "floor", "chair", 8, "mood"],
+    ["chair-rattan", "藤编靠背椅", "floor", "chair", 9],
+    ["chair-desk", "薄荷学习椅", "floor", "chair", 9, "postcard"],
+    ["chair-rocking", "暖木摇摇椅", "floor", "chair", 12, "mood"],
+    ["bench-cream", "奶油长凳", "floor", "chair", 9],
+    ["stool-knit", "针织圆墩凳", "floor", "chair", 7, "mood"],
+    ["chair-egg", "蛋壳吊篮椅", "floor", "chair", 14, "mood"],
+    ["chair-cafe", "藤面咖啡椅", "floor", "chair", 7],
+    ["stool-step", "两层小踏凳", "floor", "chair", 5],
+    ["chair-shell", "贝壳梳妆椅", "floor", "chair", 10, "mood"],
+    ["beanbag-peach", "蜜桃豆袋", "floor", "chair", 11, "play"],
+    // bed (12)
+    ["bed-cloud", "云朵双人床", "floor", "bed", 18, "mood"],
+    ["bed-canopy", "薄纱幔帐床", "floor", "bed", 20, "mood"],
+    ["bed-daybed", "午睡单人床", "floor", "bed", 14, "mood"],
+    ["sofa-mint", "薄荷双人沙发", "floor", "bed", 14, "mood"],
+    ["sofa-pink", "草莓毛绒沙发", "floor", "bed", 15, "mood"],
+    ["sofa-single", "焦糖单人沙发", "floor", "bed", 11, "mood"],
+    ["chaise-butter", "奶黄贵妃榻", "floor", "bed", 14, "mood"],
+    ["pet-bed-cat", "猫耳宠物窝", "floor", "bed", 16, "mood"],
+    ["pet-bed-bear", "小熊宠物窝", "floor", "bed", 16, "mood"],
+    ["hammock-mini", "室内小吊床", "floor", "bed", 15, "play"],
+    ["pillow-stack", "抱枕小山堆", "deco", "bed", 8, "play"],
+    ["blanket-basket", "毛毯收纳篮", "deco", "bed", 7, "mood"],
+    // storage (14)
+    ["shelf-ladder", "梯形展示架", "wall", "storage", 9],
+    ["cabinet-glass", "玻璃手办柜", "wall", "storage", 14, "postcard"],
+    ["drawer-mint", "薄荷五斗柜", "floor", "storage", 10],
+    ["wardrobe-cream", "奶油双门衣柜", "wall", "storage", 12],
+    ["sideboard-oak", "橡木餐边柜", "floor", "storage", 11, "xp"],
+    ["box-wicker", "藤编收纳箱", "deco", "storage", 6],
+    ["box-acrylic", "亚克力展盒", "deco", "storage", 8, "postcard"],
+    ["crate-wood", "木条杂物箱", "deco", "storage", 5],
+    ["pegboard-wall", "墙面洞洞板", "wall", "storage", 9, "play"],
+    ["rack-coat", "原木挂衣架", "floor", "storage", 8],
+    ["cart-tea", "茶点小推车", "floor", "storage", 10, "xp"],
+    ["cubby-cube", "九宫格收纳柜", "wall", "storage", 11],
+    ["trunk-vintage", "复古大皮箱", "floor", "storage", 9, "postcard"],
+    ["tray-organizer", "波浪收纳托盘", "deco", "storage", 5],
+    // light (12)
+    ["lamp-mushroom", "琥珀蘑菇灯", "deco", "light", 9, "mood"],
+    ["lamp-cat", "白猫小夜灯", "deco", "light", 10, "mood"],
+    ["lamp-arch", "黄铜落地灯", "floor", "light", 10],
+    ["lamp-wall", "百褶小壁灯", "wall", "light", 8],
+    ["lamp-pendant", "花苞玻璃吊灯", "wall", "light", 11],
+    ["lamp-sunset", "晚霞氛围灯", "deco", "light", 12, "mood"],
+    ["lamp-fairy", "星芒小串灯", "wall", "light", 10, "play"],
+    ["lamp-desk-green", "复古绿台灯", "deco", "light", 9, "postcard"],
+    ["window-round", "晴空小舷窗", "wall", "light", 11, "postcard"],
+    ["window-bay", "奶油小飘窗", "wall", "light", 15, "postcard"],
+    ["window-attic", "星空斜天窗", "wall", "light", 14, "postcard"],
+    ["curtain-lace", "蕾丝蝴蝶窗帘", "wall", "light", 8, "mood"],
+    // decor (12)
+    ["rug-daisy", "雏菊毛绒毯", "floor", "decor", 10, "mood"],
+    ["rug-cloud", "软云小地毯", "floor", "decor", 10, "mood"],
+    ["rug-check", "焦糖格纹毯", "floor", "decor", 9],
+    ["rug-cat", "猫爪可爱垫", "floor", "decor", 10, "play"],
+    ["mirror-wave", "波浪全身镜", "wall", "decor", 11],
+    ["mirror-round", "金框蝴蝶圆镜", "wall", "decor", 9],
+    ["poster-botany", "水彩植物画", "wall", "decor", 7],
+    ["poster-ocean", "海景帆船画", "wall", "decor", 8, "postcard"],
+    ["garland-star", "星星挂旗串", "wall", "decor", 8, "play"],
+    ["wreath-berry", "浆果小花环", "wall", "decor", 7],
+    ["clock-cuckoo", "布谷鸟挂钟", "wall", "decor", 8],
+    ["calendar-wall", "插画挂墙历", "wall", "decor", 6],
+    // plant (10)
+    ["plant-monstera", "龟背竹盆栽", "floor", "plant", 10, "mood"],
+    ["plant-cactus", "开花仙人掌", "deco", "plant", 7],
+    ["plant-olive", "小橄榄树", "floor", "plant", 11, "mood"],
+    ["plant-fern", "波士顿蕨", "floor", "plant", 8],
+    ["plant-tulip", "郁金香花瓶", "deco", "plant", 9, "mood"],
+    ["plant-sunflower", "向日葵陶罐", "deco", "plant", 9, "play"],
+    ["plant-sakura", "樱花小白瓶", "deco", "plant", 10, "postcard"],
+    ["plant-bamboo", "富贵竹小罐", "deco", "plant", 7],
+    ["plant-succulent", "多肉木花槽", "deco", "plant", 7],
+    ["plant-hanging", "绿萝垂吊篮", "wall", "plant", 9, "mood"],
+    // living (12)
+    ["teapot-cream", "奶油下午茶壶", "deco", "living", 8, "xp"],
+    ["cup-set", "叠放马克杯", "deco", "living", 6, "xp"],
+    ["toaster-mint", "薄荷面包机", "deco", "living", 8, "xp"],
+    ["kettle-retro", "复古鹅颈壶", "deco", "living", 7, "xp"],
+    ["cake-stand", "草莓蛋糕架", "deco", "living", 10, "xp"],
+    ["coffee-maker", "奶油咖啡机", "deco", "living", 11, "xp"],
+    ["globe-mini", "迷你地球仪", "deco", "living", 9, "postcard"],
+    ["turntable", "黑胶唱片机", "deco", "living", 12, "mood"],
+    ["camera-shelf", "胶片相机摆件", "deco", "living", 8, "postcard"],
+    ["candle-trio", "香薰蜡烛组", "deco", "living", 8, "mood"],
+    ["fishbowl", "双金鱼鱼缸", "deco", "living", 11, "play"],
+    ["music-note-box", "旋转木马音盒", "deco", "living", 12, "play"],
+  ] as const).map(([id, name, slot, category, comfort, buff]) => ({
+    id,
+    name,
+    image: `/images/explore/room-v2/${id}.webp`,
+    slot,
+    category,
+    comfort,
+    ...(buff ? { buff } : {}),
+  })),
+];
 
 export const ROOM_SKINS = [
-  { id: "cream", label: "奶油阳光", wall: "linear-gradient(180deg,#F9F1E4 0%,#EFE0C8 64%,#DFC5A2 64%,#CFAF88 100%)", ink: "#3A2B1D" },
-  { id: "mint", label: "薄荷书房", wall: "linear-gradient(180deg,#E5F3EE 0%,#CDE6DD 64%,#B9CDBF 64%,#9FB7A7 100%)", ink: "#1F3B33" },
-  { id: "peach", label: "蜜桃甜屋", wall: "linear-gradient(180deg,#FBEAEF 0%,#F3D1DC 64%,#DEC4BE 64%,#CBA9A2 100%)", ink: "#472330" },
-  { id: "night", label: "星夜阁楼", wall: "linear-gradient(180deg,#1F233A 0%,#2B304F 64%,#2A211F 64%,#1E1715 100%)", ink: "#F5F1E6" },
+  { id: "cream", label: "奶油阳光", bgImage: "/images/explore/room-bg/bg-sunroom.webp", wall: "linear-gradient(180deg,#F9F1E4 0%,#EFE0C8 64%,#DFC5A2 64%,#CFAF88 100%)", ink: "#3A2B1D" },
+  { id: "mint", label: "薄荷书房", bgImage: "/images/explore/room-bg/bg-mintcafe.webp", wall: "linear-gradient(180deg,#E5F3EE 0%,#CDE6DD 64%,#B9CDBF 64%,#9FB7A7 100%)", ink: "#1F3B33" },
+  { id: "peach", label: "蜜桃甜屋", bgImage: "/images/explore/room-bg/bg-peachloft.webp", wall: "linear-gradient(180deg,#FBEAEF 0%,#F3D1DC 64%,#DEC4BE 64%,#CBA9A2 100%)", ink: "#472330" },
+  { id: "night", label: "星夜阁楼", bgImage: "/images/explore/room-bg/bg-nightattic.webp", wall: "linear-gradient(180deg,#1F233A 0%,#2B304F 64%,#2A211F 64%,#1E1715 100%)", ink: "#F5F1E6" },
 ] as const;
+
+export const ROOM_PRESETS = [
+  {
+    id: "sun-living",
+    label: "奶油客厅",
+    skin: "cream",
+    items: [
+      { uid: "pr-w", kind: "furn" as const, id: "window-bay", x: 52, y: 31, scale: 1.15 },
+      { uid: "pr-r", kind: "furn" as const, id: "rug-daisy", x: 50, y: 77, scale: 1.4 },
+      { uid: "pr-s", kind: "furn" as const, id: "furn-sofa", x: 46, y: 63, scale: 1.1 },
+      { uid: "pr-t", kind: "furn" as const, id: "table-round", x: 50, y: 76, scale: 0.78 },
+      { uid: "pr-l", kind: "furn" as const, id: "lamp-arch", x: 24, y: 58, scale: 0.96 },
+      { uid: "pr-p", kind: "furn" as const, id: "plant-monstera", x: 80, y: 64, scale: 0.96 },
+      { uid: "pr-pb", kind: "furn" as const, id: "pet-bed-cat", x: 26, y: 78, scale: 0.8 },
+    ],
+  },
+  {
+    id: "mint-study",
+    label: "薄荷书房",
+    skin: "mint",
+    items: [
+      { uid: "ms-w", kind: "furn" as const, id: "window-round", x: 64, y: 28, scale: 1.05 },
+      { uid: "ms-sh", kind: "furn" as const, id: "shelf-ladder", x: 22, y: 49, scale: 1.1 },
+      { uid: "ms-dk", kind: "furn" as const, id: "desk-mint", x: 54, y: 62, scale: 1.12 },
+      { uid: "ms-ch", kind: "furn" as const, id: "chair-desk", x: 55, y: 74, scale: 0.86 },
+      { uid: "ms-lp", kind: "furn" as const, id: "lamp-desk-green", x: 46, y: 51, scale: 0.65 },
+      { uid: "ms-rg", kind: "furn" as const, id: "rug-check", x: 54, y: 81, scale: 1.35 },
+      { uid: "ms-pl", kind: "furn" as const, id: "plant-olive", x: 82, y: 63, scale: 0.98 },
+    ],
+  },
+  {
+    id: "peach-sweet",
+    label: "甜品茶角",
+    skin: "peach",
+    items: [
+      { uid: "ps-ct", kind: "furn" as const, id: "curtain-lace", x: 50, y: 29, scale: 1.15 },
+      { uid: "ps-rg", kind: "furn" as const, id: "rug-cloud", x: 50, y: 78, scale: 1.35 },
+      { uid: "ps-sf", kind: "furn" as const, id: "sofa-pink", x: 32, y: 64, scale: 1.05 },
+      { uid: "ps-cr", kind: "furn" as const, id: "cart-tea", x: 74, y: 66, scale: 0.95 },
+      { uid: "ps-tb", kind: "furn" as const, id: "table-coffee-glass", x: 52, y: 74, scale: 0.9 },
+      { uid: "ps-ck", kind: "furn" as const, id: "cake-stand", x: 52, y: 67, scale: 0.62 },
+      { uid: "ps-cf", kind: "furn" as const, id: "coffee-maker", x: 74, y: 54, scale: 0.58 },
+    ],
+  },
+  {
+    id: "night-attic",
+    label: "星夜阁楼",
+    skin: "night",
+    items: [
+      { uid: "na-w", kind: "furn" as const, id: "window-attic", x: 50, y: 28, scale: 1.15 },
+      { uid: "na-bd", kind: "furn" as const, id: "bed-canopy", x: 34, y: 62, scale: 1.16 },
+      { uid: "na-rg", kind: "furn" as const, id: "rug-cat", x: 64, y: 79, scale: 1.08 },
+      { uid: "na-sl", kind: "furn" as const, id: "lamp-sunset", x: 78, y: 58, scale: 0.85 },
+      { uid: "na-fs", kind: "furn" as const, id: "lamp-fairy", x: 50, y: 40, scale: 1.2 },
+      { uid: "na-tt", kind: "furn" as const, id: "turntable", x: 74, y: 70, scale: 0.8 },
+    ],
+  },
+];
+
+export function computeRoomComfort(layout: Array<{ kind: string; id: string }>): {
+  score: number;
+  moodBonus: number;
+  xpBonus: number;
+  postcardBonus: number;
+  playBonus: number;
+  tags: string[];
+} {
+  let score = 0;
+  let moodCount = 0;
+  let xpCount = 0;
+  let postCount = 0;
+  let playCount = 0;
+  const fMap = new Map(ROOM_FURNITURE.map((f) => [f.id, f]));
+  for (const it of layout) {
+    if (it.kind === "box") {
+      score += 8;
+      continue;
+    }
+    const f = fMap.get(it.id);
+    if (!f) continue;
+    score += f.comfort;
+    if (f.buff === "mood") moodCount += 1;
+    if (f.buff === "xp") xpCount += 1;
+    if (f.buff === "postcard") postCount += 1;
+    if (f.buff === "play") playCount += 1;
+  }
+  const tags: string[] = [];
+  if (xpCount > 0) tags.push(`喂食成长 +${Math.min(12, xpCount * 3)}`);
+  if (moodCount > 0) tags.push(`心情恢复 +${Math.min(15, moodCount * 3)}`);
+  if (postCount > 0) tags.push(`明信片稀有度 +${Math.min(40, postCount * 10)}%`);
+  if (playCount > 0) tags.push(`互动亲密 +${Math.min(10, playCount * 2)}`);
+  return {
+    score,
+    moodBonus: Math.min(15, moodCount * 3),
+    xpBonus: Math.min(12, xpCount * 3),
+    postcardBonus: Math.min(40, postCount * 10),
+    playBonus: Math.min(10, playCount * 2),
+    tags,
+  };
+}
 
 export const PROP_ICONS = {
   tierBronze: "/images/explore/props/tier-bronze.webp",
@@ -630,7 +965,184 @@ export const DECO_STICKERS: StickerPackItem[] = [
   group: "deco",
 }));
 
-export const ALL_ARCADE_STICKERS = [...MOOD_STICKERS, ...DECO_STICKERS];
+export const WEATHER_STICKERS: StickerPackItem[] = [
+  ["wx-sunny", "晴朗"],
+  ["wx-partly", "多云"],
+  ["wx-cloudy", "阴天"],
+  ["wx-rain", "小雨"],
+  ["wx-snow", "初雪"],
+  ["wx-rainbow", "彩虹"],
+  ["wx-sunset", "晚霞"],
+  ["wx-breeze", "微风"],
+  ["wx-thunder", "雷雨"],
+  ["wx-fog", "薄雾"],
+  ["wx-meteor", "流星"],
+  ["wx-warm", "暖阳"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/diary/${id}.webp`, group: "mood" as const }));
+
+export const MOOD_STICKERS_V2: StickerPackItem[] = [
+  ["m2-proud", "得意"],
+  ["m2-cozy", "暖融"],
+  ["m2-tipsy", "微醺"],
+  ["m2-morning", "早安"],
+  ["m2-miss", "想念"],
+  ["m2-calm", "平静"],
+  ["m2-excited", "雀跃"],
+  ["m2-busy", "忙碌"],
+  ["m2-lazy", "慵懒"],
+  ["m2-lucky", "幸运"],
+  ["m2-brave", "勇敢"],
+  ["m2-moved", "感动"],
+  ["m2-hungry", "嘴馋"],
+  ["m2-music", "听歌"],
+  ["m2-focus", "专注"],
+  ["m2-dream", "白日梦"],
+  ["m2-thanks", "感谢"],
+  ["m2-hope", "期待"],
+  ["m2-nostalgia", "怀旧"],
+  ["m2-reset", "重启"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/diary/${id}.webp`, group: "mood" as const }));
+
+export const DIARY_DECO_STICKERS: StickerPackItem[] = [
+  ["jr-coffee", "拿铁"],
+  ["jr-pen", "钢笔"],
+  ["jr-maple", "枫叶"],
+  ["jr-sakura", "樱花"],
+  ["jr-bookmark", "书签"],
+  ["jr-clip", "票夹"],
+  ["jr-glasses", "圆镜"],
+  ["jr-headset", "耳机"],
+  ["jr-camera", "拍立得"],
+  ["jr-cake", "小蛋糕"],
+  ["jr-letter", "干花信"],
+  ["jr-key", "小钥匙"],
+  ["jr-feather", "羽毛"],
+  ["jr-shell", "贝壳"],
+  ["jr-candle", "香薰"],
+  ["jr-lantern", "提灯"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/diary/${id}.webp`, group: "deco" as const }));
+
+export const DIARY_TAG_PRESETS = ["小确幸", "灵感", "发呆", "美食", "通勤", "晚安", "读书", "治愈"] as const;
+
+export const BOTTLE_VESSELS = [
+  ["bt-glass", "海蓝瓶"],
+  ["bt-star", "星砂瓶"],
+  ["bt-sakura", "樱花瓶"],
+  ["bt-boat", "小纸船"],
+  ["bt-shell", "贝壳信"],
+  ["bt-cork", "软木瓶"],
+  ["bt-moon", "弯月瓶"],
+  ["bt-mint", "薄荷瓶"],
+  ["bt-amber", "琥珀瓶"],
+  ["bt-ribbon", "丝带瓶"],
+  ["bt-cloud", "云朵瓶"],
+  ["bt-scroll", "羊皮卷"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/bottles/${id}.webp` }));
+
+export const BOTTLE_TOPICS = ["小确幸", "倾诉树洞", "求鼓励", "晚安"] as const;
+
+export const MAIL_ENVELOPES = [
+  ["ml-cream", "奶白信封"],
+  ["ml-pink", "草莓信封"],
+  ["ml-mint", "薄荷信封"],
+  ["ml-sky", "晴空信封"],
+  ["ml-gold", "烫金感谢"],
+  ["ml-wax-heart", "爱心火漆"],
+  ["ml-wax-star", "星星火漆"],
+  ["ml-wax-rose", "玫瑰火漆"],
+  ["ml-stamp-bird", "信鸽邮票"],
+  ["ml-stamp-wave", "海浪邮票"],
+  ["ml-stamp-flower", "野花邮票"],
+  ["ml-bouquet", "洋甘菊束"],
+  ["ml-ribbon-gift", "丝带礼盒"],
+  ["ml-balloon", "彩虹气球"],
+  ["ml-bell-mail", "报喜铃铛"],
+  ["ml-feather-mail", "羽翼信封"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/bottles/${id}.webp` }));
+
+export const SOCIAL_REACTIONS_V2: StickerPackItem[] = [
+  ["sc-hug-bear", "抱抱熊"],
+  ["sc-tea-share", "敬温茶"],
+  ["sc-pat", "摸摸头"],
+  ["sc-clover", "四叶草"],
+  ["sc-lantern", "放天灯"],
+  ["sc-umbrella", "撑把伞"],
+  ["sc-note", "便利贴"],
+  ["sc-star-jar", "星星罐"],
+  ["sc-rainbow-pin", "彩虹章"],
+  ["sc-warm-hand", "暖手心"],
+  ["sc-cheer-flag", "加油旗"],
+  ["sc-heart-wing", "翅爱心"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/bottles/${id}.webp`, group: "mood" as const }));
+
+export const DECO_STICKERS_V2: StickerPackItem[] = [
+  ["dc-tape-pink", "粉点胶带"],
+  ["dc-tape-grid", "薄荷格带"],
+  ["dc-tape-star", "星夜胶带"],
+  ["dc-tape-floral", "碎花胶带"],
+  ["dc-tape-gold", "香槟胶带"],
+  ["dc-tape-sky", "云朵胶带"],
+  ["dc-frame-wood", "原木相框"],
+  ["dc-frame-gold", "复古金框"],
+  ["dc-frame-scallop", "花边相框"],
+  ["dc-frame-film", "胶片画框"],
+  ["dc-ticket-train", "火车票根"],
+  ["dc-ticket-cinema", "电影票根"],
+  ["dc-ticket-museum", "展馆票根"],
+  ["dc-ticket-garden", "花展票根"],
+  ["dc-note-torn", "撕边便签"],
+  ["dc-note-grid", "粉格便签"],
+  ["dc-note-kraft", "牛皮吊牌"],
+  ["dc-note-cloud", "云朵便签"],
+  ["dc-sticker-date", "日历印章"],
+  ["dc-sticker-heart", "叠叠爱心"],
+  ["dc-strawberry", "红草莓"],
+  ["dc-cherry", "双樱桃"],
+  ["dc-lemon", "柠檬片"],
+  ["dc-croissant", "牛角包"],
+  ["dc-macaron-blue", "蓝马卡龙"],
+  ["dc-matcha-cake", "抹茶千层"],
+  ["dc-pudding-cup", "布丁杯"],
+  ["dc-latte", "冰拿铁"],
+  ["dc-cookie-bear", "小熊饼干"],
+  ["dc-jam-jar", "草莓酱罐"],
+  ["dc-daisy", "小雏菊"],
+  ["dc-lavender", "薰衣草"],
+  ["dc-rose", "小玫瑰"],
+  ["dc-leaf-ginkgo", "银杏叶"],
+  ["dc-leaf-clover", "三叶草"],
+  ["dc-mushroom", "森林蘑菇"],
+  ["dc-butterfly", "琉璃蝴蝶"],
+  ["dc-ladybug", "小瓢虫"],
+  ["dc-cloud-puff", "奶油云"],
+  ["dc-rainbow-mini", "迷你彩虹"],
+  ["dc-moon-pin", "新月胸针"],
+  ["dc-sun-pin", "太阳徽章"],
+  ["dc-star-gem", "星芒宝石"],
+  ["dc-pearl-bow", "珍珠蝴蝶"],
+  ["dc-button-mint", "薄荷纽扣"],
+  ["dc-button-cream", "奶白纽扣"],
+  ["dc-scissor", "小金剪刀"],
+  ["dc-glue", "固体胶"],
+  ["dc-paperclip-star", "星星曲针"],
+  ["dc-pushpin-red", "红圆图钉"],
+  ["dc-wax-spoon", "火漆小勺"],
+  ["dc-envelope-mini", "迷你信封"],
+  ["dc-tag-gift", "礼物吊牌"],
+  ["dc-key-charm", "心形钥匙"],
+  ["dc-dice", "圆角骰子"],
+  ["dc-compass-mini", "小罗盘"],
+].map(([id, label]) => ({ id, label, image: `/images/explore/deco-v2/${id}.webp`, group: "deco" as const }));
+
+export const ALL_ARCADE_STICKERS = [
+  ...MOOD_STICKERS,
+  ...DECO_STICKERS,
+  ...WEATHER_STICKERS,
+  ...MOOD_STICKERS_V2,
+  ...DIARY_DECO_STICKERS,
+  ...SOCIAL_REACTIONS_V2,
+  ...DECO_STICKERS_V2,
+];
 export const STICKER_BY_ID = new Map(ALL_ARCADE_STICKERS.map((s) => [s.id, s]));
 
 export type ScrapbookTheme = {

@@ -49,7 +49,7 @@ export async function loadPosterQrImage(opts?: {
 }
 
 /**
- * Stamps a clean, rounded QR badge ("扫码来玩") in the poster footer right slot.
+ * Stamps a clean, rounded QR badge in the poster footer right slot (no caption text by default).
  */
 export function drawPosterQrBadge(
   ctx: CanvasRenderingContext2D,
@@ -65,7 +65,7 @@ export function drawPosterQrBadge(
     fontStack?: string;
   },
 ) {
-  const { x, y, size, bg = "#FFFFFF", border = "rgba(0,0,0,0.12)", textColor = "#3A3E4A", label = "扫码来玩", fontStack = '"LXGW WenKai", sans-serif' } = opts;
+  const { x, y, size, bg = "#FFFFFF", border = "rgba(0,0,0,0.12)", textColor = "#3A3E4A", label = "", fontStack = '"LXGW WenKai", sans-serif' } = opts;
   const pad = 8;
   const box = size + pad * 2;
   ctx.save();

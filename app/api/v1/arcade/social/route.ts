@@ -64,21 +64,29 @@ export async function GET(req: NextRequest) {
     }
 
     // Default: Unified Explore Inbox
-    if (!user) return { signedIn: false, items: [], unreadCount: 0 };
-    const { data, error } = await admin
-      .from("arcade_inbox")
-      .select("id,kind,title,body,icon_path,href,is_read,created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(30);
-    if (error && isMissingArcadeTable(error)) {
-      return { signedIn: true, items: [], unreadCount: 0 };
+    if (!user) return { signedIn: false, items: [], unreadCount: 0, syncSysNotify: true };
+    const [inboxRes, profRes] = await Promise.all([
+      admin
+        .from("arcade_inbox")
+        .select("id,kind,title,body,icon_path,href,is_read,created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(40),
+      admin
+        .from("arcade_profiles")
+        .select("sync_sys_notify")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+    if (inboxRes.error && isMissingArcadeTable(inboxRes.error)) {
+      return { signedIn: true, items: [], unreadCount: 0, syncSysNotify: true };
     }
-    const items = data || [];
+    const items = inboxRes.data || [];
     return {
       signedIn: true,
       items,
       unreadCount: items.filter((i) => !i.is_read).length,
+      syncSysNotify: profRes.data?.sync_sys_notify !== false,
     };
   });
 }
@@ -196,6 +204,23 @@ export async function POST(req: NextRequest) {
         .eq("user_id", user.id)
         .eq("is_read", false);
       return { ok: true, notice: "已全部标为已读" };
+    }
+
+    if (action === "clear_read") {
+      await admin
+        .from("arcade_inbox")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("is_read", true);
+      return { ok: true, notice: "已清理已读消息" };
+    }
+
+    if (action === "toggle_sync_notify") {
+      const enabled = Boolean(body.enabled);
+      await admin
+        .from("arcade_profiles")
+        .upsert({ user_id: user.id, sync_sys_notify: enabled, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+      return { syncSysNotify: enabled, notice: enabled ? "已开启同步至主站与 APP 通知" : "探索动态将仅保留在乐园信箱" };
     }
 
     throw new ApiError(400, "不支持的操作");

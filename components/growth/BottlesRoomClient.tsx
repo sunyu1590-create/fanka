@@ -1,11 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Mail, MessageCircle, Send, Sparkles } from "lucide-react";
+import { Bookmark, Flag, Mail, MessageCircle, Send, Sparkles, Waves } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
-import { MOOD_STICKERS, STICKER_BY_ID } from "@/lib/arcade-catalog";
-import AnimatedNotice from "../AnimatedNotice";
-import { PopReveal, SpringTile } from "./MotionArcade";
+import {
+  BOTTLE_TOPICS,
+  BOTTLE_VESSELS,
+  MAIL_ENVELOPES,
+  SOCIAL_REACTIONS_V2,
+  STICKER_BY_ID,
+} from "@/lib/arcade-catalog";
+import ExploreNotice from "./ExploreNotice";
+import { PopReveal } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -14,8 +20,11 @@ type Bottle = {
   isMine: boolean;
   content: string;
   moodSticker: string;
+  vesselId: string;
+  topicTag: string;
   postTitle: string | null;
   createdDate: string;
+  favorited?: boolean;
   reactions: Array<{ stickerId: string; count: number; mine: boolean }>;
 };
 
@@ -34,13 +43,18 @@ type Compliment = {
   pickedAt: string;
 };
 
-const QUICK_REACTIONS = ["mood-hug", "mood-flower", "mood-highfive", "mood-heart", "mood-cheer", "mood-giggle"];
+const QUICK_REACTIONS = SOCIAL_REACTIONS_V2.slice(0, 6).map((s) => s.id);
 
 export default function BottlesRoomClient() {
   const [signedIn, setSignedIn] = useState(false);
   const [bottles, setBottles] = useState<Bottle[]>([]);
+  const [tab, setTab] = useState<"sea" | "write" | "mail" | "fav">("sea");
+  const [topicFilter, setTopicFilter] = useState<string>("全部");
+  const [fishedBottle, setFishedBottle] = useState<Bottle | null>(null);
   const [content, setContent] = useState("");
-  const [moodSticker, setMoodSticker] = useState("mood-smile");
+  const [vesselId, setVesselId] = useState("bt-glass");
+  const [topicTag, setTopicTag] = useState<string>("小确幸");
+  const [mailEnv, setMailEnv] = useState("ml-pink");
   const [sending, setSending] = useState(false);
   const [openBottleId, setOpenBottleId] = useState<string | null>(null);
   const [repliesMap, setRepliesMap] = useState<Record<string, BottleReply[]>>({});
@@ -83,12 +97,13 @@ export default function BottlesRoomClient() {
       const res = await cloudFetch("/api/v1/arcade/bottles", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "toss", content: content.trim(), moodSticker }),
+        body: JSON.stringify({ action: "toss", content: content.trim(), vesselId, topicTag, moodSticker: "mood-smile" }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "发送失败");
       setContent("");
-      showNotice("纸条已放进漂流瓶");
+      setTab("sea");
+      showNotice("纸条已放进漂流海");
       await loadAll();
     } catch (err) {
       showNotice(err instanceof Error ? err.message : "发送失败");
@@ -107,6 +122,38 @@ export default function BottlesRoomClient() {
     const json = await res.json().catch(() => null);
     if (!res.ok) return showNotice(json?.error || "贴纸失败");
     await loadAll();
+  };
+
+  const toggleFav = async (bottleId: string) => {
+    if (!signedIn) return showNotice("登录后即可收藏心动纸条");
+    const res = await cloudFetch("/api/v1/arcade/bottles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "favorite", bottleId }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok) {
+      setBottles((prev) => prev.map((b) => (b.id === bottleId ? { ...b, favorited: Boolean(json.data?.favorited) } : b)));
+      showNotice(json.data?.notice || "已更新收藏");
+    }
+  };
+
+  const reportBottle = async (bottleId: string) => {
+    if (!signedIn) return showNotice("登录后可反馈问题");
+    const res = await cloudFetch("/api/v1/arcade/bottles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "report", bottleId, reason: "内容不适" }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok) showNotice(json.data?.notice || "已收到反馈");
+  };
+
+  const fishRandom = () => {
+    const pool = bottles.filter((b) => !b.isMine);
+    const list = pool.length ? pool : bottles;
+    if (!list.length) return showNotice("海面还很安静，先去放一只瓶子吧");
+    setFishedBottle(list[Math.floor(Math.random() * list.length)]);
   };
 
   const toggleReplies = async (bottleId: string) => {
@@ -131,15 +178,12 @@ export default function BottlesRoomClient() {
     const res = await cloudFetch("/api/v1/arcade/social", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reply_bottle", bottleId, content: txt, moodSticker: "mood-hug" }),
+      body: JSON.stringify({ action: "reply_bottle", bottleId, content: txt, moodSticker: "sc-hug-bear" }),
     });
     const json = await res.json();
     if (!res.ok) return showNotice(json.error || "回信失败");
     setReplyInput("");
-    setRepliesMap((prev) => ({
-      ...prev,
-      [bottleId]: [...(prev[bottleId] || []), json.data.reply as BottleReply],
-    }));
+    setRepliesMap((prev) => ({ ...prev, [bottleId]: [...(prev[bottleId] || []), json.data.reply as BottleReply] }));
     showNotice("已悄悄寄出匿名回信");
   };
 
@@ -175,161 +219,236 @@ export default function BottlesRoomClient() {
     showNotice(json.data?.notice || "拆开了一封夸夸！");
   };
 
+  const visibleBottles = bottles.filter((b) => {
+    if (tab === "fav" && !b.favorited) return false;
+    if (topicFilter !== "全部" && b.topicTag !== topicFilter) return false;
+    return true;
+  });
+
+  const vesselImg = (id: string) => BOTTLE_VESSELS.find((v) => v.id === id)?.image || "/images/explore/bottles/bt-glass.webp";
+
   return (
     <SubPageShell title="漂流瓶与夸夸信箱" accent="sky">
-      {/* Anonymous Compliment Mailbox (#28) */}
-      <SpringTile index={0}>
-        <section className="ps-ctrl-block bt-compliment-card">
-          <div className="ps-ctrl-head">
-            <span className="ps-ctrl-label">
-              <Mail size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />
-              匿名夸夸信箱（已送出 {sentCount} 封）
-            </span>
-            <button type="button" className="ps-mini-shuffle" onClick={() => void pickCompliment()}>
-              <Sparkles size={12} />
-              <span>拆一封夸夸</span>
-            </button>
+      <div className="bt-game-grid">
+        {/* Left: Interactive Ocean & Lucky Bottle Picker */}
+        <section className="bt-sea-stage">
+          <div className="bt-sea-head">
+            <span className="ea-pill is-sky"><Waves size={12} /> 微光漂流海</span>
+            <small>{bottles.length} 只瓶子在漂流</small>
           </div>
-          {pickedCompliment && (
-            <PopReveal key={pickedCompliment.id} className="bt-picked-mail">
-              <SafeStickerImg
-                src={STICKER_BY_ID.get(pickedCompliment.moodSticker)?.image || "/images/explore/moods/mood-cheer.webp"}
-                alt=""
-                className="bt-picked-icon"
-              />
-              <p>“{pickedCompliment.content}”</p>
-            </PopReveal>
-          )}
-          <div className="sb-note-row">
-            <input
-              type="text"
-              maxLength={60}
-              value={complimentInput}
-              onChange={(e) => setComplimentInput(e.target.value)}
-              placeholder="写一句夸奖，悄悄送给下一个打开它的人"
-              className="ps-custom-input"
-            />
-            <button type="button" className="growth-btn-primary" onClick={() => void sendCompliment()}>投递</button>
-          </div>
-          {receivedCompliments.length > 0 && (
-            <div className="bt-mail-chips">
-              {receivedCompliments.slice(0, 3).map((m) => (
-                <small key={m.id}>“{m.content}”</small>
-              ))}
-            </div>
-          )}
-        </section>
-      </SpringTile>
-
-      {/* Drift Bottle Composer */}
-      <SpringTile index={1}>
-        <section className="ps-ctrl-block bt-composer">
-          <div className="ps-ctrl-label">塞一张匿名心事纸条</div>
-          <textarea
-            rows={2}
-            maxLength={80}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="写一句今天的小确幸、小烦恼，或想分享的话"
-            className="ps-custom-input bt-textarea"
-          />
-          <div className="bt-mood-strip">
-            {MOOD_STICKERS.slice(0, 10).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`bt-mood-dot${moodSticker === m.id ? " is-active" : ""}`}
-                onClick={() => setMoodSticker(m.id)}
-              >
-                <SafeStickerImg src={m.image} alt={m.label} />
+          <div className="bt-sea-float">
+            {BOTTLE_VESSELS.slice(0, 5).map((v) => (
+              <button key={v.id} type="button" className="bt-sea-bob" onClick={fishRandom}>
+                <SafeStickerImg src={v.image} alt={v.label} />
               </button>
             ))}
           </div>
-          <button type="button" className="growth-btn-primary" disabled={sending} onClick={() => void tossBottle()}>
-            <Send size={14} />
-            <span>{sending ? "放流中…" : "放进漂流海"}</span>
+          <button type="button" className="growth-btn-primary" onClick={fishRandom}>
+            <Sparkles size={15} />
+            <span>随机捞一只漂流瓶</span>
           </button>
-        </section>
-      </SpringTile>
 
-      {/* Bottles List with Replies (#25) */}
-      <SpringTile index={2}>
-        <section className="bt-list">
-          {bottles.length === 0 ? (
-            <div className="gacha-shelf-empty">
-              <p>海面还很安静，丢出第一张漂流纸条吧</p>
-            </div>
-          ) : (
-            bottles.map((b) => {
-              const moodMeta = STICKER_BY_ID.get(b.moodSticker);
-              const replies = repliesMap[b.id] || [];
-              const expanded = openBottleId === b.id;
-              return (
-                <article key={b.id} className="bt-card">
-                  <div className="bt-card-top">
-                    {moodMeta && <SafeStickerImg src={moodMeta.image} alt={moodMeta.label} className="bt-card-mood" />}
-                    <span className="bt-date">{b.isMine ? "我放出的 · " : ""}{b.createdDate}</span>
-                    <button type="button" className="bt-reply-toggle" onClick={() => void toggleReplies(b.id)}>
-                      <MessageCircle size={13} />
-                      <span>{expanded ? "收起回信" : "写回信"}</span>
-                    </button>
-                  </div>
-                  <p className="bt-content">{b.content}</p>
-                  <div className="bt-react-row">
-                    {QUICK_REACTIONS.map((sid) => {
-                      const meta = STICKER_BY_ID.get(sid);
-                      const existing = b.reactions.find((r) => r.stickerId === sid);
-                      if (!meta) return null;
-                      return (
-                        <button
-                          key={sid}
-                          type="button"
-                          className={`bt-react-pill${existing?.mine ? " is-mine" : ""}`}
-                          onClick={() => void reactBottle(b.id, sid)}
-                        >
-                          <SafeStickerImg src={meta.image} alt={meta.label} />
-                          <span>{existing?.count ? existing.count : meta.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {expanded && (
-                    <div className="bt-reply-box">
-                      {replies.length === 0 ? (
-                        <small className="bt-reply-empty">还没有回信，留第一句温暖的话吧</small>
-                      ) : (
-                        replies.map((r) => (
-                          <div key={r.id} className="bt-reply-item">
-                            <SafeStickerImg
-                              src={STICKER_BY_ID.get(r.moodSticker)?.image || "/images/explore/moods/mood-hug.webp"}
-                              alt=""
-                              className="bt-reply-img"
-                            />
-                            <span>{r.isMine ? "我：" : "旅人："}{r.content}</span>
-                          </div>
-                        ))
-                      )}
-                      <div className="sb-note-row">
-                        <input
-                          type="text"
-                          maxLength={60}
-                          value={replyInput}
-                          onChange={(e) => setReplyInput(e.target.value)}
-                          placeholder="留一句匿名暖心回信"
-                          className="ps-custom-input"
-                        />
-                        <button type="button" className="growth-btn-primary" onClick={() => void sendReply(b.id)}>发送</button>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })
+          {fishedBottle && (
+            <PopReveal key={fishedBottle.id} className="bt-fished-card">
+              <div className="bt-card-top">
+                <SafeStickerImg src={vesselImg(fishedBottle.vesselId)} alt="" className="bt-card-mood" />
+                <span className="bt-topic-chip">{fishedBottle.topicTag}</span>
+                <small>{fishedBottle.createdDate}</small>
+              </div>
+              <p>{fishedBottle.content}</p>
+            </PopReveal>
           )}
         </section>
-      </SpringTile>
-      <AnimatedNotice message={notice} />
+
+        {/* Right: Clean 4-tab Workbench */}
+        <section className="bt-work-col">
+          <div className="bt-tabs-4">
+            {([
+              ["sea", "漂流海"],
+              ["write", "投瓶子"],
+              ["mail", "夸夸信箱"],
+              ["fav", "收藏夹"],
+            ] as const).map(([k, label]) => (
+              <button key={k} type="button" className={tab === k ? "is-active" : ""} onClick={() => setTab(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {tab === "write" && (
+            <section className="ps-ctrl-block bt-composer">
+              <div className="ps-ctrl-label">选一只主题瓶身</div>
+              <div className="bt-vessel-strip">
+                {BOTTLE_VESSELS.map((v) => (
+                  <button key={v.id} type="button" className={`bt-vessel-btn${vesselId === v.id ? " is-active" : ""}`} onClick={() => setVesselId(v.id)}>
+                    <SafeStickerImg src={v.image} alt={v.label} />
+                    <span>{v.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="bt-topic-row">
+                {BOTTLE_TOPICS.map((t) => (
+                  <button key={t} type="button" className={topicTag === t ? "is-active" : ""} onClick={() => setTopicTag(t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={3}
+                maxLength={120}
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="写一句今天的小确幸、小烦恼，或想悄悄说给陌生人的话"
+                className="ps-custom-input bt-textarea"
+              />
+              <button type="button" className="growth-btn-primary" disabled={sending} onClick={() => void tossBottle()}>
+                <Send size={14} />
+                <span>{sending ? "放流中…" : "放进漂流海"}</span>
+              </button>
+            </section>
+          )}
+
+          {tab === "mail" && (
+            <section className="ps-ctrl-block bt-compliment-card">
+              <div className="ps-ctrl-head">
+                <span className="ps-ctrl-label">
+                  <Mail size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }} />
+                  匿名夸夸信箱（已送出 {sentCount} 封）
+                </span>
+                <button type="button" className="ps-mini-shuffle" onClick={() => void pickCompliment()}>
+                  <Sparkles size={12} />
+                  <span>拆一封</span>
+                </button>
+              </div>
+              {pickedCompliment && (
+                <PopReveal key={pickedCompliment.id} className="bt-picked-mail">
+                  <SafeStickerImg
+                    src={MAIL_ENVELOPES.find((e) => e.id === mailEnv)?.image || "/images/explore/bottles/ml-pink.webp"}
+                    alt=""
+                    className="bt-picked-icon"
+                  />
+                  <p>“{pickedCompliment.content}”</p>
+                </PopReveal>
+              )}
+              <div className="bt-vessel-strip">
+                {MAIL_ENVELOPES.slice(0, 8).map((ev) => (
+                  <button key={ev.id} type="button" className={`bt-vessel-btn${mailEnv === ev.id ? " is-active" : ""}`} onClick={() => setMailEnv(ev.id)}>
+                    <SafeStickerImg src={ev.image} alt={ev.label} />
+                    <span>{ev.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="sb-note-row">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={complimentInput}
+                  onChange={(e) => setComplimentInput(e.target.value)}
+                  placeholder="写一句温柔夸奖，送给下一个拆信的人"
+                  className="ps-custom-input"
+                />
+                <button type="button" className="growth-btn-primary" onClick={() => void sendCompliment()}>投递</button>
+              </div>
+              {receivedCompliments.length > 0 && (
+                <div className="bt-mail-chips">
+                  {receivedCompliments.slice(0, 5).map((m) => <small key={m.id}>“{m.content}”</small>)}
+                </div>
+              )}
+            </section>
+          )}
+
+          {(tab === "sea" || tab === "fav") && (
+            <>
+              <div className="bt-topic-row">
+                {["全部", ...BOTTLE_TOPICS].map((t) => (
+                  <button key={t} type="button" className={topicFilter === t ? "is-active" : ""} onClick={() => setTopicFilter(t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <section className="bt-list">
+                {visibleBottles.length === 0 ? (
+                  <div className="gacha-shelf-empty">
+                    <p>{tab === "fav" ? "还没收藏过心动纸条，点书签就能收下" : "海面还很安静，丢出第一张漂流纸条吧"}</p>
+                  </div>
+                ) : (
+                  visibleBottles.map((b) => {
+                    const replies = repliesMap[b.id] || [];
+                    const expanded = openBottleId === b.id;
+                    return (
+                      <article key={b.id} className="bt-card">
+                        <div className="bt-card-top">
+                          <SafeStickerImg src={vesselImg(b.vesselId)} alt="" className="bt-card-mood" />
+                          <span className="bt-topic-chip">{b.topicTag}</span>
+                          <span className="bt-date">{b.isMine ? "我放的 · " : ""}{b.createdDate}</span>
+                          <div className="bt-card-tools">
+                            <button type="button" className={`bt-icon-tool${b.favorited ? " is-active" : ""}`} onClick={() => void toggleFav(b.id)} aria-label="收藏">
+                              <Bookmark size={13} fill={b.favorited ? "currentColor" : "none"} />
+                            </button>
+                            <button type="button" className="bt-icon-tool" onClick={() => void reportBottle(b.id)} aria-label="反馈">
+                              <Flag size={13} />
+                            </button>
+                            <button type="button" className="bt-reply-toggle" onClick={() => void toggleReplies(b.id)}>
+                              <MessageCircle size={13} />
+                              <span>{expanded ? "收起" : "回信"}</span>
+                            </button>
+                          </div>
+                        </div>
+                        <p className="bt-content">{b.content}</p>
+                        <div className="bt-react-row">
+                          {QUICK_REACTIONS.map((sid) => {
+                            const meta = STICKER_BY_ID.get(sid);
+                            const existing = b.reactions.find((r) => r.stickerId === sid);
+                            if (!meta) return null;
+                            return (
+                              <button
+                                key={sid}
+                                type="button"
+                                className={`bt-react-pill${existing?.mine ? " is-mine" : ""}`}
+                                onClick={() => void reactBottle(b.id, sid)}
+                              >
+                                <SafeStickerImg src={meta.image} alt={meta.label} />
+                                <span>{existing?.count ? existing.count : meta.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {expanded && (
+                          <div className="bt-reply-box">
+                            {replies.length === 0 ? (
+                              <small className="bt-reply-empty">还没有回信，留第一句温暖的话吧</small>
+                            ) : (
+                              replies.map((rp) => (
+                                <div key={rp.id} className="bt-reply-item">
+                                  <SafeStickerImg src={STICKER_BY_ID.get(rp.moodSticker)?.image || "/images/explore/bottles/sc-hug-bear.webp"} alt="" style={{ width: 22, height: 22 }} />
+                                  <span>{rp.content}</span>
+                                </div>
+                              ))
+                            )}
+                            <div className="sb-note-row">
+                              <input
+                                type="text"
+                                maxLength={60}
+                                value={replyInput}
+                                onChange={(e) => setReplyInput(e.target.value)}
+                                placeholder="写一句匿名回信…"
+                                className="ps-custom-input"
+                              />
+                              <button type="button" className="growth-btn-ghost" onClick={() => void sendReply(b.id)}>发送</button>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })
+                )}
+              </section>
+            </>
+          )}
+        </section>
+      </div>
+
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

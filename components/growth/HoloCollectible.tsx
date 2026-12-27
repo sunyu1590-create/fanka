@@ -103,9 +103,13 @@ const CANDY_COLORS = [
 export function CandyConfettiBurst({
   trigger,
   count = 26,
+  origin = "fixed",
+  delayMs = 0,
 }: {
   trigger: string | number | boolean;
   count?: number;
+  origin?: "fixed" | "local";
+  delayMs?: number;
 }) {
   const [pieces, setPieces] = useState<ConfettiPiece[]>([]);
 
@@ -114,30 +118,36 @@ export function CandyConfettiBurst({
       setPieces([]);
       return;
     }
-    const generated: ConfettiPiece[] = Array.from({ length: count }, (_, i) => {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      const dist = 76 + Math.random() * 140;
-      return {
-        id: i,
-        x: Math.cos(angle) * dist,
-        y: Math.sin(angle) * dist - 34,
-        rot: (Math.random() - 0.5) * 520,
-        scale: 0.72 + Math.random() * 0.62,
-        color: CANDY_COLORS[i % CANDY_COLORS.length],
-        shape: i % 3 === 0 ? "circle" : i % 3 === 1 ? "pill" : "rect",
-        delay: Math.random() * 120,
-        duration: 720 + Math.random() * 440,
-      };
-    });
-    setPieces(generated);
-    const timer = window.setTimeout(() => setPieces([]), 1500);
-    return () => window.clearTimeout(timer);
-  }, [trigger, count]);
+    let clearTimer: number | null = null;
+    const startTimer = window.setTimeout(() => {
+      const generated: ConfettiPiece[] = Array.from({ length: count }, (_, i) => {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+        const dist = 68 + Math.random() * 132;
+        return {
+          id: i,
+          x: Math.cos(angle) * dist,
+          y: Math.sin(angle) * dist - 26,
+          rot: (Math.random() - 0.5) * 520,
+          scale: 0.72 + Math.random() * 0.62,
+          color: CANDY_COLORS[i % CANDY_COLORS.length],
+          shape: i % 3 === 0 ? "circle" : i % 3 === 1 ? "pill" : "rect",
+          delay: Math.random() * 90,
+          duration: 720 + Math.random() * 420,
+        };
+      });
+      setPieces(generated);
+      clearTimer = window.setTimeout(() => setPieces([]), 1500);
+    }, Math.max(0, delayMs));
+    return () => {
+      window.clearTimeout(startTimer);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+    };
+  }, [trigger, count, delayMs]);
 
   if (!pieces.length) return null;
 
   return (
-    <div className="candy-confetti-layer" aria-hidden="true">
+    <div className={`candy-confetti-layer${origin === "local" ? " is-local" : ""}`} aria-hidden="true">
       {pieces.map((p) => (
         <span
           key={p.id}

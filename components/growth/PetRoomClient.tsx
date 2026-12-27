@@ -1,14 +1,56 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Compass, Gift, Heart, Mail, Sparkles } from "lucide-react";
+import Link from "next/link";
+import {
+  Bath,
+  Compass,
+  Gift,
+  Heart,
+  Home,
+  Mail,
+  Shirt,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { cloudFetch } from "@/lib/cloud";
-import { PET_SPECIES, PET_STAGE_META, STICKER_BY_ID } from "@/lib/arcade-catalog";
-import AnimatedNotice from "../AnimatedNotice";
-import { PopReveal, SpringTile } from "./MotionArcade";
+import {
+  PET_DESTINATIONS,
+  PET_FOODS,
+  PET_OUTFITS,
+  PET_SPECIES,
+  PET_STAGE_META,
+  PET_TOYS,
+  ROOM_SKINS,
+  STICKER_BY_ID,
+} from "@/lib/arcade-catalog";
+import ExploreNotice from "./ExploreNotice";
+import { PopReveal } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
+
+type RoomComfort = {
+  score: number;
+  moodBonus: number;
+  xpBonus: number;
+  postcardBonus: number;
+  playBonus: number;
+  tags: string[];
+};
+
+type PetRosterMember = {
+  petId: string;
+  name: string;
+  xp: number;
+  mood: number;
+};
+
+type PetDiaryEntry = {
+  date: string;
+  line: string;
+  stickerId: string;
+};
 
 type PetPayload = {
   adopted: boolean;
@@ -17,12 +59,22 @@ type PetPayload = {
   name: string;
   xp: number;
   mood: number;
+  hunger: number;
+  clean: number;
+  bond: number;
   stage: (typeof PET_STAGE_META)[number];
   image: string | null;
   fedToday: boolean;
   pettedToday: boolean;
+  playedToday: boolean;
+  cleanedToday: boolean;
+  outfit: string[];
+  inventory: Record<string, number>;
+  diary: PetDiaryEntry[];
+  roster: PetRosterMember[];
   travel: { active: boolean; destName: string; startedAt: string; returnAt: string } | null;
   travelReady: boolean;
+  roomComfort: RoomComfort;
 };
 
 type Postcard = {
@@ -35,12 +87,18 @@ type Postcard = {
   created_at: string;
 };
 
+type PetTab = "food" | "toy" | "outfit" | "travel" | "diary" | "roster";
+
 export default function PetRoomClient() {
   const [signedIn, setSignedIn] = useState(false);
   const [pet, setPet] = useState<PetPayload | null>(null);
   const [postcards, setPostcards] = useState<Postcard[]>([]);
+  const [fragments, setFragments] = useState(0);
+  const [roomSkinId, setRoomSkinId] = useState("cream");
+  const [bgFailed, setBgFailed] = useState(false);
   const [pickId, setPickId] = useState<string>("mochi");
   const [petName, setPetName] = useState("");
+  const [tab, setTab] = useState<PetTab>("food");
   const [bubble, setBubble] = useState("");
   const [bounceKey, setBounceKey] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -57,6 +115,8 @@ export default function PetRoomClient() {
       setSignedIn(Boolean(json.data.signedIn));
       setPet(json.data.pet as PetPayload);
       setPostcards(Array.isArray(json.data.postcards) ? (json.data.postcards as Postcard[]) : []);
+      setFragments(Number(json.data.fragments || 0));
+      if (json.data.roomSkin) setRoomSkinId(String(json.data.roomSkin));
     }
   }, []);
 
@@ -66,8 +126,7 @@ export default function PetRoomClient() {
 
   const act = async (payload: Record<string, unknown>) => {
     if (!signedIn) {
-      // Guest playful preview!
-      if (payload.action === "pet" || payload.action === "feed") {
+      if (payload.action === "pet" || payload.action === "feed" || payload.action === "clean") {
         const sp = PET_SPECIES.find((s) => s.id === pickId) || PET_SPECIES[0];
         setBubble(sp.lines[Math.floor(Math.random() * sp.lines.length)]);
         setBounceKey((k) => k + 1);
@@ -84,6 +143,7 @@ export default function PetRoomClient() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "操作失败");
       if (json.data?.pet) setPet(json.data.pet as PetPayload);
+      if (typeof json.data?.fragments === "number") setFragments(json.data.fragments);
       if (json.data?.line) setBubble(String(json.data.line));
       if (json.data?.postcard) setPostcards((prev) => [json.data.postcard as Postcard, ...prev]);
       setBounceKey((k) => k + 1);
@@ -99,68 +159,95 @@ export default function PetRoomClient() {
   const xpPct = pet && nextStage
     ? Math.min(100, Math.round(((pet.xp - pet.stage.minXp) / Math.max(1, nextStage.minXp - pet.stage.minXp)) * 100))
     : 100;
+  const skin = ROOM_SKINS.find((s) => s.id === roomSkinId) || ROOM_SKINS[0];
+
+  const getDestImage = (destName: string, createdAt?: string) => {
+    const d = PET_DESTINATIONS.find((x) => x.name === destName) || PET_DESTINATIONS[0];
+    const hour = createdAt ? new Date(createdAt).getHours() : new Date().getHours();
+    return hour >= 19 || hour < 6 ? d.nightImage : d.dayImage;
+  };
 
   return (
-    <SubPageShell title="萌宠小屋" accent="pink">
+    <SubPageShell
+      title="萌宠小屋"
+      accent="pink"
+      right={
+        <Link href="/explore/room" className="ex-sub-pill-btn">
+          <Home size={13} />
+          <span>装小屋</span>
+        </Link>
+      }
+    >
       {!pet?.adopted ? (
-        <SpringTile index={0}>
-          <section className="pet-adopt-card">
-            <div className="pet-adopt-head">
-              <h2>挑一颗陪伴你的宠物蛋</h2>
-              <p>共 5 只软萌小伙伴 · 4 个成长形态（蛋 → 幼崽 → 成长 → 王冠）</p>
-            </div>
-
-            <div className="pet-choice-grid">
-              {PET_SPECIES.map((sp) => (
-                <button
-                  key={sp.id}
-                  type="button"
-                  className={`pet-choice-btn${pickId === sp.id ? " is-active" : ""}`}
-                  onClick={() => setPickId(sp.id)}
-                >
-                  <SafeStickerImg src={`/images/explore/pets/${sp.id}-baby.webp`} alt={sp.name} className="pet-choice-img" />
-                  <strong>{sp.name}</strong>
-                  <small>{sp.title}</small>
-                </button>
-              ))}
-            </div>
-
-            <div className="pet-adopt-form">
-              <input
-                type="text"
-                maxLength={8}
-                placeholder="给它起个可爱的名字（可选）"
-                value={petName}
-                onChange={(e) => setPetName(e.target.value)}
-                className="ps-custom-input"
-              />
+        <section className="pet-adopt-card">
+          <div className="pet-adopt-head">
+            <h2>挑一颗陪伴你的宠物蛋</h2>
+            <p>5 只软萌小伙伴 · 4 阶进化 · 自由换装 · 8 地明信片旅行</p>
+          </div>
+          <div className="pet-choice-grid">
+            {PET_SPECIES.map((sp) => (
               <button
+                key={sp.id}
                 type="button"
-                className="growth-btn-primary"
-                disabled={busy}
-                onClick={() => void act({ action: "adopt", petId: pickId, name: petName })}
+                className={`pet-choice-btn${pickId === sp.id ? " is-active" : ""}`}
+                onClick={() => setPickId(sp.id)}
               >
-                <Sparkles size={15} />
-                <span>{signedIn ? "领养带回家" : "先试玩 · 登录后领养"}</span>
+                <SafeStickerImg src={`/images/explore/pets/${sp.id}-baby.webp`} alt={sp.name} className="pet-choice-img" />
+                <strong>{sp.name}</strong>
+                <small>{sp.title}</small>
               </button>
-            </div>
-          </section>
-        </SpringTile>
+            ))}
+          </div>
+          <div className="pet-adopt-form">
+            <input
+              type="text"
+              maxLength={8}
+              placeholder="给它起个可爱的名字（可选）"
+              value={petName}
+              onChange={(e) => setPetName(e.target.value)}
+              className="ps-custom-input"
+            />
+            <button
+              type="button"
+              className="growth-btn-primary"
+              disabled={busy}
+              onClick={() => void act({ action: "adopt", petId: pickId, name: petName })}
+            >
+              <Sparkles size={15} />
+              <span>{signedIn ? "领养带回家" : "登录后领养"}</span>
+            </button>
+          </div>
+        </section>
       ) : (
-        <SpringTile index={0}>
+        <div className="pet-game-grid">
+          {/* Left: Cozy live pet stage using user's actual room wallpaper */}
           <section className="pet-stage-card">
             <div className="pet-stage-top">
               <div>
                 <span className="pet-stage-pill">{pet.stage.label}</span>
                 <h2>{pet.name}</h2>
               </div>
-              <div className="pet-mood-pill">
-                <Heart size={13} />
-                <span>心情 {pet.mood}</span>
+              <div className="pet-top-pills">
+                <span className="pet-mood-pill">碎片 {fragments}</span>
+                <span className="pet-mood-pill"><Sparkles size={12} /> 舒适 {pet.roomComfort.score}</span>
               </div>
             </div>
 
-            <div className="pet-hero-arena" onClick={() => void act({ action: "pet" })}>
+            <div
+              className="pet-hero-arena"
+              style={{ background: skin.wall }}
+              onClick={() => void act({ action: "pet" })}
+            >
+              {skin.bgImage && !bgFailed && (
+                <img
+                  src={skin.bgImage}
+                  alt=""
+                  aria-hidden="true"
+                  className="pet-arena-bg"
+                  onError={() => setBgFailed(true)}
+                />
+              )}
+              <div className="pet-arena-scrim" aria-hidden="true" />
               {bubble && (
                 <PopReveal key={`b-${bounceKey}`} className="pet-bubble">
                   {bubble}
@@ -169,13 +256,36 @@ export default function PetRoomClient() {
               <motion.div
                 key={`p-${bounceKey}-${pet.stage.stage}`}
                 className="pet-avatar-wrap"
-                initial={{ scale: 0.88, y: 14 }}
+                initial={{ scale: 0.88, y: 12 }}
                 animate={{ scale: 1, y: 0 }}
-                transition={{ type: "spring", stiffness: 360, damping: 16 }}
+                transition={{ type: "spring", stiffness: 360, damping: 18 }}
               >
                 {pet.image && <SafeStickerImg src={pet.image} alt={pet.name} className="pet-hero-img" />}
+                {pet.outfit.length > 0 && (
+                  <div className="pet-outfit-badges">
+                    {pet.outfit.map((accId) => {
+                      const acc = PET_OUTFITS.find((a) => a.id === accId);
+                      return acc ? <SafeStickerImg key={acc.id} src={acc.image} alt={acc.name} className="pet-outfit-mini" /> : null;
+                    })}
+                  </div>
+                )}
               </motion.div>
               <span className="pet-tap-hint">轻点小家伙摸摸头</span>
+            </div>
+
+            {/* 4-stat compact meters */}
+            <div className="pet-stats-4">
+              {([
+                ["心情", pet.mood, "#ff9bb3"],
+                ["饱腹", pet.hunger, "#ffd27a"],
+                ["清洁", pet.clean, "#8be6ce"],
+                ["亲密", pet.bond, "#c8b8ff"],
+              ] as const).map(([label, val, color]) => (
+                <div key={label} className="pet-stat-pill">
+                  <span>{label} <b>{val}</b></span>
+                  <div><i style={{ width: `${val}%`, background: color }} /></div>
+                </div>
+              ))}
             </div>
 
             <div className="pet-xp-wrap">
@@ -183,89 +293,225 @@ export default function PetRoomClient() {
                 <span>成长值 {pet.xp}</span>
                 <span>{nextStage ? `距离「${nextStage.label}」还差 ${nextStage.minXp - pet.xp}` : "已达王冠形态"}</span>
               </div>
-              <div className="ea-mini-bar">
-                <i style={{ width: `${xpPct}%` }} />
-              </div>
+              <div className="ea-mini-bar"><i style={{ width: `${xpPct}%` }} /></div>
             </div>
 
-            <div className="pet-actions-row">
-              <button
-                type="button"
-                className="growth-btn-primary"
-                disabled={busy || pet.fedToday}
-                onClick={() => void act({ action: "feed" })}
-              >
-                <Gift size={15} />
-                <span>{pet.fedToday ? "今日已投喂" : "喂小零食 +18"}</span>
+            <div className="pet-quick-row">
+              <button type="button" className="growth-btn-primary" disabled={busy || pet.fedToday} onClick={() => void act({ action: "feed" })}>
+                <Gift size={14} />
+                <span>{pet.fedToday ? "今日已喂" : "免费喂食"}</span>
               </button>
-
-              {!pet.travel ? (
-                <button
-                  type="button"
-                  className="growth-btn-ghost"
-                  disabled={busy}
-                  onClick={() => void act({ action: "travel_start" })}
-                >
-                  <Compass size={15} />
-                  <span>出门旅行</span>
+              <button type="button" className="growth-btn-ghost" disabled={busy} onClick={() => void act({ action: "clean" })}>
+                <Bath size={14} />
+                <span>洗香香</span>
+              </button>
+              {pet.travel ? (
+                <button type="button" className="growth-btn-ghost" disabled={busy} onClick={() => void act({ action: "travel_claim" })}>
+                  <Mail size={14} />
+                  <span>{pet.travelReady ? "收明信片" : `接回·${pet.travel.destName}`}</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="growth-btn-ghost"
-                  disabled={busy}
-                  onClick={() => void act({ action: "travel_claim" })}
-                >
-                  <Mail size={15} />
-                  <span>{pet.travelReady ? "收明信片回家" : `在「${pet.travel.destName}」· 提前接回`}</span>
+                <button type="button" className="growth-btn-ghost" onClick={() => setTab("travel")}>
+                  <Compass size={14} />
+                  <span>去旅行</span>
                 </button>
               )}
             </div>
+
+            {pet.roomComfort.tags.length > 0 && (
+              <div className="room-buff-strip">
+                <span>小屋加成：</span>
+                {pet.roomComfort.tags.map((t) => <em key={t}>{t}</em>)}
+              </div>
+            )}
 
             <div className="pet-evo-strip">
               {PET_STAGE_META.map((st) => {
                 const unlocked = pet.xp >= st.minXp;
                 return (
                   <div key={st.key} className={`pet-evo-slot${unlocked ? " is-unlocked" : ""}`}>
-                    <SafeStickerImg
-                      src={`/images/explore/pets/${pet.petId}-${st.key}.webp`}
-                      alt={st.label}
-                      className="pet-evo-img"
-                    />
+                    <SafeStickerImg src={`/images/explore/pets/${pet.petId}-${st.key}.webp`} alt={st.label} className="pet-evo-img" />
                     <span>{st.label}</span>
                   </div>
                 );
               })}
             </div>
           </section>
-        </SpringTile>
-      )}
 
-      {postcards.length > 0 && (
-        <SpringTile index={1}>
-          <section className="ps-ctrl-block" style={{ marginTop: 14 }}>
-            <div className="ps-ctrl-label">旅行明信片册（{postcards.length}）</div>
-            <div className="pet-postcard-grid">
-              {postcards.map((pc) => {
-                const st = STICKER_BY_ID.get(pc.sticker_id);
-                return (
-                  <article key={pc.id} className="pet-postcard">
-                    <div className="pet-postcard-head">
-                      <strong>{pc.dest_name}</strong>
-                      <small>{pc.created_at.slice(0, 10)}</small>
-                    </div>
-                    <h4>{pc.title}</h4>
-                    <p>{pc.line}</p>
-                    {st && <SafeStickerImg src={st.image} alt={st.label} className="pet-postcard-stamp" />}
-                  </article>
-                );
-              })}
+          {/* Right: Tabbed Game Console */}
+          <section className="pet-console-card">
+            <div className="pet-tab-strip">
+              {([
+                ["food", "零食屋"],
+                ["toy", "玩具互动"],
+                ["outfit", "换装衣橱"],
+                ["travel", "8地旅行"],
+                ["diary", "日记明信片"],
+                ["roster", "小伙伴"],
+              ] as const).map(([k, label]) => (
+                <button key={k} type="button" className={tab === k ? "is-active" : ""} onClick={() => setTab(k)}>
+                  {label}
+                </button>
+              ))}
             </div>
+
+            {tab === "food" && (
+              <div className="pet-shop-grid">
+                {PET_FOODS.map((f) => {
+                  const qty = pet.inventory[f.id] || 0;
+                  return (
+                    <div key={f.id} className="pet-shop-item">
+                      <SafeStickerImg src={f.image} alt={f.name} />
+                      <strong>{f.name}</strong>
+                      <small>成长+{f.xp} · 饱+{f.hunger}</small>
+                      <div className="pet-shop-btns">
+                        {qty > 0 && (
+                          <button type="button" className="is-use" onClick={() => void act({ action: "use_food", itemId: f.id })}>
+                            喂×{qty}
+                          </button>
+                        )}
+                        <button type="button" onClick={() => void act({ action: "buy_item", itemId: f.id })}>
+                          1碎换
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {tab === "toy" && (
+              <div className="pet-shop-grid">
+                {PET_TOYS.map((t) => {
+                  const qty = pet.inventory[t.id] || 0;
+                  return (
+                    <div key={t.id} className="pet-shop-item">
+                      <SafeStickerImg src={t.image} alt={t.name} />
+                      <strong>{t.name}</strong>
+                      <small>心情+{t.mood} · 亲密</small>
+                      <div className="pet-shop-btns">
+                        {qty > 0 ? (
+                          <button type="button" className="is-use" onClick={() => void act({ action: "play_toy", itemId: t.id })}>
+                            一起玩
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => void act({ action: "buy_item", itemId: t.id })}>
+                            1碎换
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {tab === "outfit" && (
+              <div className="pet-shop-grid">
+                {PET_OUTFITS.map((a) => {
+                  const worn = pet.outfit.includes(a.id);
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={`pet-shop-item is-clickable${worn ? " is-active" : ""}`}
+                      onClick={() => void act({ action: "toggle_outfit", itemId: a.id })}
+                    >
+                      <SafeStickerImg src={a.image} alt={a.name} />
+                      <strong>{a.name}</strong>
+                      <small><Shirt size={11} style={{ display: "inline", verticalAlign: "-1px" }} /> {worn ? "穿戴中" : "点击试戴"}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {tab === "travel" && (
+              <div className="pet-dest-grid">
+                {PET_DESTINATIONS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    disabled={busy || Boolean(pet.travel)}
+                    className="pet-dest-card"
+                    onClick={() => void act({ action: "travel_start", destId: d.id })}
+                  >
+                    <SafeStickerImg src={getDestImage(d.name)} alt={d.name} className="pet-dest-img" />
+                    <strong>{d.name}</strong>
+                    <small>{pet.travel?.destName === d.name ? "旅行中…" : "出发探索"}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {tab === "diary" && (
+              <div className="pet-diary-wrap">
+                {pet.diary.length > 0 && (
+                  <div className="pet-diary-list">
+                    {pet.diary.slice(0, 6).map((en, idx) => {
+                      const st = STICKER_BY_ID.get(en.stickerId);
+                      return (
+                        <div key={`${en.date}-${idx}`} className="pet-diary-row">
+                          {st && <SafeStickerImg src={st.image} alt="" />}
+                          <div>
+                            <small>{en.date}</small>
+                            <p>{en.line}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="ps-ctrl-label" style={{ marginTop: 8 }}>旅行明信片册（{postcards.length}）</div>
+                {postcards.length === 0 ? (
+                  <p className="sb-empty">还没有明信片，快派小家伙去 8 个景点散步吧</p>
+                ) : (
+                  <div className="pet-postcard-grid">
+                    {postcards.map((pc) => {
+                      const st = STICKER_BY_ID.get(pc.sticker_id);
+                      return (
+                        <article key={pc.id} className="pet-postcard">
+                          <SafeStickerImg src={getDestImage(pc.dest_name, pc.created_at)} alt={pc.dest_name} className="pet-postcard-scene" />
+                          <div className="pet-postcard-head">
+                            <strong>{pc.dest_name}</strong>
+                            <small>{pc.created_at.slice(0, 10)}</small>
+                          </div>
+                          <h4>{pc.title}</h4>
+                          <p>{pc.line}</p>
+                          {st && <SafeStickerImg src={st.image} alt={st.label} className="pet-postcard-stamp" />}
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "roster" && (
+              <div className="pet-roster-grid">
+                {PET_SPECIES.map((sp) => {
+                  const isActive = pet.petId === sp.id;
+                  const saved = pet.roster.find((r) => r.petId === sp.id);
+                  return (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      className={`pet-shop-item is-clickable${isActive ? " is-active" : ""}`}
+                      onClick={() => void act({ action: "switch_pet", petId: sp.id })}
+                    >
+                      <SafeStickerImg src={`/images/explore/pets/${sp.id}-baby.webp`} alt={sp.name} />
+                      <strong>{saved?.name || sp.name}</strong>
+                      <small>{isActive ? <><Heart size={10} style={{ display: "inline" }} /> 陪伴中</> : saved ? `成长 ${saved.xp}` : <><Users size={10} style={{ display: "inline" }} /> 领养切换</>}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
-        </SpringTile>
+        </div>
       )}
 
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

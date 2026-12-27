@@ -6,7 +6,7 @@ import { ArrowUpRight, CheckCircle2, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { WeeklyChallengeItem } from "@/lib/growth";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst } from "./HoloCollectible";
 import RecapPosterModal from "./RecapPosterModal";
@@ -196,7 +196,7 @@ export default function GoalsRoomClient() {
         onClose={() => setPosterOpen(false)}
         onNotice={showNotice}
       />
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

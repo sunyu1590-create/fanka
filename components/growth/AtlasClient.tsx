@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
@@ -21,7 +22,9 @@ import {
 } from "@/lib/growth";
 import { BLIND_BOX_BY_ID, SHOWCASE_SKINS } from "@/lib/arcade-catalog";
 import { getCategory3dIcon, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
-import AnimatedNotice from "../AnimatedNotice";
+import { installNativeBridge, reportNativePageState, subscribeNativeEvent } from "@/lib/native-bridge";
+import ExploreNotice from "./ExploreNotice";
+import { registerExploreBackHandler, runTopExploreBackHandler } from "./explore-nav";
 import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
 import AchievementUnlockModal from "./AchievementUnlockModal";
 import { NumberTicker, SparkleHalo, SpringTile } from "./MotionArcade";
@@ -84,6 +87,7 @@ type AtlasResponse = {
 const PIN_STORAGE = "heika_atlas_pinned_badges_v1";
 
 export default function AtlasClient() {
+  const router = useRouter();
   const [data, setData] = useState<AtlasResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -135,8 +139,8 @@ export default function AtlasClient() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "图鉴加载失败");
       setData(json.data as AtlasResponse);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "图鉴加载失败");
+    } catch {
+      setError("暂时连不上乐园档案，稍后再试试");
     } finally {
       setLoading(false);
     }
@@ -206,22 +210,69 @@ export default function AtlasClient() {
     (c) => c.rarityTier === "S" || c.rarityTier === "SS" || c.rarityTier === "SSS",
   );
 
+  useEffect(() => {
+    const isNative = typeof window !== "undefined" && "HeikaNative" in window;
+    setInNativeShell(isNative);
+    const uninstall = isNative ? installNativeBridge() : () => {};
+    if (isNative) reportNativePageState("/atlas");
+    const unsub = isNative
+      ? subscribeNativeEvent("system.back", () => {
+          if (runTopExploreBackHandler()) return true;
+          return false;
+        })
+      : () => {};
+    return () => {
+      unsub();
+      uninstall();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!rareDrawerOpen && !activeCategory && !selectedAchievement) return;
+    return registerExploreBackHandler(() => {
+      if (selectedAchievement) {
+        setSelectedAchievement(null);
+        return true;
+      }
+      if (rareDrawerOpen) {
+        setRareDrawerOpen(false);
+        return true;
+      }
+      if (activeCategory) {
+        setActiveCategory(null);
+        return true;
+      }
+      return false;
+    });
+  }, [rareDrawerOpen, activeCategory, selectedAchievement]);
+
+  const handleAtlasBack = () => {
+    if (runTopExploreBackHandler()) return;
+    if (typeof window !== "undefined") {
+      try {
+        if (document.referrer && document.referrer.startsWith(window.location.origin) && window.history.length > 1 && document.referrer.includes("/explore")) {
+          router.back();
+          return;
+        }
+      } catch { /* fallback */ }
+    }
+    router.push("/?mine=explore");
+  };
+
   return (
     <main className={`growth-atlas-page${inNativeShell ? " is-native-shell" : ""}`}>
       <div className="growth-atlas-shell">
-        {!inNativeShell && (
-          <nav className="growth-atlas-nav" aria-label="图鉴导航">
-            <Link href="/?mine=explore" className="growth-nav-back">
-              <ArrowLeft size={16} />
-              <span>探索中心</span>
-            </Link>
-            <span className="growth-nav-kicker">闪卡陈列馆</span>
-            <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
-              <Sparkles size={14} />
-              <span>生成海报</span>
-            </Link>
-          </nav>
-        )}
+        <nav className={`growth-atlas-nav${inNativeShell ? " is-compact" : ""}`} aria-label="图鉴导航">
+          <button type="button" className="growth-nav-back" onClick={handleAtlasBack}>
+            <ArrowLeft size={16} />
+            <span>返回</span>
+          </button>
+          <span className="growth-nav-kicker">闪卡陈列馆</span>
+          <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
+            <Sparkles size={14} />
+            <span>生成海报</span>
+          </Link>
+        </nav>
 
         {/* Hero Cover */}
         <SpringTile index={0}>
@@ -886,7 +937,7 @@ export default function AtlasClient() {
         pinned={Boolean(selectedAchievement && pinnedKeys.includes(selectedAchievement.key))}
       />
 
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </main>
   );
 }

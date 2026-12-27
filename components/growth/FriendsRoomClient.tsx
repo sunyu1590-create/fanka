@@ -6,7 +6,7 @@ import { Check, Copy, Link2, Search, Sparkles } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import DuoQuizPanel from "./DuoQuizPanel";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
 import SubPageShell from "./SubPageShell";
@@ -407,7 +407,7 @@ export default function FriendsRoomClient() {
       )}
 
       <DuoQuizPanel onNotice={showNotice} />
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

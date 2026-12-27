@@ -6,7 +6,7 @@ import { Download, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import { BLIND_BOX_BY_ID, computeCollectorTier } from "@/lib/arcade-catalog";
 import { renderNineUpCollageDataUrl } from "@/lib/poster-themes";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { NumberTicker, SpringTile } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
@@ -95,7 +95,7 @@ export default function YearReviewClient() {
           </div>
         </SpringTile>
       )}
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

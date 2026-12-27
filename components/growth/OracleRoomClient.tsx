@@ -6,7 +6,7 @@ import { ArrowUpRight, RotateCcw, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { DailyOracle } from "@/lib/growth";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
 import RecapPosterModal from "./RecapPosterModal";
@@ -207,7 +207,7 @@ export default function OracleRoomClient() {
         onClose={() => setPosterOpen(false)}
         onNotice={showNotice}
       />
-      <AnimatedNotice message={notice} />
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }

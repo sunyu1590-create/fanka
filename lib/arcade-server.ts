@@ -19,13 +19,38 @@ export type PetTravelState = {
   returnAt: string;
 };
 
+export type PetDiaryEntry = {
+  date: string;
+  line: string;
+  stickerId: string;
+};
+
+export type PetRosterMember = {
+  petId: "mochi" | "puff" | "yuzu" | "star" | "boba";
+  name: string;
+  xp: number;
+  mood: number;
+  hunger?: number;
+  clean?: number;
+  bond?: number;
+  outfit?: string[];
+  lastFedDate?: string | null;
+  lastPetDate?: string | null;
+  travel?: PetTravelState | null;
+};
+
 export type PetState = {
   petId?: "mochi" | "puff" | "yuzu" | "star" | "boba";
   name?: string;
   xp?: number;
   mood?: number;
+  hunger?: number;
+  clean?: number;
+  bond?: number;
   lastFedDate?: string | null;
   lastPetDate?: string | null;
+  lastPlayDate?: string | null;
+  lastCleanDate?: string | null;
   travel?: PetTravelState | null;
 };
 
@@ -36,6 +61,9 @@ export type RoomPlacedItem = {
   x: number;
   y: number;
   scale: number;
+  flipX?: boolean;
+  locked?: boolean;
+  z?: number;
 };
 
 export type OwnedBoxMeta = {
@@ -86,6 +114,12 @@ export type ArcadeProfileRow = {
   trivia_date: string | null;
   showcase_code: string | null;
   showcase_hugs: number;
+  sync_sys_notify: boolean;
+  pet_roster: PetRosterMember[];
+  pet_inventory: Record<string, number>;
+  pet_outfit: string[];
+  pet_diary: PetDiaryEntry[];
+  room_preset: string;
 };
 
 export function isMissingArcadeTable(err: unknown): boolean {
@@ -130,6 +164,12 @@ export function emptyArcadeProfile(userId: string): ArcadeProfileRow {
     trivia_date: null,
     showcase_code: null,
     showcase_hugs: 0,
+    sync_sys_notify: true,
+    pet_roster: [],
+    pet_inventory: { "food-milk": 2, "food-cookie": 1, "toy-yarn": 1 },
+    pet_outfit: [],
+    pet_diary: [],
+    room_preset: "custom",
   };
 }
 
@@ -182,7 +222,7 @@ export function normalizeArcadeProfile(row: Record<string, unknown>, userId: str
     flip_bonus_date: row.flip_bonus_date ? String(row.flip_bonus_date).slice(0, 10) : null,
     flip_bonus_steps: Math.max(0, Math.floor(Number(row.flip_bonus_steps) || 0)),
     pet_state: row.pet_state && typeof row.pet_state === "object" ? (row.pet_state as PetState) : {},
-    room_layout: Array.isArray(row.room_layout) ? (row.room_layout as RoomPlacedItem[]).slice(0, 32) : [],
+    room_layout: Array.isArray(row.room_layout) ? (row.room_layout as RoomPlacedItem[]).slice(0, 60) : [],
     room_skin: typeof row.room_skin === "string" ? row.room_skin : "cream",
     owned_meta: row.owned_meta && typeof row.owned_meta === "object" ? (row.owned_meta as Record<string, OwnedBoxMeta>) : {},
     pity_counter: Math.max(0, Math.min(20, Math.floor(Number(row.pity_counter) || 0))),
@@ -194,6 +234,12 @@ export function normalizeArcadeProfile(row: Record<string, unknown>, userId: str
     trivia_date: row.trivia_date ? String(row.trivia_date).slice(0, 10) : null,
     showcase_code: row.showcase_code ? String(row.showcase_code) : null,
     showcase_hugs: Math.max(0, Math.floor(Number(row.showcase_hugs) || 0)),
+    sync_sys_notify: row.sync_sys_notify === false ? false : true,
+    pet_roster: Array.isArray(row.pet_roster) ? (row.pet_roster as PetRosterMember[]).slice(0, 5) : [],
+    pet_inventory: row.pet_inventory && typeof row.pet_inventory === "object" ? (row.pet_inventory as Record<string, number>) : {},
+    pet_outfit: Array.isArray(row.pet_outfit) ? row.pet_outfit.map(String).slice(0, 6) : [],
+    pet_diary: Array.isArray(row.pet_diary) ? (row.pet_diary as PetDiaryEntry[]).slice(0, 30) : [],
+    room_preset: typeof row.room_preset === "string" ? row.room_preset : "custom",
   };
 }
 
@@ -305,6 +351,17 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
   };
 }
 
+const SYS_SYNC_KINDS = new Set([
+  "pet_evolve",
+  "pet_postcard",
+  "bottle_reply",
+  "compliment_received",
+  "showcase_hug",
+  "gift_redeemed",
+  "series_claimed",
+  "room_note",
+]);
+
 export async function pushInboxItem(opts: {
   userId: string;
   kind: string;
@@ -324,6 +381,25 @@ export async function pushInboxItem(opts: {
       href: opts.href || "/?mine=explore",
       is_read: false,
     });
+    // Mirror meaningful events into unified app_notifications (Web + Android App) when enabled.
+    if (SYS_SYNC_KINDS.has(opts.kind)) {
+      const { data: prof } = await admin
+        .from("arcade_profiles")
+        .select("sync_sys_notify")
+        .eq("user_id", opts.userId)
+        .maybeSingle();
+      if (prof?.sync_sys_notify !== false) {
+        await admin.from("app_notifications").insert({
+          recipient_id: opts.userId,
+          actor_id: null,
+          notification_type: "explore_arcade",
+          entity_id: null,
+          post_id: null,
+          comment_id: null,
+          title: `${opts.title.slice(0, 34)} · ${opts.body.slice(0, 46)}`.slice(0, 84),
+        });
+      }
+    }
   } catch {
     // Non-fatal if migration hasn't run yet
   }

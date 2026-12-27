@@ -1,9 +1,9 @@
-const VERSION = '2.95.0';
+const VERSION = '2.96.0';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 const MEDIA_CACHE = `heika-media-${VERSION}`;
 const SHELL_PATHS = ['/', '/apps', '/apps/discover'];
-const MAX_MEDIA_ENTRIES = 360;
+const MAX_MEDIA_ENTRIES = 720;
 const SHELL_PRECACHE_TIMEOUT_MS = 5000;
 const NAV_TIMEOUT_MS = 6000;
 const STATIC_TIMEOUT_MS = 12000;

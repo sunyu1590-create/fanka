@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
       return {
         signedIn: false,
         today,
+        ownedBoxIds: [],
         entries: days.map((date) => ({
           date,
           oracle: computeDailyOracle(date, [], ["生活", "设计", "摄影", "AI 知识"]),
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
     const [moodRes, interRes, prof] = await Promise.all([
       admin
         .from("arcade_mood_logs")
-        .select("log_date,sticker_id,note")
+        .select("log_date,sticker_id,note,weather_id,tags,attached_box_id,photo_sticker_id")
         .eq("user_id", user.id)
         .gte("log_date", sinceDate),
       admin
@@ -54,12 +55,16 @@ export async function GET(req: NextRequest) {
       loadAndSyncArcadeProfile(user.id),
     ]);
 
-    const moodByDate = new Map<string, { stickerId: string; note: string }>();
+    const moodByDate = new Map<string, { stickerId: string; note: string; weatherId: string; tags: string[]; attachedBoxId: string | null; photoStickerId: string | null }>();
     if (!moodRes.error || !isMissingArcadeTable(moodRes.error)) {
       for (const r of moodRes.data || []) {
         moodByDate.set(String(r.log_date).slice(0, 10), {
           stickerId: String(r.sticker_id),
           note: String(r.note || ""),
+          weatherId: String(r.weather_id || "wx-sunny"),
+          tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
+          attachedBoxId: r.attached_box_id ? String(r.attached_box_id) : null,
+          photoStickerId: r.photo_sticker_id ? String(r.photo_sticker_id) : null,
         });
       }
     }
@@ -108,6 +113,7 @@ export async function GET(req: NextRequest) {
     return {
       signedIn: true,
       today,
+      ownedBoxIds: prof.profile.owned_ids,
       entries,
       monthlyMagazine: {
         monthLabel: `${monthKey.slice(0, 4)}年${Number(monthKey.slice(5, 7))}月刊`,
@@ -131,21 +137,38 @@ export async function POST(req: NextRequest) {
       date?: string;
       stickerId?: string;
       note?: string;
+      weatherId?: string;
+      tags?: string[];
+      attachedBoxId?: string | null;
+      photoStickerId?: string | null;
     };
     const logDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || ""))
       ? String(body.date)
       : bjDateString();
     const stickerId = String(body.stickerId || "mood-smile");
     if (!STICKER_BY_ID.has(stickerId)) throw new ApiError(400, "无效的心情贴纸");
-    const note = String(body.note || "").trim().slice(0, 24);
+    const weatherId = STICKER_BY_ID.has(String(body.weatherId || "")) ? String(body.weatherId) : "wx-sunny";
+    const note = String(body.note || "").trim().slice(0, 200);
+    const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim().slice(0, 8)).filter(Boolean).slice(0, 4) : [];
+    const attachedBoxId = body.attachedBoxId ? String(body.attachedBoxId).slice(0, 48) : null;
+    const photoStickerId = body.photoStickerId && STICKER_BY_ID.has(body.photoStickerId) ? body.photoStickerId : null;
 
     const admin = adminClient();
     const { error } = await admin.from("arcade_mood_logs").upsert(
-      { user_id: user.id, log_date: logDate, sticker_id: stickerId, note },
+      {
+        user_id: user.id,
+        log_date: logDate,
+        sticker_id: stickerId,
+        note,
+        weather_id: weatherId,
+        tags,
+        attached_box_id: attachedBoxId,
+        photo_sticker_id: photoStickerId,
+      },
       { onConflict: "user_id,log_date" },
     );
     if (error && isMissingArcadeTable(error)) throw new ApiError(503, "心情日历初始化中");
     if (error) throw new ApiError(500, "保存心情失败");
-    return { ok: true, logDate, stickerId, note, notice: "今日心情已贴好" };
+    return { ok: true, logDate, stickerId, note, weatherId, tags, attachedBoxId, photoStickerId, notice: "今日手账已保存" };
   });
 }

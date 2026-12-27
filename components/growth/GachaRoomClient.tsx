@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
-import { Gift, Heart, History, Sparkles, Ticket } from "lucide-react";
+import { Gift, Heart, History, Maximize2, RotateCcw, Sparkles, Ticket, X } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import {
   BLIND_BOX_BY_ID,
@@ -16,10 +16,12 @@ import {
   type RarityCode,
 } from "@/lib/arcade-catalog";
 import { V4_SCENE_ARTWORK } from "@/lib/explore-icons";
-import AnimatedNotice from "../AnimatedNotice";
+import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
+import ImmersiveStageModal from "./ImmersiveStageModal";
 import { PopReveal, SparkleHalo, SpringTile } from "./MotionArcade";
+import { registerExploreBackHandler } from "./explore-nav";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -69,6 +71,9 @@ export default function GachaRoomClient() {
   const [shaking, setShaking] = useState(false);
   const [results, setResults] = useState<DrawEntry[]>([]);
   const [focusItem, setFocusItem] = useState<BlindBoxItem | null>(null);
+  const [inspectItem, setInspectItem] = useState<BlindBoxItem | null>(null);
+  const [inspectFlipped, setInspectFlipped] = useState(false);
+  const [inspectFull, setInspectFull] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
   const [activeTab, setActiveTab] = useState<"shelf" | "series" | "wish" | "gift" | "log">("shelf");
   const [seriesFilter, setSeriesFilter] = useState<string>("all");
@@ -158,6 +163,18 @@ export default function GachaRoomClient() {
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  useEffect(() => {
+    if (!inspectItem) return;
+    return registerExploreBackHandler(() => {
+      if (inspectFull) {
+        setInspectFull(false);
+        return true;
+      }
+      setInspectItem(null);
+      return true;
+    });
+  }, [inspectItem, inspectFull]);
 
   const totalDrawsAvailable = (freeAvailable ? 1 : 0) + profile.bonus_tickets;
 
@@ -374,8 +391,6 @@ export default function GachaRoomClient() {
         </Link>
       }
     >
-      <CandyConfettiBurst trigger={burstKey} count={36} />
-
       <SpringTile index={0}>
         <section className="gacha-hero">
           <img src={V4_SCENE_ARTWORK.gachaHero} alt="" aria-hidden="true" className="gacha-hero-bg" />
@@ -428,18 +443,21 @@ export default function GachaRoomClient() {
             <img src={V4_SCENE_ARTWORK.gachaStage} alt="" aria-hidden="true" className="gacha-stage-bg" />
             <div className="gacha-stage-scrim" aria-hidden="true" />
             <div className="gacha-stage-inner">
-              <HoloCollectible maxTilt={13} foilIntensity={0.5}>
-                <div className="gacha-toy-pop">
-                  <SparkleHalo color={focusItem.hue} />
-                  <motion.img
-                    src={focusItem.image}
-                    alt={focusItem.name}
-                    className="gacha-toy-img"
-                    animate={{ y: [0, -7, 0], rotate: [-1.5, 1.5, -1.5] }}
-                    transition={{ duration: 3.1, repeat: Infinity, ease: "easeInOut" }}
-                  />
-                </div>
-              </HoloCollectible>
+              <div className="gacha-toy-burst-anchor">
+                <CandyConfettiBurst trigger={burstKey} count={focusItem.rarity === "hidden" ? 44 : 28} origin="local" delayMs={240} />
+                <HoloCollectible maxTilt={13} foilIntensity={0.5}>
+                  <div className="gacha-toy-pop" onClick={() => { setInspectItem(focusItem); setInspectFlipped(false); }} style={{ cursor: "pointer" }}>
+                    <SparkleHalo color={focusItem.hue} />
+                    <motion.img
+                      src={focusItem.image}
+                      alt={focusItem.name}
+                      className="gacha-toy-img"
+                      animate={{ y: [0, -7, 0], rotate: [-1.5, 1.5, -1.5] }}
+                      transition={{ duration: 3.1, repeat: Infinity, ease: "easeInOut" }}
+                    />
+                  </div>
+                </HoloCollectible>
+              </div>
               <span
                 className="gacha-rarity-pill"
                 style={{ background: RARITY_META[focusItem.rarity].bg, color: RARITY_META[focusItem.rarity].color }}
@@ -561,8 +579,8 @@ export default function GachaRoomClient() {
                   type="button"
                   className="gacha-shelf-card is-owned"
                   onClick={() => {
-                    setFocusItem(item);
-                    setBurstKey((k) => k + 1);
+                    setInspectItem(item);
+                    setInspectFlipped(false);
                   }}
                 >
                   <span
@@ -733,7 +751,118 @@ export default function GachaRoomClient() {
         </section>
       )}
 
-      <AnimatedNotice message={notice} />
+      {/* Flippable 3D Collectible Detail Card Modal */}
+      <AnimatePresence>
+        {inspectItem && !inspectFull && (() => {
+          const seriesMeta = BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId);
+          const sp = seriesProgress.find((s) => s.id === inspectItem.seriesId);
+          const meta = profile.owned_meta?.[inspectItem.id];
+          const rm = RARITY_META[inspectItem.rarity];
+          return (
+            <motion.div
+              className="gacha-card-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setInspectItem(null)}
+            >
+              <motion.div
+                className="gacha-card-dialog"
+                initial={{ opacity: 0, scale: 0.86, y: 24 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: 12 }}
+                transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="gacha-card-topbar">
+                  <button type="button" className="gacha-card-tool" onClick={() => setInspectFlipped((v) => !v)}>
+                    <RotateCcw size={14} />
+                    <span>{inspectFlipped ? "看正面" : "翻面看系列"}</span>
+                  </button>
+                  <div style={{ display: "inline-flex", gap: 6 }}>
+                    <button type="button" className="gacha-card-tool" onClick={() => setInspectFull(true)}>
+                      <Maximize2 size={14} />
+                      <span>全屏 3D</span>
+                    </button>
+                    <button type="button" className="gacha-card-close" onClick={() => setInspectItem(null)} aria-label="关闭">
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <HoloCollectible maxTilt={14} foilIntensity={0.58} className="gacha-modal-holo">
+                  <div className={`gacha-collectible-card${inspectFlipped ? " is-back" : ""}`} style={{ ["--toy-hue" as string]: inspectItem.hue }}>
+                    {!inspectFlipped ? (
+                      <>
+                        <div className="gcc-head">
+                          <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{rm.label}</span>
+                          <small>{meta ? `#${String(meta.serial).padStart(4, "0")}` : "典藏"}</small>
+                        </div>
+                        <div className="gcc-stage">
+                          <SparkleHalo color={inspectItem.hue} />
+                          <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
+                        </div>
+                        <h3>{inspectItem.name}</h3>
+                        <p className="gcc-line">“{inspectItem.line}”</p>
+                        <div className="gcc-meta">
+                          <span>{seriesMeta?.name || "探索系列"}</span>
+                          {meta && <span>相遇于 {meta.foundAt}</span>}
+                        </div>
+                        {inspectItem.buff && <span className="gacha-buff-pill">{inspectItem.buff.label}</span>}
+                      </>
+                    ) : (
+                      <div className="gcc-back-body">
+                        <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{seriesMeta?.name || "系列图鉴"}</span>
+                        <h3>收集进度 {sp ? `${sp.ownedCount} / ${sp.totalCount}` : "—"}</h3>
+                        <div className="ea-mini-bar" style={{ width: "100%" }}>
+                          <i style={{ width: `${sp ? Math.round((sp.ownedCount / sp.totalCount) * 100) : 0}%` }} />
+                        </div>
+                        <p>{sp?.rewardLabel || "集齐全套可领取端盒大奖"}</p>
+                        <small>持有重复：{profile.duplicate_counts[inspectItem.id] || 0} 份</small>
+                      </div>
+                    )}
+                  </div>
+                </HoloCollectible>
+
+                <div className="gcc-actions">
+                  <Link href="/explore/room" className="growth-btn-primary">摆进小屋</Link>
+                  <Link href="/explore/scrapbook" className="growth-btn-ghost">贴手账墙</Link>
+                  <Link href="/explore/poster?mode=collage&theme=ink" className="growth-btn-ghost">印海报</Link>
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      <ImmersiveStageModal
+        open={Boolean(inspectItem && inspectFull)}
+        onClose={() => setInspectFull(false)}
+        hint="轻晃手机或拖动看 3D 典藏卡片 · 轻点画面隐藏按钮方便截图"
+      >
+        {inspectItem && (
+          <div className="gacha-collectible-card is-immersive" style={{ ["--toy-hue" as string]: inspectItem.hue }}>
+            <div className="gcc-head">
+              <span className="gacha-rarity-pill" style={{ background: RARITY_META[inspectItem.rarity].bg, color: RARITY_META[inspectItem.rarity].color }}>
+                {RARITY_META[inspectItem.rarity].label}
+              </span>
+              <small>{profile.owned_meta?.[inspectItem.id] ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}` : "典藏"}</small>
+            </div>
+            <div className="gcc-stage">
+              <SparkleHalo color={inspectItem.hue} />
+              <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
+            </div>
+            <h3>{inspectItem.name}</h3>
+            <p className="gcc-line">“{inspectItem.line}”</p>
+            <div className="gcc-meta">
+              <span>{BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列"}</span>
+              {profile.owned_meta?.[inspectItem.id] && <span>相遇于 {profile.owned_meta[inspectItem.id].foundAt}</span>}
+            </div>
+          </div>
+        )}
+      </ImmersiveStageModal>
+
+      <ExploreNotice message={notice} />
     </SubPageShell>
   );
 }
