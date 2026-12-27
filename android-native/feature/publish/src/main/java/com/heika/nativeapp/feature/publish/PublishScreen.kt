@@ -118,7 +118,6 @@ fun PublishScreen(
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var bodyPreview by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var imageManagerKey by remember { mutableStateOf<String?>(null) }
     var replaceImageKey by remember { mutableStateOf<String?>(null) }
@@ -382,19 +381,25 @@ fun PublishScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topInset, bottom = bottomInset),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // 1) 发布状态：压缩成一行提示，不再占用大卡片
+                        // 1) 发布状态：精简状态条 + 金色状态点
                         item {
                             Column(
-                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                    )
                                     Text("发布状态", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         if (state.revisionMode) "沿用原分类"
                                         else if (state.publishing || state.routeChecking) "正在检查内容"
                                         else "等待发布",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp,
                                     )
                                     Spacer(Modifier.weight(1f))
                                     Text(
@@ -406,7 +411,7 @@ fun PublishScreen(
                                 Text(
                                     if (state.publishing || state.routeChecking) "分类与审核完成后会直接提交，不需要再次确认。"
                                     else state.routeReason.ifBlank { "发布时将自动完成分类与审核，需要调整可在下方发布设置里改。" },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 10.5.sp, lineHeight = 15.sp,
                                 )
                             }
                         }
@@ -429,15 +434,21 @@ fun PublishScreen(
                             }
                         }
 
-                        // 2) 标题：无边框大标题
+                        // 2) 标题：精简大标题卡片，顶部留出标题计数
                         item {
                             Column(
-                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("标题", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text("${state.title.length}/80", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 10.sp)
+                                }
                                 BasicTextField(
                                     value = state.title,
                                     onValueChange = { viewModel.edit(title = it) },
                                     modifier = Modifier.fillMaxWidth(),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                                     textStyle = androidx.compose.ui.text.TextStyle(
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontSize = 19.sp,
@@ -446,159 +457,160 @@ fun PublishScreen(
                                     ),
                                     singleLine = true,
                                     decorationBox = { inner ->
-                                        if (state.title.isEmpty()) Text("给这次发现一个标题", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                                        if (state.title.isEmpty()) Text("给这次发现一个标题", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                         inner()
                                     },
                                 )
-                                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("标题", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                                    Text("${state.title.length}/80", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
-                                }
                             }
                         }
 
-                        // 3) 正文：写作/预览分段 + 常驻格式条 + 无边框编辑器
+                        // 3) 正文：移除冗余「写作/预览」玻璃按钮（右上角已提供全屏预览）
                         item {
                             Column(
-                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("正文", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                    FilterChip("写作", !bodyPreview, { bodyPreview = false })
-                                    Spacer(Modifier.size(6.dp))
-                                    FilterChip("预览", bodyPreview, { bodyPreview = true })
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("正文", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text("${state.body.length}/5000", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 10.sp)
                                 }
-                                if (bodyPreview) {
-                                    if (state.body.isBlank()) {
-                                        Text("还没有正文，切回「写作」开始输入。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
-                                    } else {
-                                        HeikaMarkdown(
-                                            source = state.body,
-                                            baseSize = 14.sp,
-                                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        Modifier
+                                            .height(30.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                            .border(
+                                                0.8.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                                RoundedCornerShape(999.dp),
+                                            )
+                                            .clickable(enabled = !inlineImageUploading) {
+                                                inlineImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            }
+                                            .padding(horizontal = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = HeikaIcons.Image,
+                                            contentDescription = "在光标处插入图片",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            if (inlineImageUploading) "上传中…" else "插入图片",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                     }
-                                } else {
-                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(
+                                    listOf(
+                                        "撤销" to "{{undo}}", "重做" to "{{redo}}", "放大" to "{{expand}}",
+                                        "粗体" to "**", "小标题" to "\n## ", "引用" to "\n> ",
+                                        "列表" to "\n- ", "链接" to "[链接](https://)", "代码" to "`", "分割线" to "\n\n---\n\n",
+                                    ).forEach { (label, token) ->
+                                        val enabled = when (token) {
+                                            "{{undo}}" -> undoStack.isNotEmpty()
+                                            "{{redo}}" -> redoStack.isNotEmpty()
+                                            "{{expand}}" -> true
+                                            else -> true
+                                        }
+                                        Box(
                                             Modifier
+                                                .height(30.dp)
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                .background(if (darkPublish) Color.White.copy(alpha = 0.04f) else MaterialTheme.colorScheme.surface)
                                                 .border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                                    0.7.dp,
+                                                    MaterialTheme.colorScheme.outline.copy(alpha = if (darkPublish) .22f else .75f),
                                                     RoundedCornerShape(999.dp),
                                                 )
-                                                .clickable(enabled = !inlineImageUploading) {
-                                                    inlineImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                                }
-                                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = HeikaIcons.Image,
-                                                contentDescription = "在光标处插入图片",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(13.dp),
-                                            )
-                                            Text(
-                                                if (inlineImageUploading) "上传中…" else "插入图片",
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        }
-                                        listOf(
-                                            "撤销" to "{{undo}}", "重做" to "{{redo}}", "放大" to "{{expand}}",
-                                            "粗体" to "**", "小标题" to "\n## ", "引用" to "\n> ",
-                                            "列表" to "\n- ", "链接" to "[链接](https://)", "代码" to "`", "分割线" to "\n\n---\n\n",
-                                        ).forEach { (label, token) ->
-                                            val enabled = when (token) {
-                                                "{{undo}}" -> undoStack.isNotEmpty()
-                                                "{{redo}}" -> redoStack.isNotEmpty()
-                                                "{{expand}}" -> true
-                                                else -> true
-                                            }
-                                            Text(
-                                                label,
-                                                Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(MaterialTheme.colorScheme.surface)
-                                                    .border(
-                                                        1.dp,
-                                                        MaterialTheme.colorScheme.outline.copy(alpha = if (darkPublish) .34f else .82f),
-                                                        RoundedCornerShape(999.dp),
-                                                    )
-                                                    .clickable(enabled = enabled) {
-                                                        when (token) {
-                                                            "{{undo}}" -> {
-                                                                val previous = undoStack.removeLastOrNull() ?: return@clickable
-                                                                redoStack.add(state.body)
-                                                                viewModel.edit(body = previous)
-                                                            }
-                                                            "{{redo}}" -> {
-                                                                val next = redoStack.removeLastOrNull() ?: return@clickable
-                                                                undoStack.add(state.body)
-                                                                viewModel.edit(body = next)
-                                                            }
-                                                            "{{expand}}" -> editorExpanded = !editorExpanded
-                                                            else -> {
-                                                                insertBodyAtCursor(token)
-                                                            }
+                                                .clickable(enabled = enabled) {
+                                                    when (token) {
+                                                        "{{undo}}" -> {
+                                                            val previous = undoStack.removeLastOrNull() ?: return@clickable
+                                                            redoStack.add(state.body)
+                                                            viewModel.edit(body = previous)
+                                                        }
+                                                        "{{redo}}" -> {
+                                                            val next = redoStack.removeLastOrNull() ?: return@clickable
+                                                            undoStack.add(state.body)
+                                                            viewModel.edit(body = next)
+                                                        }
+                                                        "{{expand}}" -> editorExpanded = !editorExpanded
+                                                        else -> {
+                                                            insertBodyAtCursor(token)
                                                         }
                                                     }
-                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                                }
+                                                .padding(horizontal = 11.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                label,
+                                                color = if (enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f),
                                                 fontSize = 11.sp,
                                             )
                                         }
                                     }
-                                    BasicTextField(
-                                        value = bodyFieldValue,
-                                        onValueChange = { nextVal ->
-                                            val clamped = if (nextVal.text.length > 5000) {
-                                                val t = nextVal.text.take(5000)
-                                                nextVal.copy(text = t, selection = TextRange(nextVal.selection.start.coerceAtMost(t.length), nextVal.selection.end.coerceAtMost(t.length)))
-                                            } else nextVal
-                                            bodyFieldValue = clamped
-                                            applyBody(clamped.text)
-                                        },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = if (editorExpanded) 420.dp else 200.dp).padding(top = 12.dp),
-                                        textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, lineHeight = 24.sp),
-                                        decorationBox = { inner ->
-                                            if (state.body.isEmpty()) Text("支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f), fontSize = 13.sp, lineHeight = 20.sp)
-                                            inner()
-                                        },
-                                    )
                                 }
-                                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("站外链接会先跳到风险提示页", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp, modifier = Modifier.weight(1f))
-                                    Text("${state.body.length}/5000", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
-                                }
+                                androidx.compose.material3.HorizontalDivider(
+                                    color = if (darkPublish) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                                BasicTextField(
+                                    value = bodyFieldValue,
+                                    onValueChange = { nextVal ->
+                                        val clamped = if (nextVal.text.length > 5000) {
+                                            val t = nextVal.text.take(5000)
+                                            nextVal.copy(text = t, selection = TextRange(nextVal.selection.start.coerceAtMost(t.length), nextVal.selection.end.coerceAtMost(t.length)))
+                                        } else nextVal
+                                        bodyFieldValue = clamped
+                                        applyBody(clamped.text)
+                                    },
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = if (editorExpanded) 420.dp else 210.dp).padding(top = 12.dp),
+                                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, lineHeight = 24.sp),
+                                    decorationBox = { inner ->
+                                        if (state.body.isEmpty()) Text("支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 13.5.sp, lineHeight = 21.sp)
+                                        inner()
+                                    },
+                                )
+                                Text(
+                                    "站外链接会先跳到风险提示页",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f),
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(top = 10.dp),
+                                )
                             }
                         }
 
                         // 4) 媒体：图片（最多 9 张）+ 视频（Beta，≤200 MB）
                         item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("媒体", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    Text("${state.images.size}/9 图 · ${if (state.video != null) 1 else 0}/1 视频", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                    Text("${state.images.size}/9 图 · ${if (state.video != null) 1 else 0}/1 视频", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), fontSize = 11.sp)
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(
-                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(12.dp))
+                                        Modifier.weight(1f).height(60.dp).publishCard(RoundedCornerShape(14.dp))
                                             .clickable { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                                            .padding(horizontal = 13.dp),
+                                            .padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                        Text("图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Box(
+                                            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
+                                        Text("图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                     Row(
-                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(12.dp))
+                                        Modifier.weight(1f).height(60.dp).publishCard(RoundedCornerShape(14.dp))
                                             .clickable {
                                                 if (state.videoBetaAllowed) {
                                                     videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
@@ -607,15 +619,20 @@ fun PublishScreen(
                                                     showVideoBetaDialog = true
                                                 }
                                             }
-                                            .padding(horizontal = 13.dp),
+                                            .padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                        Box(
+                                            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        }
                                         Text(
                                             "视频 (Beta)",
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 13.sp,
+                                            fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
@@ -661,9 +678,11 @@ fun PublishScreen(
                                                 }
                                             } else if (vid.error != null) {
                                                 Text(vid.error, color = MaterialTheme.colorScheme.error, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            } else {
+                                            } else if (vid.sizeBytes > 0L) {
                                                 val mb = String.format(java.util.Locale.US, "%.1f MB", vid.sizeBytes / 1024f / 1024f)
                                                 Text("已就绪 · $mb", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                                            } else {
+                                                Text("已上传 · 点右侧可删除", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                                             }
                                         }
                                         if (vid.error != null && vid.localFilePath != null) {
@@ -1662,10 +1681,11 @@ private fun Modifier.publishCard(shape: androidx.compose.ui.graphics.Shape): Mod
     val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
     return this
         .clip(shape)
-        .background(MaterialTheme.colorScheme.surface)
-        .then(
-            if (dark) Modifier
-            else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .82f), shape),
+        .background(if (dark) Color(0xFF14161A) else MaterialTheme.colorScheme.surface)
+        .border(
+            width = if (dark) 0.7.dp else 1.dp,
+            color = if (dark) Color.White.copy(alpha = 0.075f) else MaterialTheme.colorScheme.outline.copy(alpha = .82f),
+            shape = shape,
         )
 }
 
@@ -1961,12 +1981,6 @@ private fun NativePublishProgressDialog(state: PublishState) {
                         Text(label, color = if (index <= stage) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                 }
-                Text(
-                    "请保持此页打开，等待服务端确认。审核流程会在提交完成后单独通知。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                )
             }
         }
     }

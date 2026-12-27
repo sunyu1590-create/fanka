@@ -3,7 +3,7 @@ package com.heika.nativeapp
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -145,18 +145,19 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(LocalDecor provides decor, LocalHeikaMotion provides motionSettings) {
                     val splashCovering = activeSplash != null && !splashExiting
+                    val splashDissolveEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                     val homeScale by animateFloatAsState(
-                        targetValue = if (splashCovering) 0.972f else 1f,
-                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        targetValue = if (splashCovering) 0.96f else 1f,
+                        animationSpec = tween(durationMillis = 350, easing = splashDissolveEasing),
                         label = "homeSplashScale",
                     )
                     val homeScrimAlpha by animateFloatAsState(
-                        targetValue = if (splashCovering) 0.24f else 0f,
-                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        targetValue = if (splashCovering) 0.20f else 0f,
+                        animationSpec = tween(durationMillis = 350, easing = splashDissolveEasing),
                         label = "homeSplashScrim",
                     )
                     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D0F13))) {
-                        // 底层主页从 T=0ms 即开始并行初始化与加载首屏资源，并在开屏上滑抽离时同步微浮现承接
+                        // 底层主页从 T=0ms 即开始并行初始化与加载首屏资源，并在开屏淡出放大溶解时同步轻柔落位承接
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
 
 type Item = { id: string; user_id: string | null; category: "suggestion" | "problem" | "other"; message: string; status: "open" | "in_progress" | "resolved" | "dismissed"; review_note: string | null; attachment_url?: string | null; created_at: string };
 const categoryName = { suggestion: "功能建议", problem: "使用问题", other: "其他反馈" };
@@ -23,20 +24,28 @@ export default function FeedbackAdmin() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "反馈加载失败");
       setItems(result.data.items || []); setTotal(result.data.total || 0);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "反馈加载失败"); }
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : "反馈加载失败";
+      setError(msg);
+      emitGlobalNotice(msg, { kind: "error" });
+    }
   }, [status, page]);
   useEffect(() => { void load(); }, [load]);
   const update = async (id: string, nextStatus: Item["status"]) => {
     setBusy(id); setError("");
     try {
       await cloudRequest(`/api/v1/admin/user-feedback/${id}`, { status: nextStatus, review_note: notes[id] || "" }, "PATCH");
+      emitGlobalNotice(`已更新为「${statusName[nextStatus]}」`, { kind: "success" });
       await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "处理失败"); }
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : "处理失败";
+      setError(msg);
+      emitGlobalNotice(msg, { kind: "error" });
+    }
     finally { setBusy(""); }
   };
   return <div className="feedback-admin">
     <label className="feedback-filter">处理状态<ChoiceSelect label="处理状态" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{value:"open",label:"待处理"},{value:"in_progress",label:"处理中"},{value:"resolved",label:"已解决"},{value:"dismissed",label:"已归档"},{value:"all",label:"全部"}]}/></label>
-    {error && <p className="settings-error" role="alert">{error}</p>}
     {!items.length && !error ? <p className="settings-note">当前没有反馈。</p> : <div className="feedback-admin-list">{items.map((item) => <article className="feedback-admin-item" key={item.id}>
       <div className="feedback-admin-meta"><span>{categoryName[item.category]}</span><span>{statusName[item.status]}</span><time>{new Date(item.created_at).toLocaleString("zh-CN")}</time></div>
       <p>{item.message}</p>{item.attachment_url && <a href={item.attachment_url} target="_blank" rel="noreferrer"><img className="feedback-admin-attachment" src={item.attachment_url} alt="用户反馈附件"/></a>}<small>提交者：{item.user_id ? item.user_id.slice(0, 8) : "账号已删除"}</small>

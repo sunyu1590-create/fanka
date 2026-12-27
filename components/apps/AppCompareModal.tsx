@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { stopBackdropScroll, useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import { AppImage } from "./AppImage";
 import { IpCheck, IpClose, IpStar } from "./IconParkIcons";
 
@@ -34,10 +35,19 @@ export default function AppCompareModal({
   onRemove: (id: string) => void;
   onClose: () => void;
 }) {
+  useBodyScrollLock(open && items.length >= 2);
   if (!open || items.length < 2) return null;
 
   return (
-    <div className="apps-cmdk-backdrop" role="dialog" aria-modal="true" aria-label="同类应用横向对比" onClick={onClose}>
+    <div
+      className="apps-cmdk-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="同类应用横向对比"
+      style={{ overscrollBehavior: "contain" }}
+      onWheel={stopBackdropScroll}
+      onClick={onClose}
+    >
       <div className="apps-compare-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="apps-compare-head">
           <div>

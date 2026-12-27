@@ -32,6 +32,47 @@ type DiscoveryItem = {
   post: Post;
 };
 
+type ArcadeMetaSnapshot = {
+  tickets: number;
+  owned: number;
+  unread: number;
+  inboxUnread: number;
+  free: boolean;
+  weekendTip: string;
+};
+
+type ExploreHubCache = {
+  summary?: ExploreSummaryResponse | null;
+  arcadeMeta?: ArcadeMetaSnapshot | null;
+  unlockedCount?: number | null;
+  ts: number;
+};
+
+const HUB_CACHE_PREFIX = "heika_explore_hub_cache_v1:";
+
+function readHubCache(cacheKey: string): ExploreHubCache | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(cacheKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ExploreHubCache;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeHubCache(cacheKey: string, patch: Partial<ExploreHubCache>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const prev = readHubCache(cacheKey) || { ts: 0 };
+    const next: ExploreHubCache = { ...prev, ...patch, ts: Date.now() };
+    window.sessionStorage.setItem(cacheKey, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
 export default function ExploreCenterHub({
   accountId,
   explorationStatsReady,
@@ -74,10 +115,18 @@ export default function ExploreCenterHub({
 }) {
   const [summary, setSummary] = useState<ExploreSummaryResponse | null>(null);
   const [unlockedCount, setUnlockedCount] = useState<number | null>(null);
-  const [arcadeMeta, setArcadeMeta] = useState<{ tickets: number; owned: number; unread: number; inboxUnread: number; free: boolean; weekendTip: string } | null>(null);
+  const [arcadeMeta, setArcadeMeta] = useState<ArcadeMetaSnapshot | null>(null);
   const [fromPoster, setFromPoster] = useState(false);
 
   useEffect(() => {
+    const cacheKey = `${HUB_CACHE_PREFIX}${accountId || "guest"}`;
+    const cached = readHubCache(cacheKey);
+    if (cached) {
+      if (cached.summary) setSummary(cached.summary);
+      if (cached.arcadeMeta) setArcadeMeta(cached.arcadeMeta);
+      if (typeof cached.unlockedCount === "number") setUnlockedCount(cached.unlockedCount);
+    }
+
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get("from") === "poster") setFromPoster(true);
@@ -87,20 +136,26 @@ export default function ExploreCenterHub({
       .then((res) => res.json())
       .then((json) => {
         if (!alive || !json?.data) return;
-        setArcadeMeta({
+        const nextMeta: ArcadeMetaSnapshot = {
           tickets: Number(json.data.profile?.bonus_tickets || 0),
           owned: Array.isArray(json.data.profile?.owned_ids) ? json.data.profile.owned_ids.length : 0,
           unread: Number(json.data.unreadBadgeCount || 0),
           inboxUnread: Number(json.data.inboxUnread || 0),
           free: Boolean(json.data.freeAvailable),
           weekendTip: String(json.data.weekend?.active ? json.data.weekend.tip : ""),
-        });
+        };
+        setArcadeMeta(nextMeta);
+        writeHubCache(cacheKey, { arcadeMeta: nextMeta });
       })
       .catch(() => {});
     void cloudFetch("/api/v1/me/explore-summary", { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
-        if (alive && json.data) setSummary(json.data as ExploreSummaryResponse);
+        if (alive && json.data) {
+          const nextSummary = json.data as ExploreSummaryResponse;
+          setSummary(nextSummary);
+          writeHubCache(cacheKey, { summary: nextSummary });
+        }
       })
       .catch(() => {});
     if (accountId) {
@@ -109,6 +164,7 @@ export default function ExploreCenterHub({
         .then((json) => {
           if (alive && typeof json.data?.unlockedCount === "number") {
             setUnlockedCount(json.data.unlockedCount);
+            writeHubCache(cacheKey, { unlockedCount: json.data.unlockedCount });
           }
         })
         .catch(() => {});
@@ -136,6 +192,8 @@ export default function ExploreCenterHub({
             src="/images/explore/explore-hero.webp"
             alt=""
             aria-hidden="true"
+            loading="eager"
+            decoding="async"
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}
@@ -168,7 +226,7 @@ export default function ExploreCenterHub({
                 <p>{egg.title} · {egg.tip}</p>
               </div>
               {eggSticker ? (
-                <img src={eggSticker.image} alt={egg.title} className="ea-hero-mascot ea-egg-img" width={58} height={58} />
+                <img src={eggSticker.image} alt={egg.title} className="ea-hero-mascot ea-egg-img" width={58} height={58} loading="eager" decoding="async" />
               ) : (
                 <CandySticker name="crown" size={58} className="ea-hero-mascot" />
               )}
@@ -213,6 +271,7 @@ export default function ExploreCenterHub({
             aria-hidden="true"
             className="ea-tile-bg"
             loading="lazy"
+            decoding="async"
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}
@@ -228,10 +287,10 @@ export default function ExploreCenterHub({
             <h2>翻卡成就与图鉴</h2>
             <p>镇柜展台 · 10 枚 3D 盲盒徽章 · 分类集邮抽屉</p>
             <div className="ea-badge-preview-row" aria-hidden="true">
-              <img src={BADGE_ARTWORK_BY_KEY.first_flip.src} alt="" className="ea-mini-toy" />
-              <img src={BADGE_ARTWORK_BY_KEY.flip_10.src} alt="" className="ea-mini-toy" />
-              <img src={BADGE_ARTWORK_BY_KEY.streak_3.src} alt="" className="ea-mini-toy" />
-              <img src={BADGE_ARTWORK_BY_KEY.rare_hunter.src} alt="" className="ea-mini-toy" />
+              <img src={BADGE_ARTWORK_BY_KEY.first_flip.src} alt="" className="ea-mini-toy" loading="lazy" decoding="async" />
+              <img src={BADGE_ARTWORK_BY_KEY.flip_10.src} alt="" className="ea-mini-toy" loading="lazy" decoding="async" />
+              <img src={BADGE_ARTWORK_BY_KEY.streak_3.src} alt="" className="ea-mini-toy" loading="lazy" decoding="async" />
+              <img src={BADGE_ARTWORK_BY_KEY.rare_hunter.src} alt="" className="ea-mini-toy" loading="lazy" decoding="async" />
               <span className="ea-mini-count">{unlockedCount ?? 0}/10</span>
             </div>
           </div>
@@ -247,6 +306,7 @@ export default function ExploreCenterHub({
             aria-hidden="true"
             className="ea-tile-bg"
             loading="lazy"
+            decoding="async"
           />
           <div className="ea-tile-scrim is-gacha" aria-hidden="true" />
           <div className="ea-tile-body">
@@ -254,7 +314,7 @@ export default function ExploreCenterHub({
               <span className="ea-pill is-violet">
                 {arcadeMeta?.free ? "今日免费 1 抽" : arcadeMeta?.tickets ? `余 ${arcadeMeta.tickets} 张券` : "每日扭蛋"}
               </span>
-              <img src={UI_3D_ICON.party} alt="" className="ea-pill-3d" />
+              <img src={UI_3D_ICON.party} alt="" className="ea-pill-3d" loading="lazy" decoding="async" />
             </div>
             <h2>盲盒扭蛋机</h2>
             <p>已收 {arcadeMeta?.owned ?? 0} / 128 款 · 16 套系列 · 20 抽保底</p>
@@ -273,6 +333,7 @@ export default function ExploreCenterHub({
               aria-hidden="true"
               className="ea-tile-bg"
               loading="lazy"
+              decoding="async"
             />
             <div className="ea-tile-scrim is-pink" aria-hidden="true" />
             <div className="ea-tile-body">
@@ -295,6 +356,7 @@ export default function ExploreCenterHub({
               aria-hidden="true"
               className="ea-tile-bg"
               loading="lazy"
+              decoding="async"
             />
             <div className="ea-tile-scrim is-mint" aria-hidden="true" />
             <div className="ea-tile-body">
@@ -319,6 +381,7 @@ export default function ExploreCenterHub({
               aria-hidden="true"
               className="ea-tile-bg"
               loading="lazy"
+              decoding="async"
             />
             <div className="ea-tile-scrim is-violet" aria-hidden="true" />
             <div className="ea-tile-body">
@@ -341,6 +404,7 @@ export default function ExploreCenterHub({
               aria-hidden="true"
               className="ea-tile-bg"
               loading="lazy"
+              decoding="async"
             />
             <div className="ea-tile-scrim is-collage" aria-hidden="true" />
             <div className="ea-tile-body">
@@ -416,6 +480,7 @@ export default function ExploreCenterHub({
               aria-hidden="true"
               className="ea-tile-bg"
               loading="lazy"
+              decoding="async"
             />
             <div className="ea-tile-scrim is-amber" aria-hidden="true" />
             <div className="ea-tile-body">
@@ -434,7 +499,7 @@ export default function ExploreCenterHub({
             <div className="ea-tile-body">
               <div className="ea-tile-head">
                 <span className="ea-pill is-sky">近 28 天 · {activeDayCount} 天点亮</span>
-                <img src={UI_3D_ICON.calendar} alt="" className="ea-pill-3d" />
+                <img src={UI_3D_ICON.calendar} alt="" className="ea-pill-3d" loading="lazy" decoding="async" />
               </div>
               <h3>贴纸日历本</h3>
               <div className="ea-dot-strip is-3d" aria-hidden="true">
@@ -444,6 +509,8 @@ export default function ExploreCenterHub({
                     src={FOOTPRINT_LEVEL_ICONS[Math.min(5, d.count)]}
                     alt=""
                     className={`ea-dot-3d${d.count === 0 ? " is-empty" : ""}`}
+                    loading="lazy"
+                    decoding="async"
                   />
                 ))}
               </div>

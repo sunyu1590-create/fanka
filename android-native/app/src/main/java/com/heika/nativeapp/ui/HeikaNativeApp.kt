@@ -136,7 +136,9 @@ import com.heika.nativeapp.feature.settings.NetworkDiagnosticScreen
 import com.heika.nativeapp.feature.settings.SettingsScreen
 import com.heika.nativeapp.feature.settings.SettingsViewModel
 import com.heika.nativeapp.feature.detail.BackgroundCenterScreen
+import com.heika.nativeapp.feature.detail.ReadingBackgroundLayer
 import com.heika.nativeapp.feature.detail.ReadingBackgroundScreen
+import com.heika.nativeapp.ui.resolveEffectiveBackground
 import com.heika.nativeapp.feature.settings.SettingsDetailScreen
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -186,7 +188,15 @@ fun HeikaNativeApp(
         AnnouncementHost()
         val nav = rememberNavController()
         val smartDismissed by rootSettingsVm.smartDismissedKeys.collectAsState()
-        val globalBgForSmart by rootSettingsVm.globalBackground.collectAsState()
+        val globalBg by rootSettingsVm.globalBackground.collectAsState()
+        val homeBg by rootSettingsVm.homeBackground.collectAsState()
+        val discoverBg by rootSettingsVm.discoverBackground.collectAsState()
+        val readingBg by rootSettingsVm.readingBackground.collectAsState()
+        val chatBg by rootSettingsVm.chatBackground.collectAsState()
+        val effectiveHomeBg = resolveEffectiveBackground(homeBg, globalBg)
+        val effectiveDiscoverBg = resolveEffectiveBackground(discoverBg, globalBg)
+        val effectiveReadingBg = resolveEffectiveBackground(readingBg, globalBg)
+        val effectiveChatBg = resolveEffectiveBackground(chatBg, globalBg)
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         LaunchedEffect(Unit) {
             com.heika.nativeapp.ui.InAppBrowserBus.requests.collect { req ->
@@ -205,10 +215,17 @@ fun HeikaNativeApp(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
         LaunchedEffect(Unit) {
+            // 延后约 2 秒在后台 IO 线程增量预拉取探索乐园全量资源，避免影响冷启动首帧速度
+            androidx.compose.runtime.withFrameNanos { }
+            delay(2_000L)
+            com.heika.nativeapp.feature.web.ExploreAssetSyncManager.triggerSyncIfNeeded(context)
+        }
+        LaunchedEffect(Unit) {
             // 首帧与首屏请求优先：延后非首帧智能巡检，零功能削减
             androidx.compose.runtime.withFrameNanos { }
             delay(1_200L)
             com.heika.nativeapp.feature.web.HeikaWebViewPool.scheduleWarmUp(context)
+            com.heika.nativeapp.feature.web.ExploreAssetSyncManager.init(context)
             rootSettingsVm.runStartupSmartChecks(context) { nav.navigate("settings/motion") }
             HeikaSmartAdvisor.checkPowerAndBattery(
                 context = context,
@@ -233,13 +250,13 @@ fun HeikaNativeApp(
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
             )
         }
-        LaunchedEffect(globalBgForSmart.mode, globalBgForSmart.imagePath, globalBgForSmart.dimAlpha) {
+        LaunchedEffect(globalBg.mode, globalBg.imagePath, globalBg.dimAlpha) {
             HeikaSmartAdvisor.checkBackgroundContrast(
-                bg = globalBgForSmart,
+                bg = globalBg,
                 smartEnabled = motionSettings.smartPrompts,
                 dismissed = smartDismissed,
                 onOptimizeDim = {
-                    rootSettingsVm.setGlobalBackground(globalBgForSmart.copy(dimAlpha = 0.48f))
+                    rootSettingsVm.setGlobalBackground(globalBg.copy(dimAlpha = 0.48f))
                     HeikaNoticeBus.show("已优化背景遮罩对比度", HeikaNoticeKind.SUCCESS)
                 },
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
@@ -468,9 +485,9 @@ fun HeikaNativeApp(
         CompositionLocalProvider(com.heika.nativeapp.ui.LocalHeikaSheetPortal provides rootSheetPortal) {
         Box(
             Modifier.fillMaxSize()
-                .heikaAmbientBackground()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(pageSides)),
         ) {
+            ReadingBackgroundLayer(config = globalBg, modifier = Modifier.matchParentSize())
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer {
@@ -588,38 +605,44 @@ fun HeikaNativeApp(
                     },
                 ) {
                 heikaDepthRoute("home") {
-                    HomeScreen(
-                        onSearch = { openDestination(HeikaDestination.Search) },
-                        onNotifications = { openDestination(HeikaDestination.Notifications) },
-                        onOpenBackground = { nav.navigate("home-bg") },
-                        onOpenApps = { openDestination(HeikaDestination.Apps) },
-                        onOpenApp = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
-                        onPost = openPost,
-                        onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
-                        onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
-                        onPreviewActive = {},
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = this,
-                        sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        ReadingBackgroundLayer(config = effectiveHomeBg, modifier = Modifier.matchParentSize())
+                        HomeScreen(
+                            onSearch = { openDestination(HeikaDestination.Search) },
+                            onNotifications = { openDestination(HeikaDestination.Notifications) },
+                            onOpenBackground = { nav.navigate("home-bg") },
+                            onOpenApps = { openDestination(HeikaDestination.Apps) },
+                            onOpenApp = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                            onPost = openPost,
+                            onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
+                            onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
+                            onPreviewActive = {},
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = this@heikaDepthRoute,
+                            sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
+                        )
+                    }
                 }
                 heikaDepthRoute("discovery") {
-                    DiscoveryScreen(
-                        onSearch = { openDestination(HeikaDestination.Search) },
-                        onNotifications = { openDestination(HeikaDestination.Notifications) },
-                        onOpenBackground = { nav.navigate("discover-bg") },
-                        onOpenTopicsHub = { tab -> nav.navigate("topics?tab=$tab") },
-                        onAiResources = { nav.navigate("ai-resources") },
-                        onOpenMall = { nav.navigate("mall") },
-                        onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
-                        onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
-                        onLogin = { nav.navigate("account") },
-                        onPost = openPost,
-                        hazeState = hazeState,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = this,
-                        sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        ReadingBackgroundLayer(config = effectiveDiscoverBg, modifier = Modifier.matchParentSize())
+                        DiscoveryScreen(
+                            onSearch = { openDestination(HeikaDestination.Search) },
+                            onNotifications = { openDestination(HeikaDestination.Notifications) },
+                            onOpenBackground = { nav.navigate("discover-bg") },
+                            onOpenTopicsHub = { tab -> nav.navigate("topics?tab=$tab") },
+                            onAiResources = { nav.navigate("ai-resources") },
+                            onOpenMall = { nav.navigate("mall") },
+                            onOpenSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
+                            onOpenPostById = { key -> nav.navigate("post/${Uri.encode(key)}") },
+                            onLogin = { nav.navigate("account") },
+                            onPost = openPost,
+                            hazeState = hazeState,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = this@heikaDepthRoute,
+                            sharedElementsEnabled = sharedEnabled && !mainTabSwitchActive,
+                        )
+                    }
                 }
                 heikaDepthRoute("messages") {
                     MessagesScreen(
@@ -631,6 +654,7 @@ fun HeikaNativeApp(
                         onConversationChange = { chatConversationOpen = it },
                         hazeState = hazeState,
                         onOpenContent = openSharedContent,
+                        effectiveBackground = effectiveChatBg,
                     )
                 }
                 heikaDepthRoute("profile") {
@@ -1079,6 +1103,7 @@ fun HeikaNativeApp(
                             nav.navigate("topic/${Uri.encode(name)}")
                         },
                         onOpenAppLink = { link -> openSharedContent(link) },
+                        effectiveBackground = effectiveReadingBg,
                     )
                 }
                 heikaDepthRoute(
@@ -1136,6 +1161,7 @@ fun HeikaNativeApp(
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onLogin = { nav.navigate("account") },
                         onOpenContent = openSharedContent,
+                        effectiveBackground = effectiveChatBg,
                     )
                 }
                 heikaDepthRoute(
@@ -1148,6 +1174,7 @@ fun HeikaNativeApp(
                         onProfile = { id -> openDestination(HeikaDestination.UserProfile(id)) },
                         onLogin = { nav.navigate("account") },
                         onOpenContent = openSharedContent,
+                        effectiveBackground = effectiveChatBg,
                     )
                 }
                 heikaDepthRoute(
@@ -1787,9 +1814,14 @@ fun HeikaNativeApp(
                     modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
                 )
             }
+            val noticeTopPadding = when {
+                appsSelectedTab == "home" -> 108.dp
+                route?.startsWith("videos") == true -> 86.dp
+                else -> 78.dp
+            }
             ForegroundNoticeHost(
-                // 下移至顶栏正下方，应用中心首页再额外避让筛选标签行，避免遮挡交互按钮。
-                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = if (appsSelectedTab == "home") 104.dp else 64.dp, start = 16.dp, end = 16.dp),
+                // 下移至顶栏正下方：视频流避让分段胶囊条，应用中心首页额外避让筛选标签行，避免遮挡交互按钮。
+                modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = noticeTopPadding, start = 16.dp, end = 16.dp),
                 hazeState = hazeState,
                 onOpen = { item ->
                     val action = item.actionUrl.orEmpty()

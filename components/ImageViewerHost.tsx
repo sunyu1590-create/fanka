@@ -2,15 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Info, Maximize2, MoreHorizontal, Pause, PictureInPicture2, Play, Repeat, Volume2, VolumeX, X } from "lucide-react";
+import { Info, Maximize2, MoreHorizontal, Pause, PictureInPicture2, Play, Repeat, RotateCcw, Share2, Volume2, VolumeX, X } from "lucide-react";
 import {
   OPEN_MEDIA_VIEWER_EVENT,
   type MediaViewerItem,
   type OpenMediaViewerPayload,
 } from "@/lib/media-viewer";
 import { formatFileSize } from "@/lib/image-compression";
+import { cloudFetch } from "@/lib/cloud";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
+import type { SharePayload } from "./SharePanel";
 
 const ImageEditor = dynamic(() => import("./ImageEditor"), { ssr: false });
+const SharePanel = dynamic(() => import("./SharePanel"), { ssr: false });
 
 type ViewerState = { items: MediaViewerItem[]; index: number; group: string } | null;
 
@@ -50,6 +54,12 @@ export default function ImageViewerHost() {
   const [infoOpen, setInfoOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const toastTimer = useRef<number | null>(null);
+  const editedUrlsRef = useRef<Record<string, string>>({});
+  editedUrlsRef.current = editedUrls;
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ type: string; id: string } | null>(null);
 
   // 桌面端悬浮小窗（自定义画中画，非浏览器原生 PiP：支持小/中/大档位 + 边缘无极拖拽缩放 + 吸附贴边）
   const [pipMode, setPipMode] = useState(false);
@@ -137,6 +147,7 @@ export default function ImageViewerHost() {
   const currentItem = viewer ? viewer.items[viewer.index] || null : null;
   const isVideo = currentItem?.type === "video";
   const originalUrl = currentItem?.url || "";
+  const isEdited = !isVideo && Boolean(originalUrl && editedUrls[originalUrl]);
   const currentUrl = originalUrl ? (isVideo ? originalUrl : editedUrls[originalUrl] || originalUrl) : "";
 
   const clearHideTimer = useCallback(() => {
@@ -159,6 +170,9 @@ export default function ImageViewerHost() {
   useEffect(() => () => {
     clearHideTimer();
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    for (const blobUrl of Object.values(editedUrlsRef.current)) {
+      if (blobUrl.startsWith("blob:")) URL.revokeObjectURL(blobUrl);
+    }
   }, [clearHideTimer]);
 
   const showToast = useCallback((msg: string) => {
@@ -587,6 +601,16 @@ export default function ImageViewerHost() {
 
   const download = useCallback(async () => {
     if (!currentUrl) return;
+    if (!isVideo && currentUrl.startsWith("blob:")) {
+      const a = document.createElement("a");
+      a.href = currentUrl;
+      a.download = `heika-edited-${Date.now()}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast("已开始保存编辑图片");
+      return;
+    }
     const clean = currentUrl.split("?")[0];
     const defaultName = isVideo ? `video-${Date.now()}.mp4` : `image-${Date.now()}.jpg`;
     const guessed = clean.split("/").pop() || defaultName;
@@ -606,7 +630,94 @@ export default function ImageViewerHost() {
     } catch {
       window.open(currentUrl, "_blank", "noopener,noreferrer");
     }
-  }, [currentUrl, isVideo]);
+  }, [currentUrl, isVideo, showToast]);
+
+  const revertEdited = useCallback(() => {
+    if (!originalUrl || isVideo) return;
+    setEditedUrls((prev) => {
+      const old = prev[originalUrl];
+      if (!old) return prev;
+      if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      const next = { ...prev };
+      delete next[originalUrl];
+      return next;
+    });
+    setActionsOpen(false);
+    reset();
+    showToast("已还原为原图");
+  }, [originalUrl, isVideo, reset, showToast]);
+
+  const openShare = useCallback(async () => {
+    if (!currentItem || !currentUrl || shareLoading) return;
+    setActionsOpen(false);
+    setShareLoading(true);
+    try {
+      const absOriginal = new URL(originalUrl, window.location.origin).toString();
+      const absSource = currentItem.sourceUrl
+        ? new URL(currentItem.sourceUrl, window.location.origin).toString()
+        : absOriginal;
+      let cover = isVideo ? (currentItem.poster ? new URL(currentItem.poster, window.location.origin).toString() : undefined) : absOriginal;
+      let resolvedTarget: { type: string; id: string } | null = null;
+      const title = currentItem.title || currentItem.alt || (isVideo ? "HEIKA 视频" : "HEIKA 图片");
+
+      if (isEdited && currentUrl.startsWith("blob:")) {
+        try {
+          const blobRes = await fetch(currentUrl);
+          const blob = await blobRes.blob();
+          if (blob.size > 4 * 1024 * 1024) {
+            showToast("编辑图超过 4 MB，已为你切换为原链接分享；如需发送编辑稿请先「保存」");
+          } else {
+            const file = new File([blob], `heika-edited-${Date.now()}.png`, { type: "image/png" });
+            const fd = new FormData();
+            fd.append("file", file);
+            fd.append("staging", "1");
+            fd.append("upload_id", typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "00000000-0000-4000-8000-000000000000");
+            const upRes = await cloudFetch("/api/v1/media", { method: "POST", body: fd });
+            const upJson = await upRes.json().catch(() => null);
+            const uploadedPath = upJson?.data?.path || upJson?.path;
+            if (upRes.ok && typeof uploadedPath === "string" && uploadedPath) {
+              cover = new URL(`/api/v1/media?path=${encodeURIComponent(uploadedPath)}&redirect=1`, window.location.origin).toString();
+              showToast("编辑图已同步预览，可生成海报或分享原作品卡片");
+            } else {
+              showToast("编辑图暂无法上传，已为你切换为原链接分享；如需发送编辑稿请先「保存」");
+            }
+          }
+        } catch {
+          showToast("编辑图上传失败，已为你切换为原链接分享；如需发送编辑稿请先「保存」");
+        }
+      }
+
+      if (currentItem.sourceUrl) {
+        try {
+          const shareRes = await cloudFetch(`/api/v1/share?url=${encodeURIComponent(absSource)}`, { cache: "no-store" });
+          const shareJson = await shareRes.json().catch(() => null);
+          const card = shareJson?.data?.card || shareJson?.card;
+          if (shareRes.ok && card?.resourceType && card?.resourceId) {
+            resolvedTarget = { type: String(card.resourceType), id: String(card.resourceId) };
+            if (!isEdited && card.snapshot?.cover) cover = String(card.snapshot.cover);
+          }
+        } catch {
+          /* fall back to external / link share */
+        }
+      }
+
+      setShareTarget(resolvedTarget);
+      setSharePayload({
+        title,
+        blurb: isEdited ? "已编辑图片预览" : currentItem.authorName ? `来自 ${currentItem.authorName}` : "来自 HEIKA 的精彩内容",
+        url: absSource,
+        text: `${title} ${absSource}`,
+        cover,
+        author: currentItem.authorName,
+        source: "HEIKA",
+      });
+      setShareOpen(true);
+    } catch {
+      showToast("打开分享面板失败，请稍后重试");
+    } finally {
+      setShareLoading(false);
+    }
+  }, [currentItem, currentUrl, originalUrl, isVideo, isEdited, shareLoading, showToast]);
 
   const openOriginal = useCallback(() => {
     if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
@@ -693,10 +804,19 @@ export default function ImageViewerHost() {
         url={currentUrl}
         onCancel={() => setEditing(false)}
         onDone={(resultUrl) => {
-          setEditedUrls((prev) => ({ ...prev, [originalUrl]: resultUrl }));
+          setEditedUrls((prev) => {
+            const old = prev[originalUrl];
+            if (old && old !== resultUrl && old.startsWith("blob:")) {
+              URL.revokeObjectURL(old);
+            }
+            return { ...prev, [originalUrl]: resultUrl };
+          });
           setEditing(false);
           setActionsOpen(false);
           reset();
+          const msg = "编辑已生效，点击「保存」可下载或分享";
+          showToast(msg);
+          emitGlobalNotice(msg, { kind: "success" });
         }}
       />
     );
@@ -1158,19 +1278,28 @@ export default function ImageViewerHost() {
 
       {!inPip && actionsOpen && (
         <div className={`hiv-actions${isVideo ? " is-video-sheet" : ""}`} onPointerDown={(event) => event.stopPropagation()}>
-          <div className="hiv-actions-row">
+          <div className="hiv-actions-row" style={{ flexWrap: "wrap", rowGap: 6 }}>
             {!isVideo && (
-              <button type="button" className="hiv-action" onClick={() => setEditing(true)}>
+              <button type="button" className="hiv-action" style={{ minWidth: 56 }} onClick={() => setEditing(true)}>
                 <span className="hiv-action-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                 </span>
                 <span>编辑</span>
               </button>
             )}
+            {isEdited && (
+              <button type="button" className="hiv-action" style={{ minWidth: 56 }} onClick={revertEdited}>
+                <span className="hiv-action-icon" aria-hidden="true">
+                  <RotateCcw size={18} />
+                </span>
+                <span>还原原图</span>
+              </button>
+            )}
             {isVideo && (
               <button
                 type="button"
                 className={`hiv-action${videoLoop ? " is-active" : ""}`}
+                style={{ minWidth: 56 }}
                 onClick={() => {
                   setVideoLoop((prev) => !prev);
                   setActionsOpen(false);
@@ -1183,19 +1312,25 @@ export default function ImageViewerHost() {
                 <span>{videoLoop ? "关闭循环" : "循环播放"}</span>
               </button>
             )}
-            <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); void download(); }}>
+            <button type="button" className="hiv-action" style={{ minWidth: 56 }} onClick={() => { setActionsOpen(false); void download(); }}>
               <span className="hiv-action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
               </span>
               <span>保存</span>
             </button>
-            <button type="button" className="hiv-action" onClick={() => void copyLink()}>
+            <button type="button" className="hiv-action" style={{ minWidth: 56 }} disabled={shareLoading} onClick={() => void openShare()}>
+              <span className="hiv-action-icon" aria-hidden="true">
+                <Share2 size={18} />
+              </span>
+              <span>{shareLoading ? "准备中" : "站内分享"}</span>
+            </button>
+            <button type="button" className="hiv-action" style={{ minWidth: 56 }} onClick={() => void copyLink()}>
               <span className="hiv-action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
               </span>
               <span>复制链接</span>
             </button>
-            <button type="button" className="hiv-action" onClick={() => { setActionsOpen(false); openOriginal(); }}>
+            <button type="button" className="hiv-action" style={{ minWidth: 56 }} onClick={() => { setActionsOpen(false); openOriginal(); }}>
               <span className="hiv-action-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5" /></svg>
               </span>
@@ -1212,6 +1347,14 @@ export default function ImageViewerHost() {
           )}
         </div>
       )}
+
+      <SharePanel
+        open={shareOpen}
+        payload={sharePayload}
+        target={shareTarget}
+        onClose={() => setShareOpen(false)}
+        onNotice={(msg) => showToast(msg)}
+      />
     </div>
   );
 }

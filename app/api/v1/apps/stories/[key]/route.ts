@@ -11,6 +11,32 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const IN_CHUNK_SIZE = 100;
+
+function chunkIds<T>(ids: T[], size = IN_CHUNK_SIZE): T[][] {
+  if (ids.length <= size) return ids.length ? [ids] : [];
+  const chunks: T[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
+async function queryInChunks<T>(
+  ids: string[],
+  fetcher: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<{ data: T[]; error: unknown }> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (!uniqueIds.length) return { data: [], error: null };
+  const results = await Promise.all(chunkIds(uniqueIds).map((chunk) => fetcher(chunk)));
+  const rows: T[] = [];
+  for (const res of results) {
+    if (res.error) return { data: rows, error: res.error };
+    if (res.data?.length) rows.push(...res.data);
+  }
+  return { data: rows, error: null };
+}
+
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ key: string }> },
@@ -41,12 +67,17 @@ export async function GET(
     const revIds = rows.map((r) => r.public_revision_id).filter(Boolean);
     const devIds = [...new Set(rows.map((r) => r.developer_id))];
     const appIds = rows.map((r) => r.id);
+    // PostgREST GET URL 受 16KB Header 限制，分批查询避免应用数增长后触发静默失败或 UND_ERR_HEADERS_OVERFLOW
     const [revRes, devRes, chRes, linkRes] = await Promise.all([
-      revIds.length ? admin.from("app_revisions").select("*").in("id", revIds) : Promise.resolve({ data: [], error: null }),
-      devIds.length ? admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", devIds).eq("status", "active") : Promise.resolve({ data: [], error: null }),
-      appIds.length ? admin.from("app_channels").select("*").in("app_id", appIds).eq("is_available", true).neq("safety_status", "blocked").order("priority") : Promise.resolve({ data: [], error: null }),
-      appIds.length ? admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", appIds).eq("active", true) : Promise.resolve({ data: [], error: null }),
+      queryInChunks(revIds, (chunk) => admin.from("app_revisions").select("*").in("id", chunk)),
+      queryInChunks(devIds, (chunk) => admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", chunk).eq("status", "active")),
+      queryInChunks(appIds, (chunk) => admin.from("app_channels").select("*").in("app_id", chunk).eq("is_available", true).neq("safety_status", "blocked").order("priority")),
+      queryInChunks(appIds, (chunk) => admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", chunk).eq("active", true)),
     ]);
+    dbError(revRes.error as Parameters<typeof dbError>[0]);
+    dbError(devRes.error as Parameters<typeof dbError>[0]);
+    dbError(chRes.error as Parameters<typeof dbError>[0]);
+    dbError(linkRes.error as Parameters<typeof dbError>[0]);
 
     const revMap = new Map((revRes.data || []).map((r) => [r.id, r]));
     const devMap = new Map((devRes.data || []).map((d) => [d.id, d]));

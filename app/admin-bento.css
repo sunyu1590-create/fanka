@@ -4051,3 +4051,112 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   border: 4px solid rgba(127, 127, 127, 0.35);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
+.admin-shell .ab-splash-seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.admin-shell .ab-splash-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.admin-shell .ab-splash-item {
+  border-radius: 14px;
+  border: 1px solid var(--ab-line);
+  background: var(--ab-surface-2);
+  overflow: hidden;
+}
+.admin-shell .ab-splash-item.is-selected {
+  border-color: color-mix(in srgb, var(--ab-ink) 38%, var(--ab-line));
+}
+.admin-shell .ab-splash-item.is-disabled {
+  opacity: 0.68;
+}
+.admin-shell .ab-splash-item__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.admin-shell .ab-splash-item__thumb {
+  width: 34px;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 0 0 34px;
+  display: grid;
+  place-items: center;
+  background: var(--ab-fill);
+  color: var(--ab-ink-2);
+  border: 1px solid var(--ab-line);
+}
+.admin-shell .ab-splash-item__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.admin-shell .ab-splash-item__meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-shell .ab-splash-item__meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ab-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-shell .ab-splash-item__meta small {
+  font-size: 11.5px;
+  color: var(--ab-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-shell .ab-splash-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.admin-shell .ab-splash-icon-btn {
+  padding: 0 7px;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.admin-shell .ab-splash-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px;
+  border-top: 1px solid var(--ab-line);
+}
+.admin-shell .ab-splash-targeting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.admin-shell .ab-splash-platform-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-shell .ab-splash-platform-pills .is-active-pill {
+  background: var(--ab-ink);
+  color: var(--ab-surface);
+  border-color: var(--ab-ink);
+}
+.admin-shell .ab-splash-preview-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}

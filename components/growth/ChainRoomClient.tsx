@@ -6,7 +6,8 @@ import { Check, Plus, RefreshCw, Search, Send, Share2, X } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import { STICKER_BY_ID } from "@/lib/arcade-catalog";
-import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
+import { drawPosterQrBadge, loadPosterQrImage, resolveAdaptiveQrPalette } from "@/lib/poster-qr";
+import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import SafeStickerImg from "./SafeStickerImg";
@@ -61,6 +62,7 @@ export default function ChainRoomClient() {
   const [firstEntry, setFirstEntry] = useState("");
   const [sortMode, setSortMode] = useState<"latest" | "hot" | "mine">("latest");
   const [notice, setNotice] = useState("");
+  useBodyScrollLock(Boolean(createOpen || replyChain));
 
   const exportChainImage = async (item: ChainItem) => {
     const W = 1080;
@@ -98,9 +100,31 @@ export default function ChainRoomClient() {
     ctx.fillStyle = "#7D6F61";
     ctx.font = '500 24px "LXGW WenKai", serif';
     ctx.fillText("黑卡 · 撕纸故事墙", 78, H - 72);
-    const qrImg = await loadPosterQrImage();
+    const qrSize = 84;
+    const qrX = W - 166;
+    const qrY = H - 154;
+    const palette = resolveAdaptiveQrPalette(ctx, qrX, qrY, qrSize, true, {
+      lightBgInk: "#2A241E",
+      darkBgInk: "#F5F0E6",
+    });
+    const qrImg = await loadPosterQrImage({
+      darkColor: palette.fg,
+      lightColor: "#00000000",
+      transparent: true,
+      margin: 2,
+      errorCorrectionLevel: "Q",
+    });
     if (qrImg) {
-      drawPosterQrBadge(ctx, qrImg, { x: W - 166, y: H - 150, size: 74, bg: "#FFFFFF", border: "rgba(0,0,0,0.12)", textColor: "#5E5347", label: "" });
+      drawPosterQrBadge(ctx, qrImg, {
+        x: qrX,
+        y: qrY,
+        size: qrSize,
+        borderless: true,
+        halo: palette.needsSoftHalo,
+        haloColor: palette.haloColor,
+        textColor: "#5E5347",
+        label: "",
+      });
     }
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
@@ -130,7 +154,7 @@ export default function ChainRoomClient() {
         return;
       }
       const meJson = await meRes.json();
-      const uid = meJson.data?.user?.id || meJson.data?.id || null;
+      const uid = meJson.data?.profile?.id || meJson.data?.user?.id || meJson.data?.id || null;
       if (!uid) {
         setSignedIn(false);
         setUserId(null);

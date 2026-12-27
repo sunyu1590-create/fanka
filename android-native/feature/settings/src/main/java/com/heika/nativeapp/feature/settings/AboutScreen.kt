@@ -12,20 +12,21 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -702,48 +703,10 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
     var notice by remember { mutableStateOf<String?>(null) }
     val updateViewModel: AppUpdateViewModel = hiltViewModel()
     val pendingUpdate by updateViewModel.update.collectAsStateWithLifecycle()
+    val downloadState by updateViewModel.downloadState.collectAsStateWithLifecycle()
     val checkingUpdate by updateViewModel.checking.collectAsStateWithLifecycle()
     val updateMessage by updateViewModel.manualMessage.collectAsStateWithLifecycle()
-    val licenses = remember(context) {
-        val coreAcknowledgements = """
-核心开源组件与致谢
-
-• Haze (dev.chrisbanes.haze) — Apache License 2.0
-  作者：Chris Banes · https://github.com/chrisbanes/haze
-  用于实时背景模糊与顶部渐进式模糊（Progressive Blur）。
-
-• AndroidLiquidGlass (AGSL SDF 算法参考) — Apache License 2.0
-  作者：Kyant0 · https://github.com/Kyant0/AndroidLiquidGlass
-  圆角矩形 SDF 折射、色散与液态高光数学模型参考。
-
-• Jetpack Compose / Material 3 / AndroidX — Apache License 2.0
-  https://developer.android.com/jetpack/compose
-  声明式 UI、SharedTransitionLayout 共享元素转场与弹簧物理动效引擎。
-
-• Coil 3 — Apache License 2.0
-  https://github.com/coil-kt/coil
-  异步图片解码、多级缓存与加载占位支持。
-
-• AndroidX Media3 / ExoPlayer — Apache License 2.0
-  https://github.com/androidx/media
-  视频播放、磁盘缓存与媒体管线支持。
-
-• Dagger Hilt / Room / Paging 3 / Retrofit / OkHttp / Kotlin Coroutines — Apache License 2.0
-  依赖注入、本地数据库缓存、分页与网络通信基础组件。
-
-• Konsta UI — MIT License
-  https://github.com/konstaui/konsta
-  网页端与管理后台标准 iOS HIG 开关及按钮交互规范参考。
-        """.trimIndent()
-        val bundled = listOf(
-            "OPPO Sans 4.0 字体许可" to R.raw.oppo_sans_4_0_license,
-            "Lucide 图标许可" to R.raw.lucide_license,
-            "IconPark 图标资源许可" to R.raw.iconpark_license,
-        ).joinToString("\n\n") { (title, resource) ->
-            "$title\n${context.resources.openRawResource(resource).bufferedReader().use { it.readText() }}"
-        }
-        "$coreAcknowledgements\n\n$bundled"
-    }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         BackHeader("关于黑卡", onBack)
         LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -816,29 +779,90 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                     FeatureDivider()
                     AboutAction(HeikaIcons.OpenInNew, "GitHub 项目", "查看黑卡公开项目", { openExternal(context, BuildConfig.GITHUB_URL, notice = { notice = it }) })
                     FeatureDivider()
-                    AboutAction(HeikaIcons.Info, "第三方许可与开源声明", "Haze、AndroidLiquidGlass、Compose、Coil、Media3、OPPO Sans 4.0 等", { licensesOpen = true })
+                    AboutAction(HeikaIcons.Info, "开源致谢与许可", "Compose、Haze、Media3、Coil、OPPO Sans 4.0 等全部开源组件", { licensesOpen = true })
                 }
             }
         }
     }
-    if (licensesOpen) HeikaAlertDialog(
-        onDismissRequest = { licensesOpen = false },
-        title = { Text("第三方许可与开源声明") },
-        text = { Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) { Text(licenses, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp) } },
-        confirmButton = { TextButton(onClick = { licensesOpen = false }) { Text("完成") } },
-    )
+    AnimatedVisibility(
+        visible = licensesOpen,
+        enter = slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(220)),
+        exit = slideOutHorizontally(tween(220)) { it / 5 } + fadeOut(tween(180)),
+    ) {
+        LicensesScreen(onBack = { licensesOpen = false })
+    }
+    }
     notice?.let { message -> HeikaAlertDialog(onDismissRequest = { notice = null }, title = { Text("无法打开链接") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { notice = null }) { Text("知道了") } }) }
     pendingUpdate?.let { release ->
-        HeikaGlassDialog(
-            title = "发现新版本 ${release.version}",
-            message = buildString {
-                append("当前 ${version.first}，服务器已发布 ${release.version}。")
-                release.notes.take(3).forEach { append("\n· ").append(it) }
+        val downloading = downloadState.downloading
+        val percent = (downloadState.progress.coerceIn(0f, 1f) * 100).toInt()
+        val statusLine = when {
+            downloadState.statusText.isNotBlank() && downloadState.statusText.contains("%") -> downloadState.statusText
+            downloadState.statusText.isNotBlank() && downloadState.progress > 0f -> "${downloadState.statusText} · $percent%"
+            downloadState.statusText.isNotBlank() -> downloadState.statusText
+            else -> "正在下载 $percent%"
+        }
+        HeikaAlertDialog(
+            onDismissRequest = { if (!downloading) { updateViewModel.snooze(); updateViewModel.consumeManualMessage() } },
+            title = { Text("发现新版本 ${release.version}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(buildString {
+                        append("当前 ${version.first}，服务器已发布 ${release.version}。")
+                        if (release.notes.isNotEmpty()) {
+                            append("\n\n")
+                            release.notes.take(4).forEachIndexed { idx, note ->
+                                if (idx > 0) append("\n")
+                                append("· ").append(note)
+                            }
+                        }
+                    })
+                    if (downloading) {
+                        LinearProgressIndicator(
+                            progress = { downloadState.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            statusLine,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    downloadState.error?.let { errText ->
+                        Text(errText, fontSize = 11.5.sp, color = Color(0xFFE0685F))
+                    }
+                }
             },
-            confirmText = "立即更新",
-            cancelText = "稍后",
-            onConfirm = { updateViewModel.openDownloadPage(); updateViewModel.consumeManualMessage() },
-            onCancel = { updateViewModel.snooze(); updateViewModel.consumeManualMessage() },
+            confirmButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = {
+                        if (downloadState.error != null) {
+                            updateViewModel.openDownloadPage()
+                            updateViewModel.consumeManualMessage()
+                        } else {
+                            updateViewModel.startUpdateDownloadOrFallback()
+                        }
+                    },
+                ) {
+                    Text(
+                        when {
+                            downloading -> "下载中…"
+                            downloadState.error != null -> "打开浏览器下载"
+                            else -> "立即更新"
+                        },
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = {
+                        updateViewModel.snooze()
+                        updateViewModel.consumeManualMessage()
+                    },
+                ) { Text("稍后") }
+            },
         )
     }
 }

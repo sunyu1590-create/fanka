@@ -315,7 +315,95 @@ export type RoomFurnitureItem = {
   category: FurnitureCategory;
   comfort: number;
   buff?: "mood" | "xp" | "postcard" | "play";
+  /** Realistic physical width as a % of the unified 16:9 stage width at scale=1.0 */
+  baseWidthPct: number;
+  /** Render in bottom rug layer underneath furniture & pet */
+  isRug?: boolean;
+  /** Interactive pet zone when dragging the pet near this furniture */
+  petZone?: "nap" | "cuddle" | "play";
 };
+
+function inferFurniturePhysics(
+  id: string,
+  slot: "floor" | "wall" | "deco",
+  category: FurnitureCategory,
+): { baseWidthPct: number; isRug?: boolean; petZone?: "nap" | "cuddle" | "play" } {
+  // Rugs: wide flat floor layer beneath furniture & pet
+  if (id === "furn-rug" || id.startsWith("rug-")) {
+    return { baseWidthPct: id === "rug-cat" ? 21 : 25, isRug: true, petZone: "cuddle" };
+  }
+  // Beds & large sofas
+  if (id === "bed-canopy" || id === "bed-cloud") return { baseWidthPct: 22, petZone: "nap" };
+  if (id === "bed-daybed" || id === "chaise-butter") return { baseWidthPct: 20, petZone: "nap" };
+  if (id === "furn-sofa" || id === "sofa-mint" || id === "sofa-pink") return { baseWidthPct: 19.5, petZone: "cuddle" };
+  if (id === "hammock-mini") return { baseWidthPct: 18, petZone: "play" };
+  if (id === "sofa-single") return { baseWidthPct: 13.5, petZone: "cuddle" };
+  if (id === "pet-bed-cat" || id === "pet-bed-bear") return { baseWidthPct: 12.5, petZone: "nap" };
+  if (id === "beanbag-peach") return { baseWidthPct: 11.5, petZone: "cuddle" };
+  if (id === "furn-cushion" || id === "pillow-stack") return { baseWidthPct: 7.8, petZone: "cuddle" };
+  if (id === "blanket-basket") return { baseWidthPct: 7.8, petZone: "nap" };
+
+  // Wardrobes / tall cabinets / shelves / big desks & tables
+  if (id === "wardrobe-cream" || id === "cabinet-glass") return { baseWidthPct: 15.5 };
+  if (id === "furn-shelf" || id === "cubby-cube" || id === "shelf-ladder") return { baseWidthPct: 13.5 };
+  if (id === "sideboard-oak" || id === "drawer-mint" || id === "table-picnic" || id === "table-study" || id === "table-oak") {
+    return { baseWidthPct: 15 };
+  }
+  if (id === "desk-mint" || id === "desk-white" || id === "table-vanity" || id === "table-craft" || id === "table-console") {
+    return { baseWidthPct: 14.5 };
+  }
+  if (id === "furn-tea-table" || id === "table-round" || id === "table-coffee-glass" || id === "table-fold" || id === "table-bar") {
+    return { baseWidthPct: 12.5 };
+  }
+  if (id === "table-side" || id === "table-nightstand" || id === "cart-tea" || id === "trunk-vintage") {
+    return { baseWidthPct: 10 };
+  }
+
+  // Chairs & stools
+  if (id === "bench-cream") return { baseWidthPct: 14, petZone: "cuddle" };
+  if (id === "chair-egg" || id === "chair-rocking" || id === "chair-velvet") return { baseWidthPct: 12, petZone: "cuddle" };
+  if (id === "chair-rattan" || id === "chair-desk" || id === "chair-shell" || id === "chair-wood" || id === "chair-cafe") {
+    return { baseWidthPct: 9.8 };
+  }
+  if (category === "chair") return { baseWidthPct: 7.8 };
+
+  // Floor lamps & tall plants
+  if (id === "furn-lamp" || id === "lamp-arch") return { baseWidthPct: 9.5 };
+  if (id === "furn-plant" || id === "plant-monstera" || id === "plant-olive" || id === "plant-fern") {
+    return { baseWidthPct: 10.5 };
+  }
+  if (id === "rack-coat") return { baseWidthPct: 9.5 };
+  if (id === "plant-hanging") return { baseWidthPct: 10 };
+
+  // Windows, curtains, mirrors & wall art
+  if (id === "window-bay" || id === "curtain-lace" || id === "lamp-fairy") return { baseWidthPct: 17 };
+  if (id === "furn-window" || id === "window-attic") return { baseWidthPct: 15 };
+  if (id === "window-round" || id === "pegboard-wall" || id === "garland-star") return { baseWidthPct: 13.5 };
+  if (id === "mirror-wave") return { baseWidthPct: 10.5 };
+  if (id === "furn-picture" || id === "poster-botany" || id === "poster-ocean") return { baseWidthPct: 12.5 };
+  if (id === "mirror-round") return { baseWidthPct: 10 };
+  if (id === "furn-clock" || id === "clock-cuckoo" || id === "calendar-wall" || id === "wreath-berry") {
+    return { baseWidthPct: 8.8 };
+  }
+  if (id === "lamp-wall" || id === "lamp-pendant") return { baseWidthPct: 9 };
+
+  // Small tabletop / living / deco items (radio, books, cups, small lamps, small plants)
+  if (id === "furn-radio" || id === "turntable" || id === "coffee-maker" || id === "fishbowl") {
+    return { baseWidthPct: 7.6 };
+  }
+  if (id === "furn-books" || id === "box-wicker" || id === "box-acrylic" || id === "crate-wood") {
+    return { baseWidthPct: 7.2 };
+  }
+  if (slot === "deco") return { baseWidthPct: 6.4 };
+  if (category === "plant") return { baseWidthPct: 9 };
+  if (category === "light") return { baseWidthPct: 9.5 };
+  return { baseWidthPct: 12 };
+}
+
+export function getRoomItemBaseWidthPct(kind: "furn" | "box", id: string): number {
+  if (kind === "box") return 6.8;
+  return ROOM_FURNITURE.find((f) => f.id === id)?.baseWidthPct ?? 10;
+}
 
 export const FURNITURE_CATEGORIES: Array<{ id: "all" | FurnitureCategory; label: string }> = [
   { id: "all", label: "全部" },
@@ -329,13 +417,13 @@ export const FURNITURE_CATEGORIES: Array<{ id: "all" | FurnitureCategory; label:
   { id: "living", label: "厨具摆件" },
 ];
 
-export const ROOM_FURNITURE: RoomFurnitureItem[] = [
+const RAW_ROOM_FURNITURE: Array<Omit<RoomFurnitureItem, "baseWidthPct" | "isRug" | "petZone">> = [
   // Original 12 (V6)
   { id: "furn-sofa", name: "奶油小沙发", image: "/images/explore/room/furn-sofa.webp", slot: "floor", category: "bed", comfort: 12, buff: "mood" },
   { id: "furn-lamp", name: "百褶落地灯", image: "/images/explore/room/furn-lamp.webp", slot: "floor", category: "light", comfort: 8, buff: "postcard" },
   { id: "furn-plant", name: "琴叶榕绿植", image: "/images/explore/room/furn-plant.webp", slot: "floor", category: "plant", comfort: 9, buff: "mood" },
   { id: "furn-rug", name: "杏色波浪毯", image: "/images/explore/room/furn-rug.webp", slot: "floor", category: "decor", comfort: 10, buff: "mood" },
-  { id: "furn-shelf", name: "胡桃木书架", image: "/images/explore/room/furn-shelf.webp", slot: "wall", category: "storage", comfort: 11, buff: "postcard" },
+  { id: "furn-shelf", name: "胡桃木书架", image: "/images/explore/room/furn-shelf.webp", slot: "floor", category: "storage", comfort: 11, buff: "postcard" },
   { id: "furn-window", name: "拱形蓝天窗", image: "/images/explore/room/furn-window.webp", slot: "wall", category: "light", comfort: 12, buff: "postcard" },
   { id: "furn-clock", name: "薄荷小挂钟", image: "/images/explore/room/furn-clock.webp", slot: "wall", category: "decor", comfort: 6 },
   { id: "furn-tea-table", name: "云朵矮茶几", image: "/images/explore/room/furn-tea-table.webp", slot: "floor", category: "desk", comfort: 9, buff: "xp" },
@@ -464,11 +552,16 @@ export const ROOM_FURNITURE: RoomFurnitureItem[] = [
   })),
 ];
 
+export const ROOM_FURNITURE: RoomFurnitureItem[] = RAW_ROOM_FURNITURE.map((item) => ({
+  ...item,
+  ...inferFurniturePhysics(item.id, item.slot, item.category),
+}));
+
 export const ROOM_SKINS = [
-  { id: "cream", label: "奶油阳光", bgImage: "/images/explore/room-bg/bg-sunroom.webp", wall: "linear-gradient(180deg,#F9F1E4 0%,#EFE0C8 64%,#DFC5A2 64%,#CFAF88 100%)", ink: "#3A2B1D" },
-  { id: "mint", label: "薄荷书房", bgImage: "/images/explore/room-bg/bg-mintcafe.webp", wall: "linear-gradient(180deg,#E5F3EE 0%,#CDE6DD 64%,#B9CDBF 64%,#9FB7A7 100%)", ink: "#1F3B33" },
-  { id: "peach", label: "蜜桃甜屋", bgImage: "/images/explore/room-bg/bg-peachloft.webp", wall: "linear-gradient(180deg,#FBEAEF 0%,#F3D1DC 64%,#DEC4BE 64%,#CBA9A2 100%)", ink: "#472330" },
-  { id: "night", label: "星夜阁楼", bgImage: "/images/explore/room-bg/bg-nightattic.webp", wall: "linear-gradient(180deg,#1F233A 0%,#2B304F 64%,#2A211F 64%,#1E1715 100%)", ink: "#F5F1E6" },
+  { id: "cream", label: "奶油阳光", bgImage: "/images/explore/room-bg/bg-sunroom.webp", backdrop: "#E5C8A6", floorLinePct: 68, wall: "linear-gradient(180deg,#F9F1E4 0%,#EFE0C8 68%,#DFC5A2 68%,#CFAF88 100%)", ink: "#3A2B1D" },
+  { id: "mint", label: "薄荷书房", bgImage: "/images/explore/room-bg/bg-mintcafe.webp", backdrop: "#BFCBB0", floorLinePct: 66, wall: "linear-gradient(180deg,#E5F3EE 0%,#CDE6DD 66%,#B9CDBF 66%,#9FB7A7 100%)", ink: "#1F3B33" },
+  { id: "peach", label: "蜜桃甜屋", bgImage: "/images/explore/room-bg/bg-peachloft.webp", backdrop: "#D79E92", floorLinePct: 80, wall: "linear-gradient(180deg,#FBEAEF 0%,#F3D1DC 80%,#DEC4BE 80%,#CBA9A2 100%)", ink: "#472330" },
+  { id: "night", label: "星夜阁楼", bgImage: "/images/explore/room-bg/bg-nightattic.webp", backdrop: "#211C28", floorLinePct: 70, wall: "linear-gradient(180deg,#1F233A 0%,#2B304F 70%,#2A211F 70%,#1E1715 100%)", ink: "#F5F1E6" },
 ] as const;
 
 export const ROOM_PRESETS = [
@@ -477,13 +570,13 @@ export const ROOM_PRESETS = [
     label: "奶油客厅",
     skin: "cream",
     items: [
-      { uid: "pr-w", kind: "furn" as const, id: "window-bay", x: 52, y: 31, scale: 1.15 },
-      { uid: "pr-r", kind: "furn" as const, id: "rug-daisy", x: 50, y: 77, scale: 1.4 },
-      { uid: "pr-s", kind: "furn" as const, id: "furn-sofa", x: 46, y: 63, scale: 1.1 },
-      { uid: "pr-t", kind: "furn" as const, id: "table-round", x: 50, y: 76, scale: 0.78 },
-      { uid: "pr-l", kind: "furn" as const, id: "lamp-arch", x: 24, y: 58, scale: 0.96 },
-      { uid: "pr-p", kind: "furn" as const, id: "plant-monstera", x: 80, y: 64, scale: 0.96 },
-      { uid: "pr-pb", kind: "furn" as const, id: "pet-bed-cat", x: 26, y: 78, scale: 0.8 },
+      { uid: "pr-w", kind: "furn" as const, id: "window-bay", x: 52, y: 36, scale: 1.08 },
+      { uid: "pr-r", kind: "furn" as const, id: "rug-daisy", x: 50, y: 92, scale: 1.08 },
+      { uid: "pr-s", kind: "furn" as const, id: "furn-sofa", x: 46, y: 76, scale: 1.04 },
+      { uid: "pr-t", kind: "furn" as const, id: "table-round", x: 51, y: 88, scale: 0.92 },
+      { uid: "pr-l", kind: "furn" as const, id: "lamp-arch", x: 24, y: 76, scale: 1.05 },
+      { uid: "pr-p", kind: "furn" as const, id: "plant-monstera", x: 78, y: 76, scale: 1.0 },
+      { uid: "pr-pb", kind: "furn" as const, id: "pet-bed-cat", x: 26, y: 91, scale: 0.96 },
     ],
   },
   {
@@ -491,13 +584,13 @@ export const ROOM_PRESETS = [
     label: "薄荷书房",
     skin: "mint",
     items: [
-      { uid: "ms-w", kind: "furn" as const, id: "window-round", x: 64, y: 28, scale: 1.05 },
-      { uid: "ms-sh", kind: "furn" as const, id: "shelf-ladder", x: 22, y: 49, scale: 1.1 },
-      { uid: "ms-dk", kind: "furn" as const, id: "desk-mint", x: 54, y: 62, scale: 1.12 },
-      { uid: "ms-ch", kind: "furn" as const, id: "chair-desk", x: 55, y: 74, scale: 0.86 },
-      { uid: "ms-lp", kind: "furn" as const, id: "lamp-desk-green", x: 46, y: 51, scale: 0.65 },
-      { uid: "ms-rg", kind: "furn" as const, id: "rug-check", x: 54, y: 81, scale: 1.35 },
-      { uid: "ms-pl", kind: "furn" as const, id: "plant-olive", x: 82, y: 63, scale: 0.98 },
+      { uid: "ms-w", kind: "furn" as const, id: "window-round", x: 64, y: 32, scale: 1.0 },
+      { uid: "ms-sh", kind: "furn" as const, id: "shelf-ladder", x: 22, y: 73, scale: 1.08 },
+      { uid: "ms-dk", kind: "furn" as const, id: "desk-mint", x: 54, y: 74, scale: 1.05 },
+      { uid: "ms-ch", kind: "furn" as const, id: "chair-desk", x: 55, y: 86, scale: 0.98 },
+      { uid: "ms-lp", kind: "furn" as const, id: "lamp-desk-green", x: 46, y: 63, scale: 0.9 },
+      { uid: "ms-rg", kind: "furn" as const, id: "rug-check", x: 54, y: 93, scale: 1.06 },
+      { uid: "ms-pl", kind: "furn" as const, id: "plant-olive", x: 82, y: 74, scale: 1.02 },
     ],
   },
   {
@@ -505,13 +598,12 @@ export const ROOM_PRESETS = [
     label: "甜品茶角",
     skin: "peach",
     items: [
-      { uid: "ps-ct", kind: "furn" as const, id: "curtain-lace", x: 50, y: 29, scale: 1.15 },
-      { uid: "ps-rg", kind: "furn" as const, id: "rug-cloud", x: 50, y: 78, scale: 1.35 },
-      { uid: "ps-sf", kind: "furn" as const, id: "sofa-pink", x: 32, y: 64, scale: 1.05 },
-      { uid: "ps-cr", kind: "furn" as const, id: "cart-tea", x: 74, y: 66, scale: 0.95 },
-      { uid: "ps-tb", kind: "furn" as const, id: "table-coffee-glass", x: 52, y: 74, scale: 0.9 },
-      { uid: "ps-ck", kind: "furn" as const, id: "cake-stand", x: 52, y: 67, scale: 0.62 },
-      { uid: "ps-cf", kind: "furn" as const, id: "coffee-maker", x: 74, y: 54, scale: 0.58 },
+      { uid: "ps-rg", kind: "furn" as const, id: "rug-cloud", x: 50, y: 95, scale: 1.1 },
+      { uid: "ps-sf", kind: "furn" as const, id: "sofa-pink", x: 32, y: 86, scale: 1.02 },
+      { uid: "ps-cr", kind: "furn" as const, id: "cart-tea", x: 74, y: 86, scale: 1.0 },
+      { uid: "ps-tb", kind: "furn" as const, id: "table-coffee-glass", x: 53, y: 92, scale: 0.94 },
+      { uid: "ps-ck", kind: "furn" as const, id: "cake-stand", x: 53, y: 84, scale: 0.88 },
+      { uid: "ps-cf", kind: "furn" as const, id: "coffee-maker", x: 74, y: 74, scale: 0.84 },
     ],
   },
   {
@@ -519,12 +611,12 @@ export const ROOM_PRESETS = [
     label: "星夜阁楼",
     skin: "night",
     items: [
-      { uid: "na-w", kind: "furn" as const, id: "window-attic", x: 50, y: 28, scale: 1.15 },
-      { uid: "na-bd", kind: "furn" as const, id: "bed-canopy", x: 34, y: 62, scale: 1.16 },
-      { uid: "na-rg", kind: "furn" as const, id: "rug-cat", x: 64, y: 79, scale: 1.08 },
-      { uid: "na-sl", kind: "furn" as const, id: "lamp-sunset", x: 78, y: 58, scale: 0.85 },
-      { uid: "na-fs", kind: "furn" as const, id: "lamp-fairy", x: 50, y: 40, scale: 1.2 },
-      { uid: "na-tt", kind: "furn" as const, id: "turntable", x: 74, y: 70, scale: 0.8 },
+      { uid: "na-w", kind: "furn" as const, id: "window-attic", x: 50, y: 31, scale: 1.08 },
+      { uid: "na-bd", kind: "furn" as const, id: "bed-canopy", x: 33, y: 80, scale: 1.05 },
+      { uid: "na-rg", kind: "furn" as const, id: "rug-cat", x: 65, y: 93, scale: 1.06 },
+      { uid: "na-sl", kind: "furn" as const, id: "lamp-sunset", x: 78, y: 77, scale: 0.98 },
+      { uid: "na-fs", kind: "furn" as const, id: "lamp-fairy", x: 50, y: 42, scale: 1.12 },
+      { uid: "na-tt", kind: "furn" as const, id: "turntable", x: 68, y: 86, scale: 0.95 },
     ],
   },
 ];

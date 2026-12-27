@@ -1,0 +1,720 @@
+/* ==========================================================================
+   HEIKA True 3D Metal Collectible Card & Official Obsidian Card Back
+   Standalone stylesheet imported by ImmersiveStageModal & HoloCollectible
+   (intentionally separate from app/growth.css to avoid parallel conflicts).
+   ========================================================================== */
+
+/* ---------- Fullscreen Immersive 3D Stage ---------- */
+.im-stage-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1350;
+  background:
+    radial-gradient(circle at 50% 38%, rgba(36, 40, 56, 0.42) 0%, rgba(7, 8, 13, 0.96) 58%, #05060a 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  perspective: 1400px;
+  perspective-origin: 50% 48%;
+  overflow: hidden;
+  padding: 24px 18px max(96px, calc(env(safe-area-inset-bottom, 0px) + 86px));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.im-stage-overlay.is-dragging {
+  cursor: grabbing;
+}
+
+.im-stage-spotlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 40%, rgba(255, 224, 158, 0.14) 0%, rgba(154, 186, 255, 0.05) 34%, transparent 64%);
+  transition: opacity 280ms ease;
+}
+
+.im-stage-topbar {
+  position: fixed;
+  top: max(14px, calc(env(safe-area-inset-top, 0px) + 10px));
+  right: 16px;
+  display: inline-flex;
+  gap: 8px;
+  z-index: 20;
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
+.im-stage-topbar.is-hidden,
+.im-stage-dock.is-hidden,
+.im-stage-hint.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+}
+
+.im-stage-topbar.is-hidden {
+  transform: translateY(-8px);
+}
+
+.im-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 238, 198, 0.24);
+  background: rgba(18, 20, 30, 0.72);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: #f6f2e9;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease, transform 140ms ease;
+}
+
+.im-stage-pill:hover {
+  background: rgba(34, 38, 52, 0.84);
+  border-color: rgba(255, 238, 198, 0.42);
+}
+
+.im-stage-pill:active {
+  transform: scale(0.96);
+}
+
+/* ---------- 3D Card Rig & Dynamic Cast Shadow ---------- */
+.card3d-rig {
+  --c3d-rx: 0deg;
+  --c3d-ry: 0deg;
+  --c3d-flip: 0deg;
+  --c3d-scale: 1;
+  --c3d-gx: 50%;
+  --c3d-gy: 32%;
+  --c3d-glare: 0.42;
+  --c3d-shx: 0px;
+  --c3d-shy: 28px;
+  --c3d-sh-scale: 1;
+  --c3d-sh-op: 0.62;
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  will-change: transform;
+  max-width: 92vw;
+  max-height: 80dvh;
+}
+
+.card3d-shadow {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: -22px;
+  height: 44px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.34) 48%, transparent 74%);
+  filter: blur(18px);
+  transform:
+    translate3d(var(--c3d-shx), var(--c3d-shy), -40px)
+    scaleX(var(--c3d-sh-scale));
+  opacity: var(--c3d-sh-op);
+  will-change: transform, opacity;
+}
+
+.card3d-solid {
+  position: relative;
+  display: grid;
+  transform-style: preserve-3d;
+  transform:
+    rotateX(var(--c3d-rx))
+    rotateY(calc(var(--c3d-ry) + var(--c3d-flip)))
+    scale(var(--c3d-scale));
+  border-radius: 26px;
+  will-change: transform;
+}
+
+/* 5-layer brushed champagne-gold/silver solid metallic rim thickness */
+.card3d-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 26px;
+  pointer-events: none;
+  backface-visibility: visible;
+  background: linear-gradient(
+    135deg,
+    #8d7c58 0%,
+    #dfd1b0 18%,
+    #6e6248 38%,
+    #c6b898 56%,
+    #4d4536 74%,
+    #e5d7b5 90%,
+    #7f7154 100%
+  );
+  border: 1px solid rgba(255, 240, 200, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(10, 12, 16, 0.45);
+}
+
+.card3d-edge--1 { transform: translateZ(-1px); filter: brightness(1.02); }
+.card3d-edge--2 { transform: translateZ(-2px); filter: brightness(0.92); }
+.card3d-edge--3 { transform: translateZ(-3px); filter: brightness(0.84); }
+.card3d-edge--4 { transform: translateZ(-4px); filter: brightness(0.76); }
+.card3d-edge--5 { transform: translateZ(-5px); filter: brightness(0.66); }
+
+/* Front & Back Faces */
+.card3d-face {
+  grid-area: 1 / 1;
+  position: relative;
+  border-radius: 26px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+.card3d-face--front {
+  transform: translateZ(0.5px);
+  box-shadow:
+    0 0 0 1px rgba(255, 236, 188, 0.28),
+    0 24px 60px rgba(0, 0, 0, 0.52);
+  background: #10121a;
+}
+
+.card3d-face--back {
+  transform: rotateY(180deg) translateZ(6px);
+  box-shadow:
+    0 0 0 1px rgba(232, 206, 148, 0.34),
+    0 24px 60px rgba(0, 0, 0, 0.58);
+}
+
+/* Override legacy flat wrapper styles inside new 3D stage */
+.im-stage-3d {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+
+.im-stage-inner {
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.im-poster-img {
+  display: block;
+  max-width: min(86vw, 460px);
+  max-height: 76dvh;
+  width: auto;
+  height: auto;
+  border-radius: 24px;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* ---------- Iridescent Foil + Sharp Metallic Specular ---------- */
+.card3d-foil {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 6;
+  mix-blend-mode: color-dodge;
+  opacity: calc(var(--c3d-glare) * 0.85);
+  background-image:
+    radial-gradient(
+      circle at var(--c3d-gx) var(--c3d-gy),
+      rgba(255, 255, 255, 0.44) 0%,
+      rgba(255, 224, 168, 0.24) 22%,
+      rgba(130, 224, 255, 0.22) 42%,
+      rgba(218, 162, 255, 0.20) 60%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      115deg,
+      rgba(255, 198, 165, 0.14) 0%,
+      rgba(170, 240, 255, 0.14) 12%,
+      rgba(225, 180, 255, 0.14) 24%,
+      rgba(255, 232, 165, 0.14) 36%
+    );
+  background-size: 100% 100%, 240% 240%;
+  background-position: center, var(--c3d-gx) var(--c3d-gy);
+}
+
+.card3d-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 7;
+  opacity: calc(var(--c3d-glare) * 0.9);
+  background: linear-gradient(
+    118deg,
+    transparent 26%,
+    rgba(255, 248, 228, 0.08) 42%,
+    rgba(255, 255, 255, 0.34) 49.5%,
+    rgba(255, 240, 204, 0.12) 53%,
+    transparent 68%
+  );
+  background-size: 240% 240%;
+  background-position: var(--c3d-gx) var(--c3d-gy);
+}
+
+/* ---------- Official Obsidian Heika Card Back ---------- */
+.card3d-back {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 410px;
+  min-width: 280px;
+  padding: 28px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  color: #e8e0cf;
+  background:
+    repeating-linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(circle at 50% 34%, #222633 0%, #12141b 46%, #08090d 100%);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.72);
+}
+
+/* Double-line chamfered gold/silver foil border */
+.card3d-back::before {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border-radius: 18px;
+  pointer-events: none;
+  border: 1px solid rgba(226, 200, 144, 0.42);
+  box-shadow:
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(214, 218, 228, 0.16);
+}
+
+.card3d-back::after {
+  content: "";
+  position: absolute;
+  inset: 16px;
+  border-radius: 14px;
+  pointer-events: none;
+  background:
+    linear-gradient(#e4cb96, #e4cb96) top left / 14px 1.5px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) top left / 1.5px 14px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) top right / 14px 1.5px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) top right / 1.5px 14px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) bottom left / 14px 1.5px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) bottom left / 1.5px 14px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) bottom right / 14px 1.5px no-repeat,
+    linear-gradient(#e4cb96, #e4cb96) bottom right / 1.5px 14px no-repeat;
+  opacity: 0.72;
+}
+
+.card3d-back-top {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(232, 210, 162, 0.72);
+}
+
+.card3d-back-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: auto 0;
+}
+
+/* Official beveled silver emblem medallion */
+.card3d-back-emblem {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  padding: 3px;
+  background: linear-gradient(140deg, #f3e9d2 0%, #7d818e 42%, #d8dce6 68%, #484c56 100%);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.65),
+    0 0 28px rgba(226, 200, 144, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.card3d-back-emblem-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 19px;
+  overflow: hidden;
+  background: #0d0f14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+
+.card3d-back-emblem-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  filter: contrast(1.04) brightness(1.02);
+}
+
+.card3d-back-wordmark {
+  font-family: "Noto Serif SC", Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  background: linear-gradient(180deg, #fbf4e4 0%, #d8c394 56%, #8f7e58 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.85));
+}
+
+/* Brushed metallic anti-counterfeit shimmer strip */
+.card3d-back-security {
+  position: relative;
+  z-index: 2;
+  width: calc(100% - 20px);
+  height: 14px;
+  margin: 12px 0;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 240, 204, 0.18);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(
+      110deg,
+      #1a1d26 0%,
+      #595f70 18%,
+      #d8c8a0 34%,
+      #9ad8ff 46%,
+      #e2c0ff 56%,
+      #d8c8a0 68%,
+      #343946 84%,
+      #14161e 100%
+    );
+  background-size: 100% 100%, 240% 100%;
+  background-position: 0 0, var(--c3d-gx) 50%;
+  opacity: 0.72;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.card3d-back-meta {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 0 6px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card3d-back-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card3d-back-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #f3ecdd;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card3d-back-rarity-seal {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #f2dfb1;
+  border: 1px solid rgba(232, 206, 148, 0.5);
+  background: linear-gradient(135deg, rgba(226, 198, 136, 0.18), rgba(226, 198, 136, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.card3d-back-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, "SF Mono", "Menlo", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: rgba(224, 212, 188, 0.58);
+}
+
+.card3d-back-fallback {
+  width: 100%;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: rgba(228, 208, 166, 0.62);
+}
+
+/* ---------- Floating Glass Bottom Toolbar ---------- */
+.im-stage-dock {
+  position: fixed;
+  bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 14px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 238, 198, 0.2);
+  background: rgba(15, 17, 25, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
+.im-stage-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(245, 240, 230, 0.86);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 180ms ease, color 180ms ease, transform 140ms ease;
+}
+
+.im-stage-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fffaf0;
+}
+
+.im-stage-dock-btn:active {
+  transform: scale(0.95);
+}
+
+.im-stage-dock-btn.is-active {
+  background: rgba(232, 200, 128, 0.2);
+  color: #ffe2a4;
+  box-shadow: inset 0 0 0 1px rgba(232, 200, 128, 0.42);
+}
+
+.im-stage-dock-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.im-stage-hint {
+  position: fixed;
+  bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(245, 242, 235, 0.5);
+  text-align: center;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
+/* ---------- Upgraded HoloCollectible (Thin 3D Edge + Dual Glare) ---------- */
+.holo-stage {
+  perspective: 1200px;
+  --holo-rx: 0deg;
+  --holo-ry: 0deg;
+  --holo-gx: 50%;
+  --holo-gy: 30%;
+  --holo-go: 0.18;
+  --holo-sx: 0px;
+  --holo-sy: 14px;
+}
+
+.holo-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--holo-rx)) rotateY(var(--holo-ry));
+  transition: none;
+  border-radius: inherit;
+  will-change: transform;
+}
+
+.holo-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(135deg, #c9b994 0%, #5a513e 45%, #e6d7b6 75%, #4b4437 100%);
+  border: 1px solid rgba(255, 236, 188, 0.22);
+}
+
+.holo-edge--1 { transform: translateZ(-1.5px); filter: brightness(0.95); }
+.holo-edge--2 { transform: translateZ(-3px); filter: brightness(0.8); }
+.holo-edge--3 {
+  transform: translate3d(var(--holo-sx), var(--holo-sy), -16px);
+  background: rgba(0, 0, 0, 0.44);
+  border: none;
+  filter: blur(18px);
+}
+
+/* Prevent duplicate static edges & z-fighting when wrapping a flipping 3D shell */
+.gacha-modal-holo .holo-edge--1,
+.gacha-modal-holo .holo-edge--2 {
+  display: none;
+}
+
+.gacha-modal-holo .holo-foil,
+.gacha-modal-holo .holo-glare {
+  transform: translateZ(9px);
+}
+
+.holo-foil {
+  transform: translateZ(2px);
+  background:
+    radial-gradient(
+      circle at var(--holo-gx) var(--holo-gy),
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 214, 160, 0.24) 18%,
+      rgba(136, 230, 255, 0.24) 36%,
+      rgba(222, 166, 255, 0.22) 54%,
+      rgba(0, 0, 0, 0) 78%
+    ),
+    repeating-linear-gradient(
+      118deg,
+      rgba(255, 200, 170, 0.09) 0%,
+      rgba(155, 235, 255, 0.09) 14%,
+      rgba(222, 180, 255, 0.09) 28%
+    );
+  background-size: 100% 100%, 220% 220%;
+  background-position: center, var(--holo-gx) var(--holo-gy);
+}
+
+.holo-glare {
+  transform: translateZ(3px);
+  background: linear-gradient(
+    118deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.3) 49%,
+    rgba(255, 236, 194, 0.14) 53%,
+    transparent 66%
+  );
+  background-size: 220% 220%;
+  background-position: var(--holo-gx) var(--holo-gy);
+}
+
+/* ---------- Gacha Modal True Double-Sided 3D Flip Card ---------- */
+.gcc-3d-shell {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 410px;
+  border-radius: 28px;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.gcc-3d-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  pointer-events: none;
+  background: linear-gradient(135deg, #c6b692 0%, #58503e 42%, #e6d7b8 72%, #4a4334 100%);
+  border: 1px solid rgba(255, 236, 188, 0.24);
+}
+
+.gcc-3d-edge--1 { transform: translateZ(-1.5px); filter: brightness(0.95); }
+.gcc-3d-edge--2 { transform: translateZ(-3px); filter: brightness(0.8); }
+.gcc-3d-edge--3 { transform: translateZ(-4.5px); filter: brightness(0.68); }
+
+.gcc-3d-face {
+  grid-area: 1 / 1;
+  position: relative;
+  width: 100%;
+  min-height: 410px;
+  border-radius: 28px;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--toy-hue, #ffd6e2) 28%, #1e2130), #12141e 86%);
+  border: 1.5px solid rgba(255, 232, 168, 0.36);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  color: #f7f3ea;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.gcc-3d-face--front {
+  transform: translateZ(0.5px);
+}
+
+.gcc-3d-face--back {
+  transform: rotateY(180deg) translateZ(5px);
+  background:
+    repeating-linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--toy-hue, #ffd6e2) 16%, #1b1e2b), #0b0d13 82%);
+  justify-content: center;
+}
+
+.gcc-3d-face h3 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: 0.02em;
+}

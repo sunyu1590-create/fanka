@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { signPostMedia } from "./media";
 
-const isVideoMediaPath = (path: string) => /\.(?:mp4|webm)$/i.test(path);
+const isVideoMediaPath = (path: string) => /\.(?:mp4|webm|mov|m4v|m3u8)(?:\?.*)?$/i.test(path);
 const mediaRoute = (path: string) => `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
 const mediaVariantPath = (path: string, width: 480 | 960) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp)$/i);

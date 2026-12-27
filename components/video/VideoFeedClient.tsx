@@ -12,6 +12,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
@@ -38,176 +39,42 @@ import {
   X,
 } from "lucide-react";
 import SharePanel from "@/components/SharePanel";
+import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import { adClickUrl, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
 import { openMediaViewer } from "@/lib/media-viewer";
 import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
-import type { VideoFeedItem, VideoLinkedApp } from "@/app/api/v1/posts/video-feed/route";
+import type { VideoFeedItem } from "@/app/api/v1/posts/video-feed/route";
+import { applyAudioNormalize, resumeAudioNormalizeContext } from "./audioNormalize";
+import { HlsVideoPlayer } from "./HlsVideoPlayer";
+import {
+  AUDIO_PREF_EVENT,
+  SPEED_OPTIONS,
+  VOLUME_NORMALIZE_KEY,
+  articleParagraphs,
+  emitDesktopNavEvent,
+  extractFirstLink,
+  fmtCount,
+  fmtTime,
+  formatRelativeTime,
+  getNetworkConnection,
+  linkedAppsOf,
+  plainArticleExcerpt,
+  predictReadingPace,
+  readPaceSamples,
+  readStreamPrefs,
+  readVolumeNormalizePref,
+  recordPaceSample,
+  saveStreamPrefs,
+  saveVolumeNormalizePref,
+  shouldPreloadNextAuto,
+  clearLegacySavedPositions,
+  type CommentRow,
+  type ReadingPace,
+  type ShareContact,
+  type StreamMode,
+  type StreamPrefs,
+} from "./video-helpers";
 import "./video-feed.css";
-
-type CommentRow = {
-  id: string;
-  parent_id?: string | null;
-  author_id?: string;
-  isAuthor?: boolean;
-  body: string;
-  created_at: string;
-  pinned?: boolean;
-  pinned_at?: string | null;
-  likeCount?: number;
-  liked?: boolean;
-  authorLiked?: boolean;
-  author?: { id?: string; nickname?: string; avatar_url?: string | null } | null;
-  profiles?: { nickname?: string; avatar_url?: string | null } | null;
-};
-
-const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2] as const;
-const POS_STORAGE_KEY = "heika-video-pos";
-const STREAM_PREFS_KEY = "heika-stream-prefs-v1";
-const PACE_HISTORY_KEY = "heika-reading-pace-v1";
-type StreamMode = "video" | "mixed" | "article";
-type StreamPrefs = { mode: StreamMode; videoRatio: number; pacePredict?: boolean };
-type ReadingPace = "fast" | "normal" | "slow";
-type PaceSample = {
-  skippedFast: boolean;
-  lingeredBottom: boolean;
-  interacted: boolean;
-  readMs: number;
-  chars: number;
-  ts: number;
-};
-
-function readStreamPrefs(): StreamPrefs | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STREAM_PREFS_KEY);
-    if (!raw) return null;
-    const p = JSON.parse(raw) as { mode?: string; videoRatio?: number; pacePredict?: boolean };
-    const mode: StreamMode = p.mode === "article" ? "article" : p.mode === "mixed" ? "mixed" : "video";
-    const videoRatio = Number.isFinite(Number(p.videoRatio)) ? Math.max(0, Math.min(100, Math.round(Number(p.videoRatio)))) : 60;
-    return { mode, videoRatio, pacePredict: p.pacePredict === true };
-  } catch {
-    return null;
-  }
-}
-
-function saveStreamPrefs(prefs: StreamPrefs) {
-  try {
-    window.localStorage.setItem(STREAM_PREFS_KEY, JSON.stringify(prefs));
-  } catch { /* ignore */ }
-}
-
-function readPaceSamples(): PaceSample[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(PACE_HISTORY_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(-12) : [];
-  } catch {
-    return [];
-  }
-}
-
-function recordPaceSample(sample: PaceSample): PaceSample[] {
-  const next = [...readPaceSamples(), sample].slice(-12);
-  try {
-    window.localStorage.setItem(PACE_HISTORY_KEY, JSON.stringify(next));
-  } catch { /* ignore */ }
-  return next;
-}
-
-function predictReadingPace(samples: PaceSample[]): ReadingPace {
-  if (samples.length < 2) return "normal";
-  const last3 = samples.slice(-3);
-  if (last3.length === 3 && last3.every((s) => s.skippedFast && !s.interacted)) {
-    return "fast";
-  }
-  const recent = samples.slice(-6);
-  const deepCount = recent.filter((s) => {
-    const expectedSec = Math.max(1, s.chars / 6);
-    return s.lingeredBottom || s.interacted || s.readMs / 1000 / expectedSec >= 0.45;
-  }).length;
-  if (deepCount >= 3) return "slow";
-  return "normal";
-}
-
-function plainArticleExcerpt(body: string, max = 140): string {
-  const txt = (body || "")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/[#>*_`~]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return txt.length > max ? `${txt.slice(0, max)}…` : txt;
-}
-
-function articleParagraphs(body: string): string[] {
-  const cleaned = (body || "")
-    .replace(/\r\n/g, "\n")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/`([^`]+)`/g, "$1");
-  return cleaned
-    .split(/\n+/)
-    .map((line) => line.replace(/^\s*[-*]\s+/, "• ").trim())
-    .filter(Boolean);
-}
-
-function readSavedPositions(): Record<string, number> {
-  try {
-    const raw = window.localStorage.getItem(POS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeSavedPosition(id: string, sec: number, dur: number) {
-  if (!Number.isFinite(dur) || dur < 30 || !Number.isFinite(sec)) return;
-  try {
-    const map = readSavedPositions();
-    if (sec < 3 || sec >= dur - 4) {
-      delete map[id];
-    } else {
-      map[id] = Math.round(sec);
-    }
-    const keys = Object.keys(map);
-    if (keys.length > 50) delete map[keys[0]];
-    window.localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(map));
-  } catch { /* ignore */ }
-}
-
-type ShareContact = {
-  id: string;
-  nickname: string;
-  avatar_url?: string | null;
-  can_message?: boolean;
-};
-
-function fmtCount(n: number): string {
-  if (n >= 10000) return `${(n / 10000).toFixed(1)}w`;
-  return String(Math.max(0, n));
-}
-
-function fmtTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function linkedAppsOf(item: VideoFeedItem): VideoLinkedApp[] {
-  if (Array.isArray(item.linkedApps) && item.linkedApps.length > 0) return item.linkedApps;
-  if (item.linkedApp) return [item.linkedApp];
-  return [];
-}
 
 /** 独立进度条组件：直接持有 ref + itemId，避免内联回调重绑监听，不触发父级重绘 */
 const VideoProgressBar = memo(function VideoProgressBar({
@@ -216,12 +83,14 @@ const VideoProgressBar = memo(function VideoProgressBar({
   active,
   isPaused,
   onTogglePlay,
+  onSavePosition,
 }: {
   videoMapRef: React.MutableRefObject<Record<string, HTMLVideoElement | null>>;
   itemId: string;
   active: boolean;
   isPaused: boolean;
   onTogglePlay: () => void;
+  onSavePosition: (id: string, sec: number, dur: number) => void;
 }) {
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
@@ -245,8 +114,8 @@ const VideoProgressBar = memo(function VideoProgressBar({
       } else {
         setBuf(0);
       }
-      if (d >= 30 && !scrubbing && (v.currentTime || 0) > 3) {
-        writeSavedPosition(itemId, v.currentTime || 0, d);
+      if (d >= 30 && !scrubbing) {
+        onSavePosition(itemId, v.currentTime || 0, d);
       }
     };
     sync();
@@ -262,7 +131,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
       v.removeEventListener("canplay", sync);
       v.removeEventListener("emptied", sync);
     };
-  }, [active, videoMapRef, itemId, scrubbing]);
+  }, [active, videoMapRef, itemId, scrubbing, onSavePosition]);
 
   const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
   const bufPct = dur > 0 ? Math.min(100, (buf / dur) * 100) : 0;
@@ -514,143 +383,6 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
   );
 });
 
-/** 支持自适应 HLS（hls.js / Safari 原生）并在异常时自动无感回落至直签 faststart MP4 的视频组件 */
-const AdaptiveFeedVideo = memo(function AdaptiveFeedVideo({
-  item,
-  active,
-  preloadMode,
-  muted,
-  loop,
-  fitMode,
-  onEnded,
-  onResumeToast,
-  registerRef,
-}: {
-  item: VideoFeedItem;
-  active: boolean;
-  preloadMode: "auto" | "metadata";
-  muted: boolean;
-  loop: boolean;
-  fitMode: "contain" | "cover";
-  onEnded: () => void;
-  onResumeToast?: (sec: number) => void;
-  registerRef: (el: HTMLVideoElement | null) => void;
-}) {
-  const localRef = useRef<HTMLVideoElement | null>(null);
-  const resumedRef = useRef(false);
-  const [forceMp4, setForceMp4] = useState(false);
-  const [hasFrame, setHasFrame] = useState(false);
-
-  const setRef = useCallback(
-    (el: HTMLVideoElement | null) => {
-      localRef.current = el;
-      registerRef(el);
-    },
-    [registerRef],
-  );
-
-  useEffect(() => {
-    setForceMp4(false);
-    setHasFrame(false);
-    resumedRef.current = false;
-  }, [item.id, item.hlsUrl, item.videoUrl]);
-
-  useEffect(() => {
-    const video = localRef.current;
-    if (!video) return;
-
-    const hlsUrl = !forceMp4 ? item.hlsUrl || null : null;
-    if (!hlsUrl) {
-      if (video.getAttribute("src") !== item.videoUrl) {
-        video.src = item.videoUrl;
-      }
-      return;
-    }
-
-    // iOS Safari / macOS Safari 原生支持 HLS
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = hlsUrl;
-      const onNativeErr = () => setForceMp4(true);
-      video.addEventListener("error", onNativeErr, { once: true });
-      return () => video.removeEventListener("error", onNativeErr);
-    }
-
-    let cancelled = false;
-    let hlsInstance: { destroy: () => void } | null = null;
-
-    void import("hls.js")
-      .then((mod) => {
-        if (cancelled || !localRef.current) return;
-        const Hls = mod.default;
-        if (!Hls.isSupported()) {
-          setForceMp4(true);
-          return;
-        }
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          maxBufferLength: active ? 15 : 6,
-          maxMaxBufferLength: 30,
-          startLevel: -1,
-        });
-        hlsInstance = hls;
-        hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (!data?.fatal) return;
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            try {
-              hls.recoverMediaError();
-              return;
-            } catch {
-              // fallback below
-            }
-          }
-          hls.destroy();
-          hlsInstance = null;
-          setForceMp4(true);
-        });
-        hls.loadSource(hlsUrl);
-        hls.attachMedia(localRef.current);
-      })
-      .catch(() => {
-        if (!cancelled) setForceMp4(true);
-      });
-
-    return () => {
-      cancelled = true;
-      if (hlsInstance) {
-        hlsInstance.destroy();
-        hlsInstance = null;
-      }
-    };
-  }, [item.hlsUrl, item.videoUrl, forceMp4, active]);
-
-  return (
-    <video
-      ref={setRef}
-      poster={item.posterUrl || undefined}
-      playsInline
-      loop={loop}
-      muted={muted}
-      preload={preloadMode}
-      onLoadedMetadata={(e) => {
-        const v = e.currentTarget;
-        if (!resumedRef.current && active && Number.isFinite(v.duration) && v.duration >= 30) {
-          const saved = readSavedPositions()[item.id];
-          if (saved && saved >= 3 && saved < v.duration - 4) {
-            resumedRef.current = true;
-            try { v.currentTime = saved; } catch { /* ignore */ }
-            onResumeToast?.(saved);
-          }
-        }
-      }}
-      onLoadedData={() => setHasFrame(true)}
-      onCanPlay={() => setHasFrame(true)}
-      onEnded={onEnded}
-      className={`vf-video${hasFrame ? " is-ready" : ""}${fitMode === "cover" ? " is-cover" : ""}`}
-    />
-  );
-});
-
 export default function VideoFeedClient({ initialItems }: { initialItems: VideoFeedItem[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -663,6 +395,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [tempMutedId, setTempMutedId] = useState<string | null>(null);
+  const [volumeNormalize, setVolumeNormalize] = useState(true);
+  const [allowNextPreload, setAllowNextPreload] = useState(true);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  const [volDragging, setVolDragging] = useState(false);
   const [volume, setVolume] = useState(() => {
     if (typeof window === "undefined") return 0.85;
     try {
@@ -790,7 +527,42 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [followMap, setFollowMap] = useState<Record<string, boolean>>({});
   const [justFollowedMap, setJustFollowedMap] = useState<Record<string, boolean>>({});
   const [commentDeltaMap, setCommentDeltaMap] = useState<Record<string, number>>({});
-  const [toast, setToast] = useState("");
+  const savedPositionsRef = useRef<Map<string, { sec: number; idx: number }>>(new Map());
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+
+  // 清理旧版 localStorage["heika-video-pos"]，组件卸载时销毁全部内存进度
+  useEffect(() => {
+    clearLegacySavedPositions();
+    const map = savedPositionsRef.current;
+    return () => {
+      map.clear();
+    };
+  }, []);
+
+  // 滑过 10 个作品自动忘记历史播放进度
+  useEffect(() => {
+    const map = savedPositionsRef.current;
+    for (const [id, entry] of map.entries()) {
+      if (activeIndex - entry.idx > 10 || Math.abs(activeIndex - entry.idx) > 10) {
+        map.delete(id);
+      }
+    }
+  }, [activeIndex]);
+
+  const getSavedPosition = useCallback((id: string): number | null => {
+    const entry = savedPositionsRef.current.get(id);
+    return entry ? entry.sec : null;
+  }, []);
+
+  const saveMemoryPosition = useCallback((id: string, sec: number, dur: number) => {
+    if (!Number.isFinite(dur) || dur < 30 || !Number.isFinite(sec)) return;
+    if (sec < 3 || sec >= dur - 4) {
+      savedPositionsRef.current.delete(id);
+    } else {
+      savedPositionsRef.current.set(id, { sec: Math.round(sec), idx: activeIndexRef.current });
+    }
+  }, []);
 
   // 分享面板（通过 Portal 渲染，避免父层 overflow/backdrop 抖动）
   const [shareItem, setShareItem] = useState<VideoFeedItem | null>(null);
@@ -803,6 +575,12 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
   // 纯净评论抽屉（若有关联应用则置顶展示资源卡片，不展示正文与标点）
   const [drawerItem, setDrawerItem] = useState<VideoFeedItem | null>(null);
+  const [drawerClosing, setDrawerClosing] = useState(false);
+  const drawerCloseTimerRef = useRef<number | null>(null);
+  const [fullscreenArticle, setFullscreenArticle] = useState<VideoFeedItem | null>(null);
+  const [miniArticle, setMiniArticle] = useState<VideoFeedItem | null>(null);
+  const [miniBgmPlaying, setMiniBgmPlaying] = useState(false);
+  const miniBgmAudioRef = useRef<HTMLAudioElement | null>(null);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentInput, setCommentInput] = useState("");
@@ -849,13 +627,54 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
       if (window.localStorage.getItem("heika-video-muted") === "1") setMuted(true);
     } catch { /* ignore */ }
+    setVolumeNormalize(readVolumeNormalizePref());
+    setAllowNextPreload(shouldPreloadNextAuto());
   }, []);
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onAudioPref = (e: Event) => {
+      const detail = (e as CustomEvent<{ normalize?: boolean }>).detail;
+      if (typeof detail?.normalize === "boolean") {
+        setVolumeNormalize(detail.normalize);
+      } else {
+        setVolumeNormalize(readVolumeNormalizePref());
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === VOLUME_NORMALIZE_KEY) {
+        setVolumeNormalize(e.newValue !== "0");
+      }
+    };
+    window.addEventListener(AUDIO_PREF_EVENT, onAudioPref);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(AUDIO_PREF_EVENT, onAudioPref);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    const conn = getNetworkConnection();
+    if (!conn?.addEventListener) return;
+    const onNetChange = () => setAllowNextPreload(shouldPreloadNextAuto());
+    conn.addEventListener("change", onNetChange);
+    return () => conn.removeEventListener?.("change", onNetChange);
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const activeFs = Boolean(document.fullscreenElement);
+      setIsFullscreen(activeFs);
+      setPortalTarget(activeFs && rootRef.current ? rootRef.current : document.body);
+    };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    setPortalTarget(isFullscreen && rootRef.current ? rootRef.current : document.body);
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!isFullscreen) {
@@ -921,8 +740,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const suppressClickRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 2400);
+    emitGlobalNotice(msg);
   }, []);
 
   const hydrateFromFeed = useCallback((list: VideoFeedItem[]) => {
@@ -946,6 +764,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [initialItems, hydrateFromFeed]);
 
   const handleBack = useCallback(() => {
+    emitDesktopNavEvent();
     const fallback = fromPage === "mine" ? "/?tab=mine" : "/?tab=discover";
     goBack(router, fallback);
   }, [fromPage, router]);
@@ -990,45 +809,123 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [activeIndex, items.length]);
 
   const autoMutedToastShownRef = useRef(false);
+  const autoplayBlockedRef = useRef<Record<string, boolean>>({});
+  const prevActiveIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const activeItem = items[activeIndex];
+    const prevId = prevActiveIdRef.current;
+    if (prevId && prevId !== activeItem?.id) {
+      delete autoplayBlockedRef.current[prevId];
+    }
+    prevActiveIdRef.current = activeItem?.id ?? null;
+    setTempMutedId((cur) => (cur && activeItem?.id === cur ? cur : null));
     items.forEach((item, idx) => {
       const el = videoRefs.current[item.id];
       const audioEl = audioRefs.current[item.id];
       if (el) {
         if (idx === activeIndex && !pausedMap[item.id] && item.itemKind !== "article") {
-          el.muted = muted;
+          const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
+          const effectiveMuted = muted || isTempMuted;
+          el.muted = effectiveMuted;
           el.volume = volume > 0 ? volume : 0.85;
           el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
-          void el.play().catch(() => {
-            el.muted = true;
-            setMuted(true);
-            if (!autoMutedToastShownRef.current) {
-              autoMutedToastShownRef.current = true;
-              showToast("浏览器限制自动播放声音，点右上角喇叭开启");
-            }
-            void el.play().catch(() => {});
-          });
+          applyAudioNormalize(el, volumeNormalize);
+          void el.play()
+            .then(() => {
+              if (!effectiveMuted) {
+                delete autoplayBlockedRef.current[item.id];
+                setTempMutedId((cur) => (cur === item.id ? null : cur));
+              }
+            })
+            .catch((err: unknown) => {
+              // 严格仅在 NotAllowedError 时临时静音当前媒体元素；绝不因 AbortError / NotSupportedError 置静音
+              const errName = (err as { name?: string } | null)?.name;
+              if (errName === "NotAllowedError" && !muted) {
+                autoplayBlockedRef.current[item.id] = true;
+                setTempMutedId(item.id);
+                el.muted = true;
+                if (!autoMutedToastShownRef.current) {
+                  autoMutedToastShownRef.current = true;
+                  showToast("浏览器限制自动播放声音，点右上角喇叭或轻触画面开启");
+                }
+                void el.play().catch(() => {});
+              }
+            });
         } else {
           el.pause();
         }
       }
       if (audioEl) {
-        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind === "article" && item.bgmUrl) {
-          audioEl.muted = muted;
+        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind === "article" && item.bgmUrl && miniArticle?.id !== item.id) {
+          const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
+          audioEl.muted = muted || isTempMuted;
           audioEl.volume = volume > 0 ? volume : 0.7;
-          void audioEl.play().catch(() => {
-            if (!autoMutedToastShownRef.current) {
-              autoMutedToastShownRef.current = true;
-              showToast("点一下屏幕或右上角喇叭开启背景音乐");
-            }
-          });
+          applyAudioNormalize(audioEl, volumeNormalize);
+          void audioEl.play()
+            .then(() => {
+              if (!muted && !isTempMuted) {
+                delete autoplayBlockedRef.current[item.id];
+                setTempMutedId((cur) => (cur === item.id ? null : cur));
+              }
+            })
+            .catch((err: unknown) => {
+              const errName = (err as { name?: string } | null)?.name;
+              if (errName === "NotAllowedError" && !muted) {
+                autoplayBlockedRef.current[item.id] = true;
+                setTempMutedId(item.id);
+                if (!autoMutedToastShownRef.current) {
+                  autoMutedToastShownRef.current = true;
+                  showToast("点一下屏幕或右上角喇叭开启背景音乐");
+                }
+              }
+            });
         } else {
           audioEl.pause();
         }
       }
     });
-  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, showToast]);
+  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, volumeNormalize, showToast, miniArticle?.id]);
+
+  // 任意用户手势后恢复 AudioContext，并把被自动播放策略临时静音的当前视频还原为用户真实 muted/volume 状态
+  useEffect(() => {
+    const onUserGesture = (e: Event) => {
+      resumeAudioNormalizeContext();
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".vf-desktop-vol-wrap, .vf-mobile-vol-btn")) return;
+      const curItem = items[activeIndex];
+      if (!curItem) return;
+      const videoEl = videoRefs.current[curItem.id];
+      const audioEl = audioRefs.current[curItem.id];
+      if (videoEl) applyAudioNormalize(videoEl, volumeNormalize);
+      if (audioEl) applyAudioNormalize(audioEl, volumeNormalize);
+      if (muted) return;
+      if (!autoplayBlockedRef.current[curItem.id] && tempMutedId !== curItem.id) return;
+      delete autoplayBlockedRef.current[curItem.id];
+      setTempMutedId((cur) => (cur === curItem.id ? null : cur));
+      const targetVol = volume > 0 ? volume : 0.85;
+      if (videoEl && curItem.itemKind !== "article" && !pausedMap[curItem.id]) {
+        videoEl.muted = false;
+        videoEl.volume = targetVol;
+        void videoEl.play().catch(() => {});
+      }
+      if (audioEl && curItem.itemKind === "article" && curItem.bgmUrl && !pausedMap[curItem.id]) {
+        audioEl.muted = false;
+        audioEl.volume = volume > 0 ? volume : 0.7;
+        void audioEl.play().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", onUserGesture, { passive: true });
+    window.addEventListener("click", onUserGesture, { passive: true });
+    window.addEventListener("keydown", onUserGesture, { passive: true });
+    window.addEventListener("wheel", onUserGesture, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", onUserGesture);
+      window.removeEventListener("click", onUserGesture);
+      window.removeEventListener("keydown", onUserGesture);
+      window.removeEventListener("wheel", onUserGesture);
+    };
+  }, [items, activeIndex, muted, volume, tempMutedId, pausedMap, volumeNormalize]);
 
   const scrollToIndex = useCallback((targetIdx: number) => {
     const el = scrollerRef.current;
@@ -1037,6 +934,123 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     el.scrollTo({ top: clamped * el.clientHeight, behavior: "smooth" });
     setActiveIndex(clamped);
   }, [items.length]);
+
+  useEffect(() => {
+    return () => {
+      if (drawerCloseTimerRef.current !== null) {
+        window.clearTimeout(drawerCloseTimerRef.current);
+        drawerCloseTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const miniAudio = miniBgmAudioRef.current;
+    if (!miniAudio || !miniArticle?.bgmUrl) return;
+    miniAudio.muted = muted;
+    miniAudio.volume = volume > 0 ? volume : 0.7;
+    applyAudioNormalize(miniAudio, volumeNormalize);
+  }, [muted, volume, volumeNormalize, miniArticle]);
+
+  const closeDrawer = useCallback(() => {
+    if (!drawerItem) return;
+    setOpenCommentMenuId(null);
+    setCommentMenuAnchor(null);
+    setConfirmDeleteId(null);
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    if (!isMobile) {
+      setDrawerClosing(false);
+      setDrawerItem(null);
+      return;
+    }
+    if (drawerCloseTimerRef.current !== null) return;
+    setDrawerClosing(true);
+    drawerCloseTimerRef.current = window.setTimeout(() => {
+      drawerCloseTimerRef.current = null;
+      setDrawerItem(null);
+      setDrawerClosing(false);
+    }, 250);
+  }, [drawerItem]);
+
+  const dockArticleMiniWindow = useCallback((item: VideoFeedItem) => {
+    const slideAudio = audioRefs.current[item.id];
+    const wasPlaying = Boolean(item.bgmUrl && slideAudio && !slideAudio.paused);
+    const resumeAt = slideAudio?.currentTime || 0;
+    if (slideAudio) slideAudio.pause();
+    const shouldPlay = wasPlaying || Boolean(item.bgmUrl && !pausedMap[item.id] && !muted);
+    setFullscreenArticle(null);
+    setMiniArticle(item);
+    setMiniBgmPlaying(shouldPlay);
+    if (item.bgmUrl) {
+      window.setTimeout(() => {
+        const miniAudio = miniBgmAudioRef.current;
+        if (!miniAudio) return;
+        try {
+          if (resumeAt > 0) miniAudio.currentTime = resumeAt;
+        } catch { /* ignore */ }
+        miniAudio.muted = muted;
+        miniAudio.volume = volume > 0 ? volume : 0.7;
+        applyAudioNormalize(miniAudio, volumeNormalize);
+        if (shouldPlay) {
+          void miniAudio.play()
+            .then(() => setMiniBgmPlaying(true))
+            .catch(() => setMiniBgmPlaying(false));
+        }
+      }, 40);
+    }
+    showToast("已收起至右下角小窗");
+  }, [muted, pausedMap, showToast, volume, volumeNormalize]);
+
+  const restoreMiniArticle = useCallback(() => {
+    if (!miniArticle) return;
+    const target = miniArticle;
+    const idx = items.findIndex((it) => it.id === target.id);
+    if (idx >= 0) scrollToIndex(idx);
+    const miniAudio = miniBgmAudioRef.current;
+    const curTime = miniAudio?.currentTime || 0;
+    const wasPlaying = Boolean(miniAudio && !miniAudio.paused);
+    if (miniAudio) miniAudio.pause();
+    setMiniBgmPlaying(false);
+    setMiniArticle(null);
+    setFullscreenArticle(target);
+    if (target.bgmUrl && wasPlaying) {
+      setPausedMap((prev) => ({ ...prev, [target.id]: false }));
+      window.setTimeout(() => {
+        const slideAudio = audioRefs.current[target.id];
+        if (!slideAudio) return;
+        try {
+          if (curTime > 0) slideAudio.currentTime = curTime;
+        } catch { /* ignore */ }
+        slideAudio.muted = muted;
+        slideAudio.volume = volume > 0 ? volume : 0.7;
+        void slideAudio.play().catch(() => {});
+      }, 60);
+    }
+  }, [items, miniArticle, muted, scrollToIndex, volume]);
+
+  const closeMiniArticle = useCallback((e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const miniAudio = miniBgmAudioRef.current;
+    if (miniAudio) miniAudio.pause();
+    setMiniBgmPlaying(false);
+    setMiniArticle(null);
+  }, []);
+
+  const toggleMiniBgm = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const a = miniBgmAudioRef.current;
+    if (!a) return;
+    if (a.paused) {
+      resumeAudioNormalizeContext();
+      a.muted = false;
+      a.volume = volume > 0 ? volume : 0.7;
+      applyAudioNormalize(a, volumeNormalize);
+      void a.play().then(() => setMiniBgmPlaying(true)).catch(() => {});
+    } else {
+      a.pause();
+      setMiniBgmPlaying(false);
+    }
+  }, [volume, volumeNormalize]);
 
   const togglePlay = useCallback((id: string) => {
     const el = videoRefs.current[id];
@@ -1191,6 +1205,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [followMap, showToast, viewerId]);
 
   const openDrawer = useCallback(async (item: VideoFeedItem) => {
+    if (drawerCloseTimerRef.current !== null) {
+      window.clearTimeout(drawerCloseTimerRef.current);
+      drawerCloseTimerRef.current = null;
+    }
+    setDrawerClosing(false);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
     setDrawerItem(item);
     setReplyTarget(null);
     setOpenCommentMenuId(null);
@@ -1487,11 +1508,6 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     setActiveIndex(0);
   }, []);
 
-  const extractFirstLink = (body: string): string | null => {
-    const m = body.match(/https?:\/\/[^\s)>"']+/i);
-    return m ? m[0] : null;
-  };
-
   // 稳定分享 payload，防止无关重渲染引起 SharePanel 弹跳或重置联系人
   const sharePayload = useMemo(() => {
     if (!shareItem) return null;
@@ -1521,28 +1537,50 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [playbackSpeed, chooseSpeed, showToast]);
 
   const toggleMute = useCallback(() => {
-    const nextMuted = !muted;
+    resumeAudioNormalizeContext();
+    const curItem = items[activeIndex];
+    const isCurrentlyTempMuted = Boolean(curItem && (tempMutedId === curItem.id || autoplayBlockedRef.current[curItem.id]));
+    const nextMuted = isCurrentlyTempMuted ? false : !muted;
     const targetVol = !nextMuted && volume <= 0.05 ? 0.85 : volume;
     if (!nextMuted && volume <= 0.05) {
       setVolume(targetVol);
       try { window.localStorage.setItem("heika-video-vol", String(targetVol)); } catch { /* ignore */ }
     }
+    if (curItem) {
+      delete autoplayBlockedRef.current[curItem.id];
+      setTempMutedId((cur) => (cur === curItem.id ? null : cur));
+    }
     setMuted(nextMuted);
     try { window.localStorage.setItem("heika-video-muted", nextMuted ? "1" : "0"); } catch { /* ignore */ }
     // 必须在用户点击手势的同步调用栈内直接取消静音并触发 play()，否则浏览器仍会拦截声音
-    const curItem = items[activeIndex];
     const el = curItem ? videoRefs.current[curItem.id] : null;
     if (el) {
       el.muted = nextMuted;
       if (!nextMuted) {
         el.volume = targetVol;
+        applyAudioNormalize(el, volumeNormalize);
         void el.play().catch(() => {});
       }
     }
-  }, [muted, volume, items, activeIndex]);
+    const audioEl = curItem ? audioRefs.current[curItem.id] : null;
+    if (audioEl) {
+      audioEl.muted = nextMuted;
+      if (!nextMuted) {
+        audioEl.volume = targetVol;
+        applyAudioNormalize(audioEl, volumeNormalize);
+        void audioEl.play().catch(() => {});
+      }
+    }
+  }, [muted, tempMutedId, volume, volumeNormalize, items, activeIndex]);
 
   const handleVolumeChange = useCallback((nextVol: number) => {
+    resumeAudioNormalizeContext();
     const clamped = Math.max(0, Math.min(1, nextVol));
+    const curItem = items[activeIndex];
+    if (curItem && clamped > 0) {
+      delete autoplayBlockedRef.current[curItem.id];
+      setTempMutedId((cur) => (cur === curItem.id ? null : cur));
+    }
     setVolume(clamped);
     try { window.localStorage.setItem("heika-video-vol", String(clamped)); } catch { /* ignore */ }
     if (clamped === 0 && !muted) {
@@ -1552,16 +1590,40 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setMuted(false);
       try { window.localStorage.setItem("heika-video-muted", "0"); } catch { /* ignore */ }
     }
-    const curItem = items[activeIndex];
     const el = curItem ? videoRefs.current[curItem.id] : null;
     if (el) {
       el.volume = clamped;
       el.muted = clamped === 0;
-      if (clamped > 0 && el.paused) {
-        void el.play().catch(() => {});
+      if (clamped > 0) {
+        applyAudioNormalize(el, volumeNormalize);
+        if (el.paused) void el.play().catch(() => {});
       }
     }
-  }, [items, activeIndex, muted]);
+    const audioEl = curItem ? audioRefs.current[curItem.id] : null;
+    if (audioEl) {
+      audioEl.volume = clamped;
+      audioEl.muted = clamped === 0;
+      if (clamped > 0) {
+        applyAudioNormalize(audioEl, volumeNormalize);
+        if (audioEl.paused && curItem?.bgmUrl) void audioEl.play().catch(() => {});
+      }
+    }
+  }, [items, activeIndex, muted, volumeNormalize]);
+
+  const toggleVolumeNormalize = useCallback(() => {
+    resumeAudioNormalizeContext();
+    setVolumeNormalize((prev) => {
+      const next = !prev;
+      saveVolumeNormalizePref(next);
+      const curItem = items[activeIndex];
+      if (curItem) {
+        applyAudioNormalize(videoRefs.current[curItem.id] || null, next);
+        applyAudioNormalize(audioRefs.current[curItem.id] || null, next);
+      }
+      showToast(next ? "已开启音量自动均衡" : "已关闭音量自动均衡");
+      return next;
+    });
+  }, [items, activeIndex, showToast]);
 
   // 桌面端键盘快捷键：↑/↓ 或 J/K 切视频，空格暂停/播放，M 静音，F 全屏，C 评论侧栏，Esc 关闭
   useEffect(() => {
@@ -1571,6 +1633,17 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") {
+        if (document.querySelector(".hiv-root:not(.is-pip)")) return;
+        if (forwardComment) setForwardComment(null);
+        else if (moreItem) setMoreItem(null);
+        else if (shareItem) setShareItem(null);
+        else if (fullscreenArticle) setFullscreenArticle(null);
+        else if (drawerItem) closeDrawer();
+        else if (cleanMode) setCleanMode(false);
+        return;
+      }
+      if (fullscreenArticle) return;
       const curItem = items[activeIndex];
       if (e.key === "ArrowDown" || e.key === "j" || e.key === "J") {
         e.preventDefault();
@@ -1591,31 +1664,32 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       } else if (e.key === "c" || e.key === "C") {
         if (!curItem) return;
         e.preventDefault();
-        if (drawerItem && drawerItem.id === curItem.id) {
-          setDrawerItem(null);
+        if (drawerItem && drawerItem.id === curItem.id && !drawerClosing) {
+          closeDrawer();
         } else {
           void openDrawer(curItem);
         }
-      } else if (e.key === "Escape") {
-        if (forwardComment) setForwardComment(null);
-        else if (moreItem) setMoreItem(null);
-        else if (shareItem) setShareItem(null);
-        else if (drawerItem) setDrawerItem(null);
-        else if (cleanMode) setCleanMode(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [items, activeIndex, scrollToIndex, togglePlay, toggleMute, toggleFullscreen, drawerItem, openDrawer, forwardComment, moreItem, shareItem, cleanMode]);
+  }, [items, activeIndex, scrollToIndex, togglePlay, toggleMute, toggleFullscreen, drawerItem, drawerClosing, closeDrawer, openDrawer, forwardComment, moreItem, shareItem, fullscreenArticle, cleanMode]);
 
-  const activeArticleHref = items[activeIndex]
-    ? `/p/${encodeURIComponent(String(items[activeIndex].clientId ?? items[activeIndex].id))}?view=article`
+  const activeItem = items[activeIndex];
+  const isActiveArticle = activeItem?.itemKind === "article";
+  const activeArticleHasBgm = Boolean(isActiveArticle && activeItem?.bgmUrl);
+  const showAudioControl = !isActiveArticle || activeArticleHasBgm;
+  const isActiveEffectivelyMuted = muted || Boolean(activeItem && tempMutedId === activeItem.id);
+  const resolvedPortalTarget = isFullscreen && rootRef.current ? rootRef.current : portalTarget;
+
+  const activeArticleHref = activeItem
+    ? `/p/${encodeURIComponent(String(activeItem.clientId ?? activeItem.id))}?view=article`
     : "/?tab=discover";
 
   return (
     <div
       ref={rootRef}
-      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}${drawerItem ? " has-desktop-drawer" : ""}`}
+      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}${drawerItem ? " has-desktop-drawer" : ""}${drawerItem && !drawerClosing ? " has-comment-drawer" : ""}${fullscreenArticle ? " has-article-reader" : ""}${miniArticle && !fullscreenArticle && !(drawerItem && !drawerClosing) ? " has-mini-article" : ""}`}
       role="application"
       aria-label="黑卡视频模式"
     >
@@ -1639,7 +1713,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         </button>
         {!isFullscreen && (
           <div className="vf-topbar-pill" role="navigation" aria-label="内容模式切换">
-            <Link href={activeArticleHref} className="vf-topbar-tab" onClick={(e) => e.stopPropagation()}>
+            <Link href={activeArticleHref} className="vf-topbar-tab" onClick={(e) => { e.stopPropagation(); emitDesktopNavEvent(); }}>
               文章详情
             </Link>
             <button
@@ -1660,47 +1734,71 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         )}
         <div className="vf-topbar-right">
           <div className="vf-desktop-controls" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="vf-desktop-chip"
-              title="切换倍速"
-              onClick={cyclePlaybackSpeed}
-            >
-              {playbackSpeed}×
-            </button>
-            <div className="vf-desktop-vol">
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                aria-label="音量"
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-              />
-            </div>
-            <button
-              type="button"
-              className="vf-glass-circle"
-              aria-label={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
-              title={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
-              onClick={() => void toggleFullscreen()}
-            >
-              {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-            </button>
+            {!isActiveArticle && (
+              <button
+                type="button"
+                className="vf-desktop-chip"
+                title="切换倍速"
+                onClick={cyclePlaybackSpeed}
+              >
+                {playbackSpeed}×
+              </button>
+            )}
+            {!isActiveArticle && (
+              <button
+                type="button"
+                className="vf-glass-circle"
+                aria-label={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
+                title={isFullscreen ? "退出全屏 (F)" : "全屏 (F)"}
+                onClick={() => void toggleFullscreen()}
+              >
+                {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+              </button>
+            )}
+            {showAudioControl && (
+              <div className={`vf-desktop-vol-wrap${volDragging ? " is-adjusting" : ""}`}>
+                <div className="vf-desktop-vol-slider">
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={isActiveEffectivelyMuted ? 0 : volume}
+                    aria-label="音量"
+                    style={{ "--vf-vol-pct": `${Math.round((isActiveEffectivelyMuted ? 0 : volume) * 100)}%` } as CSSProperties}
+                    onPointerDown={() => setVolDragging(true)}
+                    onPointerUp={() => setVolDragging(false)}
+                    onPointerCancel={() => setVolDragging(false)}
+                    onBlur={() => setVolDragging(false)}
+                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="vf-desktop-vol-btn"
+                  aria-label={isActiveEffectivelyMuted ? "取消静音" : "静音"}
+                  title={isActiveEffectivelyMuted ? "取消静音 (M)" : "静音 (M)"}
+                  onClick={toggleMute}
+                >
+                  {isActiveEffectivelyMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                </button>
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            className="vf-glass-circle"
-            aria-label={muted ? "取消静音" : "静音"}
-            title={muted ? "取消静音 (M)" : "静音 (M)"}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleMute();
-            }}
-          >
-            {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-          </button>
+          {showAudioControl && (
+            <button
+              type="button"
+              className="vf-glass-circle vf-mobile-vol-btn"
+              aria-label={isActiveEffectivelyMuted ? "取消静音" : "静音"}
+              title={isActiveEffectivelyMuted ? "取消静音 (M)" : "静音 (M)"}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMute();
+              }}
+            >
+              {isActiveEffectivelyMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </button>
+          )}
         </div>
       </header>
       )}
@@ -1765,7 +1863,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       ) : items.length === 0 ? (
         <div className="vf-empty">
           <p>暂无已发布的视频作品</p>
-          <Link href="/?tab=discover" className="soft-button">返回发现</Link>
+          <Link href="/?tab=discover" className="soft-button" onClick={() => emitDesktopNavEvent()}>返回发现</Link>
         </div>
       ) : (
         <div
@@ -1788,20 +1886,23 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             const saveShown = Math.max(0, item.bookmarkCount + (saveDeltaMap[item.id] || 0));
             const commentShown = Math.max(0, item.commentCount + (commentDeltaMap[item.id] || 0));
             const primaryApp = linkedAppsOf(item)[0] || null;
+            const relTime = formatRelativeTime(item.createdAt);
 
             return (
-              <section key={item.id} className="vf-slide" aria-label={item.title || "视频"}>
+              <section key={item.id} className={`vf-slide${idx === activeIndex ? " is-active" : ""}`} aria-label={item.title || "视频"}>
                 {item.posterUrl && (
                   <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" />
                 )}
 
-                {/* 底层舞台：图文为上下分体（多图横滑画廊 + 可滚动完整正文），视频维持原互动舞台 */}
+                {/* 剧场容器：桌面端将舞台/图文卡片与右侧操作栏锚定为整体，移动端 display: contents 零影响 */}
+                <div className={`vf-theater${item.itemKind === "article" ? " is-article" : " is-video"}`}>
+                {/* 底层舞台：图文为上下分体（桌面端双栏杂志卡），视频维持剧场舞台 */}
                 {item.itemKind === "article" ? (() => {
                   const imgs = Array.from(new Set(
                     (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : [])).filter(Boolean),
                   ));
                   const imgIdx = Math.min(Math.max(0, articleImgIdxMap[item.id] || 0), Math.max(0, imgs.length - 1));
-                  const paragraphs = articleParagraphs(item.body);
+                  const articleExcerpt = plainArticleExcerpt(item.body, 130);
                   const syncFade = (el: HTMLDivElement | null) => {
                     if (!el) return;
                     const hasTop = el.scrollTop > 6;
@@ -1857,19 +1958,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                                 key={`${item.id}-img-${i}`}
                                 type="button"
                                 className="vf-article-slide-btn"
-                                aria-label={`查看第 ${i + 1} 张图片（共 ${imgs.length} 张）`}
+                                aria-label={`进入全屏阅读（第 ${i + 1} 张，共 ${imgs.length} 张）`}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  openMediaViewer({
-                                    items: imgs.map((url) => ({
-                                      url,
-                                      type: "image" as const,
-                                      title: item.title,
-                                      authorName: item.authorName,
-                                    })),
-                                    index: i,
-                                    group: `vf-article-${item.id}`,
-                                  });
+                                  setFullscreenArticle(item);
                                 }}
                               >
                                 <img src={imgUrl} alt={`${item.title} ${i + 1}`} className="vf-article-img" loading="lazy" decoding="async" />
@@ -1878,6 +1970,36 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                           </div>
                           {imgs.length > 1 && (
                             <>
+                              <button
+                                type="button"
+                                className="vf-article-arrow is-prev"
+                                aria-label="上一张图片"
+                                disabled={imgIdx <= 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const next = Math.max(0, imgIdx - 1);
+                                  const box = articleCarouselRefs.current[item.id];
+                                  if (box) box.scrollTo({ left: next * box.clientWidth, behavior: "smooth" });
+                                  setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: next }));
+                                }}
+                              >
+                                <ChevronLeft size={18} />
+                              </button>
+                              <button
+                                type="button"
+                                className="vf-article-arrow is-next"
+                                aria-label="下一张图片"
+                                disabled={imgIdx >= imgs.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const next = Math.min(imgs.length - 1, imgIdx + 1);
+                                  const box = articleCarouselRefs.current[item.id];
+                                  if (box) box.scrollTo({ left: next * box.clientWidth, behavior: "smooth" });
+                                  setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: next }));
+                                }}
+                              >
+                                <ChevronRight size={18} />
+                              </button>
                               <span className="vf-article-counter" aria-hidden="true">
                                 {imgIdx + 1} / {imgs.length}
                               </span>
@@ -1904,12 +2026,22 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       <div className="vf-article-lower" onClick={handleArticleDoubleTap}>
                         <div className="vf-article-head">
                           <div className="vf-article-meta-line">
-                            <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
-                              @{item.authorName}
-                            </Link>
+                            <span className="vf-author-group">
+                              <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
+                                @{item.authorName}
+                              </Link>
+                              {relTime && (
+                                <time className="vf-pub-time" dateTime={item.createdAt} suppressHydrationWarning>
+                                  · {relTime}
+                                </time>
+                              )}
+                            </span>
                             <span className="vf-article-badge">
                               <BookOpen size={11} aria-hidden="true" /> 图文
                             </span>
+                            {item.category && (
+                              <span className="vf-tag-chip">{item.category}</span>
+                            )}
                             {item.bgmUrl && (
                               <>
                                 <audio
@@ -1941,7 +2073,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               </>
                             )}
                           </div>
-                          <h2>{item.title}</h2>
+                          <h2 className="vf-article-title">{item.title}</h2>
                         </div>
 
                         <div className="vf-article-scroll-wrap">
@@ -1965,7 +2097,6 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               if (!scrollable) return;
                               const startedAtTop = el.dataset.edgeTop === "1";
                               const startedAtBot = el.dataset.edgeBot === "1";
-                              // 两段式手势隔离：只有手指落下前就已经停在顶/底边缘，才放行给外层翻页；避免中途滑到底误翻下一篇
                               if ((dy < 0 && !startedAtBot) || (dy > 0 && !startedAtTop)) {
                                 e.stopPropagation();
                               }
@@ -1985,49 +2116,76 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               }
                             }}
                           >
-                            {paragraphs.length > 0 ? paragraphs.map((para, pIdx) => (
-                              <p key={pIdx} className="vf-article-para">{para}</p>
-                            )) : (
-                              <p className="vf-article-para">{plainArticleExcerpt(item.body, 400) || "点击下方查看完整图文内容"}</p>
-                            )}
+                            <p className="vf-article-excerpt">
+                              {articleExcerpt || "点击下方阅读全文 ↗"}
+                            </p>
 
                             {item.topics.length > 0 && (
                               <div className="vf-topics vf-article-topics">
-                                {item.topics.map((t) => (
+                                {item.topics.slice(0, 3).map((t) => (
                                   <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
                                 ))}
                               </div>
                             )}
 
-                            {item.seriesId && item.seriesTitle && (
-                              <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
-                                <Layers size={12} />
-                                <span>合集 · {item.seriesTitle}</span>
-                              </Link>
-                            )}
-
-                            {primaryApp ? (
-                              <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
-                                {primaryApp.iconUrl && (
-                                  <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                            {(item.seriesId && item.seriesTitle) || primaryApp || firstLink ? (
+                              <div className="vf-article-extras">
+                                {item.seriesId && item.seriesTitle && (
+                                  <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
+                                    <Layers size={12} />
+                                    <span>合集 · {item.seriesTitle}</span>
+                                  </Link>
                                 )}
-                                <span>应用 · {primaryApp.name}</span>
-                                <ChevronRight size={14} />
-                              </Link>
-                            ) : firstLink ? (
-                              <Link href={`/link-warning?url=${encodeURIComponent(firstLink)}`} className="vf-attach-bar">
-                                <ExternalLink size={13} />
-                                <span>打开附带链接</span>
-                                <ChevronRight size={14} />
-                              </Link>
-                            ) : null}
 
-                            <div className="vf-article-foot">
-                              <Link href={articleHref} className="vf-article-read-btn">
-                                查看原文章详情 ↗
-                              </Link>
-                            </div>
+                                {primaryApp ? (
+                                  <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
+                                    {primaryApp.iconUrl && (
+                                      <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                                    )}
+                                    <span>应用 · {primaryApp.name}</span>
+                                    <ChevronRight size={14} />
+                                  </Link>
+                                ) : firstLink ? (
+                                  <Link href={`/link-warning?url=${encodeURIComponent(firstLink)}`} className="vf-attach-bar">
+                                    <ExternalLink size={13} />
+                                    <span>打开附带链接</span>
+                                    <ChevronRight size={14} />
+                                  </Link>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
+                        </div>
+
+                        <div className="vf-article-foot">
+                          <Link href={articleHref} className="vf-article-read-btn" onClick={() => emitDesktopNavEvent()}>
+                            <span>阅读全文</span>
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </Link>
+                          <button
+                            type="button"
+                            className="vf-article-action-btn"
+                            aria-label="全屏阅读"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFullscreenArticle(item);
+                            }}
+                          >
+                            <Maximize2 size={13} aria-hidden="true" />
+                            <span>全屏</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="vf-article-action-btn"
+                            aria-label="收起为小窗继续阅读"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              dockArticleMiniWindow(item);
+                            }}
+                          >
+                            <PictureInPicture2 size={13} aria-hidden="true" />
+                            <span>小窗</span>
+                          </button>
                         </div>
 
                         {showPaceBar && (
@@ -2074,6 +2232,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     </div>
                   );
                 })() : (
+                <div className="vf-theater-frame">
                 <div
                   className="vf-stage"
                   style={idx === activeIndex && (zoom > 1.01 || pan.x !== 0 || pan.y !== 0)
@@ -2156,13 +2315,15 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       {item.posterUrl && (
                         <img src={item.posterUrl} alt="" className="vf-video vf-poster-under" aria-hidden="true" />
                       )}
-                      <AdaptiveFeedVideo
+                      <HlsVideoPlayer
                         item={item}
                         active={idx === activeIndex}
-                        preloadMode={idx === activeIndex || idx === activeIndex + 1 ? "auto" : "metadata"}
-                        muted={muted}
+                        preloadMode={idx === activeIndex || (idx === activeIndex + 1 && allowNextPreload) ? "auto" : "metadata"}
+                        muted={muted || tempMutedId === item.id}
                         loop={!autoplayNext}
                         fitMode={fitMode}
+                        normalizeAudio={volumeNormalize}
+                        getSavedPosition={getSavedPosition}
                         onResumeToast={(sec) => showToast(`已恢复至 ${fmtTime(sec)}`)}
                         registerRef={(el) => { videoRefs.current[item.id] = el; }}
                         onEnded={() => {
@@ -2197,10 +2358,86 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     </span>
                   )}
                 </div>
+
+                <div className="vf-meta">
+                  <div className="vf-meta-row">
+                    <span className="vf-author-group">
+                      <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
+                        @{item.authorName}
+                      </Link>
+                      {relTime && (
+                        <time className="vf-pub-time" dateTime={item.createdAt} suppressHydrationWarning>
+                          · {relTime}
+                        </time>
+                      )}
+                    </span>
+                    {item.category && (
+                      <span className="vf-tag-chip">{item.category}</span>
+                    )}
+                    {item.topics.slice(0, 2).map((t) => (
+                      <Link key={t} href={`/topic/${encodeURIComponent(t)}`} className="vf-topic-chip">#{t}</Link>
+                    ))}
+                  </div>
+                  <div className="vf-title-row">
+                    <strong>{item.title}</strong>
+                  </div>
+                  {hasLongBody && (
+                    <div className={`vf-body-preview${bodyExpanded ? " is-expanded" : ""}`}>
+                      <p>{item.body}</p>
+                    </div>
+                  )}
+                  <div className="vf-meta-footer">
+                    <div className="vf-body-actions">
+                      {hasLongBody && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedBodyMap((p) => ({ ...p, [item.id]: !p[item.id] }))}
+                        >
+                          {bodyExpanded ? "收起" : "展开"}
+                        </button>
+                      )}
+                      <Link href={articleHref}>详情 ↗</Link>
+                    </div>
+
+                    {item.seriesId && item.seriesTitle && (
+                      <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
+                        <Layers size={12} />
+                        <span>合集 · {item.seriesTitle}</span>
+                      </Link>
+                    )}
+
+                    {primaryApp ? (
+                      <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
+                        {primaryApp.iconUrl && (
+                          <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                        )}
+                        <span>应用 · {primaryApp.name}</span>
+                        <ChevronRight size={14} />
+                      </Link>
+                    ) : firstLink ? (
+                      <Link href={`/link-warning?url=${encodeURIComponent(firstLink)}`} className="vf-attach-bar">
+                        <ExternalLink size={13} />
+                        <span>打开附带链接</span>
+                        <ChevronRight size={14} />
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* 独立进度条（内部监听 timeupdate，避免父组件高频重绘） */}
+                <VideoProgressBar
+                  videoMapRef={videoRefs}
+                  itemId={item.id}
+                  active={idx === activeIndex}
+                  isPaused={isPaused}
+                  onTogglePlay={() => togglePlay(item.id)}
+                  onSavePosition={saveMemoryPosition}
+                />
+                </div>
                 )}
 
-                {/* 右侧竖排极简操作栏（对标抖音：大头像 + 黑卡关注按钮 + 纯图标 + 「更多」） */}
-                <aside className="vf-rail" aria-label="视频操作">
+                {/* 右侧竖排极简操作栏（桌面端锚定在视频/图文卡片外侧右侧，绝不遮挡画面） */}
+                <aside className="vf-rail" aria-label={item.itemKind === "article" ? "图文操作" : "视频操作"}>
                   <div className="vf-avatar-slot">
                     <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-avatar-wrap" aria-label={item.authorName}>
                       {item.authorAvatar ? (
@@ -2251,78 +2488,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     <span>更多</span>
                   </button>
                 </aside>
-
-                {/* 左下角信息区与进度条：仅视频模式显示，图文已在上下分体卡片中完整呈现 */}
-                {item.itemKind !== "article" && (
-                  <>
-                <div className="vf-meta">
-                  <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
-                    @{item.authorName}
-                  </Link>
-                  <div className="vf-title-row">
-                    <strong>{item.title}</strong>
-                  </div>
-                  {hasLongBody && (
-                    <div className={`vf-body-preview${bodyExpanded ? " is-expanded" : ""}`}>
-                      <p>{item.body}</p>
-                      <div className="vf-body-actions">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedBodyMap((p) => ({ ...p, [item.id]: !p[item.id] }))}
-                        >
-                          {bodyExpanded ? "收起" : "展开"}
-                        </button>
-                        <Link href={articleHref}>详情 ↗</Link>
-                      </div>
-                    </div>
-                  )}
-                  {!hasLongBody && (
-                    <div className="vf-body-actions">
-                      <Link href={articleHref}>查看详情 ↗</Link>
-                    </div>
-                  )}
-                  {item.topics.length > 0 && (
-                    <div className="vf-topics">
-                      {item.topics.map((t) => (
-                        <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
-                      ))}
-                    </div>
-                  )}
-
-                  {item.seriesId && item.seriesTitle && (
-                    <Link href={`/series/${encodeURIComponent(item.seriesId)}`} className="vf-series-pill">
-                      <Layers size={12} />
-                      <span>合集 · {item.seriesTitle}</span>
-                    </Link>
-                  )}
-
-                  {primaryApp ? (
-                    <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
-                      {primaryApp.iconUrl && (
-                        <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
-                      )}
-                      <span>应用 · {primaryApp.name}</span>
-                      <ChevronRight size={14} />
-                    </Link>
-                  ) : firstLink ? (
-                    <Link href={`/link-warning?url=${encodeURIComponent(firstLink)}`} className="vf-attach-bar">
-                      <ExternalLink size={13} />
-                      <span>打开附带链接</span>
-                      <ChevronRight size={14} />
-                    </Link>
-                  ) : null}
                 </div>
-
-                {/* 独立进度条（内部监听 timeupdate，避免父组件高频重绘） */}
-                <VideoProgressBar
-                  videoMapRef={videoRefs}
-                  itemId={item.id}
-                  active={idx === activeIndex}
-                  isPaused={isPaused}
-                  onTogglePlay={() => togglePlay(item.id)}
-                />
-                  </>
-                )}
               </section>
             );
           })}
@@ -2366,7 +2532,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   <RotateCcw size={14} />
                   <span>从头再看</span>
                 </button>
-                <Link href="/?tab=discover" className="vf-end-btn">
+                <Link href="/?tab=discover" className="vf-end-btn" onClick={() => emitDesktopNavEvent()}>
                   返回发现
                 </Link>
               </div>
@@ -2376,18 +2542,18 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       )}
 
       {/* 纯净评论抽屉：桌面端右侧 400px 侧栏滑出，移动端底部抽屉 */}
-      {drawerItem && typeof document !== "undefined" && createPortal(
+      {drawerItem && resolvedPortalTarget && createPortal(
         <div
-          className="vf-drawer-backdrop vf-comment-backdrop"
+          className={`vf-drawer-backdrop vf-comment-backdrop${drawerClosing ? " is-closing" : ""}`}
           role="dialog"
           aria-modal="true"
           aria-label="评论"
-          onClick={(e) => { if (e.target === e.currentTarget) setDrawerItem(null); }}
+          onClick={(e) => { if (e.target === e.currentTarget) closeDrawer(); }}
         >
           <div className="vf-drawer hk-jelly-expand">
             <header className="vf-drawer-head">
               <strong>评论 ({Math.max(comments.length, drawerItem.commentCount + (commentDeltaMap[drawerItem.id] || 0))})</strong>
-              <button type="button" className="vf-drawer-close" aria-label="关闭" onClick={() => setDrawerItem(null)}>
+              <button type="button" className="vf-drawer-close" aria-label="关闭" onClick={closeDrawer}>
                 <X size={19} />
               </button>
             </header>
@@ -2400,7 +2566,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       key={app.slug}
                       href={`/apps/${encodeURIComponent(app.slug)}`}
                       className="vf-resource-card"
-                      onClick={() => setDrawerItem(null)}
+                      onClick={closeDrawer}
                     >
                       <span className="vf-resource-icon">
                         {app.iconUrl ? <img src={app.iconUrl} alt="" /> : app.name.slice(0, 1)}
@@ -2609,11 +2775,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             </form>
           </div>
         </div>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
       {/* 单条评论转发给好友面板 */}
-      {forwardComment && typeof document !== "undefined" && createPortal(
+      {forwardComment && resolvedPortalTarget && createPortal(
         <div
           className="vf-drawer-backdrop"
           role="dialog"
@@ -2683,11 +2849,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             </div>
           </div>
         </div>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
       {/* 抖音式「更多」面板：最近好友 + 分享 / 小窗 / 复制链接 / 查看详情 */}
-      {moreItem && typeof document !== "undefined" && createPortal(
+      {moreItem && resolvedPortalTarget && createPortal(
         <div
           className="vf-drawer-backdrop"
           role="dialog"
@@ -2791,6 +2957,18 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <small>自动连播</small>
               </button>
             </div>
+            <label className="vf-more-toggle-row">
+              <span>音量自动均衡</span>
+              <span className={`vf-switch${volumeNormalize ? " is-on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={volumeNormalize}
+                  aria-label="音量自动均衡"
+                  onChange={toggleVolumeNormalize}
+                />
+                <i aria-hidden="true" />
+              </span>
+            </label>
             <div className="vf-more-speed-row">
               <span>倍速</span>
               <div className="vf-speed-chips">
@@ -2808,11 +2986,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             </div>
           </div>
         </div>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
       {/* 评论「更多」悬浮菜单通过 Portal 脱离滚动容器渲染，彻底防裁切 */}
-      {openCommentMenuId && commentMenuAnchor && drawerItem && typeof document !== "undefined" && createPortal(
+      {openCommentMenuId && commentMenuAnchor && drawerItem && resolvedPortalTarget && createPortal(
         <>
           <div
             className="vf-comment-menu-backdrop"
@@ -2903,11 +3081,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             )}
           </div>
         </>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
-      {/* 官方 SharePanel 通过 Portal 渲染至 document.body，彻底避免弹跳闪烁 */}
-      {shareItem && sharePayload && typeof document !== "undefined" && createPortal(
+      {/* 官方 SharePanel 通过 Portal 渲染至全屏容器或 document.body，彻底避免弹跳闪烁 */}
+      {shareItem && sharePayload && resolvedPortalTarget && createPortal(
         <div className="vf-share-portal">
           <SharePanel
             open={true}
@@ -2917,10 +3095,10 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             onNotice={showToast}
           />
         </div>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
-      {streamPrefsOpen && typeof document !== "undefined" && createPortal(
+      {streamPrefsOpen && resolvedPortalTarget && createPortal(
         <div
           className="vf-drawer-backdrop vf-prefs-backdrop"
           role="dialog"
@@ -3000,10 +3178,301 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             </button>
           </div>
         </div>,
-        document.body,
+        resolvedPortalTarget,
       )}
 
-      {toast && <div className="vf-toast" role="status">{toast}</div>}
+      {/* 持续存在的图文小窗 BGM 音频节点，避免切换滑屏/全屏时中断播放 */}
+      {miniArticle?.bgmUrl && (
+        <audio
+          ref={miniBgmAudioRef}
+          src={miniArticle.bgmUrl}
+          loop
+          preload="auto"
+          onPlay={() => setMiniBgmPlaying(true)}
+          onPause={() => setMiniBgmPlaying(false)}
+        />
+      )}
+
+      {/* 图文全屏沉浸阅读覆盖层（隐藏右侧操作栏与顶栏杂项，支持图片点击放大） */}
+      {fullscreenArticle && resolvedPortalTarget && (() => {
+        const readerImgs = Array.from(new Set(
+          (fullscreenArticle.images && fullscreenArticle.images.length
+            ? fullscreenArticle.images
+            : (fullscreenArticle.posterUrl ? [fullscreenArticle.posterUrl] : [])).filter(Boolean),
+        ));
+        const readerParas = articleParagraphs(fullscreenArticle.body);
+        const readerRelTime = formatRelativeTime(fullscreenArticle.createdAt);
+        const readerApps = linkedAppsOf(fullscreenArticle);
+        const readerLink = extractFirstLink(fullscreenArticle.body);
+        const readerHref = `/p/${encodeURIComponent(String(fullscreenArticle.clientId ?? fullscreenArticle.id))}?view=article`;
+        const readerLiked = Boolean(likedMap[fullscreenArticle.id]);
+        const readerSaved = Boolean(savedMap[fullscreenArticle.id]);
+        const readerPaused = Boolean(pausedMap[fullscreenArticle.id]);
+        const readerLikeCount = Math.max(0, fullscreenArticle.likeCount + (likeDeltaMap[fullscreenArticle.id] || 0));
+        const readerCommentCount = Math.max(0, fullscreenArticle.commentCount + (commentDeltaMap[fullscreenArticle.id] || 0));
+        const readerSaveCount = Math.max(0, fullscreenArticle.bookmarkCount + (saveDeltaMap[fullscreenArticle.id] || 0));
+        return createPortal(
+          <div
+            className="vf-reader-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={fullscreenArticle.title || "全屏阅读"}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setFullscreenArticle(null);
+            }}
+          >
+            <header className="vf-reader-head">
+              <div className="vf-reader-head-left">
+                <BookOpen size={15} aria-hidden="true" />
+                <span>图文阅读</span>
+              </div>
+              <div className="vf-reader-head-actions">
+                {fullscreenArticle.bgmUrl && (
+                  <button
+                    type="button"
+                    className="vf-reader-pill-btn"
+                    aria-label={readerPaused ? "播放背景音乐" : "暂停背景音乐"}
+                    onClick={() => {
+                      const a = audioRefs.current[fullscreenArticle.id];
+                      if (!a) return;
+                      if (a.paused) {
+                        void a.play().catch(() => {});
+                        setPausedMap((prev) => ({ ...prev, [fullscreenArticle.id]: false }));
+                      } else {
+                        a.pause();
+                        setPausedMap((prev) => ({ ...prev, [fullscreenArticle.id]: true }));
+                      }
+                    }}
+                  >
+                    <Music size={13} aria-hidden="true" />
+                    <span>{fullscreenArticle.bgmTitle || "BGM"}</span>
+                    {readerPaused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="vf-reader-pill-btn"
+                  onClick={() => dockArticleMiniWindow(fullscreenArticle)}
+                >
+                  <PictureInPicture2 size={13} aria-hidden="true" />
+                  <span>小窗</span>
+                </button>
+                <Link
+                  href={readerHref}
+                  className="vf-reader-icon-btn"
+                  aria-label="打开完整详情页"
+                  title="打开完整详情页"
+                  onClick={() => {
+                    setFullscreenArticle(null);
+                    emitDesktopNavEvent();
+                  }}
+                >
+                  <ExternalLink size={16} />
+                </Link>
+                <button
+                  type="button"
+                  className="vf-reader-icon-btn"
+                  aria-label="关闭全屏阅读"
+                  title="关闭 (ESC)"
+                  onClick={() => setFullscreenArticle(null)}
+                >
+                  <X size={19} />
+                </button>
+              </div>
+            </header>
+
+            <div className="vf-reader-scroll">
+              <article className="vf-reader-article">
+                <div className="vf-reader-author-row">
+                  <Link href={`/u/${encodeURIComponent(fullscreenArticle.authorId)}`} className="vf-reader-author-avatar">
+                    {fullscreenArticle.authorAvatar ? (
+                      <img src={fullscreenArticle.authorAvatar} alt="" />
+                    ) : (
+                      <span>{fullscreenArticle.authorName.slice(0, 1)}</span>
+                    )}
+                  </Link>
+                  <div className="vf-reader-author-meta">
+                    <Link href={`/u/${encodeURIComponent(fullscreenArticle.authorId)}`} className="vf-reader-author-name">
+                      @{fullscreenArticle.authorName}
+                    </Link>
+                    <span className="vf-reader-author-sub">
+                      {readerRelTime && (
+                        <time dateTime={fullscreenArticle.createdAt} suppressHydrationWarning>{readerRelTime}</time>
+                      )}
+                      {fullscreenArticle.category && <span>{readerRelTime ? ` · ${fullscreenArticle.category}` : fullscreenArticle.category}</span>}
+                    </span>
+                  </div>
+                </div>
+
+                <h1 className="vf-reader-title">{fullscreenArticle.title}</h1>
+
+                {readerImgs.length > 0 && (
+                  <div className={`vf-reader-gallery${readerImgs.length === 1 ? " is-single" : ""}`}>
+                    {readerImgs.map((imgUrl, i) => (
+                      <button
+                        key={`${fullscreenArticle.id}-reader-img-${i}`}
+                        type="button"
+                        className="vf-reader-img-btn"
+                        aria-label={`点击放大第 ${i + 1} 张图片（共 ${readerImgs.length} 张）`}
+                        onClick={() => {
+                          openMediaViewer({
+                            items: readerImgs.map((url) => ({
+                              url,
+                              type: "image" as const,
+                              title: fullscreenArticle.title,
+                              authorName: fullscreenArticle.authorName,
+                            })),
+                            index: i,
+                            group: `vf-reader-${fullscreenArticle.id}`,
+                          });
+                        }}
+                      >
+                        <img src={imgUrl} alt={`${fullscreenArticle.title} ${i + 1}`} loading="lazy" decoding="async" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="vf-reader-prose">
+                  {readerParas.length > 0 ? (
+                    readerParas.map((para, idx) => <p key={idx}>{para}</p>)
+                  ) : (
+                    <p className="vf-reader-muted">暂无正文内容</p>
+                  )}
+                </div>
+
+                {fullscreenArticle.topics.length > 0 && (
+                  <div className="vf-reader-topics">
+                    {fullscreenArticle.topics.map((t) => (
+                      <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
+                    ))}
+                  </div>
+                )}
+
+                {((fullscreenArticle.seriesId && fullscreenArticle.seriesTitle) || readerApps.length > 0 || readerLink) && (
+                  <div className="vf-reader-extras">
+                    {fullscreenArticle.seriesId && fullscreenArticle.seriesTitle && (
+                      <Link href={`/series/${encodeURIComponent(fullscreenArticle.seriesId)}`} className="vf-reader-extra-chip">
+                        <Layers size={13} />
+                        <span>合集 · {fullscreenArticle.seriesTitle}</span>
+                      </Link>
+                    )}
+                    {readerApps.map((app) => (
+                      <Link key={app.slug} href={`/apps/${encodeURIComponent(app.slug)}`} className="vf-reader-extra-chip">
+                        {app.iconUrl && <img src={app.iconUrl} alt="" className="vf-attach-icon" />}
+                        <span>应用 · {app.name}</span>
+                        <ChevronRight size={13} />
+                      </Link>
+                    ))}
+                    {!readerApps.length && readerLink && (
+                      <Link href={`/link-warning?url=${encodeURIComponent(readerLink)}`} className="vf-reader-extra-chip">
+                        <ExternalLink size={13} />
+                        <span>打开附带链接</span>
+                        <ChevronRight size={13} />
+                      </Link>
+                    )}
+                  </div>
+                )}
+
+                <div className="vf-reader-footer-bar">
+                  <button
+                    type="button"
+                    className={`vf-reader-stat-btn${readerLiked ? " is-liked" : ""}`}
+                    onClick={() => void handleToggleLike(fullscreenArticle)}
+                  >
+                    <Heart size={16} fill={readerLiked ? "currentColor" : "none"} />
+                    <span>{fmtCount(readerLikeCount)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="vf-reader-stat-btn"
+                    onClick={() => {
+                      const target = fullscreenArticle;
+                      setFullscreenArticle(null);
+                      void openDrawer(target);
+                    }}
+                  >
+                    <MessageCircle size={16} />
+                    <span>{fmtCount(readerCommentCount)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`vf-reader-stat-btn${readerSaved ? " is-saved" : ""}`}
+                    onClick={() => void handleToggleSave(fullscreenArticle)}
+                  >
+                    <Bookmark size={16} fill={readerSaved ? "currentColor" : "none"} />
+                    <span>{fmtCount(readerSaveCount)}</span>
+                  </button>
+                  <Link
+                    href={readerHref}
+                    className="vf-reader-full-link"
+                    onClick={() => {
+                      setFullscreenArticle(null);
+                      emitDesktopNavEvent();
+                    }}
+                  >
+                    <span>完整详情</span>
+                    <ExternalLink size={13} />
+                  </Link>
+                </div>
+              </article>
+            </div>
+          </div>,
+          resolvedPortalTarget,
+        );
+      })()}
+
+      {/* 浮动右下角「继续阅读」图文小窗 */}
+      {miniArticle && !fullscreenArticle && !(drawerItem && !drawerClosing) && resolvedPortalTarget && createPortal(
+        <div
+          className="vf-mini-article"
+          role="region"
+          aria-label={`继续阅读：${miniArticle.title}`}
+        >
+          <button
+            type="button"
+            className="vf-mini-main"
+            aria-label={`返回并展开阅读：${miniArticle.title}`}
+            onClick={restoreMiniArticle}
+          >
+            <span className="vf-mini-thumb" aria-hidden="true">
+              {miniArticle.posterUrl || miniArticle.images?.[0] ? (
+                <img src={miniArticle.posterUrl || miniArticle.images?.[0]} alt="" />
+              ) : (
+                <BookOpen size={16} />
+              )}
+            </span>
+            <span className="vf-mini-copy">
+              <small>
+                <span>继续阅读</span>
+                {miniArticle.bgmUrl && miniBgmPlaying && (
+                  <i className="vf-mini-bgm-dot" aria-label="背景音乐播放中" />
+                )}
+              </small>
+              <strong>{miniArticle.title || "未命名图文"}</strong>
+            </span>
+          </button>
+          {miniArticle.bgmUrl && (
+            <button
+              type="button"
+              className="vf-mini-icon-btn"
+              aria-label={miniBgmPlaying ? "暂停背景音乐" : "播放背景音乐"}
+              onClick={toggleMiniBgm}
+            >
+              {miniBgmPlaying ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+            </button>
+          )}
+          <button
+            type="button"
+            className="vf-mini-icon-btn is-close"
+            aria-label="关闭小窗"
+            onClick={closeMiniArticle}
+          >
+            <X size={14} />
+          </button>
+        </div>,
+        resolvedPortalTarget,
+      )}
     </div>
   );
 }

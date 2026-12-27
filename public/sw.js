@@ -1,9 +1,12 @@
-const VERSION = '2.97.0';
+const VERSION = '2.102.0';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 const MEDIA_CACHE = `heika-media-${VERSION}`;
+// Persistent bucket for Explore Center artwork (not wiped on app VERSION bumps).
+const EXPLORE_CACHE = 'heika-explore-assets-v1';
 const SHELL_PATHS = ['/', '/apps', '/apps/discover'];
 const MAX_MEDIA_ENTRIES = 720;
+const MAX_EXPLORE_ENTRIES = 800;
 const SHELL_PRECACHE_TIMEOUT_MS = 5000;
 const NAV_TIMEOUT_MS = 6000;
 const STATIC_TIMEOUT_MS = 12000;
@@ -86,7 +89,8 @@ self.addEventListener('activate', (event) => {
               key.startsWith('heika-') &&
               key !== SHELL_CACHE &&
               key !== STATIC_CACHE &&
-              key !== MEDIA_CACHE,
+              key !== MEDIA_CACHE &&
+              key !== EXPLORE_CACHE,
           )
           .map((key) => caches.delete(key)),
       );
@@ -104,8 +108,42 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 图片 Stale-While-Revalidate：跳过视频/Range 请求，命中即秒显并在后台静默刷新。
+  // Explore Center static artwork: persistent cache-first + background SWR so repeat visits are instant.
   const isRange = request.headers.has('range');
+  const isExploreAsset =
+    !isRange &&
+    url.origin === self.location.origin &&
+    url.pathname.startsWith('/images/explore/') &&
+    request.destination !== 'video' &&
+    request.destination !== 'audio';
+
+  if (isExploreAsset) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(EXPLORE_CACHE);
+        const cached = await cache.match(request);
+        const networkPromise = fetchWithTimeout(request, undefined, MEDIA_TIMEOUT_MS)
+          .then(async (response) => {
+            const contentType = response.headers.get('content-type') || '';
+            if (response.ok && response.status === 200 && !contentType.startsWith('video/')) {
+              await cache.put(request, response.clone());
+              void trimCache(EXPLORE_CACHE, MAX_EXPLORE_ENTRIES);
+            }
+            return response;
+          })
+          .catch(() => null);
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
+        }
+        const fresh = await networkPromise;
+        return fresh || new Response('', { status: 504 });
+      })(),
+    );
+    return;
+  }
+
+  // 图片 Stale-While-Revalidate：跳过视频/Range 请求，命中即秒显并在后台静默刷新。
   const isImageExt = /\.(png|jpe?g|webp|avif|gif|svg|ico)(\?|$)/i.test(url.pathname);
   const isMediaImageApi =
     url.origin === self.location.origin &&

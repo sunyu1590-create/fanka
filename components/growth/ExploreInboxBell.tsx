@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Bell, BellRing, CheckCheck, ChevronDown, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cloudFetch } from "@/lib/cloud";
+import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import {
   getNativeNotificationStatus,
   hasNativeBridge,
@@ -62,6 +63,8 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [nativeNotifOff, setNativeNotifOff] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useBodyScrollLock(open);
 
   useEffect(() => {
     setMounted(true);
@@ -173,6 +176,7 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
       {open && (
         <motion.div
           className="ea-inbox-backdrop"
+          style={{ overscrollBehavior: "contain" }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -299,6 +303,43 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
                 })
               )}
               </SmoothPanel>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingTop: 10,
+                marginTop: 6,
+                borderTop: "1px solid rgba(255,255,255,0.1)",
+              }}
+            >
+              <span style={{ fontSize: 11.5, opacity: 0.7, lineHeight: 1.4 }}>
+                {syncEnabled
+                  ? "重要乐园动态已自动同步至主消息中心"
+                  : "当前仅在乐园信箱保留记录"}
+              </span>
+              <Link
+                href="/?tab=messages"
+                onClick={() => setOpen(false)}
+                style={{
+                  flex: "0 0 auto",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  padding: "6px 12px",
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#19150d",
+                  background: "#ffe08a",
+                  textDecoration: "none",
+                }}
+              >
+                前往主消息中心
+              </Link>
             </div>
           </motion.div>
         </motion.div>

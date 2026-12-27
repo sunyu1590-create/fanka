@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import {
   ArrowLeft,
   Award,
@@ -113,6 +115,7 @@ function fmtDate(iso: string | null) {
 }
 
 export default function BenefitsCenterClient() {
+  const router = useRouter();
   const [data, setData] = useState<WelfareSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -364,9 +367,14 @@ export default function BenefitsCenterClient() {
         {/* 极简顶栏 */}
         <header className="wf-topbar">
           <div className="wf-topbar-left">
-            <Link href="/" className="wf-icon-btn wf-back-btn" aria-label="返回黑卡">
+            <button
+              type="button"
+              onClick={() => goBack(router, "/?tab=mine")}
+              className="wf-icon-btn wf-back-btn"
+              aria-label="返回"
+            >
               <ArrowLeft size={16} />
-            </Link>
+            </button>
             <h1 className="wf-title">福利中心</h1>
           </div>
 
@@ -413,8 +421,8 @@ export default function BenefitsCenterClient() {
                   aria-expanded={openCards.weekly}
                   onClick={() => toggleCard("weekly")}
                 >
-                  <span className="wf-ico is-accent">
-                    <CalendarCheck size={17} />
+                  <span className="wf-ico is-art is-accent">
+                    <img src="/images/benefits/weekly.webp" alt="" width={38} height={38} decoding="async" />
                   </span>
                   <div className="wf-card-meta">
                     <div className="wf-card-title-row">
@@ -525,8 +533,8 @@ export default function BenefitsCenterClient() {
                   aria-expanded={openCards.newbie}
                   onClick={() => toggleCard("newbie")}
                 >
-                  <span className="wf-ico">
-                    <Crown size={17} />
+                  <span className="wf-ico is-art">
+                    <img src="/images/benefits/newbie.webp" alt="" width={38} height={38} decoding="async" />
                   </span>
                   <div className="wf-card-meta">
                     <span className="wf-card-title">新用户福利</span>
@@ -596,8 +604,8 @@ export default function BenefitsCenterClient() {
                 aria-expanded={openCards.student}
                 onClick={() => toggleCard("student")}
               >
-                <span className="wf-ico">
-                  <GraduationCap size={17} />
+                <span className="wf-ico is-art">
+                  <img src="/images/benefits/student.webp" alt="" width={38} height={38} decoding="async" />
                 </span>
                 <div className="wf-card-meta">
                   <span className="wf-card-title">学生专属福利</span>
@@ -637,8 +645,8 @@ export default function BenefitsCenterClient() {
                 aria-expanded={openCards.member}
                 onClick={() => toggleCard("member")}
               >
-                <span className="wf-ico">
-                  <Zap size={17} />
+                <span className="wf-ico is-art">
+                  <img src="/images/benefits/member.webp" alt="" width={38} height={38} decoding="async" />
                 </span>
                 <div className="wf-card-meta">
                   <span className="wf-card-title">会员福利</span>
@@ -700,8 +708,8 @@ export default function BenefitsCenterClient() {
                   aria-expanded={openCards.invite}
                   onClick={() => toggleCard("invite")}
                 >
-                  <span className="wf-ico">
-                    <UserPlus size={17} />
+                  <span className="wf-ico is-art">
+                    <img src="/images/benefits/invite.webp" alt="" width={38} height={38} decoding="async" />
                   </span>
                   <div className="wf-card-meta">
                     <span className="wf-card-title">邀请福利</span>
@@ -781,8 +789,8 @@ export default function BenefitsCenterClient() {
                   aria-expanded={openCards.apps}
                   onClick={() => toggleCard("apps")}
                 >
-                  <span className="wf-ico">
-                    <Store size={17} />
+                  <span className="wf-ico is-art">
+                    <img src="/images/benefits/apps.webp" alt="" width={38} height={38} decoding="async" />
                   </span>
                   <div className="wf-card-meta">
                     <span className="wf-card-title">应用中心福利</span>
@@ -862,8 +870,8 @@ export default function BenefitsCenterClient() {
                   aria-expanded={openCards.daily}
                   onClick={() => toggleCard("daily")}
                 >
-                  <span className="wf-ico">
-                    <Sparkles size={17} />
+                  <span className="wf-ico is-art">
+                    <img src="/images/benefits/daily.webp" alt="" width={38} height={38} decoding="async" />
                   </span>
                   <div className="wf-card-meta">
                     <span className="wf-card-title">每日任务</span>
@@ -904,7 +912,7 @@ export default function BenefitsCenterClient() {
                 style={{
                   border: 0,
                   background: "transparent",
-                  color: "rgba(243, 241, 234, 0.48)",
+                  color: "var(--wf-ink-muted)",
                   fontSize: 12,
                   cursor: "pointer",
                 }}

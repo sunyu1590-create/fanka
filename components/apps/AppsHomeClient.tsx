@@ -1,17 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { cloudFetch } from "@/lib/cloud";
 import AppsShell from "./AppsShell";
-import AdSlot from "@/components/AdSlot";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import AppEditorialStoryCard, { type AppEditorialStory } from "./AppEditorialStoryCard";
 import { formatCategorySpotlightTitle } from "@/lib/apps-editorial-config";
-import { WelcomeAppsTourOverlay } from "@/components/WelcomeOnboarding";
 import { AppImage } from "./AppImage";
+
+const AdSlot = dynamic(() => import("@/components/AdSlot"), { ssr: false });
+const WelcomeAppsTourOverlay = dynamic(
+  () => import("@/components/WelcomeOnboarding").then((m) => m.WelcomeAppsTourOverlay),
+  { ssr: false },
+);
 import { isDirectVideoUrl } from "./AppGallery";
 import {
   IpArrowRight,
@@ -104,8 +109,10 @@ export default function AppsHomeClient() {
     listCapped?: boolean;
   } | null>(null);
   const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async (cat: string) => {
+    const seq = ++loadSeqRef.current;
     const cacheKey = `heika-apps-home-swr-v1:${cat}`;
     let hasCached = false;
     try {
@@ -137,6 +144,7 @@ export default function AppsHomeClient() {
       if (cat !== "all") qs.set("category", cat);
       const res = await cloudFetch(`/api/v1/apps?${qs.toString()}`, { cache: "no-store" });
       const json = await res.json();
+      if (seq !== loadSeqRef.current) return;
       if (!res.ok) throw new Error(json.error || "应用中心加载失败");
       const nextEnabled = json.data?.enabled !== false;
       const nextCategories = (json.data?.categories || []) as Category[];
@@ -169,9 +177,9 @@ export default function AppsHomeClient() {
         }
       } catch { /* ignore quota error */ }
     } catch (e) {
-      if (!hasCached) setError(e instanceof Error ? e.message : "加载失败");
+      if (seq === loadSeqRef.current && !hasCached) setError(e instanceof Error ? e.message : "加载失败");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -474,8 +482,13 @@ export default function AppsHomeClient() {
                       className="apc-feature-card collection"
                       role="link"
                       tabIndex={0}
-                      onClick={() => openDetail(collectionApps[0]?.slug || primary.slug)}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(collectionApps[0]?.slug || primary.slug); } }}
+                      onClick={() => router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
+                        }
+                      }}
                     >
                       {collectionApps[0] && <AppImage src={collectionApps[0].iconUrl} alt="" className="apc-feature-watermark" fallbackSize={44} />}
                       <div className="apc-feature-top">
@@ -484,15 +497,28 @@ export default function AppsHomeClient() {
                       <div className="apc-feature-big">
                         <h3 className="apc-feature-title">{resolvedHeader.isCategoryView ? `${resolvedHeader.title.replace(/精选$/, "")}的人气组合` : <>效率与创作的<br />黑卡精选组合</>}</h3>
                         <p className="apc-feature-sub">{collectionApps.map((a) => a.name).join(" · ") || "独立开发者的桌面与移动作品。"}</p>
+                        <div className="apc-col-icon-strip" role="group" aria-label="专题应用快捷入口">
+                          {collectionApps.map((a) => (
+                            <button
+                              key={a.id}
+                              type="button"
+                              className="apc-col-icon-tile"
+                              title={`查看 ${a.name}`}
+                              aria-label={`查看 ${a.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDetail(a.slug);
+                              }}
+                            >
+                              <AppImage src={a.iconUrl} alt={a.name} squircle fallbackSize={16} style={{ width: 40, height: 40, borderRadius: 11, objectFit: "cover", display: "block" }} />
+                              <span>{a.name}</span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div className="apc-feature-foot">
                         <div className="apc-feature-app">
-                          <div className="apc-feature-app-icons">
-                            {collectionApps.map((a) => (
-                              <AppImage key={a.id} src={a.iconUrl} alt={a.name} squircle fallbackSize={13} style={{ width: 32, height: 32, borderRadius: 9, objectFit: "cover", border: "2px solid #131418" }} />
-                            ))}
-                          </div>
-                          <div style={{ minWidth: 0 }}><strong>查看专题</strong><span>共 {collectionApps.length} 款应用</span></div>
+                          <div style={{ minWidth: 0 }}><strong>查看专题</strong><span>点击图标直达 · 共 {collectionApps.length} 款</span></div>
                         </div>
                         <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
                           浏览专题
@@ -507,8 +533,13 @@ export default function AppsHomeClient() {
                       className="apc-feature-card ranking"
                       role="link"
                       tabIndex={0}
-                      onClick={() => openDetail(rankApps[0]?.slug || primary.slug)}
-                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(rankApps[0]?.slug || primary.slug); } }}
+                      onClick={() => router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
+                        }
+                      }}
                     >
                       <div className="apc-feature-top">
                         <span className="apc-feature-kicker">{resolvedHeader.isCategoryView ? "分类榜单" : "本周榜单"}</span>
@@ -517,13 +548,38 @@ export default function AppsHomeClient() {
                       <div className="apc-feature-big">
                         <h3 className="apc-feature-title">{resolvedHeader.isCategoryView ? `${resolvedHeader.title.replace(/精选$/, "")}人气榜` : "黑卡人气榜"}</h3>
                         <div className="apc-feature-mini-list">
-                          {rankApps.map((a, idx) => (
-                            <div key={a.id} className="apc-feature-mini-row">
-                              <span style={{ width: 14, color: "#D4AF37", fontWeight: 700, fontSize: 11 }}>{idx + 1}</span>
-                              <AppImage src={a.iconUrl} alt={a.name} squircle fallbackSize={10} style={{ width: 24, height: 24, borderRadius: 7, objectFit: "cover", flexShrink: 0 }} />
-                              <span>{a.name}</span>
-                            </div>
-                          ))}
+                          {rankApps.map((a, idx) => {
+                            const sub = a.category?.name || a.developer?.displayName || a.tagline || "精选应用";
+                            const metric = a.ratingCount > 0 ? `★ ${a.ratingAverage.toFixed(1)}` : formatCount(a.acquisitionCount);
+                            return (
+                              <div
+                                key={a.id}
+                                role="link"
+                                tabIndex={0}
+                                className="apc-feature-mini-row is-clickable"
+                                aria-label={`第 ${idx + 1} 名 ${a.name}，${sub}，${metric}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDetail(a.slug);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    openDetail(a.slug);
+                                  }
+                                }}
+                              >
+                                <span className={`apc-rank-badge${idx === 0 ? " is-first" : ""}`}>{idx + 1}</span>
+                                <AppImage src={a.iconUrl} alt={a.name} squircle fallbackSize={12} style={{ width: 30, height: 30, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
+                                <div className="apc-mini-row-copy">
+                                  <strong>{a.name}</strong>
+                                  <span>{sub}</span>
+                                </div>
+                                <span className="apc-mini-row-metric">{metric}</span>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                       <div className="apc-feature-foot">
@@ -567,7 +623,11 @@ export default function AppsHomeClient() {
             )}
 
             {iconGridItems.length > 0 && (
-              <section className="apc-icon-section" aria-label="常用应用">
+              <section
+                className="apc-icon-section"
+                aria-label="常用应用"
+                style={{ contentVisibility: "auto", containIntrinsicSize: "auto 220px" }}
+              >
                 <div className="apc-section-head">
                   <h2>常用应用</h2>
                   <Link href={`/apps/discover${suffix}`} className="apc-section-link">
@@ -590,7 +650,11 @@ export default function AppsHomeClient() {
             ))}
 
             {trendingSection && (
-              <section className="apc-rank-section" aria-label={trendingSection.title}>
+              <section
+                className="apc-rank-section"
+                aria-label={trendingSection.title}
+                style={{ contentVisibility: "auto", containIntrinsicSize: "auto 380px" }}
+              >
                 <div className="apc-section-head">
                   <h2>{trendingSection.title || "热门排行"}</h2>
                   <Link href={`/apps/discover?sort=popular${suffix ? "&app=1" : ""}`} className="apc-section-link">
@@ -638,7 +702,11 @@ export default function AppsHomeClient() {
             {remainingSections.map((sec, secIdx) => {
               const isListSection = sec.section_key === "latest" || sec.section_key === "trending";
               return (
-                <section key={sec.section_key} className="apps-home-section">
+                <section
+                  key={sec.section_key}
+                  className="apps-home-section"
+                  style={{ contentVisibility: "auto", containIntrinsicSize: "auto 360px" }}
+                >
                   {secIdx === 0 && (
                     <div style={{ marginBottom: 12 }}>
                       <AdSlot slot="apps.native" surface="web" variant="app-card" />

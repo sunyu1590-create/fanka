@@ -7,6 +7,7 @@ import { AI_CONTENT_TYPES, validateAiResourceData, safeResourceLink, type AiCont
 import { splitPostMediaPaths } from "@/lib/media-path";
 import { signPostMedia } from "@/lib/server/media";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
+import { getReviewModeForPost } from "@/lib/server/review-modes";
 import { cardRarityTier } from "@/lib/progression";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
@@ -351,6 +352,12 @@ export async function POST(req: NextRequest) {
       }
     }
     const refreshed = await db.from("posts").select(libraryFields).eq("id", postId).single(); dbError(refreshed.error);
-    return (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
+    const presentedPost = (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
+    if (action === "submit") {
+      const admForMode = (await import("@/lib/server/admin-client")).adminClient();
+      const reviewMode = await getReviewModeForPost(admForMode, postId);
+      return { ...presentedPost, reviewMode };
+    }
+    return presentedPost;
   });
 }

@@ -570,7 +570,44 @@ function drawTitleWithAccent(
   ctx.fillText(text, x, y);
 }
 
-import { drawPosterQrBadge, loadPosterQrImage } from "./poster-qr";
+import { drawPosterQrBadge, loadPosterQrImage, resolveAdaptiveQrPalette } from "./poster-qr";
+
+async function drawAdaptivePosterQr(
+  ctx: CanvasRenderingContext2D,
+  theme: PosterTheme,
+  W: number,
+  H: number,
+  fontStack: string,
+) {
+  const fy = H - 134;
+  const qSize = 90;
+  const qx = W - 196;
+  const qy = fy - 12;
+  const palette = resolveAdaptiveQrPalette(ctx, qx, qy, qSize, theme.isLight, {
+    lightBgInk: theme.isLight ? theme.ink : "#181B24",
+    darkBgInk: !theme.isLight ? theme.ink : "#F5F2EB",
+  });
+  const qrImg = await loadPosterQrImage({
+    darkColor: palette.fg,
+    lightColor: "#00000000",
+    transparent: true,
+    margin: 2,
+    errorCorrectionLevel: "Q",
+    size: 280,
+  });
+  if (!qrImg) return;
+  drawPosterQrBadge(ctx, qrImg, {
+    x: qx,
+    y: qy,
+    size: qSize,
+    borderless: true,
+    halo: palette.needsSoftHalo,
+    haloColor: palette.haloColor,
+    textColor: theme.inkSoft,
+    label: "",
+    fontStack,
+  });
+}
 
 function drawEditorialHeaderFooter(
   ctx: CanvasRenderingContext2D,
@@ -582,7 +619,7 @@ function drawEditorialHeaderFooter(
   nickname: string,
   fontStack: string,
   stickerImg: HTMLImageElement | null,
-  qrImg?: HTMLImageElement | null,
+  reserveQrSlot = true,
   brandLogoImg?: HTMLImageElement | null,
 ) {
   // Delicate double-margin art frame (lighter on light literary themes!)
@@ -653,21 +690,8 @@ function drawEditorialHeaderFooter(
     ctx.shadowColor = "rgba(0,0,0,0.22)";
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 5;
-    ctx.drawImage(stickerImg, qrImg ? W - 294 : W - 168, fy + 2, 68, 68);
+    ctx.drawImage(stickerImg, reserveQrSlot ? W - 294 : W - 168, fy + 2, 68, 68);
     ctx.restore();
-  }
-
-  if (qrImg) {
-    drawPosterQrBadge(ctx, qrImg, {
-      x: W - 190,
-      y: fy - 6,
-      size: 76,
-      bg: "#FFFFFF",
-      border: theme.panelStroke,
-      textColor: theme.inkSoft,
-      label: "",
-      fontStack,
-    });
   }
 }
 
@@ -703,7 +727,7 @@ export async function renderStudioPosterDataUrl(
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
 
-  const [bgImg, stickerImg, badgeImg, qrImg, brandLogoImg] = await Promise.all([
+  const [bgImg, stickerImg, badgeImg, brandLogoImg] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     options?.cornerStickerUrl
       ? loadImage(options.cornerStickerUrl)
@@ -713,7 +737,6 @@ export async function renderStudioPosterDataUrl(
     input.mode === "achievement"
       ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
       : Promise.resolve(null),
-    loadPosterQrImage(),
     loadHeikaBrandLogo(),
   ]);
 
@@ -733,7 +756,7 @@ export async function renderStudioPosterDataUrl(
 
   if (input.mode === "recap") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡探索志", d.dateRange, d.nickname, fontStack, stickerImg, true, brandLogoImg);
     drawVerticalSeal(ctx, d.period === "week" ? "周记" : "月记", W - 112, 230, fontStack, theme.inkSoft);
     drawTitleWithAccent(ctx, theme, fontStack, d.label, 92, 286, 72);
 
@@ -810,7 +833,7 @@ export async function renderStudioPosterDataUrl(
     });
   } else if (input.mode === "achievement") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "黑卡纪念章", "珍藏印章簿", d.nickname, fontStack, stickerImg, true, brandLogoImg);
     drawVerticalSeal(ctx, "珍藏", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.title, 92, 306, 98);
@@ -871,7 +894,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else if (input.mode === "creator") {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者回响录", `近 ${d.days} 天`, d.nickname, fontStack, stickerImg, true, brandLogoImg);
     drawVerticalSeal(ctx, "回响", W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.milestoneBadge || "被看见的光", 92, 294, 78);
@@ -928,7 +951,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   } else {
     const d = input.data;
-    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+    drawEditorialHeaderFooter(ctx, theme, W, H, "每日灵感签", d.dateLabel, d.nickname, fontStack, stickerImg, true, brandLogoImg);
     drawVerticalSeal(ctx, `签${d.signNumber}`, W - 112, 224, fontStack, theme.accent);
 
     drawTitleWithAccent(ctx, theme, fontStack, d.keyword, 92, 344, 136);
@@ -970,6 +993,7 @@ export async function renderStudioPosterDataUrl(
     ctx.textAlign = "left";
   }
 
+  await drawAdaptivePosterQr(ctx, theme, W, H, fontStack);
   return canvas.toDataURL("image/png");
 }
 
@@ -997,10 +1021,9 @@ export async function renderFourUpCollageDataUrl(opts: {
   }
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
-  const [bgImg, stickerImg, qrImg, brandLogoImg, ...tileImgs] = await Promise.all([
+  const [bgImg, stickerImg, brandLogoImg, ...tileImgs] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
-    loadPosterQrImage(),
     loadHeikaBrandLogo(),
     ...opts.items.slice(0, 4).map((it) => loadImage(it.image)),
   ]);
@@ -1012,7 +1035,7 @@ export async function renderFourUpCollageDataUrl(opts: {
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
 
-  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+  drawEditorialHeaderFooter(ctx, theme, W, H, "四宫格集邮卡", "今日珍藏", opts.nickname, fontStack, stickerImg, true, brandLogoImg);
   drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的收藏四格", 92, 286, 68);
 
   const gap = 28;
@@ -1051,6 +1074,7 @@ export async function renderFourUpCollageDataUrl(opts: {
   ctx.textAlign = "center";
   ctx.fillText(`“${opts.quote || "收集热爱，日子就会发光。"}”`, W / 2, 1244);
   ctx.textAlign = "left";
+  await drawAdaptivePosterQr(ctx, theme, W, H, fontStack);
   return canvas.toDataURL("image/png");
 }
 
@@ -1078,10 +1102,9 @@ export async function renderNineUpCollageDataUrl(opts: {
   }
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
-  const [bgImg, stickerImg, qrImg, brandLogoImg, ...tileImgs] = await Promise.all([
+  const [bgImg, stickerImg, brandLogoImg, ...tileImgs] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     opts.cornerStickerUrl ? loadImage(opts.cornerStickerUrl) : Promise.resolve(null),
-    loadPosterQrImage(),
     loadHeikaBrandLogo(),
     ...opts.items.slice(0, 9).map((it) => loadImage(it.image)),
   ]);
@@ -1093,7 +1116,7 @@ export async function renderNineUpCollageDataUrl(opts: {
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
 
-  drawEditorialHeaderFooter(ctx, theme, W, H, "九宫格画报", "年度珍藏", opts.nickname, fontStack, stickerImg, qrImg, brandLogoImg);
+  drawEditorialHeaderFooter(ctx, theme, W, H, "九宫格画报", "年度珍藏", opts.nickname, fontStack, stickerImg, true, brandLogoImg);
   drawTitleWithAccent(ctx, theme, fontStack, opts.title || "我的九格珍藏", 92, 276, 62);
 
   const gap = 20;
@@ -1133,5 +1156,6 @@ export async function renderNineUpCollageDataUrl(opts: {
   ctx.textAlign = "center";
   ctx.fillText(`“${opts.quote || "把每一枚心动，排列成诗。"}”`, W / 2, 1236);
   ctx.textAlign = "left";
+  await drawAdaptivePosterQr(ctx, theme, W, H, fontStack);
   return canvas.toDataURL("image/png");
 }

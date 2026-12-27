@@ -41,10 +41,17 @@ heika.cloud {
 
 	# 安装包下载收回到应用层：先过功能开关（管理中心可暂停），再流式回传文件。
 	# 不能剥离 /dl 前缀：Next 的下载路由就是 /dl/[file]。
+	# 关闭反代缓冲（flush_interval -1）并放宽读写超时，确保大包、Range/206 与 1MB/s 限速流稳定传输。
 	handle /dl/* {
 		header X-Content-Type-Options "nosniff"
 		header Content-Security-Policy "default-src 'none'"
-		reverse_proxy app:3000
+		reverse_proxy app:3000 {
+			flush_interval -1
+			transport http {
+				read_timeout 10m
+				write_timeout 10m
+			}
+		}
 	}
 
 	# Supabase 全部走本机自托管实例（同 docker 网络内的 rest/auth/storage/realtime）。

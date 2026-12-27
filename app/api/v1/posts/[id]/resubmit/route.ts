@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { getReviewModeForPost } from "@/lib/server/review-modes";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -61,14 +62,20 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const queued = await admin.rpc("enqueue_ai_review_for_post", { p_post_id: id });
     if (queued.error) throw new ApiError(503, "重提已保存，但审核队列暂时不可用，请稍后重试");
+    const queuedResult = queued.data as { queued?: boolean; reason?: string } | null;
+    const reviewMode = queuedResult?.reason === "manual_review_mode"
+      ? "manual"
+      : queuedResult?.queued
+        ? "auto"
+        : await getReviewModeForPost(admin, id);
     await admin.from("moderation_audit_logs").insert({
       actor_id: user!.id,
       action: "post_quality_resubmitted",
       target_type: "post",
       target_id: id,
       reason: "作者按驳回意见修改后重提，仅做安全审核",
-      details: { quality_exempt: true },
+      details: { quality_exempt: true, review_mode: reviewMode },
     });
-    return { id, status: "pending_review", queued: Boolean((queued.data as { queued?: boolean } | null)?.queued) };
+    return { id, status: "pending_review", queued: Boolean(queuedResult?.queued), reviewMode };
   });
 }

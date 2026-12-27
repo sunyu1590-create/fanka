@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
-import { Gift, Heart, History, Maximize2, RotateCcw, Sparkles, Ticket, X } from "lucide-react";
+import { Gift, Heart, HelpCircle, History, Home, Maximize2, RotateCcw, Sparkles, Ticket, Volume2, VolumeX, X } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import {
   BLIND_BOX_BY_ID,
@@ -16,16 +16,67 @@ import {
   type RarityCode,
 } from "@/lib/arcade-catalog";
 import { V4_SCENE_ARTWORK } from "@/lib/explore-icons";
+import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
 import ImmersiveStageModal from "./ImmersiveStageModal";
-import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel, SparkleHalo, SpringTile } from "./MotionArcade";
+import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
 import { registerExploreBackHandler } from "./explore-nav";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
 const LOCAL_STORAGE_KEY = "heika_gacha_collection_v1";
+const SOUND_KEY = "heika_gacha_sound_v1";
+type DrawPhase = "idle" | "charging" | "beam" | "cascade";
+
+const CHAMBER_ORBS = [
+  { size: 42, left: "18%", top: "48%", bg: "radial-gradient(circle at 30% 30%, #f5e2ba, #b89150)" },
+  { size: 36, left: "52%", top: "54%", bg: "radial-gradient(circle at 30% 30%, #e4ecff, #6b88c8)" },
+  { size: 32, left: "36%", top: "30%", bg: "radial-gradient(circle at 30% 30%, #f8dce8, #be6f96)" },
+  { size: 28, left: "64%", top: "34%", bg: "radial-gradient(circle at 30% 30%, #e6f4ee, #5e9b86)" },
+  { size: 24, left: "26%", top: "64%", bg: "radial-gradient(circle at 30% 30%, #efe6ff, #8a6ac2)" },
+];
+
+const RARITY_BEAM: Record<RarityCode, { color: string; label: string }> = {
+  common: { color: "rgba(232, 228, 220, 0.52)", label: "微光启封…" },
+  rare: { color: "rgba(128, 198, 255, 0.65)", label: "蔚蓝星芒闪现！" },
+  epic: { color: "rgba(224, 190, 120, 0.78)", label: "典藏金辉降临！" },
+  hidden: { color: "rgba(240, 196, 130, 0.92)", label: "✦ 隐藏奇遇出现 ✦" },
+};
+
+const RARITY_RANK: Record<RarityCode, number> = { common: 1, rare: 2, epic: 3, hidden: 4 };
+
+function playDrawChime(rarity: RarityCode) {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes =
+      rarity === "hidden" ? [523.25, 659.25, 783.99, 1046.5]
+      : rarity === "epic" ? [440, 554.37, 659.25, 880]
+      : rarity === "rare" ? [440, 554.37, 659.25]
+      : [392, 523.25];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      const t0 = ctx.currentTime + i * 0.085;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.09, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.45);
+    });
+    window.setTimeout(() => void ctx.close().catch(() => {}), 900);
+  } catch {
+    /* ignore audio errors */
+  }
+}
 
 type SeriesProgress = {
   id: string;
@@ -69,11 +120,17 @@ export default function GachaRoomClient() {
   });
   const [seriesProgress, setSeriesProgress] = useState<SeriesProgress[]>([]);
   const [shaking, setShaking] = useState(false);
+  const [drawPhase, setDrawPhase] = useState<DrawPhase>("idle");
+  const [peakRarity, setPeakRarity] = useState<RarityCode>("common");
+  const [oddsOpen, setOddsOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const skipDrawRef = useRef(false);
   const [results, setResults] = useState<DrawEntry[]>([]);
   const [focusItem, setFocusItem] = useState<BlindBoxItem | null>(null);
   const [inspectItem, setInspectItem] = useState<BlindBoxItem | null>(null);
   const [inspectFlipped, setInspectFlipped] = useState(false);
   const [inspectFull, setInspectFull] = useState(false);
+  useBodyScrollLock(Boolean(inspectItem && !inspectFull));
   const [burstKey, setBurstKey] = useState(0);
   const [revealReady, setRevealReady] = useState(false);
   const [activeTab, setActiveTab] = useState<"shelf" | "series" | "wish" | "gift" | "log">("shelf");
@@ -163,7 +220,57 @@ export default function GachaRoomClient() {
 
   useEffect(() => {
     void loadProfile();
+    try {
+      const saved = localStorage.getItem(SOUND_KEY);
+      if (saved === "0") setSoundOn(false);
+    } catch { /* ignore */ }
   }, [loadProfile]);
+
+  const toggleSound = () => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(SOUND_KEY, next ? "1" : "0"); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const skipAnimation = () => {
+    skipDrawRef.current = true;
+    setDrawPhase("idle");
+  };
+
+  const waitOrSkip = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const step = 40;
+      let elapsed = 0;
+      const tick = () => {
+        if (skipDrawRef.current || elapsed >= ms) return resolve();
+        elapsed += step;
+        window.setTimeout(tick, step);
+      };
+      window.setTimeout(tick, step);
+    });
+
+  const playChoreography = async (drawn: DrawEntry[], count: 1 | 10) => {
+    const highest = drawn.reduce<RarityCode>(
+      (acc, cur) => (RARITY_RANK[cur.item.rarity] > RARITY_RANK[acc] ? cur.item.rarity : acc),
+      "common",
+    );
+    setPeakRarity(highest);
+    setDrawPhase("beam");
+    if (soundOn) {
+      try { navigator.vibrate?.(highest === "hidden" ? [18, 40, 26] : highest === "epic" ? [14, 28] : 14); } catch { /* ignore */ }
+      playDrawChime(highest);
+    }
+    await waitOrSkip(highest === "hidden" ? 900 : highest === "epic" ? 720 : 520);
+    if (!skipDrawRef.current && count === 10 && drawn.length > 1) {
+      setResults(drawn);
+      setFocusItem(drawn[0]?.item || null);
+      setDrawPhase("cascade");
+      return;
+    }
+    setDrawPhase("idle");
+  };
 
   useEffect(() => {
     if (!inspectItem) return;
@@ -208,49 +315,62 @@ export default function GachaRoomClient() {
 
   const spin = async (count: 1 | 10) => {
     if (shaking) return;
+    skipDrawRef.current = false;
+    setShaking(true);
+    setDrawPhase("charging");
+    setResults([]);
+    if (soundOn) {
+      try { navigator.vibrate?.(12); } catch { /* ignore */ }
+    }
+
     if (!signedIn) {
       // Guest demo pull saved locally
-      setShaking(true);
-      setResults([]);
-      window.setTimeout(() => {
-        const unowned = BLIND_BOX_CATALOG.filter((i) => !profile.owned_ids.includes(i.id));
+      await waitOrSkip(620);
+      const drawn: DrawEntry[] = [];
+      let nextOwned = [...profile.owned_ids];
+      for (let i = 0; i < count; i++) {
+        const unowned = BLIND_BOX_CATALOG.filter((it) => !nextOwned.includes(it.id));
         const pool = unowned.length ? unowned : BLIND_BOX_CATALOG;
         const pick = pool[Math.floor(Math.random() * pool.length)];
-        const isNew = !profile.owned_ids.includes(pick.id);
-        const nextOwned = isNew ? [...profile.owned_ids, pick.id] : profile.owned_ids;
-        setProfile((prev) => ({ ...prev, owned_ids: nextOwned }));
-        syncLocalMirror(nextOwned);
-        setResults([{ item: pick, isNew, shardGained: !isNew }]);
-        setFocusItem(pick);
-        setShaking(false);
-        setBurstKey((k) => k + 1);
-        showNotice(`摇出「${pick.name}」（登录后自动云端存档）`);
-      }, 780);
+        const isNew = !nextOwned.includes(pick.id);
+        if (isNew) nextOwned = [...nextOwned, pick.id];
+        drawn.push({ item: pick, isNew, shardGained: !isNew });
+      }
+      setProfile((prev) => ({ ...prev, owned_ids: nextOwned }));
+      syncLocalMirror(nextOwned);
+      await playChoreography(drawn, count);
+      setResults(drawn);
+      setFocusItem(drawn[0]?.item || null);
+      setShaking(false);
+      setBurstKey((k) => k + 1);
+      showNotice(count === 10 ? `体验十连开出 ${drawn.length} 款（登录后云端存档）` : `摇出「${drawn[0]?.item.name}」（登录后自动云端存档）`);
       return;
     }
 
-    setShaking(true);
-    setResults([]);
     try {
-      const res = await cloudFetch("/api/v1/arcade/draw", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ count }),
-      });
+      const [res] = await Promise.all([
+        cloudFetch("/api/v1/arcade/draw", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ count }),
+        }),
+        waitOrSkip(650),
+      ]);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "摇球失败");
-      await new Promise((r) => setTimeout(r, 720));
       const drawn = (json.data.results || []) as DrawEntry[];
-      setResults(drawn);
-      setFocusItem(drawn[0]?.item || null);
       setProfile(json.data.profile as ArcadeProfile);
       setFreeAvailable(Boolean(json.data.freeAvailable));
       setSeriesProgress((json.data.seriesProgress || []) as SeriesProgress[]);
       syncLocalMirror((json.data.profile as ArcadeProfile).owned_ids);
+      setResults(drawn);
+      setFocusItem(drawn[0]?.item || null);
+      await playChoreography(drawn, count);
       setBurstKey((k) => k + 1);
       const shardNote = json.data.shardsGained > 0 ? ` · 重复转为 ${json.data.shardsGained} 枚碎片` : "";
       showNotice(count === 10 ? `十连开出 ${drawn.length} 款${shardNote}` : `摇出「${drawn[0]?.item.name}」${shardNote}`);
     } catch (err) {
+      setDrawPhase("idle");
       showNotice(err instanceof Error ? err.message : "摇球失败");
     } finally {
       setShaking(false);
@@ -413,10 +533,20 @@ export default function GachaRoomClient() {
       title="盲盒扭蛋机"
       accent="violet"
       right={
-        <Link href="/explore/poster?mode=collage&theme=ink" className="ex-sub-pill-btn">
-          <Sparkles size={14} />
-          <span>四宫格</span>
-        </Link>
+        <div className="gacha-tool-row">
+          <button type="button" className="gacha-icon-pill" onClick={() => setOddsOpen(true)}>
+            <HelpCircle size={13} />
+            <span>概率</span>
+          </button>
+          <button
+            type="button"
+            className={`gacha-icon-pill${soundOn ? " is-active" : ""}`}
+            onClick={toggleSound}
+            aria-label={soundOn ? "关闭音效震动" : "开启音效震动"}
+          >
+            {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+          </button>
+        </div>
       }
     >
       <SpringTile index={0}>
@@ -472,20 +602,43 @@ export default function GachaRoomClient() {
             <div className="gacha-stage-scrim" aria-hidden="true" />
             <div className="gacha-stage-inner">
               <div className="gacha-toy-burst-anchor">
-                <CandyConfettiBurst trigger={revealReady ? burstKey : 0} count={focusItem.rarity === "hidden" ? 44 : 28} origin="local" delayMs={80} />
-                <HoloCollectible maxTilt={13} foilIntensity={0.5}>
-                  <div className="gacha-toy-pop" onClick={() => { setInspectItem(focusItem); setInspectFlipped(false); }} style={{ cursor: "pointer" }}>
-                    <SparkleHalo color={focusItem.hue} />
-                    <motion.img
-                      src={focusItem.image}
-                      alt={focusItem.name}
-                      className="gacha-toy-img"
-                      onLoad={() => setRevealReady(true)}
-                      animate={{ y: [0, -7, 0], rotate: [-1.5, 1.5, -1.5] }}
-                      transition={{ duration: 3.1, repeat: Infinity, ease: "easeInOut" }}
-                    />
-                  </div>
-                </HoloCollectible>
+                <CandyConfettiBurst trigger={revealReady ? burstKey : 0} count={focusItem.rarity === "hidden" ? 44 : 26} origin="local" delayMs={80} />
+                <div
+                  className="gacha-toy-pop"
+                  onClick={() => { setInspectItem(focusItem); setInspectFlipped(false); }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`查看「${focusItem.name}」典藏卡`}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setInspectItem(focusItem);
+                      setInspectFlipped(false);
+                    }
+                  }}
+                >
+                  {/* Clean contour-soft radial backlight — ZERO rectangular gold box! */}
+                  <span
+                    className="gacha-contour-glow"
+                    style={{ background: focusItem.hue || "#d8bc82" }}
+                    aria-hidden="true"
+                  />
+                  <svg className="gacha-orbit-svg is-spinning" viewBox="0 0 220 220" aria-hidden="true">
+                    <circle cx="110" cy="110" r="98" fill="none" stroke="currentColor" strokeOpacity="0.46" strokeWidth="0.9" strokeDasharray="3 7" />
+                    <circle cx="110" cy="110" r="82" fill="none" stroke="currentColor" strokeOpacity="0.28" strokeWidth="0.7" />
+                    <circle cx="110" cy="12" r="2.8" fill="currentColor" />
+                    <circle cx="192" cy="110" r="2" fill="currentColor" fillOpacity="0.76" />
+                  </svg>
+                  <span className="gacha-pedestal-shadow" aria-hidden="true" />
+                  <motion.img
+                    src={focusItem.image}
+                    alt={focusItem.name}
+                    className="gacha-toy-img"
+                    onLoad={() => setRevealReady(true)}
+                    animate={{ y: [0, -6, 0], rotate: [-1.2, 1.2, -1.2] }}
+                    transition={{ duration: 3.4, repeat: Infinity, ease: "easeInOut" }}
+                  />
+                </div>
               </div>
               <span
                 className="gacha-rarity-pill"
@@ -513,7 +666,11 @@ export default function GachaRoomClient() {
               )}
 
               <div className="gacha-reveal-btns">
-                <Link href="/explore/scrapbook" className="growth-btn-primary">贴进手账墙</Link>
+                <Link href={`/explore/room?previewItem=${encodeURIComponent(focusItem.id)}`} className="growth-btn-primary">
+                  <Home size={14} />
+                  <span>放进小屋看看</span>
+                </Link>
+                <Link href="/explore/scrapbook" className="growth-btn-ghost">贴进手账墙</Link>
                 <Link href={`/explore/poster?mode=oracle&theme=ink`} className="growth-btn-ghost">去印海报</Link>
               </div>
             </div>
@@ -829,62 +986,49 @@ export default function GachaRoomClient() {
 
                 <HoloCollectible maxTilt={14} foilIntensity={0.58} className="gacha-modal-holo">
                   <motion.div
-                    className={`gacha-collectible-card${inspectFlipped ? " is-back" : ""}`}
+                    className="gcc-3d-shell"
                     style={{ ["--toy-hue" as string]: inspectItem.hue }}
                     animate={{ rotateY: inspectFlipped ? 180 : 0 }}
-                    transition={{ type: "spring", stiffness: 260, damping: 24 }}
+                    transition={{ type: "spring", stiffness: 210, damping: 20, mass: 0.9 }}
                   >
-                    <AnimatePresence mode="wait" initial={false}>
-                    {!inspectFlipped ? (
-                      <motion.div
-                        key="front"
-                        className="gcc-face"
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.96 }}
-                        transition={{ duration: 0.16 }}
-                      >
-                        <div className="gcc-head">
-                          <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{rm.label}</span>
-                          <small>{meta ? `#${String(meta.serial).padStart(4, "0")}` : "典藏"}</small>
-                        </div>
-                        <div className="gcc-stage">
-                          <SparkleHalo color={inspectItem.hue} />
-                          <CrossFadeImage src={inspectItem.image} alt={inspectItem.name} className="gcc-img-box" imgClassName="gcc-img" />
-                        </div>
-                        <h3>{inspectItem.name}</h3>
-                        <p className="gcc-line">“{inspectItem.line}”</p>
-                        <div className="gcc-meta">
-                          <span>{seriesMeta?.name || "探索系列"}</span>
-                          {meta && <span>相遇于 {meta.foundAt}</span>}
-                        </div>
-                        {inspectItem.buff && <span className="gacha-buff-pill">{inspectItem.buff.label}</span>}
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="back"
-                        className="gcc-back-body"
-                        style={{ transform: "rotateY(180deg)" }}
-                        initial={{ opacity: 0, scale: 0.96 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.96 }}
-                        transition={{ duration: 0.16 }}
-                      >
-                        <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{seriesMeta?.name || "系列图鉴"}</span>
-                        <h3>收集进度 {sp ? `${sp.ownedCount} / ${sp.totalCount}` : "—"}</h3>
-                        <div className="ea-mini-bar" style={{ width: "100%" }}>
-                          <i style={{ width: `${sp ? Math.round((sp.ownedCount / sp.totalCount) * 100) : 0}%` }} />
-                        </div>
-                        <p>{sp?.rewardLabel || "集齐全套可领取端盒大奖"}</p>
-                        <small>持有重复：{profile.duplicate_counts[inspectItem.id] || 0} 份</small>
-                      </motion.div>
-                    )}
-                    </AnimatePresence>
+                    <span className="gcc-3d-edge gcc-3d-edge--3" aria-hidden="true" />
+                    <span className="gcc-3d-edge gcc-3d-edge--2" aria-hidden="true" />
+                    <span className="gcc-3d-edge gcc-3d-edge--1" aria-hidden="true" />
+
+                    {/* True double-sided Front Face */}
+                    <div className="gcc-3d-face gcc-3d-face--front" aria-hidden={inspectFlipped}>
+                      <div className="gcc-head">
+                        <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{rm.label}</span>
+                        <small>{meta ? `#${String(meta.serial).padStart(4, "0")}` : "典藏"}</small>
+                      </div>
+                      <div className="gcc-stage">
+                        <span className="gacha-contour-glow" style={{ background: inspectItem.hue || "#d8bc82" }} aria-hidden="true" />
+                        <CrossFadeImage src={inspectItem.image} alt={inspectItem.name} className="gcc-img-box" imgClassName="gcc-img" />
+                      </div>
+                      <h3>{inspectItem.name}</h3>
+                      <p className="gcc-line">“{inspectItem.line}”</p>
+                      <div className="gcc-meta">
+                        <span>{seriesMeta?.name || "探索系列"}</span>
+                        {meta && <span>相遇于 {meta.foundAt}</span>}
+                      </div>
+                      {inspectItem.buff && <span className="gacha-buff-pill">{inspectItem.buff.label}</span>}
+                    </div>
+
+                    {/* True double-sided Back Face (backface-visibility: hidden) */}
+                    <div className="gcc-3d-face gcc-3d-face--back" aria-hidden={!inspectFlipped}>
+                      <span className="gacha-rarity-pill" style={{ background: rm.bg, color: rm.color }}>{seriesMeta?.name || "系列图鉴"}</span>
+                      <h3>收集进度 {sp ? `${sp.ownedCount} / ${sp.totalCount}` : "—"}</h3>
+                      <div className="ea-mini-bar" style={{ width: "100%" }}>
+                        <i style={{ width: `${sp ? Math.round((sp.ownedCount / sp.totalCount) * 100) : 0}%` }} />
+                      </div>
+                      <p>{sp?.rewardLabel || "集齐全套可领取端盒大奖"}</p>
+                      <small>持有重复：{profile.duplicate_counts[inspectItem.id] || 0} 份</small>
+                    </div>
                   </motion.div>
                 </HoloCollectible>
 
                 <div className="gcc-actions">
-                  <Link href="/explore/room" className="growth-btn-primary">摆进小屋</Link>
+                  <Link href={`/explore/room?previewItem=${encodeURIComponent(inspectItem.id)}`} className="growth-btn-primary">放进小屋</Link>
                   <Link href="/explore/scrapbook" className="growth-btn-ghost">贴手账墙</Link>
                   <Link href="/explore/poster?mode=collage&theme=ink" className="growth-btn-ghost">印海报</Link>
                 </div>
@@ -897,7 +1041,20 @@ export default function GachaRoomClient() {
       <ImmersiveStageModal
         open={Boolean(inspectItem && inspectFull)}
         onClose={() => setInspectFull(false)}
-        hint="轻晃手机或拖动看 3D 典藏卡片 · 轻点画面隐藏按钮方便截图"
+        hint="拖动倾斜 · 快甩或双击翻转黑卡卡背 · 双指缩放"
+        backMeta={
+          inspectItem
+            ? {
+                serial: profile.owned_meta?.[inspectItem.id]
+                  ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}`
+                  : "LIMITED",
+                title: inspectItem.name,
+                rarity: RARITY_META[inspectItem.rarity].label,
+                series: BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列",
+                issuedAt: profile.owned_meta?.[inspectItem.id]?.foundAt || undefined,
+              }
+            : undefined
+        }
       >
         {inspectItem && (
           <div className="gacha-collectible-card is-immersive" style={{ ["--toy-hue" as string]: inspectItem.hue }}>
@@ -908,7 +1065,7 @@ export default function GachaRoomClient() {
               <small>{profile.owned_meta?.[inspectItem.id] ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}` : "典藏"}</small>
             </div>
             <div className="gcc-stage">
-              <SparkleHalo color={inspectItem.hue} />
+              <span className="gacha-contour-glow" style={{ background: inspectItem.hue || "#d8bc82" }} aria-hidden="true" />
               <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
             </div>
             <h3>{inspectItem.name}</h3>
@@ -920,6 +1077,144 @@ export default function GachaRoomClient() {
           </div>
         )}
       </ImmersiveStageModal>
+
+      {/* Grand Multi-Stage Draw Animation Overlay (charging -> rarity beam -> 10-pull cascade) */}
+      <AnimatePresence>
+        {drawPhase !== "idle" && (
+          <motion.div
+            className={`gacha-draw-overlay${drawPhase !== "charging" && peakRarity === "hidden" ? " is-hidden-tier" : ""}${drawPhase !== "charging" && peakRarity === "epic" ? " is-epic-tier" : ""}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+          >
+            <button type="button" className="gacha-skip-btn" onClick={skipAnimation}>
+              {drawPhase === "cascade" ? "收起结果" : "跳过动画"}
+            </button>
+
+            {drawPhase === "charging" && (
+              <>
+                <motion.div
+                  className="gacha-chamber-box"
+                  animate={{ rotate: [0, -10, 12, -8, 6, 0], scale: [1, 1.04, 0.98, 1.05, 1] }}
+                  transition={{ duration: 0.65, repeat: Infinity, ease: "easeInOut" }}
+                >
+                  {CHAMBER_ORBS.map((orb, i) => (
+                    <motion.span
+                      key={i}
+                      className="gacha-chamber-orb"
+                      style={{ width: orb.size, height: orb.size, left: orb.left, top: orb.top, background: orb.bg }}
+                      animate={{ y: [0, -28, 12, -16, 0], x: [0, i % 2 === 0 ? 18 : -18, 0] }}
+                      transition={{ duration: 0.55 + i * 0.08, repeat: Infinity, ease: "easeInOut" }}
+                    />
+                  ))}
+                </motion.div>
+                <span className="gacha-phase-label">蓄力摇舱中…</span>
+              </>
+            )}
+
+            {drawPhase === "beam" && (
+              <>
+                <motion.span
+                  className="gacha-beam-pillar"
+                  style={{ ["--beam-color" as string]: RARITY_BEAM[peakRarity].color }}
+                  initial={{ scaleX: 0.1, opacity: 0 }}
+                  animate={{ scaleX: [0.1, 1.3, 0.9], opacity: [0, 1, 0.85] }}
+                  transition={{ duration: 0.55, ease: "easeOut" }}
+                />
+                <motion.span
+                  className="gacha-shockwave-ring"
+                  style={{ ["--beam-color" as string]: RARITY_BEAM[peakRarity].color }}
+                  initial={{ scale: 0.3, opacity: 0.9 }}
+                  animate={{ scale: peakRarity === "hidden" ? 3.2 : 2.3, opacity: 0 }}
+                  transition={{ duration: 0.72, ease: "easeOut" }}
+                />
+                <motion.span
+                  className="gacha-phase-label"
+                  initial={{ scale: 0.85, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 320, damping: 20 }}
+                >
+                  {RARITY_BEAM[peakRarity].label}
+                </motion.span>
+              </>
+            )}
+
+            {drawPhase === "cascade" && (
+              <>
+                <span className="gacha-phase-label">十连开盒 · 共 {results.length} 款</span>
+                <div className="gacha-ten-cascade">
+                  {results.map((r, idx) => (
+                    <motion.button
+                      key={`${r.item.id}-cas-${idx}`}
+                      type="button"
+                      className={`gacha-cascade-card${r.item.rarity === "hidden" ? " is-hidden" : r.item.rarity === "epic" ? " is-epic" : ""}`}
+                      initial={{ opacity: 0, scale: 0.55, y: 22 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ delay: idx * 0.06, type: "spring", stiffness: 360, damping: 24 }}
+                      onClick={() => {
+                        setFocusItem(r.item);
+                        setDrawPhase("idle");
+                      }}
+                    >
+                      <img src={r.item.image} alt={r.item.name} />
+                      <strong>{r.item.name}</strong>
+                      <small>{RARITY_META[r.item.rarity].label}{r.isNew ? " · 新" : ""}</small>
+                    </motion.button>
+                  ))}
+                </div>
+                <button type="button" className="growth-btn-primary" onClick={() => setDrawPhase("idle")}>
+                  进入展柜查看
+                </button>
+              </>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Drop Rate & Pity Inspector Modal */}
+      <AnimatePresence>
+        {oddsOpen && (
+          <motion.div
+            className="gacha-odds-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setOddsOpen(false)}
+          >
+            <motion.div
+              className="gacha-odds-panel"
+              initial={{ opacity: 0, scale: 0.92, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="gacha-odds-head">
+                <h3>概率公示与保底透视</h3>
+                <button type="button" className="gacha-card-close" onClick={() => setOddsOpen(false)} aria-label="关闭">
+                  <X size={16} />
+                </button>
+              </div>
+              {(["common", "rare", "epic", "hidden"] as const).map((rc) => {
+                const totalW = Object.values(RARITY_META).reduce((a, b) => a + b.weight, 0);
+                const pct = Math.round((RARITY_META[rc].weight / totalW) * 1000) / 10;
+                return (
+                  <div key={rc} className="gacha-odds-row">
+                    <span>{RARITY_META[rc].label}</span>
+                    <div className="gacha-odds-bar"><i style={{ width: `${Math.min(100, pct)}%` }} /></div>
+                    <span className="gacha-odds-pct">{pct}%</span>
+                  </div>
+                );
+              })}
+              <p className="gacha-odds-note">
+                当前 20 抽保底进度：<strong>{pityCount} / 20</strong>（第 20 抽必出「隐藏款」）。<br />
+                设置「心愿款」后该款基础权重翻倍；周末轮换 UP 系列出现概率翻倍。<br />
+                抽中重复款自动折算为碎片（满 3 枚可定向兑换任意未拥有款），也可 3 份重复升阶合成珍藏/隐藏。
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <ExploreNotice message={notice} />
     </SubPageShell>

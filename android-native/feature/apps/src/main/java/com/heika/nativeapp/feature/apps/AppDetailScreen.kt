@@ -425,20 +425,26 @@ fun AppDetailScreen(
                                         ) {
                                             Text(
                                                 app.name,
-                                                modifier = Modifier.heikaSharedAppText(
-                                                    sharedTransitionScope = sharedTransitionScope,
-                                                    animatedVisibilityScope = animatedVisibilityScope,
-                                                    slug = app.slug,
-                                                    part = "title",
-                                                    isDetail = true,
-                                                    enabled = sharedElementsEnabled,
-                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .heikaSharedAppText(
+                                                        sharedTransitionScope = sharedTransitionScope,
+                                                        animatedVisibilityScope = animatedVisibilityScope,
+                                                        slug = app.slug,
+                                                        part = "title",
+                                                        isDetail = true,
+                                                        enabled = sharedElementsEnabled,
+                                                    ),
                                                 color = p.ink,
                                                 fontSize = 18.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                            when (app.sourceType.lowercase()) {
+                                                "repost" -> AppTier3Badge("搬运")
+                                                "fork" -> AppTier3Badge("二开")
+                                            }
                                             if (app.developer?.verified == true) {
                                                 AppTier3Badge("官方认证", accent = p.gold)
                                             }
@@ -825,6 +831,108 @@ fun AppDetailScreen(
                                                     )
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3.4 搬运应用承诺卡（仅 repost / 带原始出处信息的 fork 展示）
+                        if (app.sourceType.equals("repost", ignoreCase = true) ||
+                            (app.sourceType.equals("fork", ignoreCase = true) && (!app.originalAuthor.isNullOrBlank() || !app.originalUrl.isNullOrBlank()))
+                        ) {
+                            item {
+                                val isRepost = app.sourceType.equals("repost", ignoreCase = true)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = p.surface,
+                                    border = BorderStroke(0.5.dp, p.line),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                HeikaIcons.Shield,
+                                                contentDescription = null,
+                                                tint = p.gold,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                            Text(
+                                                if (isRepost) "黑卡搬运应用承诺" else "二开源头说明",
+                                                color = p.ink,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        if (isRepost) {
+                                            Text(
+                                                "完全免费 · 官方直链 · 不二次修改 · 严禁转卖",
+                                                color = p.ink2,
+                                                fontSize = 12.sp,
+                                                lineHeight = 18.sp,
+                                            )
+                                        }
+                                        if (!app.originalAuthor.isNullOrBlank()) {
+                                            Text(
+                                                "原作者：${app.originalAuthor}",
+                                                color = p.ink2,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        val originalUrlStr = app.originalUrl?.trim().orEmpty()
+                                        if (originalUrlStr.isNotEmpty()) {
+                                            val validSourceUrl = originalUrlStr.startsWith("http://", ignoreCase = true) ||
+                                                originalUrlStr.startsWith("https://", ignoreCase = true)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .then(
+                                                        if (validSourceUrl) {
+                                                            Modifier.clickable {
+                                                                if (!com.heika.nativeapp.ui.InAppBrowserBus.open(originalUrlStr, "原始出处")) {
+                                                                    runCatching {
+                                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(originalUrlStr)))
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else Modifier,
+                                                    ),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    "原始出处：$originalUrlStr",
+                                                    color = if (validSourceUrl) p.gold else p.ink3,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (validSourceUrl) {
+                                                    Icon(
+                                                        HeikaIcons.OpenExternal,
+                                                        contentDescription = null,
+                                                        tint = p.gold,
+                                                        modifier = Modifier.size(11.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        val acceptedAt = app.repostCommitmentAcceptedAt
+                                        if (isRepost && !acceptedAt.isNullOrBlank()) {
+                                            Text(
+                                                "搬运者已于 ${acceptedAt.take(10)} 确认并签署搬运承诺",
+                                                color = p.ink3,
+                                                fontSize = 10.5.sp,
+                                            )
                                         }
                                     }
                                 }

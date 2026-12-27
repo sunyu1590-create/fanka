@@ -184,6 +184,7 @@ fun PostDetailScreen(
     onOpenPostById: (String) -> Unit = {},
     onOpenTopic: (String) -> Unit = {},
     onOpenAppLink: (String) -> Unit = {},
+    effectiveBackground: com.heika.nativeapp.ui.ReadingBackgroundConfig? = null,
     hazeState: HazeState? = null,
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
@@ -195,6 +196,7 @@ fun PostDetailScreen(
     val readingMode by viewModel.readingMode.collectAsStateWithLifecycle()
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
     val readingBg by viewModel.readingBackground.collectAsStateWithLifecycle()
+    val activeReadingBg = effectiveBackground ?: readingBg
     val readingLineSpacingScale by viewModel.readingLineSpacingScale.collectAsStateWithLifecycle()
     val bodyTextScale = LocalHeikaBodyTextScale.current
     var typographySheetOpen by remember { mutableStateOf(false) }
@@ -240,7 +242,7 @@ fun PostDetailScreen(
     var resubmitBody by remember(post?.cloudId, postKey) { mutableStateOf("") }
     var expandedReplyThreads by remember { mutableStateOf(setOf<String>()) }
     // 阅读系统 2.0：评论/目录改为独立面板，正文里不再常驻评论列表。
-    val reading = heikaReadingPalette(readingBg)
+    val reading = heikaReadingPalette(activeReadingBg)
     var commentsOpen by remember { mutableStateOf(false) }
     var readingBgSheetOpen by remember { mutableStateOf(false) }
     var commentFocusOnOpen by remember { mutableStateOf(false) }
@@ -355,7 +357,7 @@ fun PostDetailScreen(
     Box(Modifier.fillMaxSize()) {
     // 背景层与正文滚动层共同作为 dockHaze 离屏采样源，供底部评论栏与右上角同窗口三点菜单实时模糊采样。
     Box(Modifier.fillMaxSize().hazeSource(dockHaze)) {
-    ReadingBackgroundLayer(config = readingBg)
+    ReadingBackgroundLayer(config = activeReadingBg)
     Column(Modifier.fillMaxSize()) {
         if (state.loading && visiblePost == null) {
             HeikaPulsePage(modifier = Modifier.padding(top = statusBarTop + 58.dp), cards = 2, cardHeight = 132.dp)
@@ -716,10 +718,14 @@ fun PostDetailScreen(
                         if (!item.bgmUrl.isNullOrBlank() && !item.bgmDisabled) {
                             var bgmPlaying by remember(item.bgmUrl) { mutableStateOf(false) }
                             val detailBgmPlayer = remember(item.bgmUrl, context) {
-                                androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
-                                    repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
-                                }
+                                androidx.media3.exoplayer.ExoPlayer.Builder(context)
+                                    .setMediaSourceFactory(com.heika.nativeapp.ui.HeikaVideoMediaCache.mediaSourceFactory(context))
+                                    .build()
+                                    .apply {
+                                        repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                                    }
                             }
+                            com.heika.nativeapp.ui.rememberHeikaLoudnessController(detailBgmPlayer)
                             androidx.compose.runtime.DisposableEffect(detailBgmPlayer) {
                                 onDispose { runCatching { detailBgmPlayer.release() } }
                             }
@@ -850,7 +856,7 @@ fun PostDetailScreen(
                         Row(
                             Modifier.fillMaxWidth().padding(top = 14.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(reading.panel.copy(alpha = if (readingBg.mode == "image") .82f else 1f))
+                                .background(reading.panel.copy(alpha = if (activeReadingBg.mode == "image") .82f else 1f))
                                 .border(.75.dp, reading.line, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -875,7 +881,7 @@ fun PostDetailScreen(
                             Column(
                                 Modifier.fillMaxWidth().padding(top = 14.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(reading.panel.copy(alpha = if (readingBg.mode == "image") .84f else 1f))
+                                    .background(reading.panel.copy(alpha = if (activeReadingBg.mode == "image") .84f else 1f))
                                     .border(.75.dp, reading.line, RoundedCornerShape(16.dp))
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -32,6 +32,13 @@ data class ReadingBackgroundConfig(
     val dimAlpha: Float = 0.46f,
 )
 
+/** 解析场景最终生效的背景配置：default / follow_global 自动回退到全局背景。 */
+fun resolveEffectiveBackground(
+    scene: ReadingBackgroundConfig,
+    global: ReadingBackgroundConfig,
+): ReadingBackgroundConfig =
+    if (scene.mode == "default" || scene.mode == "follow_global") global else scene
+
 /** 最近翻开的内容快照：只用于发现页「继续阅读」卡片，不参与任何推荐计算。 */
 data class RecentOpenedPost(
     val key: String,
@@ -210,32 +217,32 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }.distinctUntilChanged()
     val liquidGlassPreset: Flow<String> = liquidGlassConfig.map { it.presetId }.distinctUntilChanged()
     val globalBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        parseBackgroundConfig(prefs[globalBgKey])
+        parseBackgroundConfig(prefs[globalBgKey], defaultMode = "default")
     }.distinctUntilChanged()
     val homeBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        parseBackgroundConfig(prefs[homeBgKey])
+        parseBackgroundConfig(prefs[homeBgKey], defaultMode = "follow_global")
     }.distinctUntilChanged()
     val discoverBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        parseBackgroundConfig(prefs[discoverBgKey])
+        parseBackgroundConfig(prefs[discoverBgKey], defaultMode = "follow_global")
     }.distinctUntilChanged()
     val readingBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        parseBackgroundConfig(prefs[readingBgKey])
+        parseBackgroundConfig(prefs[readingBgKey], defaultMode = "default")
     }.distinctUntilChanged()
     val chatBackground: Flow<ReadingBackgroundConfig> = dataStore.data.map { prefs ->
-        parseBackgroundConfig(prefs[chatBgKey])
+        parseBackgroundConfig(prefs[chatBgKey], defaultMode = "default")
     }.distinctUntilChanged()
-    private fun parseBackgroundConfig(raw: String?): ReadingBackgroundConfig {
-        if (raw.isNullOrBlank()) return ReadingBackgroundConfig()
+    private fun parseBackgroundConfig(raw: String?, defaultMode: String = "default"): ReadingBackgroundConfig {
+        if (raw.isNullOrBlank()) return ReadingBackgroundConfig(mode = defaultMode)
         return runCatching {
             val obj = JSONObject(raw)
             ReadingBackgroundConfig(
-                mode = obj.optString("mode", "default").takeIf { it in setOf("default", "follow_global", "ambient", "solid", "image") } ?: "default",
+                mode = obj.optString("mode", defaultMode).takeIf { it in setOf("default", "follow_global", "ambient", "solid", "image") } ?: defaultMode,
                 solidColorHex = obj.optString("solidColorHex", "#121316").ifBlank { "#121316" },
                 imagePath = obj.optString("imagePath", ""),
                 blurDp = obj.optDouble("blurDp", 12.0).toFloat().coerceIn(0f, 24f),
                 dimAlpha = obj.optDouble("dimAlpha", 0.46).toFloat().coerceIn(0.10f, 0.78f),
             )
-        }.getOrDefault(ReadingBackgroundConfig())
+        }.getOrDefault(ReadingBackgroundConfig(mode = defaultMode))
     }
     val searchHistory: Flow<List<String>> = blobStore.data.map { values ->
         val raw = values[searchHistoryKey] ?: dataStore.data.first()[searchHistoryKey].orEmpty()

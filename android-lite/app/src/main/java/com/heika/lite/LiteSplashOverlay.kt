@@ -101,6 +101,8 @@ internal class LiteSplashOverlay(
             if (!target.isNullOrBlank() && !exiting) {
                 onNavigateTarget(target)
                 triggerDismiss()
+            } else if (!exiting) {
+                triggerDismiss()
             }
         }
 
@@ -112,7 +114,7 @@ internal class LiteSplashOverlay(
 
         if (ready) {
             if (splash.skipEnabled) setupSkipButton()
-            LiteSplashStore.markShown(context)
+            LiteSplashStore.markShown(context, itemId = splash.itemId)
             animate().alpha(1f).setDuration(260L).start()
             mainHandler.postDelayed(tickRunnable, TICK_MS)
         } else {

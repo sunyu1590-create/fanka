@@ -19,9 +19,7 @@ export type NotifyPayload = {
 };
 
 export const NOTIFY_EVENT = "heika:notify";
-const MAX_QUEUE = 12;
-const queue: NotifyPayload[] = [];
-let overflowNotice: NotifyPayload | null = null;
+const GLOBAL_NOTICE_EVENT = "heika:notice";
 
 const ERROR_RE = /(失败|错误|无效|不能|暂不可用|未保存|未能|超时|异常)/;
 const SUCCESS_RE = /(成功|已保存|已发布|已领取|完成|已生效|已复制|已收藏|已取消收藏|已删除|已提交|已开启|已关闭|已停用|已恢复|已撤销|已发放|已通过|已驳回|已下架|已上架|已更新|已应用|已核验|已处理|已启用|已重置|已清理|已取消|已发送|已创建|已移除|已调整|已同步|已标记|已修改|已生成|已绑定|已解绑|已重启|已写入|已暂停)/;
@@ -61,12 +59,21 @@ function titleFor(kind: NotifyKind, fallback: string): string {
 
 function dispatch(payload: NotifyPayload) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<NotifyPayload>(NOTIFY_EVENT, { detail: payload }));
+  // 统一收口到全局 iOS 胶囊通知总线（heika:notice），消除双总线割裂
+  window.dispatchEvent(
+    new CustomEvent(GLOBAL_NOTICE_EVENT, {
+      detail: {
+        body: payload.body,
+        title: payload.title,
+        kind: payload.kind,
+      },
+    }),
+  );
 }
 
 /**
  * 统一轻量通知入口。返回 false 表示消息为空被忽略。
- * 相同（title+body）在待播队列中只保留一条；队列满时合并为一条汇总提示。
+ * 直接桥接至全局 NoticeCenterProvider（内部自带去重、队列限流与自动销毁）。
  */
 export function notify(message: string, options: NotifyOptions = {}): boolean {
   const body = message.trim();
@@ -74,25 +81,13 @@ export function notify(message: string, options: NotifyOptions = {}): boolean {
   const kind: NotifyKind = options.kind || detectKind(body);
   const title = options.title || titleFor(kind, "HEIKA 提醒");
   const payload: NotifyPayload = { title, body, kind, createdAt: Date.now(), priority: PRIORITY_KINDS.includes(kind) };
-  if (queue.some((item) => item.title === title && item.body === body)) return true;
-  if (queue.length >= MAX_QUEUE) {
-    if (!overflowNotice) {
-      overflowNotice = { title: "更多提醒", body: "还有新的提醒，请前往消息中心查看。", kind: "general", createdAt: Date.now(), priority: false };
-      queue.push(overflowNotice);
-      dispatch(overflowNotice);
-    }
-    return true;
-  }
-  queue.push(payload);
   dispatch(payload);
   return true;
 }
 
-/** 渲染宿主在展示完一条后调用，驱动队列推进 */
-export function ackNotify(payload: NotifyPayload) {
-  const index = queue.findIndex((item) => item.title === payload.title && item.body === payload.body);
-  if (index >= 0) queue.splice(index, 1);
-  if (overflowNotice && !queue.includes(overflowNotice)) overflowNotice = null;
+/** 兼容旧调用方保留的确认函数（全局 NoticeCenterProvider 自行管理队列与销毁） */
+export function ackNotify(_payload: NotifyPayload) {
+  void _payload;
 }
 
 /** 订阅统一通知事件（渲染宿主使用），返回取消订阅函数 */

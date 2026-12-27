@@ -57,11 +57,13 @@ import {
   FileText,
   ListTree,
   Video,
+  Play,
   Pin,
   Eye,
   Music,
   Volume2,
   VolumeX,
+  Link2,
 } from "lucide-react";
 import {
   LIST_VISIBILITY_OPTIONS,
@@ -144,6 +146,7 @@ const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
 import { LinkedAppsStrip, PostAppLinker, type LinkedAppSelection } from "./apps/LinkedAppsStrip";
+import PostLinkedAppsModal from "./PostLinkedAppsModal";
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { loading: () => <div className="empty">正在加载…</div> });
@@ -747,6 +750,7 @@ export default function Community({
   const [mineFavoriteApps, setMineFavoriteApps] = useState<ProfileAppCard[]>([]);
   const [mineSavedCollections, setMineSavedCollections] = useState<SavedCollectionCard[]>([]);
   const [visTarget, setVisTarget] = useState<{ itemType: "post" | "series"; itemId: string; title: string; visibility: VisibilityLevel; visibleToUserIds: string[] } | null>(null);
+  const [linkAppsTarget, setLinkAppsTarget] = useState<{ postId: string; title: string } | null>(null);
   const [postVisOverrides, setPostVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
   const [seriesVisOverrides, setSeriesVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
   // 文章背景音乐（发帖编辑 + 详情播放）
@@ -1028,7 +1032,7 @@ export default function Community({
     [uploadingImages, setUploadingImages] = useState(false),
     [videoBetaAccess, setVideoBetaAccess] = useState<{ checked: boolean; allowed: boolean; source: string | null }>({ checked: false, allowed: false, source: null }),
     [videoGateOpen, setVideoGateOpen] = useState(false),
-    [composerVideo, setComposerVideo] = useState<{ id: string; path: string | null; previewUrl: string; name: string; originalSize: number; finalSize: number | null; status: "uploading" | "ready" | "error"; progress: number; phase?: "uploading" | "compressing"; error?: string } | null>(null),
+    [composerVideo, setComposerVideo] = useState<{ id: string; path: string | null; previewUrl: string; name: string; originalSize: number; finalSize: number | null; status: "uploading" | "ready" | "error"; progress: number; phase?: "uploading" | "compressing"; error?: string; existing?: boolean } | null>(null),
     [autoClassifyHint, setAutoClassifyHint] = useState(""),
     [coverIndex, setCoverIndex] = useState(0),
     [, setDraftSaved] = useState(false),
@@ -1047,7 +1051,7 @@ export default function Community({
     [decorKind, setDecorKind] = useState<"all" | "bottom" | "card">("all"),
     [isPublishing, setIsPublishing] = useState(false),
     /** 发布结果：留在创作页展示，不再强制跳走。 */
-    [composerOutcome, setComposerOutcome] = useState<{ kind: "published" | "pending_review"; title: string; cover: string | null; imageCount: number; clientId: number | null; cloudId: string | null; at: number; toolPost?: boolean; helpPost?: boolean } | null>(null),
+    [composerOutcome, setComposerOutcome] = useState<{ kind: "published" | "pending_review"; reviewMode?: string; title: string; cover: string | null; imageCount: number; clientId: number | null; cloudId: string | null; at: number; toolPost?: boolean; helpPost?: boolean } | null>(null),
     [rejectionDialog, setRejectionDialog] = useState<{ postId: number; cloudId: string; title: string; loading: boolean; rejection: Post["rejection"] | null } | null>(null),
     /** 从失败的全屏发布会话恢复编辑时绑定任务，用于安全重试。 */
     [resumeTaskKey, setResumeTaskKey] = useState<string | null>(null),
@@ -3624,6 +3628,9 @@ export default function Community({
     setComposerCheckPhase("idle");
   };
   const composerVideoAbortRef = useRef<(() => void) | null>(null);
+  const composerVideoRef = useRef<typeof composerVideo>(null);
+  composerVideoRef.current = composerVideo;
+  const pendingDeleteMediaPathsRef = useRef<Set<string>>(new Set());
   const autoClassifyTimerRef = useRef<number | null>(null);
   const runAutoClassify = useCallback(async (fileName = "") => {
     if (!accountId || composerTagTouchedRef.current || composerEditingPublished) return;
@@ -3659,12 +3666,21 @@ export default function Community({
       composerVideoAbortRef.current();
       composerVideoAbortRef.current = null;
     }
-    setComposerVideo((cur) => {
-      if (cur?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(cur.previewUrl);
-      return null;
-    });
+    const cur = composerVideoRef.current;
+    if (cur?.path) {
+      if (composerRevisionMode) {
+        pendingDeleteMediaPathsRef.current.add(cur.path);
+      } else {
+        const old = composerDraftRef.current || state.own.find((item) => item.id === editing);
+        if (old?.cloudId) {
+          void cloudRequest(`/api/v1/posts/${old.cloudId}/media`, { path: cur.path }, "DELETE").catch(() => {});
+        }
+      }
+    }
+    if (cur?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(cur.previewUrl);
+    setComposerVideo(null);
     setAutoClassifyHint("");
-  }, []);
+  }, [composerRevisionMode, editing, state.own]);
   const chooseComposerVideo = useCallback(async (files: FileList | null) => {
     const file = files?.[0];
     if (!file || isPublishing) return;
@@ -3835,6 +3851,8 @@ export default function Community({
   /** 清空编辑区（结果页「再写一篇 / 完成」时调用），图片 objectURL 在此时才释放。 */
   const resetComposer = () => {
     composerImages.forEach((image) => { if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url); });
+    if (composerVideoRef.current?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(composerVideoRef.current.previewUrl);
+    pendingDeleteMediaPathsRef.current.clear();
     setComposerVideo(null);
     setComposerBgm(null);
     setComposerBgmPct(0);
@@ -4049,6 +4067,16 @@ export default function Community({
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
       }
+      if (composerRevisionMode && draft.cloudId && pendingDeleteMediaPathsRef.current.size > 0) {
+        const keep = new Set(mediaPaths);
+        const toDelete = [...pendingDeleteMediaPathsRef.current].filter((path) => !keep.has(path));
+        pendingDeleteMediaPathsRef.current.clear();
+        if (toDelete.length > 0) {
+          await Promise.allSettled(
+            toDelete.map((path) => cloudRequest(`/api/v1/posts/${draft.cloudId}/media`, { path }, "DELETE")),
+          );
+        }
+      }
       if (publishTaskKey) {
         const submittedForReview = item.status === "pending_review";
         publishTaskManager.update(publishTaskKey, {
@@ -4069,8 +4097,10 @@ export default function Community({
       }));
       // 发布成功后不再强制跳回首页：留在创作页展示结果，用户自己决定继续写还是离开。
       const submittedForReview = item.status === "pending_review";
+      const reviewMode = typeof item.reviewMode === "string" ? item.reviewMode : undefined;
       setComposerOutcome({
         kind: submittedForReview ? "pending_review" : "published",
+        reviewMode,
         title: title.trim(),
         cover: composerImages[coverIndex]?.url || null,
         imageCount: mediaPaths.length,
@@ -4084,7 +4114,7 @@ export default function Community({
       setComposerError("");
       // 内容已提交：清掉本机草稿与本地缓存，避免下次进入又带出同一篇。
       await clearComposerDraftStorage(channel, ownerForDraft);
-      if (!fullscreenPublishKey) toast(composerRevisionMode ? "修改已提交，AI 正在检查您的更新内容" : submittedForReview ? "已提交审核，可以留在这里或直接离开" : "发布成功");
+      if (!fullscreenPublishKey) toast(composerRevisionMode ? "修改已提交，AI 正在检查您的更新内容" : submittedForReview ? (reviewMode === "manual" ? "已提交管理员审核，通过后将自动公开展示" : "已提交审核，可以留在这里或直接离开") : "发布成功");
     } catch (e) {
       setUploadingImages(false);
       setComposerCheckPhase("failed");
@@ -4303,12 +4333,14 @@ export default function Community({
     setWriteSeriesId(revisionPayload?.seriesId || initialPost?.seriesId || "");
     setTopicSearch("");
     setComposerImages([]);
+    setComposerVideo(null);
+    pendingDeleteMediaPathsRef.current.clear();
     setComposerValidation("");
     setCoverIndex(0);
     lastDraftPayload.current = "";
     if (initialPost?.cloudId) {
       try {
-        const data = await cloudRequest(`/api/v1/posts/${initialPost.cloudId}`) as { image_url?:string|null; post_media?: { storage_path: string; sort_order: number }[] } | null;
+        const data = await cloudRequest(`/api/v1/posts/${initialPost.cloudId}`) as { image_url?:string|null; post_type?:string|null; video?:string|null; videos?:string[]|null; videoPoster?:string|null; post_media?: { storage_path: string; sort_order: number }[] } | null;
         const pollResponse = await cloudFetch(`/api/v1/posts/${initialPost.cloudId}/poll`, { cache: "no-store" });
         if (revisionPayload) {
           setPollQuestion(revisionPayload.poll?.question || "");
@@ -4322,16 +4354,35 @@ export default function Community({
         }
         const revisionMedia = revisionPayload?.mediaPaths?.map((storage_path, sort_order) => ({ storage_path, sort_order }));
         const mediaToLoad = revisionMedia || data?.post_media || [];
-        if (mediaToLoad.length || revisionPayload?.coverUrl || data?.image_url) {
+        if (mediaToLoad.length || revisionPayload?.coverUrl || data?.image_url || data?.video || data?.videos?.length) {
           const orderedMedia = mediaToLoad.slice().sort((a,b) => a.sort_order-b.sort_order);
-          // 历史视频作品只保留原作品展示；发布器不再加载视频，也不提供新的上传入口。
+          const videoMedia = orderedMedia.filter((item) => isVideoMediaPath(item.storage_path));
           const imageMedia = orderedMedia.filter((item) => !isVideoMediaPath(item.storage_path));
+          const isVideoPost = videoMedia.length > 0 || data?.post_type === "video" || Boolean(data?.video) || Boolean(data?.videos?.length);
+          if (videoMedia.length > 0) {
+            const firstVideo = videoMedia[0];
+            const videoUrl = (await composerMediaUrl(firstVideo.storage_path)) || data?.video || data?.videos?.[0] || "";
+            setComposerVideo({
+              id: `saved-video-${firstVideo.storage_path}`,
+              path: firstVideo.storage_path,
+              previewUrl: videoUrl,
+              name: firstVideo.storage_path.split("/").pop()?.split("?")[0] || "已发布视频",
+              originalSize: 0,
+              finalSize: null,
+              status: "ready",
+              progress: 100,
+              existing: true,
+            });
+          }
           const images = await Promise.all(imageMedia.map(async (item, index) => {
             const url = await composerMediaUrl(item.storage_path);
             return {id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:url || "/image-not-loaded.svg",status:"ready" as const,sortOrder:index};
           }));
           const externalCover = revisionPayload ? revisionPayload.coverUrl : data?.image_url;
-          const external = externalCover ? [{ id: "legacy-cover", url: externalCover, status: "ready" as const, external: true }] : [];
+          const skipExternalCover = !externalCover
+            || isVideoMediaPath(externalCover)
+            || Boolean(isVideoPost && data?.videoPoster && externalCover === data.videoPoster);
+          const external = !skipExternalCover ? [{ id: "legacy-cover", url: externalCover!, status: "ready" as const, external: true }] : [];
           setComposerImages([...external, ...images.filter((image): image is NonNullable<typeof image> => Boolean(image))]);
         }
       } catch { setComposerMediaLoadFailed(true);toast("已恢复草稿文字，附件列表读取失败，请重试读取后提交"); }
@@ -4452,12 +4503,20 @@ export default function Community({
     if(!old?.cloudId)return;
     setUploadingImages(true);
     try {
-      const data=await cloudRequest(`/api/v1/posts/${old.cloudId}`) as {image_url?:string|null;post_media?:{storage_path:string;sort_order:number}[]}|null;
+      const data=await cloudRequest(`/api/v1/posts/${old.cloudId}`) as {image_url?:string|null;post_type?:string|null;video?:string|null;videos?:string[]|null;videoPoster?:string|null;post_media?:{storage_path:string;sort_order:number}[]}|null;
       if(!data)throw new Error("附件读取失败，请检查登录和网络后重试");
       const media=(old.pendingRevision?.payload.mediaPaths?.map((storage_path,sort_order)=>({storage_path,sort_order})) || data.post_media || []).slice().sort((a,b)=>a.sort_order-b.sort_order);
-      const images=await Promise.all(media.filter(item=>!isVideoMediaPath(item.storage_path)).map(async(item,index)=>({id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:(await composerMediaUrl(item.storage_path)) || "/image-not-loaded.svg",status:"ready" as const,sortOrder:index})));
+      const videoMedia=media.filter(item=>isVideoMediaPath(item.storage_path));
+      const isVideoPost=videoMedia.length>0||data.post_type==="video"||Boolean(data.video)||Boolean(data.videos?.length);
+      if(videoMedia.length>0&&!pendingDeleteMediaPathsRef.current.has(videoMedia[0].storage_path)){
+        const firstVideo=videoMedia[0];
+        const videoUrl=(await composerMediaUrl(firstVideo.storage_path))||data.video||data.videos?.[0]||"";
+        setComposerVideo(cur=>cur||{id:`saved-video-${firstVideo.storage_path}`,path:firstVideo.storage_path,previewUrl:videoUrl,name:firstVideo.storage_path.split("/").pop()?.split("?")[0]||"已发布视频",originalSize:0,finalSize:null,status:"ready",progress:100,existing:true});
+      }
+      const images=await Promise.all(media.filter(item=>!isVideoMediaPath(item.storage_path)&&!pendingDeleteMediaPathsRef.current.has(item.storage_path)).map(async(item,index)=>({id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:(await composerMediaUrl(item.storage_path)) || "/image-not-loaded.svg",status:"ready" as const,sortOrder:index})));
       const external=old.pendingRevision?old.pendingRevision.payload.coverUrl:data.image_url;
-      setComposerImages(current=>[...(external&&!current.some(image=>image.external)?[{id:"legacy-cover",url:external,external:true,status:"ready" as const}]:[]),...images,...current.filter(image=>!images.some(item=>item.path===image.path))]);
+      const skipExternal=!external||isVideoMediaPath(external)||Boolean(isVideoPost&&data.videoPoster&&external===data.videoPoster);
+      setComposerImages(current=>[...(!skipExternal&&!current.some(image=>image.external)?[{id:"legacy-cover",url:external!,external:true,status:"ready" as const}]:[]),...images,...current.filter(image=>!images.some(item=>item.path===image.path))]);
       setComposerMediaLoadFailed(false);
     } catch(error) { toast(error instanceof Error?error.message:"附件读取失败，请重试"); } finally {setUploadingImages(false);}
   };
@@ -4471,6 +4530,7 @@ export default function Community({
     }
     try { await flushComposerDraft.current(); }
     catch { if (!await confirmInApp("本机草稿保存失败，仍要退出吗？", { title:"草稿尚未保存", confirmLabel:"退出编辑" })) return; }
+    pendingDeleteMediaPathsRef.current.clear();
     setComposerPanel(null); setComposerMediaId(null); setModal(null);
   };
   const composerCloseRef = useRef(closeComposer);
@@ -4609,7 +4669,10 @@ export default function Community({
       const compressed=await compressUploadImage(file);
       const image=composerImages.find(item=>item.id===id); if(!image) return;
       const old=state.own.find(item=>item.id===editing);
-      if(image.path && old?.cloudId && !composerRevisionMode) await cloudRequest(`/api/v1/posts/${old.cloudId}/media`,{path:image.path},"DELETE");
+      if(image.path && old?.cloudId) {
+        if (composerRevisionMode) pendingDeleteMediaPathsRef.current.add(image.path);
+        else await cloudRequest(`/api/v1/posts/${old.cloudId}/media`,{path:image.path},"DELETE");
+      }
       const oldRunning = uploadManager.findByUploadId(image.id);
       if (oldRunning && oldRunning.status !== "ready") uploadManager.cancel(oldRunning.taskId);
       preuploadRef.current.delete(image.id);
@@ -4684,9 +4747,13 @@ export default function Community({
     const running = uploadManager.findByUploadId(image.id);
     if (running && running.status !== "ready") uploadManager.cancel(running.taskId);
     preuploadRef.current.delete(image.id);
-    if (image.path && old?.cloudId && !composerRevisionMode) {
-      try { await cloudRequest(`/api/v1/posts/${old.cloudId}/media`, { path: image.path }, "DELETE"); }
-      catch (error) { toast(error instanceof Error ? error.message : "图片移除失败"); return; }
+    if (image.path && old?.cloudId) {
+      if (composerRevisionMode) {
+        pendingDeleteMediaPathsRef.current.add(image.path);
+      } else {
+        try { await cloudRequest(`/api/v1/posts/${old.cloudId}/media`, { path: image.path }, "DELETE"); }
+        catch (error) { toast(error instanceof Error ? error.message : "图片移除失败"); return; }
+      }
     } else if (image.file && accountId) {
       // 未挂接的预上传对象也一并清理；清理失败不阻塞用户移除图片。
       void cloudRequest("/api/v1/media", { upload_id: image.id, file_type: image.file.type, post_id: old?.cloudId ?? undefined }, "DELETE").catch(() => {});
@@ -6659,7 +6726,7 @@ export default function Community({
               </button>
             ))}
             {hiddenCategoryCount > 0 && <button type="button" className="discover-category-more" aria-expanded={categoryOverflowOpen} onClick={() => setCategoryOverflowOpen((open) => !open)}>{categoryOverflowOpen ? "收起分类" : `更多分类${hiddenCategoryCount ? ` ${hiddenCategoryCount}` : ""}`}<ChevronDown size={13} aria-hidden="true"/></button>}
-            <Link href="/videos" className="discover-category-more" aria-label="进入视频模式">视频</Link>
+            <Link href="/videos" className="discover-category-more discover-category-video" aria-label="进入视频模式"><Play size={12} strokeWidth={2} aria-hidden="true" /><span>视频</span></Link>
           </div>
           <div className="discover-bar-actions">
 <div className="discover-top-actions discover-bar-group" data-discover-settings="true">
@@ -7169,6 +7236,18 @@ export default function Community({
                     </div>
                   )}
                   {postCard(post, "discover", true, false, false, true, () => setMineWorkMenuPost(post))}
+                  {post.cloudId && (
+                    <div className="mine-work-link-row">
+                      <button
+                        type="button"
+                        className="mine-work-link-btn"
+                        onClick={() => setLinkAppsTarget({ postId: post.cloudId!, title: post.title || "未命名作品" })}
+                      >
+                        <Link2 size={12} aria-hidden="true" />
+                        <span>关联应用</span>
+                      </button>
+                    </div>
+                  )}
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，点右下角「⋯」重新编辑。</>
@@ -7602,6 +7681,16 @@ export default function Community({
                         </span>
                       </span>
                     </button>
+                    {post.cloudId && (
+                      <button
+                        type="button"
+                        className="mc-work-link-btn"
+                        onClick={() => setLinkAppsTarget({ postId: post.cloudId!, title: post.title || "未命名作品" })}
+                      >
+                        <Link2 size={13} aria-hidden="true" />
+                        <span>关联应用</span>
+                      </button>
+                    )}
                     <button type="button" className="mc-work-more" aria-label="作品操作" onClick={() => setMineWorkMenuPost(post)}>
                       <MoreHorizontal size={18} />
                     </button>
@@ -7640,6 +7729,10 @@ export default function Community({
                       <span className="hk-action-row-main"><Eye size={16} />可见范围</span>
                       <span className="hk-action-row-val">{VISIBILITY_META[currentVis].short}<ChevronRight size={14} /></span>
                     </button>
+                    <button type="button" className="hk-action-row" onClick={() => { const t = mineWorkMenuPost.title || "未命名作品"; setMineWorkMenuPost(null); setLinkAppsTarget({ postId: cid, title: t }); }}>
+                      <span className="hk-action-row-main"><Link2 size={16} />关联应用</span>
+                      <ChevronRight size={14} className="hk-action-row-val" />
+                    </button>
                   </>
                 );
               })()}
@@ -7662,6 +7755,15 @@ export default function Community({
           </div>
         </div>,
         document.body,
+      )}
+      {linkAppsTarget && (
+        <PostLinkedAppsModal
+          open
+          postId={linkAppsTarget.postId}
+          postTitle={linkAppsTarget.title}
+          onClose={() => setLinkAppsTarget(null)}
+          onNotice={toast}
+        />
       )}
       {tab === "today" && viewerId === null && (
         <div
@@ -8703,7 +8805,7 @@ export default function Community({
                     const dropped = event.dataTransfer.files;
                     if (!dropped?.length) return;
                     const first = dropped[0];
-                    if (first.type.startsWith("video/") || /\.(mp4|webm)$/i.test(first.name)) {
+                    if (first.type.startsWith("video/") || /\.(?:mp4|webm|mov|m4v|m3u8)$/i.test(first.name)) {
                       void chooseComposerVideo(dropped);
                     } else if (!uploadingImages && composerImages.length < 9) {
                       void chooseComposerImages(dropped);
@@ -8747,9 +8849,14 @@ export default function Community({
                       type="button"
                       className="composer-video-thumb"
                       aria-label="预览视频"
-                      onClick={() => openMediaViewer({ items: [{ url: composerVideo.previewUrl, type: "video", title: title.trim() || composerVideo.name }] })}
+                      disabled={!composerVideo.previewUrl}
+                      onClick={() => { if (composerVideo.previewUrl) openMediaViewer({ items: [{ url: composerVideo.previewUrl, type: "video", title: title.trim() || composerVideo.name }] }); }}
                     >
-                      <video src={composerVideo.previewUrl} muted playsInline preload="metadata" />
+                      {composerVideo.previewUrl ? (
+                        <video src={composerVideo.previewUrl} muted playsInline preload="metadata" />
+                      ) : (
+                        <Video size={20} aria-hidden="true" />
+                      )}
                       <span className="composer-video-badge">视频</span>
                     </button>
                     <div className="composer-video-meta">
@@ -8758,15 +8865,17 @@ export default function Community({
                         {composerVideo.status === "uploading"
                           ? (composerVideo.phase === "compressing" ? "云端自适应压制至 ≤40 MB…" : `正在上传 ${composerVideo.progress}%`)
                           : composerVideo.status === "ready"
-                            ? `${(composerVideo.originalSize / 1024 / 1024).toFixed(1)} MB${composerVideo.finalSize ? ` → ${(composerVideo.finalSize / 1024 / 1024).toFixed(1)} MB` : ""}`
+                            ? (composerVideo.existing || !composerVideo.originalSize
+                              ? "已发布视频 · 保存时可移除"
+                              : `${(composerVideo.originalSize / 1024 / 1024).toFixed(1)} MB${composerVideo.finalSize ? ` → ${(composerVideo.finalSize / 1024 / 1024).toFixed(1)} MB` : ""}`)
                             : composerVideo.error || "上传失败"}
                       </small>
                       {composerVideo.status === "uploading" && (
                         <progress max={100} value={composerVideo.progress} aria-label={`视频上传 ${composerVideo.progress}%`} />
                       )}
                     </div>
-                    <button type="button" className="composer-video-remove" onClick={cancelComposerVideo} aria-label={composerVideo.status === "uploading" ? "取消上传视频" : "移除视频"}>
-                      {composerVideo.status === "uploading" ? "取消" : <X size={14} />}
+                    <button type="button" className="composer-video-remove" onClick={cancelComposerVideo} aria-label={composerVideo.status === "uploading" ? "取消上传视频" : "删除视频"}>
+                      {composerVideo.status === "uploading" ? "取消" : <><X size={13} /> 删除视频</>}
                     </button>
                   </div>
                 )}
@@ -9029,7 +9138,7 @@ export default function Community({
               <div className="composer-outcome-card">
                 <span className={`composer-outcome-icon is-${composerOutcome.kind}`} aria-hidden="true">{composerOutcome.kind === "published" ? "✓" : "⌛"}</span>
                 <h2>{composerOutcome.kind === "published" ? "发布成功" : "已提交审核"}</h2>
-                <p>{composerOutcome.kind === "published" ? "作品已公开展示，可在「我的作品」里继续编辑。" : "内容已进入审核流程，通过后自动公开展示；这段时间可以直接离开。"}</p>
+                <p>{composerOutcome.kind === "published" ? "作品已公开展示，可在「我的作品」里继续编辑。" : composerOutcome.reviewMode === "manual" ? "已提交管理员审核，通过后将自动公开展示" : "内容已进入审核流程，通过后自动公开展示；这段时间可以直接离开。"}</p>
                 <div className="composer-outcome-summary">
                   {composerOutcome.cover ? <img src={composerOutcome.cover} alt="" /> : <span className="composer-outcome-cover-fallback" aria-hidden="true"><ImagePlus size={18}/></span>}
                   <div>

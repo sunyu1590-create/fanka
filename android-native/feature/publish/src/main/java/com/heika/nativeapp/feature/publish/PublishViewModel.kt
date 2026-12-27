@@ -11,8 +11,11 @@ import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.HeikaCategory
 import com.heika.nativeapp.data.AiResourceType
 import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.HeikaApi
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.data.MediaUploadManager
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.data.stringList
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -90,6 +93,8 @@ data class PublishState(
     val attachmentQuotaLoading: Boolean = false, val attachmentQuotaFailed: Boolean = false,
     val attachmentError: String? = null,
     val pendingDeletePaths: List<String> = emptyList(),
+    // 修订已发布作品时暂存的远端媒体删除列表：取消编辑不触达服务端，仅提交成功后清理。
+    val stagedRemoteDeletes: Set<String> = emptySet(),
     val draftId: Int? = null, val draftCloudId: String? = null, val accountId: String? = null, val revisionMode: Boolean = false,
     // 创作与发布系统 2.0：显式的编辑模式，禁止用「是否存在标题/草稿」等隐式条件推断。
     val editorMode: String = "CREATE",
@@ -170,6 +175,7 @@ class PublishViewModel @Inject constructor(
     private val appsRepository: AppsRepository,
     private val uploads: MediaUploadManager,
     private val auth: AuthRepository,
+    private val api: HeikaApi,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val retryAttachments = mutableListOf<RetryAttachment>()
@@ -488,15 +494,45 @@ class PublishViewModel @Inject constructor(
         }
     }
 
+    private fun isVideoPath(path: String): Boolean {
+        val clean = path.substringBefore('?').substringBefore('#').lowercase()
+        val ext = clean.substringAfterLast('.', "")
+        return ext in VIDEO_EXTENSIONS
+    }
+
+    private fun inferVideoMime(path: String): String {
+        val clean = path.substringBefore('?').substringBefore('#').lowercase()
+        return when (clean.substringAfterLast('.', "")) {
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "m4v" -> "video/x-m4v"
+            "m3u8" -> "application/x-mpegURL"
+            else -> "video/mp4"
+        }
+    }
+
     fun removeVideo() {
         videoUploadJob?.cancel()
         videoUploadJob = null
-        val v = mutableState.value.video
+        val current = mutableState.value
+        val v = current.video
         if (v != null) {
             uploads.cancel(v.key)
             if (v.localFilePath != null) runCatching { java.io.File(v.localFilePath).delete() }
         }
-        mutableState.update { it.copy(video = null, aiClassifyHint = null) }
+        val remoteVideoPath = v?.path?.takeIf { it.isNotBlank() && v.uploadId == null }
+        val stageForDelete = current.revisionMode && remoteVideoPath != null
+        mutableState.update {
+            it.copy(
+                video = null,
+                aiClassifyHint = null,
+                stagedRemoteDeletes = if (stageForDelete) it.stagedRemoteDeletes + remoteVideoPath!! else it.stagedRemoteDeletes,
+            )
+        }
+        if (stageForDelete) {
+            needsServerSync = true
+            scheduleSnapshot()
+        }
     }
 
     fun setLinkedApps(apps: List<PublishLinkedApp>) {
@@ -676,7 +712,34 @@ class PublishViewModel @Inject constructor(
         val source = pendingPayload ?: post
         val paths = source.stringList("mediaPaths")
         val previews = source.stringList("thumbnailImages").ifEmpty { source.stringList("images") }
+        val originalRemotePaths = post.stringList("mediaPaths")
         val revisionMode = post.optString("status") == "published"
+        val isVideoPostType = source.optString("postType").equals("video", ignoreCase = true) ||
+            post.optString("postType").equals("video", ignoreCase = true)
+        val indexedPaths = paths.mapIndexed { idx, p -> idx to p }
+        val videoEntries = indexedPaths.filter { (_, p) -> isVideoPath(p) }
+        val imageEntries = indexedPaths.filterNot { (_, p) -> isVideoPath(p) }
+        val imagePaths = imageEntries.map { it.second }
+        val firstVideoPath = videoEntries.firstOrNull()?.second
+            ?: if (isVideoPostType) {
+                source.optString("videoPath").takeIf(String::isNotBlank)
+                    ?: post.optString("videoPath").takeIf(String::isNotBlank)
+            } else null
+        val videoPoster = videoEntries.firstOrNull()?.first?.let { previews.getOrNull(it) }?.takeUnless(::isVideoPath)
+            ?: source.optString("posterUrl").takeIf(String::isNotBlank)
+            ?: post.optString("posterUrl").takeIf(String::isNotBlank)
+        val restoredVideo = firstVideoPath?.let { vp ->
+            PendingVideo(
+                key = "remote:$vp",
+                name = vp.substringBefore('?').substringAfterLast('/').ifBlank { "视频" },
+                mime = inferVideoMime(vp),
+                sizeBytes = 0L,
+                path = vp,
+                posterUrl = videoPoster,
+                uploading = false,
+                progressPercent = 100,
+            )
+        }
         mutableState.update { current ->
             current.copy(
                 draftId = post.optInt("id").takeIf { it > 0 },
@@ -694,11 +757,13 @@ class PublishViewModel @Inject constructor(
                 topicText = source.optJSONArray("topics")?.let { arr -> buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }.joinToString(" ") } ?: "",
                 pollQuestion = source.optJSONObject("poll")?.optString("question").orEmpty(),
                 pollOptions = source.optJSONObject("poll")?.optJSONArray("options")?.let { arr -> buildList { for (i in 0 until arr.length()) add(arr.optString(i)) } }.orEmpty().let { if (it.size >= 2) it else listOf("", "") },
-                mediaPaths = paths,
-                images = paths.mapIndexed { index, path -> PendingImage(
-                    "remote:$path", previews.getOrNull(index) ?: path, path.substringAfterLast('/'), path = path,
-                    uploadedBySession = revisionMode && path !in post.stringList("mediaPaths"),
+                mediaPaths = imagePaths,
+                images = imageEntries.map { (origIndex, path) -> PendingImage(
+                    "remote:$path", previews.getOrNull(origIndex)?.takeUnless(::isVideoPath) ?: path, path.substringBefore('?').substringAfterLast('/'), path = path,
+                    uploadedBySession = revisionMode && path !in originalRemotePaths,
                 ) },
+                video = restoredVideo,
+                stagedRemoteDeletes = emptySet(),
                 notice = if (revisionMode) "正在编辑已发布作品；提交后将按网站规则送审" else "旧草稿已导入此设备",
                 error = null,
             )
@@ -766,7 +831,22 @@ class PublishViewModel @Inject constructor(
                 PublishOutcome(status, snapshot.optString("outcomeMessage"))
             },
             images = images, mediaPaths = images.mapNotNull(PendingImage::path),
+            video = snapshot.optJSONObject("video")?.let { vj ->
+                val vPath = vj.optString("path").takeIf(String::isNotBlank) ?: return@let null
+                PendingVideo(
+                    key = vj.optString("key").ifBlank { "remote:$vPath" },
+                    name = vj.optString("name").ifBlank { vPath.substringBefore('?').substringAfterLast('/') },
+                    mime = vj.optString("mime").ifBlank { inferVideoMime(vPath) },
+                    sizeBytes = vj.optLong("sizeBytes", 0L),
+                    path = vPath,
+                    posterUrl = vj.optString("posterUrl").takeIf(String::isNotBlank),
+                    uploading = false,
+                    progressPercent = 100,
+                    uploadId = vj.optString("uploadId").takeIf(String::isNotBlank),
+                )
+            },
             pendingDeletePaths = snapshot.optJSONArray("pendingDeletePaths")?.let { array -> buildList { for (i in 0 until array.length()) add(array.optString(i)) } }.orEmpty(),
+            stagedRemoteDeletes = snapshot.optJSONArray("stagedRemoteDeletes")?.let { array -> buildSet { for (i in 0 until array.length()) array.optString(i).takeIf(String::isNotBlank)?.let(::add) } }.orEmpty(),
             notice = "已恢复本机草稿", error = null,
         ) }
         needsServerSync = snapshot.optBoolean("needsServerSync", true)
@@ -834,10 +914,21 @@ class PublishViewModel @Inject constructor(
             .put("contentType", current.contentType).put("resourceData", JSONObject(current.resourceData))
             .put("attachments", JSONArray().apply { current.attachments.forEach { put(it.toJson()) } })
             .put("usageScenarios", JSONArray(current.usageScenarios)).put("images", images)
+            .put("video", current.video?.takeIf { !it.path.isNullOrBlank() }?.let { v ->
+                JSONObject()
+                    .put("key", v.key)
+                    .put("name", v.name)
+                    .put("mime", v.mime)
+                    .put("sizeBytes", v.sizeBytes)
+                    .put("path", v.path)
+                    .put("posterUrl", v.posterUrl)
+                    .put("uploadId", v.uploadId)
+            })
             .put("submissionKey", current.submissionKey).put("submissionFingerprint", current.submissionFingerprint)
             .put("submissionStarted", current.submissionStarted)
             .put("outcomeStatus", current.outcome?.status.orEmpty()).put("outcomeMessage", current.outcome?.message.orEmpty())
             .put("pendingDeletePaths", JSONArray(current.pendingDeletePaths))
+            .put("stagedRemoteDeletes", JSONArray(current.stagedRemoteDeletes.toList()))
             .put("needsServerSync", needsServerSync).put("savedAt", System.currentTimeMillis())
         return runCatching { repository.saveLocalPublishSnapshot(accountId, snapshot, current.channel) }
             .fold(
@@ -970,9 +1061,21 @@ class PublishViewModel @Inject constructor(
         val removed = current.images.firstOrNull { it.key == key }
         val uploadJob = uploadJobs[key]
         uploadJob?.cancel()
+        val isExistingRemoteInRevision = current.revisionMode &&
+            removed?.path != null &&
+            removed.uploadId == null &&
+            !removed.uploadedBySession
         mutableState.update { state ->
             val images = state.images.filterNot { it.key == key }
-            state.copy(images = images, mediaPaths = images.mapNotNull(PendingImage::path))
+            state.copy(
+                images = images,
+                mediaPaths = images.mapNotNull(PendingImage::path),
+                stagedRemoteDeletes = if (isExistingRemoteInRevision) {
+                    state.stagedRemoteDeletes + removed!!.path!!
+                } else {
+                    state.stagedRemoteDeletes
+                },
+            )
         }
         needsServerSync = true
         // Let an in-flight upload finish before deleting its deterministic path.
@@ -981,6 +1084,11 @@ class PublishViewModel @Inject constructor(
         uploadJob?.join()
         if (uploadJobs[key] === uploadJob) uploadJobs.remove(key)
         removed?.localFilePath?.let { path -> withContext(Dispatchers.IO) { File(path).delete() } }
+        if (isExistingRemoteInRevision) {
+            // 修订已发布作品时仅暂存待删远端路径，取消编辑不影响已发布内容。
+            persistLocalSnapshot()
+            return@launch
+        }
         val latest = mutableState.value
         val ext = when (removed?.mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> null }
         val orphanRetryPath = if (removed?.uploadId != null && ext != null && latest.accountId != null) "${latest.accountId}/${removed.uploadId}.$ext" else null
@@ -1072,8 +1180,12 @@ class PublishViewModel @Inject constructor(
 
     private suspend fun submitContent(current: PublishState, submissionKey: String?): JSONObject {
         val topics = parseTopics(current.topicText)
-        val mergedMediaPaths = (current.mediaPaths + listOfNotNull(current.video?.path)).distinct()
-        val effectiveBody = if (current.body.isBlank() && current.video?.path != null) current.title.trim() else current.body
+        val stagedDeletes = current.stagedRemoteDeletes
+        val mergedMediaPaths = (current.mediaPaths + listOfNotNull(current.video?.path))
+            .map(String::trim)
+            .filter { it.isNotBlank() && it !in stagedDeletes }
+            .distinct()
+        val effectiveBody = if (current.body.isBlank() && current.video?.path != null && current.video.path !in stagedDeletes) current.title.trim() else current.body
         return if (current.channel == "ai") {
             val resource = JSONObject()
             current.resourceData.forEach { (key, value) ->
@@ -1366,10 +1478,17 @@ class PublishViewModel @Inject constructor(
                 submitContent(mutableState.value, submissionKey)
             }
                 .onSuccess { result ->
+                    val stagedDeletesToFlush = mutableState.value.stagedRemoteDeletes
+                    val postCloudId = mutableState.value.draftCloudId
+                    if (stagedDeletesToFlush.isNotEmpty()) {
+                        // 提交成功后再向服务端尽力清理暂存删除的远端图片/视频（待审修订仍引用旧文件时服务端可能返回 409，不阻塞成功态）
+                        flushStagedRemoteDeletes(postCloudId, stagedDeletesToFlush)
+                    }
                     clearLocalFiles(mutableState.value.images)
                     current.accountId?.let { repository.clearLocalPublishSnapshot(it, current.channel) }
                     needsServerSync = false
                     val serverStatus = result.optString("status").ifBlank { if (current.revisionMode) "published" else "pending_review" }
+                    val reviewMode = result.optString("reviewMode").ifBlank { result.optString("review_mode") }
                     PublishTaskCoordinator.succeed(underReview = serverStatus == "pending_review" || result.has("pendingRevision"), taskKey = taskKey)
                     // 发布结果采用独立页面状态，避免把失败或审核中误认为成功。
                     val outcomeStatus = when {
@@ -1382,8 +1501,9 @@ class PublishViewModel @Inject constructor(
                         publishing = false,
                         serverStatus = serverStatus,
                         submissionStarted = false,
+                        stagedRemoteDeletes = emptySet(),
                         notice = null,
-                        outcome = PublishOutcome(outcomeStatus, outcomeMessage(outcomeStatus), result),
+                        outcome = PublishOutcome(outcomeStatus, outcomeMessage(outcomeStatus, reviewMode), result),
                     ) }
                 }
                 .onFailure { error ->
@@ -1467,11 +1587,15 @@ class PublishViewModel @Inject constructor(
                     "rejected", "hidden" -> "REJECTED"
                     else -> "PENDING_REVIEW"
                 }
+                val reviewMode = post.optString("reviewMode")
+                    .ifBlank { post.optString("review_mode") }
+                    .ifBlank { result.optString("reviewMode") }
+                    .ifBlank { result.optString("review_mode") }
                 mutableState.update { it.copy(
                     publishing = false,
                     serverStatus = post.optString("status"),
                     submissionStarted = true,
-                    outcome = PublishOutcome(status, outcomeMessage(status), post),
+                    outcome = PublishOutcome(status, outcomeMessage(status, reviewMode), post),
                 ) }
             } else if (result.optString("status") == "processing") {
                 mutableState.update { it.copy(
@@ -1520,9 +1644,10 @@ class PublishViewModel @Inject constructor(
             .joinToString("") { "%02x".format(it) }
     }
 
-    private fun outcomeMessage(status: String): String = when (status) {
-        "PUBLISHED" -> "作品已公开展示。"
-        "REJECTED" -> "这篇内容未通过审核，可返回编辑后再次提交。"
+    private fun outcomeMessage(status: String, reviewMode: String = ""): String = when {
+        reviewMode == "manual" && status != "REJECTED" && status != "PUBLISHED" -> "已提交管理员审核，通过后公开"
+        status == "PUBLISHED" -> "作品已公开展示。"
+        status == "REJECTED" -> "这篇内容未通过审核，可返回编辑后再次提交。"
         else -> "内容已提交审核，通过后会按审核结果展示。"
     }
 
@@ -1654,5 +1779,40 @@ class PublishViewModel @Inject constructor(
         }
     }
 
+    private suspend fun flushStagedRemoteDeletes(postId: String?, paths: Set<String>) = withContext(Dispatchers.IO) {
+        val token = auth.currentToken()?.takeIf(String::isNotBlank) ?: return@withContext
+        val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+        for (rawPath in paths) {
+            runCatching {
+                val cleanPath = rawPath.substringBefore('?').substringBefore('#')
+                val fileName = cleanPath.substringAfterLast('/')
+                val uploadId = fileName.substringBeforeLast('.')
+                val ext = fileName.substringAfterLast('.', "").lowercase()
+                val mime = when (ext) {
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    "gif" -> "image/gif"
+                    "mp4", "m4v", "mov" -> "video/mp4"
+                    "webm" -> "video/webm"
+                    else -> null
+                } ?: return@runCatching
+                val payload = JSONObject()
+                    .put("upload_id", uploadId)
+                    .put("file_type", mime)
+                postId?.takeIf(String::isNotBlank)?.let { payload.put("post_id", it) }
+                api.delete(
+                    url = "${com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL}/api/v1/media",
+                    authorization = "Bearer $token",
+                    body = payload.toString().toRequestBody(jsonMediaType),
+                )
+            }
+        }
+    }
+
     private fun parseTopics(raw: String): List<String> = raw.split(Regex("[\\s,，#]+" )).map(String::trim).filter(String::isNotBlank).distinct().take(5)
+
+    private companion object {
+        val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mov", "m4v", "m3u8")
+    }
 }

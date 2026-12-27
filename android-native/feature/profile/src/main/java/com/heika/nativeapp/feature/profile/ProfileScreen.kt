@@ -16,6 +16,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +31,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -169,6 +172,7 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val linkedAppsSheet by viewModel.linkedAppsSheet.collectAsStateWithLifecycle()
     // 页面已经延伸到状态栏后方：封面顶到屏幕最上缘，顶栏按钮按该高度还原到原位。
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -543,7 +547,7 @@ fun ProfileScreen(
                                         ProfileStat(state.stats.streak.toString(), "连续探索", Modifier.weight(1f))
                                         ProfileStat(state.stats.bookmarks.toString(), "我的收藏", Modifier.weight(1f))
                                     }
-                                    // 四个轻量入口横向等宽：图标 + 名称 + 状态，不套大背景卡片（对齐网页端探索乐园 / 福利中心）。
+                                    // 三个轻量入口横向等宽：图标 + 名称 + 状态，不套大背景卡片（对齐网页端探索乐园 / 福利中心）。
                                     Row(
                                         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -554,13 +558,6 @@ fun ProfileScreen(
                                             detail = if (state.drafts.isNotEmpty()) "${state.drafts.size} 篇草稿" else "暂无草稿",
                                             modifier = Modifier.weight(1f),
                                             onClick = onDrafts,
-                                        )
-                                        QuickEntry(
-                                            icon = HeikaIcons.Calendar,
-                                            title = "今日任务",
-                                            detail = state.stats.dailyTasks?.let { "${state.stats.completedDailyTasks}/$it 已完成" } ?: "查看进度",
-                                            modifier = Modifier.weight(1f),
-                                            onClick = onDailyTasks,
                                         )
                                         QuickEntry(
                                             icon = HeikaIcons.Discovery,
@@ -1102,6 +1099,10 @@ fun ProfileScreen(
                     actionPost = null
                     onDraft(post)
                 },
+                onLinkApps = {
+                    actionPost = null
+                    viewModel.openLinkedAppsSheet(post)
+                },
                 onShare = {
                     actionPost = null
                     val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
@@ -1213,6 +1214,196 @@ fun ProfileScreen(
                 onConfirm = { viewModel.deleteOwnPost(post); deleteWorkTarget = null },
                 onCancel = { deleteWorkTarget = null },
             )
+        }
+        linkedAppsSheet?.let { sheet ->
+            com.heika.nativeapp.ui.HeikaBottomSheetHost(
+                visible = true,
+                onDismiss = { if (!sheet.saving) viewModel.dismissLinkedAppsSheet() },
+            ) { requestDismiss ->
+                HeikaLiquidGlassBox(
+                    hazeState = profileHaze,
+                    tier = LiquidGlassTier.Menu,
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    tintAlpha = 0.88f,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("关联应用", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    sheet.postTitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                HeikaIcons.Close,
+                                contentDescription = "关闭",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clickable(enabled = !sheet.saving) { requestDismiss() },
+                            )
+                        }
+                        OutlinedTextField(
+                            value = sheet.query,
+                            onValueChange = viewModel::searchLinkedApps,
+                            placeholder = { Text("搜索应用名称或简介", fontSize = 13.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        sheet.error?.let { err ->
+                            Text(err, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 300.dp),
+                        ) {
+                            when {
+                                sheet.loading -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                                }
+                                sheet.items.isEmpty() -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        if (sheet.query.isBlank()) "暂无可关联的应用" else "未找到匹配的应用",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.5.sp,
+                                    )
+                                }
+                                else -> Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    sheet.items.forEach { app ->
+                                        val selectedApp = app.id in sheet.selectedIds
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (selectedApp) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                                                )
+                                                .border(
+                                                    0.7.dp,
+                                                    if (selectedApp) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+                                                    RoundedCornerShape(12.dp),
+                                                )
+                                                .clickable(enabled = !sheet.saving) { viewModel.toggleLinkedAppSelection(app.id) }
+                                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            if (!app.iconUrl.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = app.iconUrl,
+                                                    imageLoader = LocalHeikaImageLoader.current,
+                                                    contentDescription = app.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)),
+                                                )
+                                            } else {
+                                                Box(
+                                                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(app.name.take(1), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                                }
+                                            }
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    app.name,
+                                                    color = MaterialTheme.colorScheme.onBackground,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (app.tagline.isNotBlank()) {
+                                                    Text(
+                                                        app.tagline,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (selectedApp) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                    .border(
+                                                        1.dp,
+                                                        if (selectedApp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                                                        CircleShape,
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (selectedApp) {
+                                                    Icon(
+                                                        HeikaIcons.Check,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.background,
+                                                        modifier = Modifier.size(12.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                "已选 ${sheet.selectedIds.size} 个应用",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                            )
+                            TextButton(
+                                onClick = { viewModel.saveLinkedApps() },
+                                enabled = !sheet.saving,
+                            ) {
+                                Text(
+                                    if (sheet.saving) "保存中…" else "保存",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {

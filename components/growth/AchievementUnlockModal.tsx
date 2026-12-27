@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { Sparkles, X } from "lucide-react";
 import type { AchievementView } from "@/lib/growth";
+import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import { getBadgeArtwork } from "@/lib/badge-assets";
 import { GrowthSealIcon, CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
@@ -23,6 +24,8 @@ export default function AchievementUnlockModal({
   pinned?: boolean;
 }) {
   const [entered, setEntered] = useState(false);
+
+  useBodyScrollLock(Boolean(achievement));
 
   useEffect(() => {
     if (!achievement) {
@@ -47,6 +50,7 @@ export default function AchievementUnlockModal({
     <div
       className={`growth-modal-backdrop${entered ? " is-open" : ""}`}
       role="presentation"
+      style={{ overscrollBehavior: "contain" }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

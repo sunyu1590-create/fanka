@@ -320,7 +320,7 @@ export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, cov
       {coverIndex===index&&<span className="composer-cover-badge">封面</span>}
       {image.status==="uploading"&&<span className="composer-image-state">{image.uploadPhase === "processing" ? "服务器处理中…" : `上传 ${image.progress ?? 0}%`}<progress max={100} value={image.progress ?? 0} aria-label={`第 ${index+1} 张图片上传 ${image.progress ?? 0}%`}/></span>}
       {image.status==="failed"&&<button type="button" className="composer-image-retry" disabled={busy} onClick={()=>onRetry(image.id)}>失败 · 重试</button>}
-      {onRemove&&(image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={`取消并移除第 ${index+1} 张图片`} title={image.status==="uploading"?"取消上传":"移除失败图片"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
+      {onRemove&&(image.status==="ready"||image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={image.status==="uploading"?`取消上传第 ${index+1} 张图片`:`移除第 ${index+1} 张图片`} title={image.status==="uploading"?"取消上传":"移除图片"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
     </figure>)}
     {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加图片</span><input type="file" accept={ANY_IMAGE_ACCEPT} multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}
   </div>;

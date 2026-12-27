@@ -9,6 +9,7 @@ import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import ChoiceSelect from "../ChoiceSelect";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import {
   IpCertified,
   IpCheck,
@@ -199,8 +200,14 @@ export default function AppsDeveloperClient() {
 
   const [data, setData] = useState<DeveloperData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setErrorState] = useState("");
+  const setError = useCallback((msg: string) => {
+    setErrorState(msg);
+    if (msg) emitGlobalNotice(msg, { kind: "error" });
+  }, []);
+  const setNotice = useCallback((msg: string) => {
+    if (msg) emitGlobalNotice(msg, { kind: "success" });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [statusTab, setStatusTab] = useState<"all" | "draft" | "pending" | "published">("all");
   const [appQuery, setAppQuery] = useState("");
@@ -966,9 +973,6 @@ export default function AppsDeveloperClient() {
             </section>
           );
         })()}
-
-        {error && <p className="apps-notice-bar error" role="alert">{error}</p>}
-        {notice && <p className="apps-notice-bar" role="status">{notice}</p>}
 
         {uploadProgress !== null && (
           <div className="apps-panel" style={{ gap: 8 }}>

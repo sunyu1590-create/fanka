@@ -264,19 +264,23 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
       </section>
       <section className="about-section about-open-source">
         <h2>开源致谢</h2>
-        <p>黑卡的构建离不开以下优秀开源项目与设计规范的支持：</p>
-        <ul style={{ margin: "10px 0 0", paddingLeft: 18, display: "grid", gap: 6, fontSize: 13, lineHeight: 1.65 }}>
-          <li>
-            <strong>Konsta UI</strong>（MIT License）—{" "}
-            <a href="https://github.com/konstaui/konsta" target="_blank" rel="noreferrer" style={{ color: "var(--action, #D4B475)" }}>
-              github.com/konstaui/konsta
-            </a>{" "}
-            · 网页端与管理后台标准 iOS HIG 开关与按钮交互规范参考
-          </li>
-          <li><strong>Next.js &amp; React</strong>（MIT License）— 现代 Web 应用框架与服务端渲染引擎</li>
-          <li><strong>Supabase</strong>（Apache-2.0 / MIT）— 实时数据存储与身份认证基础设施</li>
-          <li><strong>Lucide Icons</strong>（ISC License）— 全站矢量线框图标系统</li>
-        </ul>
+        <p>黑卡 Web、Android 原生与桌面端构建于众多优秀的开源项目、图标与字体规范之上，涵盖 Next.js、React、Supabase、Jetpack Compose、Media3、Tauri 及 Lucide / IconPark / Phosphor / OPPO Sans 4.0 等。</p>
+        <Link
+          href="/licenses"
+          className="about-link"
+          style={{
+            marginTop: 12,
+            padding: "0 14px",
+            minHeight: 46,
+            borderRadius: 12,
+            border: "1px solid var(--line, rgba(255,255,255,0.12))",
+            background: "var(--surface, rgba(255,255,255,0.03))",
+            fontWeight: 550,
+          }}
+        >
+          <span>查看完整开源致谢与许可</span>
+          <ArrowUpRight size={17} />
+        </Link>
       </section>
       <section className="about-thanks">
         <p>感谢你愿意来到这里。</p>

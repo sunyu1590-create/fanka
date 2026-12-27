@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private var splashOverlay: LiteSplashOverlay? = null
     private var offlineBanner: TextView? = null
     private var lastTopInsetPx: Int = 0
+    private var lastNavBottomPx: Int = 0
 
     private var webContentVisible = false
     private var lastSafePath: String = "/"
@@ -263,11 +264,14 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             webContentVisible = true
             hideLoadingOverlay()
             hideRecoveryOverlay()
+            injectSafeAreaBridge(view)
             diagnostics.record("web_content_visible")
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             diagnostics.record("web_page_finished")
+            injectSafeAreaBridge(view)
+            mainHandler.postDelayed({ webView?.let { injectSafeAreaBridge(it) } }, 600L)
             if (!webContentVisible) hideLoadingOverlay()
         }
 
@@ -719,21 +723,71 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
 
     private fun applySystemBarPadding(outer: FrameLayout, webHost: FrameLayout) {
         ViewCompat.setOnApplyWindowInsetsListener(outer) { _, insets ->
-            // 方案 A：原生侧按状态栏与挖孔最大高度为 WebView 宿主添加 top 安全边距，
-            // 彻底消除 Android WebView env(safe-area-inset-top) 失效导致的顶栏重叠；
-            // 外层 outerRoot 与自定义开屏层保持物理全屏沉浸，底部仅保留软键盘 IME 避让。
+            // 恢复物理全屏 Edge-to-Edge（与 Edge PWA 一致），不在外层硬推 paddingTop，
+            // 避免私聊/视频/应用详情页顶部出现纯黑断层；底部仅响应软键盘高度，
+            // 状态栏与挖孔安全高度通过 injectSafeAreaBridge() 注入网页（仅在 env() 返回 0 时生效）。
             val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val topInset = maxOf(status.top, cutout.top)
-            lastTopInsetPx = topInset
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val imeBottom = (ime.bottom - nav.bottom).coerceAtLeast(0)
-            webHost.setPadding(0, topInset, 0, imeBottom)
+            val changed = (topInset != lastTopInsetPx || nav.bottom != lastNavBottomPx)
+            lastTopInsetPx = topInset
+            lastNavBottomPx = nav.bottom
+            webHost.setPadding(0, 0, 0, imeBottom)
             splashOverlay?.applyTopInset(topInset)
+            if (changed) {
+                webView?.let { injectSafeAreaBridge(it) }
+            }
             insets
         }
         ViewCompat.requestApplyInsets(outer)
+    }
+
+    private fun injectSafeAreaBridge(view: WebView) {
+        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+        val topDp = (lastTopInsetPx / density).toInt().coerceAtLeast(0)
+        val bottomDp = (lastNavBottomPx / density).toInt().coerceAtLeast(0)
+        val js = """
+            (function(){
+              try {
+                var root = document.documentElement;
+                if (!root) return;
+                root.style.setProperty('--heika-lite-safe-top', '${topDp}px');
+                root.style.setProperty('--heika-lite-safe-bottom', '${bottomDp}px');
+                var safeTop = 'max(env(safe-area-inset-top, 0px), var(--heika-lite-safe-top, 0px))';
+                var styleId = '__heika_lite_safe_area__';
+                var existing = document.getElementById(styleId);
+                if (${topDp} <= 0) {
+                  if (existing) existing.remove();
+                  return;
+                }
+                // 无论 WebView 是否返回 env(safe-area-inset-top)，均使用 max() 防双倍叠加：
+                // - .app .topline（首页/发现/消息/我的/二级页）与 .detail-header 网页端未写 safe-area，此处无条件补齐；
+                // - .page.mine-page 封面同步上提至屏幕顶端，避免留出黑带，操作按钮同步下移；
+                // - .chat-screen / .composer-topbar / .official-inbox-page 与 env() 取最大值，保持通顶不双倍。
+                var css = [
+                  '.app .topline, .app .topline.mine-topline, .app .topline.is-discover-topline, .app .topline.secondary-topline { height: calc(var(--topbar-h, 58px) + ' + safeTop + ') !important; min-height: calc(var(--topbar-h, 58px) + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
+                  '@media (max-width: 1023px) { .page.mine-page { margin-top: calc(-1 * (var(--topbar-h, 58px) + ' + safeTop + ')) !important; padding-top: 0 !important; } .page.mine-page .profile-hero-cover-actions { top: calc(var(--topbar-h, 58px) + ' + safeTop + ' + 10px) !important; } }',
+                  '.chat-screen { padding-top: 0 !important; }',
+                  '.chat-screen .chat-topbar { min-height: calc(56px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
+                  '.detail-header { height: calc(54px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
+                  '.composer-topbar { min-height: calc(66px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
+                  '.apps-detail-topbar { padding-top: calc(' + safeTop + ' + 8px) !important; }',
+                  '.official-inbox-page { padding-top: ' + safeTop + ' !important; }',
+                  '.toast { top: max(12px, calc(' + safeTop + ' + 12px)) !important; }'
+                ].join('\n');
+                if (!existing) {
+                  existing = document.createElement('style');
+                  existing.id = styleId;
+                  (document.head || root).appendChild(existing);
+                }
+                if (existing.textContent !== css) existing.textContent = css;
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        view.post { runCatching { view.evaluateJavascript(js, null) } }
     }
 
     private fun maybeShowCustomSplash(savedInstanceState: Bundle?): Boolean {
@@ -982,7 +1036,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         }
         val params = FrameLayout.LayoutParams(WRAP, WRAP).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            topMargin = (10f * density).toInt()
+            topMargin = lastTopInsetPx + (10f * density).toInt()
         }
         container.addView(banner, params)
         offlineBanner = banner

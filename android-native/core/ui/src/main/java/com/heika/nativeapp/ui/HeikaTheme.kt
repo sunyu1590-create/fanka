@@ -301,6 +301,7 @@ fun HeikaTheme(
         surfaceVariant = HeikaPalette.DarkRaised,
         onSurfaceVariant = HeikaPalette.Muted,
         outline = HeikaPalette.Line,
+        outlineVariant = Color(0xFF333640),
         secondary = Color(0xFFB6B9C1),
     ) else lightColorScheme(
         primary = HeikaPalette.LightAccent,
@@ -324,6 +325,7 @@ fun HeikaTheme(
         surfaceVariant = animateColorAsState(targetScheme.surfaceVariant, tween(HeikaMotion.transition, easing = HeikaMotion.standard), label = "theme-raised").value,
         onSurfaceVariant = animateColorAsState(targetScheme.onSurfaceVariant, tween(HeikaMotion.transition, easing = HeikaMotion.standard), label = "theme-muted").value,
         outline = animateColorAsState(targetScheme.outline, tween(HeikaMotion.transition, easing = HeikaMotion.standard), label = "theme-outline").value,
+        outlineVariant = animateColorAsState(targetScheme.outlineVariant, tween(HeikaMotion.transition, easing = HeikaMotion.standard), label = "theme-outline-variant").value,
     )
     CompositionLocalProvider(
         LocalHeikaDark provides dark,

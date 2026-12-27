@@ -1584,7 +1584,7 @@ class HeikaRepository @Inject constructor(
 
     /** 获取当前用户已订阅的话题列表。 */
     suspend fun fetchFollowedTopics(): List<TopicSummary> = withContext(Dispatchers.IO) {
-        val raw = request("/api/v1/topic-follows", authenticated = true)
+        val raw = request("/api/v1/topics?followed=1", authenticated = true)
         val arr = when (raw) {
             is JSONArray -> raw
             is JSONObject -> raw.optJSONArray("items") ?: raw.optJSONArray("topics") ?: JSONArray()

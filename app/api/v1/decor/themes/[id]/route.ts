@@ -1,15 +1,16 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
 import { normalizeDecor } from "@/lib/decor/types";
 import { presetConfig } from "@/lib/decor/official";
 
-const FIELDS = "id,slug,title,description,origin,kind,author_id,author_name,status,version,tags,config,published_config,review_note,published_at,created_at,updated_at";
+const FIELDS = "id,slug,title,description,origin,kind,author_id,author_name,status,version,tags,config,published_config,review_note,is_featured,featured_order,published_at,created_at,updated_at";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return respond(async () => {
     const { db, user } = await context(req, false);
     const id = uuid((await params).id, "主题");
-    const { data, error } = await db.from("decor_themes").select(FIELDS).eq("id", id).maybeSingle();
+    const { data, error } = await db.from("decor_themes").select(FIELDS).eq("id", id).is("deleted_at", null).maybeSingle();
     dbError(error);
     if (!data) throw new ApiError(404, "主题不存在");
     const row = data as Record<string, unknown>;
@@ -38,6 +39,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       config: official || (mine || !live ? normalizeDecor(row.config) : live),
       liveConfig: live,
       reviewNote: mine ? row.review_note : null,
+      isFeatured: Boolean(row.is_featured),
+      featuredOrder: Number(row.featured_order || 0),
       publishedAt: row.published_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -81,6 +84,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     // 已上架主题的任何修改都要重新审核；审核期间 published_config 保持旧版本可用。
     if (current.status === "approved" || current.status === "rejected" || current.status === "pending") {
+      const { data: restriction } = await adminClient()
+        .from("decor_submit_restrictions")
+        .select("reason")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+      if (restriction) {
+        const reason = typeof restriction.reason === "string" ? restriction.reason.trim() : "";
+        throw new ApiError(403, reason ? `你已被限制提交装扮主题：${reason}` : "你已被限制提交装扮主题，如有疑问请联系管理员");
+      }
       patch.status = "pending";
       patch.review_note = null;
     }

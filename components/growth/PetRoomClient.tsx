@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bath,
@@ -89,6 +89,15 @@ type Postcard = {
 
 type PetTab = "food" | "toy" | "outfit" | "travel" | "diary" | "roster";
 
+const ICON_SW = 1.75;
+
+const PLAYFUL_DRAG_LINES = [
+  "哇～飞起来啦，再摇摇我！",
+  "呼噜呼噜，被抱住超安心～",
+  "嘿咻，软软降落回地毯上啦！",
+  "蹭蹭你！今天也要开心哦～",
+];
+
 export default function PetRoomClient() {
   const [signedIn, setSignedIn] = useState(false);
   const [pet, setPet] = useState<PetPayload | null>(null);
@@ -103,6 +112,13 @@ export default function PetRoomClient() {
   const [bounceKey, setBounceKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+
+  // Interactive playful pet dragging with spring-back to center
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const [draggingPet, setDraggingPet] = useState(false);
+  const [dragHeart, setDragHeart] = useState(false);
+  const dragRef = useRef<{ pointerId: number; sx: number; sy: number; moved: boolean } | null>(null);
+  const heartTimerRef = useRef<number | null>(null);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -155,6 +171,51 @@ export default function PetRoomClient() {
     }
   };
 
+  const triggerHeartBurst = () => {
+    setDragHeart(true);
+    if (heartTimerRef.current) window.clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = window.setTimeout(() => setDragHeart(false), 1200);
+  };
+
+  const onHeroPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    dragRef.current = { pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
+    setDraggingPet(true);
+  };
+
+  const onHeroPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const dx = e.clientX - d.sx;
+    const dy = e.clientY - d.sy;
+    if (Math.hypot(dx, dy) > 6) d.moved = true;
+    // Soft rubber-band damping
+    setDragOffset({
+      x: Math.max(-72, Math.min(72, dx * 0.72)),
+      y: Math.max(-52, Math.min(34, dy * 0.68)),
+    });
+  };
+
+  const onHeroPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* ignore */ }
+    dragRef.current = null;
+    setDraggingPet(false);
+    setDragOffset({ x: 0, y: 0 });
+    setBounceKey((k) => k + 1);
+    triggerHeartBurst();
+    try { navigator.vibrate?.(14); } catch { /* ignore */ }
+
+    if (d.moved) {
+      setBubble(PLAYFUL_DRAG_LINES[Math.floor(Math.random() * PLAYFUL_DRAG_LINES.length)]);
+    } else {
+      void act({ action: "pet" });
+    }
+  };
+
   const nextStage = pet ? PET_STAGE_META.find((s) => s.stage === pet.stage.stage + 1) : null;
   const xpPct = pet && nextStage
     ? Math.min(100, Math.round(((pet.xp - pet.stage.minXp) / Math.max(1, nextStage.minXp - pet.stage.minXp)) * 100))
@@ -173,8 +234,8 @@ export default function PetRoomClient() {
       accent="pink"
       right={
         <Link href="/explore/room" className="ex-sub-pill-btn">
-          <Home size={13} />
-          <span>装小屋</span>
+          <Home size={14} strokeWidth={ICON_SW} />
+          <span>去布置小屋</span>
         </Link>
       }
     >
@@ -213,14 +274,14 @@ export default function PetRoomClient() {
               disabled={busy}
               onClick={() => void act({ action: "adopt", petId: pickId, name: petName })}
             >
-              <Sparkles size={15} />
+              <Sparkles size={15} strokeWidth={ICON_SW} />
               <span>{signedIn ? "领养带回家" : "登录后领养"}</span>
             </button>
           </div>
         </section>
       ) : (
         <div className="pet-game-grid">
-          {/* Left: Cozy live pet stage using user's actual room wallpaper */}
+          {/* Left: Grounded 16:9 cozy live pet stage with elastic drag & pat */}
           <section className="pet-stage-card">
             <div className="pet-stage-top">
               <div>
@@ -229,49 +290,94 @@ export default function PetRoomClient() {
               </div>
               <div className="pet-top-pills">
                 <span className="pet-mood-pill">碎片 {fragments}</span>
-                <span className="pet-mood-pill"><Sparkles size={12} /> 舒适 {pet.roomComfort.score}</span>
+                <Link href="/explore/room" className="pet-mood-pill is-link">
+                  <Sparkles size={12} strokeWidth={ICON_SW} />
+                  <span>舒适 {pet.roomComfort.score}</span>
+                </Link>
               </div>
             </div>
 
             <div
               className="pet-hero-arena"
-              style={{ background: skin.wall }}
-              onClick={() => void act({ action: "pet" })}
+              style={{ background: skin.backdrop }}
             >
-              {skin.bgImage && !bgFailed && (
-                <CrossFadeImage
-                  src={skin.bgImage}
-                  alt=""
-                  ariaHidden
-                  className="pet-arena-bg-xfade"
-                  imgClassName="pet-arena-bg"
-                  onError={() => setBgFailed(true)}
-                />
-              )}
-              <div className="pet-arena-scrim" aria-hidden="true" />
-              {bubble && (
-                <PopReveal key={`b-${bounceKey}`} className="pet-bubble">
-                  {bubble}
-                </PopReveal>
-              )}
-              <motion.div
-                key={`p-${bounceKey}-${pet.stage.stage}`}
-                className="pet-avatar-wrap"
-                initial={{ scale: 0.88, y: 12 }}
-                animate={{ scale: 1, y: 0 }}
-                transition={{ type: "spring", stiffness: 360, damping: 18 }}
-              >
-                {pet.image && <CrossFadeImage src={pet.image} alt={pet.name} className="pet-hero-xfade" imgClassName="pet-hero-img" />}
-                {pet.outfit.length > 0 && (
-                  <div className="pet-outfit-badges">
-                    {pet.outfit.map((accId) => {
-                      const acc = PET_OUTFITS.find((a) => a.id === accId);
-                      return acc ? <SafeStickerImg key={acc.id} src={acc.image} alt={acc.name} className="pet-outfit-mini" /> : null;
-                    })}
-                  </div>
+              <div className="pet-hero-stage" style={{ background: skin.wall }}>
+                {skin.bgImage && !bgFailed && (
+                  <CrossFadeImage
+                    src={skin.bgImage}
+                    alt=""
+                    ariaHidden
+                    className="pet-arena-bg-xfade"
+                    imgClassName="pet-arena-bg"
+                    onError={() => setBgFailed(true)}
+                  />
                 )}
-              </motion.div>
-              <span className="pet-tap-hint">轻点小家伙摸摸头</span>
+                <div className="pet-arena-scrim" aria-hidden="true" />
+
+                {/* Interactive grounded pet anchor aligned to real room floorLinePct */}
+                <div
+                  className={`pet-hero-anchor${draggingPet ? " is-dragging" : ""}`}
+                  style={{ top: `${Math.min(92, skin.floorLinePct + 20)}%` }}
+                  onPointerDown={onHeroPointerDown}
+                  onPointerMove={onHeroPointerMove}
+                  onPointerUp={onHeroPointerUp}
+                  onPointerCancel={onHeroPointerUp}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`摸摸或轻拽${pet.name}`}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void act({ action: "pet" });
+                    }
+                  }}
+                >
+                  <span
+                    className={`room-contact-shadow is-pet-hero${draggingPet ? " is-lifted" : ""}`}
+                    aria-hidden="true"
+                    style={{ transform: `translateX(calc(-50% + ${dragOffset.x * 0.65}px)) scale(${draggingPet ? 0.86 : 1})` }}
+                  />
+                  {bubble && (
+                    <PopReveal
+                      key={`b-${bounceKey}`}
+                      className={`pet-bubble is-hero-bubble${dragOffset.x < -38 ? " is-align-left" : dragOffset.x > 38 ? " is-align-right" : ""}`}
+                    >
+                      {bubble}
+                    </PopReveal>
+                  )}
+                  {dragHeart && (
+                    <span className="pet-heart-pop" key={`h-${bounceKey}`} aria-hidden="true">
+                      <Heart size={15} strokeWidth={ICON_SW} fill="#ff89aa" color="#ff89aa" />
+                    </span>
+                  )}
+                  <motion.div
+                    className="pet-avatar-wrap"
+                    animate={{
+                      x: dragOffset.x,
+                      y: draggingPet ? dragOffset.y - 10 : 0,
+                      scale: draggingPet ? 1.07 : 1,
+                      rotate: draggingPet ? Math.max(-10, Math.min(10, dragOffset.x * 0.16)) : 0,
+                    }}
+                    transition={
+                      draggingPet
+                        ? { type: "tween", duration: 0.04 }
+                        : { type: "spring", stiffness: 360, damping: 16, mass: 0.8 }
+                    }
+                  >
+                    {pet.image && <CrossFadeImage src={pet.image} alt={pet.name} className="pet-hero-xfade" imgClassName="pet-hero-img" />}
+                    {pet.outfit.length > 0 && (
+                      <div className="pet-outfit-badges">
+                        {pet.outfit.map((accId) => {
+                          const acc = PET_OUTFITS.find((a) => a.id === accId);
+                          return acc ? <SafeStickerImg key={acc.id} src={acc.image} alt={acc.name} className="pet-outfit-mini" /> : null;
+                        })}
+                      </div>
+                    )}
+                  </motion.div>
+                </div>
+
+                <span className="pet-tap-hint">轻点摸头 · 按住轻拽Q弹互动</span>
+              </div>
             </div>
 
             {/* 4-stat compact meters */}
@@ -299,21 +405,21 @@ export default function PetRoomClient() {
 
             <div className="pet-quick-row">
               <button type="button" className="growth-btn-primary" disabled={busy || pet.fedToday} onClick={() => void act({ action: "feed" })}>
-                <Gift size={14} />
+                <Gift size={15} strokeWidth={ICON_SW} />
                 <span>{pet.fedToday ? "今日已喂" : "免费喂食"}</span>
               </button>
               <button type="button" className="growth-btn-ghost" disabled={busy} onClick={() => void act({ action: "clean" })}>
-                <Bath size={14} />
+                <Bath size={15} strokeWidth={ICON_SW} />
                 <span>洗香香</span>
               </button>
               {pet.travel ? (
                 <button type="button" className="growth-btn-ghost" disabled={busy} onClick={() => void act({ action: "travel_claim" })}>
-                  <Mail size={14} />
+                  <Mail size={15} strokeWidth={ICON_SW} />
                   <span>{pet.travelReady ? "收明信片" : `接回·${pet.travel.destName}`}</span>
                 </button>
               ) : (
                 <button type="button" className="growth-btn-ghost" onClick={() => setTab("travel")}>
-                  <Compass size={14} />
+                  <Compass size={15} strokeWidth={ICON_SW} />
                   <span>去旅行</span>
                 </button>
               )}
@@ -323,6 +429,7 @@ export default function PetRoomClient() {
               <div className="room-buff-strip">
                 <span>小屋加成：</span>
                 {pet.roomComfort.tags.map((t) => <em key={t}>{t}</em>)}
+                <Link href="/explore/room">去摆放 →</Link>
               </div>
             )}
 
@@ -341,6 +448,7 @@ export default function PetRoomClient() {
 
           {/* Right: Tabbed Game Console */}
           <section className="pet-console-card">
+            <div className="pet-tab-wrap">
             <SlidingSegmentTabs
               layoutId="pet-console-tab-pill"
               className="pet-tab-strip"
@@ -356,6 +464,7 @@ export default function PetRoomClient() {
                 { id: "roster", label: "小伙伴" },
               ]}
             />
+            </div>
 
             <SmoothPanel panelKey={tab} distance={6}>
             {tab === "food" && (
@@ -422,7 +531,7 @@ export default function PetRoomClient() {
                     >
                       <SafeStickerImg src={a.image} alt={a.name} />
                       <strong>{a.name}</strong>
-                      <small><Shirt size={11} style={{ display: "inline", verticalAlign: "-1px" }} /> {worn ? "穿戴中" : "点击试戴"}</small>
+                      <small><Shirt size={11} strokeWidth={ICON_SW} style={{ display: "inline", verticalAlign: "-1px" }} /> {worn ? "穿戴中" : "点击试戴"}</small>
                     </button>
                   );
                 })}
@@ -504,7 +613,7 @@ export default function PetRoomClient() {
                     >
                       <SafeStickerImg src={`/images/explore/pets/${sp.id}-baby.webp`} alt={sp.name} />
                       <strong>{saved?.name || sp.name}</strong>
-                      <small>{isActive ? <><Heart size={10} style={{ display: "inline" }} /> 陪伴中</> : saved ? `成长 ${saved.xp}` : <><Users size={10} style={{ display: "inline" }} /> 领养切换</>}</small>
+                      <small>{isActive ? <><Heart size={10} strokeWidth={ICON_SW} style={{ display: "inline" }} /> 陪伴中</> : saved ? `成长 ${saved.xp}` : <><Users size={10} strokeWidth={ICON_SW} style={{ display: "inline" }} /> 领养切换</>}</small>
                     </button>
                   );
                 })}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Image as ImageIcon, Maximize2, Move, RotateCcw, X, ZoomIn } from "lucide-react";
 
 export type CoverMeta = { focusX: number; focusY: number; zoom: number; ratio: number; collapsedHeight: number };
@@ -94,9 +95,19 @@ export default function CoverEditor({ file, nickname, avatar, onCancel, onSaved,
   const [failStage, setFailStage] = useState<"upload" | "save" | "">("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [fullView, setFullView] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const dragRef = useRef<{ x: number; y: number; focusX: number; focusY: number; width: number; height: number } | null>(null);
   const stagedRef = useRef<StagedCover | null>(null);
   const savedRef = useRef(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -242,7 +253,7 @@ export default function CoverEditor({ file, nickname, avatar, onCancel, onSaved,
     : phase === "error" ? "重试保存"
     : "保存封面";
 
-  return (
+  const editorNode = (
     <div className="cover-editor" role="dialog" aria-modal="true" aria-label="编辑个人封面">
       <div className="cover-editor-head">
         <button type="button" onClick={handleCancel} aria-label="取消"><X size={19} /></button>
@@ -308,4 +319,7 @@ export default function CoverEditor({ file, nickname, avatar, onCancel, onSaved,
       )}
     </div>
   );
+
+  if (!mounted || typeof document === "undefined") return null;
+  return createPortal(editorNode, document.body);
 }

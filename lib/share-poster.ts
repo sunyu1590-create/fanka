@@ -8,6 +8,7 @@
  */
 
 import { buildQrMatrix } from "./qr";
+import { resolveAdaptiveQrPalette } from "./poster-qr";
 
 export type SharePosterTemplate = "showcase" | "compact" | "fusion";
 
@@ -448,7 +449,15 @@ function buildFusion(ctx: Ctx, input: SharePosterInput): PosterLayout {
   };
 }
 
-function paintQr(ctx: Ctx, url: string, x: number, y: number, size: number) {
+function paintQr(
+  ctx: Ctx,
+  url: string,
+  x: number,
+  y: number,
+  size: number,
+  fallbackIsLight: boolean,
+  preferredInk: string,
+) {
   const matrix = buildQrMatrix(url);
   const n = matrix.length;
   const quiet = 2;
@@ -458,13 +467,27 @@ function paintQr(ctx: Ctx, url: string, x: number, y: number, size: number) {
   const ox = x + Math.round((size - actual) / 2);
   const oy = y + Math.round((size - actual) / 2);
 
-  ctx.save();
-  traceRoundRect(ctx, x - 8, y - 8, size + 16, size + 16, 16);
-  ctx.fillStyle = "#ffffff";
-  ctx.fill();
-  ctx.restore();
+  const palette = resolveAdaptiveQrPalette(ctx, x, y, size, fallbackIsLight, {
+    lightBgInk: fallbackIsLight ? preferredInk : "#181B24",
+    darkBgInk: !fallbackIsLight ? preferredInk : "#F5F2EB",
+  });
 
-  ctx.fillStyle = "#111316";
+  ctx.save();
+  if (palette.needsSoftHalo) {
+    const cx = x + size / 2;
+    const cy = y + size / 2;
+    const rad = size * 0.78;
+    const grad = ctx.createRadialGradient(cx, cy, size * 0.14, cx, cy, rad);
+    grad.addColorStop(0, palette.haloColor);
+    grad.addColorStop(0.55, palette.haloColor.replace(/[\d.]+\)$/, "0.18)"));
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = palette.fg;
   for (let row = 0; row < n; row += 1) {
     for (let col = 0; col < n; col += 1) {
       if (matrix[row][col]) {
@@ -472,6 +495,7 @@ function paintQr(ctx: Ctx, url: string, x: number, y: number, size: number) {
       }
     }
   }
+  ctx.restore();
 }
 
 function paintPoster(ctx: Ctx, template: SharePosterTemplate, layout: PosterLayout, image: CoverImage | null, url: string) {
@@ -530,7 +554,9 @@ function paintPoster(ctx: Ctx, template: SharePosterTemplate, layout: PosterLayo
     });
   }
 
-  paintQr(ctx, url, layout.qr.x, layout.qr.y, layout.qr.size);
+  const qrIsLight = template === "compact";
+  const qrInk = template === "compact" ? "#1E1B18" : template === "fusion" ? "#FAF7FF" : "#F4F1EA";
+  paintQr(ctx, url, layout.qr.x, layout.qr.y, layout.qr.size, qrIsLight, qrInk);
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {

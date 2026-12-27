@@ -92,7 +92,6 @@ export default function AdminMembership() {
 
   return <div className="membership-admin">
     <div className="membership-admin-heading"><div><h2>会员与赞助管理</h2></div><button className="soft-button" type="button" onClick={() => void load()} disabled={loading}><RefreshCw size={14}/>刷新</button></div>
-    {error && <p className="moderation-feedback error" role="alert">{error}</p>}{notice && <p className="moderation-feedback" role="status">{notice}</p>}
     {loading && !data ? <p className="moderation-empty">正在读取会员数据…</p> : <>
       {(() => {
         const freeN = Number(stats.free || 0);

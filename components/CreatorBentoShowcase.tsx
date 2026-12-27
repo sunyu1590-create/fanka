@@ -206,7 +206,7 @@ export default function CreatorBentoShowcase({
 
       <SharePosterSheet
         open={posterOpen}
-        defaultTemplate="creator"
+        defaultTemplate="showcase"
         input={{
           kindLabel: "HEIKA · 数字名片",
           title: nickname || "黑卡创作者",

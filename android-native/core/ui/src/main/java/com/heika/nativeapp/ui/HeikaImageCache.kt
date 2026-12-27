@@ -2,6 +2,7 @@ package com.heika.nativeapp.ui
 
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.runtime.staticCompositionLocalOf
 import coil3.ImageLoader
 import coil3.asImage
@@ -11,8 +12,11 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.transformations
 import coil3.size.Precision
 import coil3.size.Scale
+import coil3.size.Size
+import coil3.transform.Transformation
 import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.auth.AuthRepository
 import android.util.Log
@@ -192,8 +196,90 @@ fun heikaThumbnailRequest(
 }
 
 /**
+ * 离屏静态盒式模糊变换：在 Coil 解码线程上对极小缩略图（如 96x160）执行两遍
+ * 滑动窗口水平/垂直盒式模糊，结果直接写入 Coil 内存缓存，彻底消除实时 GPU 模糊掉帧。
+ */
+class HeikaStaticBlurTransformation(
+    private val radius: Int = 8,
+) : Transformation() {
+    private val clampedRadius = radius.coerceIn(1, 24)
+    override val cacheKey: String = "heika-static-blur-r$clampedRadius"
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val work = if (
+            !input.isMutable ||
+            input.config == Bitmap.Config.HARDWARE ||
+            input.config != Bitmap.Config.ARGB_8888
+        ) {
+            input.copy(Bitmap.Config.ARGB_8888, true) ?: return input
+        } else {
+            input
+        }
+        val w = work.width
+        val h = work.height
+        if (w < 2 || h < 2) return work
+        val r = clampedRadius.coerceAtMost(minOf(w, h) - 1)
+        val window = r * 2 + 1
+        val pixels = IntArray(w * h)
+        val temp = IntArray(w * h)
+        work.getPixels(pixels, 0, w, 0, 0, w, h)
+        repeat(2) {
+            // Horizontal sliding-window pass
+            for (y in 0 until h) {
+                val row = y * w
+                var aSum = 0; var rSum = 0; var gSum = 0; var bSum = 0
+                for (i in -r..r) {
+                    val c = pixels[row + i.coerceIn(0, w - 1)]
+                    aSum += (c ushr 24) and 0xFF
+                    rSum += (c ushr 16) and 0xFF
+                    gSum += (c ushr 8) and 0xFF
+                    bSum += c and 0xFF
+                }
+                for (x in 0 until w) {
+                    temp[row + x] = ((aSum / window) shl 24) or
+                        ((rSum / window) shl 16) or
+                        ((gSum / window) shl 8) or
+                        (bSum / window)
+                    val oldC = pixels[row + (x - r).coerceIn(0, w - 1)]
+                    val newC = pixels[row + (x + r + 1).coerceIn(0, w - 1)]
+                    aSum += ((newC ushr 24) and 0xFF) - ((oldC ushr 24) and 0xFF)
+                    rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                    gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                    bSum += (newC and 0xFF) - (oldC and 0xFF)
+                }
+            }
+            // Vertical sliding-window pass
+            for (x in 0 until w) {
+                var aSum = 0; var rSum = 0; var gSum = 0; var bSum = 0
+                for (i in -r..r) {
+                    val c = temp[i.coerceIn(0, h - 1) * w + x]
+                    aSum += (c ushr 24) and 0xFF
+                    rSum += (c ushr 16) and 0xFF
+                    gSum += (c ushr 8) and 0xFF
+                    bSum += c and 0xFF
+                }
+                for (y in 0 until h) {
+                    pixels[y * w + x] = ((aSum / window) shl 24) or
+                        ((rSum / window) shl 16) or
+                        ((gSum / window) shl 8) or
+                        (bSum / window)
+                    val oldC = temp[(y - r).coerceIn(0, h - 1) * w + x]
+                    val newC = temp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                    aSum += ((newC ushr 24) and 0xFF) - ((oldC ushr 24) and 0xFF)
+                    rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                    gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                    bSum += (newC and 0xFF) - (oldC and 0xFF)
+                }
+            }
+        }
+        work.setPixels(pixels, 0, w, 0, 0, w, h)
+        return work
+    }
+}
+
+/**
  * 模糊氛围底专用极小解码请求（96x160）：
- * 视觉上经过高斯模糊后与原图 100% 一致，但显存占用与 GPU 采样开销降至约 1/50。
+ * 在解码线程预烘焙 2 遍静态盒式模糊并写入 Coil 缓存，彻底消除实时 GPU 模糊采样开销。
  */
 fun heikaBlurBackdropRequest(
     context: Context,
@@ -201,12 +287,13 @@ fun heikaBlurBackdropRequest(
     postId: String,
     variant: String = "blur-backdrop",
 ): ImageRequest {
-    val key = imageCacheKey(postId, uri, variant)
+    val key = "${imageCacheKey(postId, uri, variant)}:static-blur-r8"
     return ImageRequest.Builder(context)
         .data(uri)
         .size(96, 160)
         .scale(Scale.FILL)
         .precision(Precision.INEXACT)
+        .transformations(HeikaStaticBlurTransformation(8))
         .memoryCacheKey(key)
         .diskCacheKey(key)
         .memoryCachePolicy(CachePolicy.ENABLED)

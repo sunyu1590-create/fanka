@@ -596,6 +596,7 @@ internal fun ContentActionLiquidSheet(
     onTogglePin: () -> Unit,
     onSelectVisibility: (String) -> Unit,
     onEdit: () -> Unit,
+    onLinkApps: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -668,6 +669,9 @@ internal fun ContentActionLiquidSheet(
                     onClick = onTogglePin,
                 )
                 SheetActionRow(label = "编辑内容", onClick = onEdit)
+                if (onLinkApps != null) {
+                    SheetActionRow(label = "关联应用", onClick = onLinkApps)
+                }
                 if (onShare != null) {
                     SheetActionRow(label = "分享", onClick = onShare)
                 }

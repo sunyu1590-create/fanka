@@ -1,5 +1,12 @@
+mod nav;
 mod updater;
+mod win11;
 
+use nav::{
+    filename_from_url, is_internal_url, is_likely_download_url, nav_section_from_url,
+    normalize_nav_section, section_to_url, APPS_URL, ATLAS_URL, DISCOVER_URL, GACHA_URL, HOME_URL,
+    MESSAGES_URL, VIDEOS_URL,
+};
 use std::{
     path::PathBuf,
     sync::{
@@ -10,7 +17,7 @@ use std::{
 };
 use tauri::{
     image::Image,
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     utils::config::Color,
     webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
@@ -28,16 +35,19 @@ use updater::{
     PersistedState, WindowsRelease, APP_CODE, APP_VERSION, AUTO_CHECK_INTERVAL_MS,
 };
 use url::Url;
+use win11::{apply_win11_corners, apply_win11_theme_border, sync_win11_corners};
 
-const HOME_URL: &str = "https://heika.cloud/";
-const DISCOVER_URL: &str = "https://heika.cloud/?tab=discover";
-const VIDEOS_URL: &str = "https://heika.cloud/videos";
-const APPS_URL: &str = "https://heika.cloud/apps";
-const ATLAS_URL: &str = "https://heika.cloud/atlas";
-const GACHA_URL: &str = "https://heika.cloud/explore/gacha";
-const MESSAGES_URL: &str = "https://heika.cloud/?tab=messages";
 const TITLEBAR_HEIGHT_LOGICAL: f64 = 38.0;
-const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 HEIKA-Desktop/0.4.0";
+const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 HEIKA-Desktop/0.4.2";
+const MAX_RECENT_DOWNLOADS: usize = 5;
+
+#[derive(Debug, Clone, serde::Serialize)]
+struct DownloadEntry {
+    filename: String,
+    path: Option<String>,
+    success: bool,
+    timestamp_ms: u64,
+}
 
 struct DesktopState {
     dnd: AtomicBool,
@@ -51,6 +61,7 @@ struct DesktopState {
     base_icon: Mutex<Option<Vec<u8>>>,
     base_icon_dims: Mutex<(u32, u32)>,
     last_download: Mutex<Option<PathBuf>>,
+    recent_downloads: Mutex<Vec<DownloadEntry>>,
     pin_menu: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
@@ -62,7 +73,7 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
   // 0. 暴露桌面端只读运行标识，便于站点按需适配
   try {
     Object.defineProperty(window, "__HEIKA_DESKTOP__", {
-      value: Object.freeze({ version: "0.4.0", code: 400, platform: "windows", frameless: true }),
+      value: Object.freeze({ version: "0.4.2", code: 402, platform: "windows", frameless: true }),
       writable: false,
       configurable: false,
     });
@@ -143,16 +154,35 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
 
   // 3. 同步当前页面模块高亮给顶部自绘标题栏
   let lastNavHref = "";
-  const syncRoute = () => {
+  let explicitSection = "";
+  let explicitHref = "";
+  const syncRoute = (force = false) => {
     const href = window.location.href;
-    if (href === lastNavHref) return;
+    const isPlainHome = window.location.pathname === "/" && !window.location.search;
+    if (!force && href === lastNavHref) {
+      if (!(isPlainHome && explicitSection && explicitSection !== "home" && explicitHref !== href)) {
+        return;
+      }
+    }
+    // 当前 URL 与 Web 主动上报的 heika:desktop-nav 一致时，保留精确 tab，避免被轮询覆盖
+    if (!force && explicitSection && href === explicitHref) {
+      lastNavHref = href;
+      return;
+    }
     lastNavHref = href;
+    if (href !== explicitHref) {
+      explicitSection = "";
+      explicitHref = "";
+    }
     void invoke("report_nav_url", { url: href });
   };
   const patchHistory = () => {
     const wrap = (fn) => function (...args) {
       const res = fn.apply(this, args);
-      window.setTimeout(syncRoute, 40);
+      explicitSection = "";
+      explicitHref = "";
+      lastNavHref = "";
+      window.setTimeout(() => syncRoute(false), 40);
       window.setTimeout(scheduleUnread, 120);
       return res;
     };
@@ -161,8 +191,28 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
       history.replaceState = wrap(history.replaceState);
     } catch {}
     window.addEventListener("popstate", () => {
-      syncRoute();
+      explicitSection = "";
+      explicitHref = "";
+      lastNavHref = "";
+      syncRoute(false);
       scheduleUnread();
+    });
+    window.addEventListener("hashchange", () => {
+      explicitSection = "";
+      explicitHref = "";
+      lastNavHref = "";
+      syncRoute(false);
+    });
+    window.addEventListener("heika:desktop-nav", (event) => {
+      const detail = event && event.detail;
+      const raw = typeof detail === "string" ? detail : (detail && (detail.section || detail.tab)) || "";
+      const section = String(raw).trim().toLowerCase();
+      if (!section) return;
+      explicitSection = section;
+      explicitHref = window.location.href;
+      // 回到根路径时清除 lastNavHref，避免后续首页同步被去重吞掉
+      lastNavHref = section === "home" ? "" : explicitHref;
+      void invoke("report_nav_section", { section });
     });
   };
   patchHistory();
@@ -188,16 +238,46 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
       });
     }
     window.setInterval(syncUnread, 10000);
-    window.setInterval(syncRoute, 2000);
+    window.setInterval(() => syncRoute(false), 2000);
   });
 
-  // 4. 快捷键：F5/Ctrl+R 刷新、Ctrl+Shift+R 清缓存强刷、Alt+左右前进后退、Ctrl+=/-/0 缩放
+  // 4. 快捷键：F5/Ctrl+R 刷新、Ctrl+Shift+R 清缓存强刷、Ctrl+K 搜索、Esc 退出窗口全屏、Alt+左右前进后退、Ctrl+=/-/0 缩放
   window.addEventListener("keydown", (event) => {
     const ctrl = event.ctrlKey || event.metaKey;
     const key = (event.key || "").toLowerCase();
     if (event.key === "F11") {
       event.preventDefault();
       void invoke("toggle_fullscreen");
+    } else if (event.key === "Escape") {
+      // 仅在非网页元素全屏且未被弹窗拦截时退出桌面窗口全屏，避免吞掉模态框 Escape
+      if (!document.fullscreenElement) {
+        window.setTimeout(() => {
+          if (
+            !event.defaultPrevented &&
+            !document.querySelector('[role="dialog"], dialog[open], .modal.open')
+          ) {
+            void invoke("exit_fullscreen_if_active");
+          }
+        }, 0);
+      }
+    } else if (ctrl && !event.shiftKey && key === "k") {
+      event.preventDefault();
+      const input = document.querySelector(
+        'input[type="search"], input[placeholder*="搜索"], input[aria-label*="搜索"]'
+      );
+      if (input && typeof input.focus === "function") {
+        input.focus();
+        if (typeof input.select === "function") input.select();
+      } else {
+        const trigger = document.querySelector(
+          'button[aria-label*="搜索"], a[href="/topics"], a[href*="/search"]'
+        );
+        if (trigger && typeof trigger.click === "function") {
+          trigger.click();
+        } else {
+          window.location.href = "/topics";
+        }
+      }
     } else if (ctrl && event.shiftKey && key === "r") {
       event.preventDefault();
       void invoke("request_clear_cache");
@@ -219,6 +299,17 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
     } else if (ctrl && event.key === "0") {
       event.preventDefault();
       void invoke("adjust_zoom", { delta: 0 });
+    }
+  });
+
+  // 4b. 鼠标侧键（后退/前进）
+  window.addEventListener("mouseup", (event) => {
+    if (event.button === 3) {
+      event.preventDefault();
+      window.history.back();
+    } else if (event.button === 4) {
+      event.preventDefault();
+      window.history.forward();
     }
   });
 
@@ -247,14 +338,40 @@ const INIT_BRIDGE_SCRIPT: &str = r#"
 })();
 "#;
 
-fn is_internal_url(url: &Url) -> bool {
-    match url.scheme() {
-        "about" | "data" | "blob" | "tauri" => true,
-        "http" | "https" => {
-            let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-            host == "heika.cloud" || host.ends_with(".heika.cloud") || host == "tauri.localhost"
+fn record_download(app: &AppHandle, filename: String, path: Option<PathBuf>, success: bool) {
+    let st = app.state::<DesktopState>();
+    if success {
+        if let Some(ref p) = path {
+            if let Ok(mut last) = st.last_download.lock() {
+                *last = Some(p.clone());
+            }
         }
-        _ => false,
+    }
+    let entry = DownloadEntry {
+        filename,
+        path: path.map(|p| p.to_string_lossy().to_string()),
+        success,
+        timestamp_ms: now_ms(),
+    };
+    if let Ok(mut list) = st.recent_downloads.lock() {
+        list.insert(0, entry);
+        list.truncate(MAX_RECENT_DOWNLOADS);
+    };
+}
+
+fn open_last_download_location(app: &AppHandle) {
+    let last = app
+        .state::<DesktopState>()
+        .last_download
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+    if let Some(p) = last.filter(|p| p.exists()) {
+        let _ = app.opener().reveal_item_in_dir(p);
+    } else if let Ok(dir) = app.path().download_dir() {
+        let _ = app
+            .opener()
+            .open_path(dir.to_string_lossy().to_string(), None::<&str>);
     }
 }
 
@@ -276,46 +393,6 @@ fn push_titlebar(app: &AppHandle, patch: serde_json::Value) {
             json
         );
         let _ = bar.eval(&js);
-    }
-}
-
-fn nav_section_from_url(raw: &str) -> &'static str {
-    let Ok(parsed) = Url::parse(raw) else {
-        return "home";
-    };
-    let path = parsed.path().to_ascii_lowercase();
-    if path.starts_with("/videos") {
-        return "videos";
-    }
-    if path.starts_with("/apps") {
-        return "apps";
-    }
-    if path.starts_with("/atlas") || path.starts_with("/explore") {
-        return "atlas";
-    }
-    if let Some((_, val)) = parsed.query_pairs().find(|(k, _)| k == "tab") {
-        if val == "discover" {
-            return "discover";
-        }
-        if val == "messages" {
-            return "messages";
-        }
-    }
-    if path.starts_with("/series") || path.starts_with("/topics") || path.starts_with("/store") {
-        return "discover";
-    }
-    "home"
-}
-
-fn section_to_url(section: &str) -> &'static str {
-    match section {
-        "discover" => DISCOVER_URL,
-        "videos" => VIDEOS_URL,
-        "apps" => APPS_URL,
-        "atlas" => ATLAS_URL,
-        "gacha" => GACHA_URL,
-        "messages" => MESSAGES_URL,
-        _ => HOME_URL,
     }
 }
 
@@ -358,7 +435,9 @@ fn sync_window_chrome_state(app: &AppHandle) {
         return;
     };
     let maximized = win.is_maximized().unwrap_or(false);
+    let fullscreen = win.is_fullscreen().unwrap_or(false);
     let focused = win.is_focused().unwrap_or(true);
+    apply_win11_corners(&win, !(maximized || fullscreen));
     push_titlebar(
         app,
         serde_json::json!({
@@ -581,6 +660,7 @@ fn set_window_theme(app: AppHandle, state: State<DesktopState>, dark: bool) {
     if let Some(window) = app.get_window("main") {
         let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
         let _ = window.set_background_color(Some(bg));
+        apply_win11_theme_border(&window, dark);
     }
     if let Some(bar) = app.get_webview("titlebar") {
         let _ = bar.set_background_color(Some(bg));
@@ -679,6 +759,19 @@ fn report_nav_url(app: AppHandle, url: String) {
 }
 
 #[tauri::command]
+fn report_nav_section(section: String, app: AppHandle) {
+    if let Some(active_nav) = normalize_nav_section(&section) {
+        push_titlebar(
+            &app,
+            serde_json::json!({
+                "activeNav": active_nav,
+                "network": "online",
+            }),
+        );
+    }
+}
+
+#[tauri::command]
 fn report_network_state(app: AppHandle, state: String) {
     let val = if state == "offline" {
         "offline"
@@ -698,6 +791,24 @@ fn toggle_fullscreen(app: AppHandle) {
         layout_children(&win);
         sync_window_chrome_state(&app);
     }
+}
+
+#[tauri::command]
+fn exit_fullscreen_if_active(app: AppHandle) {
+    if let Some(win) = app.get_window("main") {
+        if win.is_fullscreen().unwrap_or(false) {
+            let _ = win.set_fullscreen(false);
+            layout_children(&win);
+            sync_window_chrome_state(&app);
+        }
+    }
+}
+
+#[tauri::command]
+fn open_last_download_folder(webview: Webview, app: AppHandle) -> Result<(), String> {
+    ensure_titlebar(&webview)?;
+    open_last_download_location(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -898,9 +1009,11 @@ fn download_and_install_update(
 
         match res {
             Ok(path) => {
-                if let Ok(mut last) = st.last_download.lock() {
-                    *last = Some(path.clone());
-                }
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| release.file.clone());
+                record_download(&app, name, Some(path.clone()), true);
                 push_titlebar(
                     &app,
                     serde_json::json!({
@@ -941,6 +1054,7 @@ pub fn run() {
             base_icon: Mutex::new(None),
             base_icon_dims: Mutex::new((0, 0)),
             last_download: Mutex::new(None),
+            recent_downloads: Mutex::new(Vec::new()),
             pin_menu: Mutex::new(None),
         })
         .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -969,8 +1083,11 @@ pub fn run() {
             adjust_zoom,
             set_unread_count,
             report_nav_url,
+            report_nav_section,
             report_network_state,
             toggle_fullscreen,
+            exit_fullscreen_if_active,
+            open_last_download_folder,
             request_clear_cache,
             titlebar_ready,
             window_start_drag,
@@ -1032,6 +1149,9 @@ pub fn run() {
                 let _ = main_win.set_icon(icon.clone());
             }
 
+            sync_win11_corners(&main_win);
+            apply_win11_theme_border(&main_win, true);
+
             let init_size = main_win.inner_size().unwrap_or(PhysicalSize::new(1280, 820));
             let scale = main_win.scale_factor().unwrap_or(1.0);
             let bar_h = (TITLEBAR_HEIGHT_LOGICAL * scale).round().max(1.0) as u32;
@@ -1066,11 +1186,39 @@ pub fn run() {
                     }
                 })
                 .on_new_window(move |url, _features| {
-                    if is_internal_url(&url) {
+                    let is_download = is_likely_download_url(&url);
+                    if is_internal_url(&url) && !is_download {
                         if let Some(c) = new_win_handle.get_webview("content") {
                             let _ = c.navigate(url);
                         }
                         show_main_window(&new_win_handle);
+                    } else if is_internal_url(&url) && is_download {
+                        // 在当前页面内触发下载，避免跳转覆盖用户当前浏览内容
+                        if let Some(c) = new_win_handle.get_webview("content") {
+                            let cur_host = c
+                                .url()
+                                .ok()
+                                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+                            let target_host = url.host_str().map(|h| h.to_ascii_lowercase());
+                            let same_host = cur_host.is_some() && cur_host == target_host;
+                            let path_lc = url.path().to_ascii_lowercase();
+                            if same_host
+                                || path_lc.contains("/dl/")
+                                || path_lc.contains("/download/")
+                            {
+                                if let Ok(url_json) = serde_json::to_string(url.as_str()) {
+                                    let js = format!(
+                                        "(() => {{ const a = document.createElement('a'); a.href = {u}; a.setAttribute('download', ''); a.style.display = 'none'; (document.body || document.documentElement).appendChild(a); a.click(); a.remove(); }})();",
+                                        u = url_json
+                                    );
+                                    let _ = c.eval(&js);
+                                }
+                            } else {
+                                let _ = new_win_handle.opener().open_url(url.as_str(), None::<&str>);
+                            }
+                        } else {
+                            let _ = new_win_handle.opener().open_url(url.as_str(), None::<&str>);
+                        }
                     } else {
                         let _ = new_win_handle.opener().open_url(url.as_str(), None::<&str>);
                     }
@@ -1089,40 +1237,95 @@ pub fn run() {
                     }
                 })
                 .on_download(move |_webview, event| {
-                    if let DownloadEvent::Finished {
-                        path: Some(file_path),
-                        success: true,
-                        ..
-                    } = event
-                    {
-                        let notify_handle = dl_handle.clone();
-                        let saved_path = file_path.clone();
-                        if let Ok(mut last) =
-                            notify_handle.state::<DesktopState>().last_download.lock()
-                        {
-                            *last = Some(saved_path.clone());
-                        }
-                        std::thread::spawn(move || {
-                            let name = saved_path
+                    match event {
+                        DownloadEvent::Requested { url, destination } => {
+                            let name = destination
                                 .file_name()
                                 .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| "文件".to_string());
-                            let short_sha = compute_file_sha256(&saved_path)
-                                .map(|s| format!("SHA-256: {}…", &s[..12]))
-                                .unwrap_or_else(|| "已保存至下载目录".to_string());
-                            let dnd = notify_handle
-                                .state::<DesktopState>()
-                                .dnd
-                                .load(Ordering::Relaxed);
-                            if !dnd {
-                                let _ = notify_handle
-                                    .notification()
-                                    .builder()
-                                    .title("HEIKA 下载完成")
-                                    .body(format!("{}\n{}", name, short_sha))
-                                    .show();
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| filename_from_url(&url));
+                            push_titlebar(
+                                &dl_handle,
+                                serde_json::json!({
+                                    "download": {
+                                        "state": "download_started",
+                                        "filename": name,
+                                        "text": format!("正在下载：{}…", name),
+                                        "canOpen": false,
+                                    }
+                                }),
+                            );
+                        }
+                        DownloadEvent::Finished { url, path, success } => {
+                            let name = path
+                                .as_ref()
+                                .and_then(|p| p.file_name())
+                                .map(|n| n.to_string_lossy().to_string())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| filename_from_url(&url));
+                            record_download(&dl_handle, name.clone(), path.clone(), success);
+
+                            if success {
+                                push_titlebar(
+                                    &dl_handle,
+                                    serde_json::json!({
+                                        "download": {
+                                            "state": "download_done",
+                                            "filename": name,
+                                            "text": format!("已下载：{}", name),
+                                            "canOpen": true,
+                                        }
+                                    }),
+                                );
+                                let notify_handle = dl_handle.clone();
+                                let saved_path = path.clone();
+                                let notify_name = name;
+                                std::thread::spawn(move || {
+                                    let short_sha = saved_path
+                                        .as_deref()
+                                        .and_then(compute_file_sha256)
+                                        .map(|s| format!("SHA-256: {}…", &s[..12]))
+                                        .unwrap_or_else(|| "已保存至下载目录".to_string());
+                                    let dnd = notify_handle
+                                        .state::<DesktopState>()
+                                        .dnd
+                                        .load(Ordering::Relaxed);
+                                    if !dnd {
+                                        let _ = notify_handle
+                                            .notification()
+                                            .builder()
+                                            .title("HEIKA 下载完成")
+                                            .body(format!("{}\n{}", notify_name, short_sha))
+                                            .show();
+                                    }
+                                });
+                            } else {
+                                push_titlebar(
+                                    &dl_handle,
+                                    serde_json::json!({
+                                        "download": {
+                                            "state": "download_failed",
+                                            "filename": name,
+                                            "text": format!("下载失败：{}", name),
+                                            "canOpen": false,
+                                        }
+                                    }),
+                                );
+                                let dnd = dl_handle
+                                    .state::<DesktopState>()
+                                    .dnd
+                                    .load(Ordering::Relaxed);
+                                if !dnd {
+                                    let _ = dl_handle
+                                        .notification()
+                                        .builder()
+                                        .title("HEIKA 下载失败")
+                                        .body(format!("{} 未能完成下载", name))
+                                        .show();
+                                }
                             }
-                        });
+                        }
+                        _ => {}
                     }
                     true
                 });
@@ -1169,11 +1372,12 @@ pub fn run() {
                 }
             });
 
-            // 全量升级托盘右键菜单
+            // 二级子菜单托盘结构（Level-1 保持清爽 6 项）
             let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
             let show_item =
                 MenuItem::with_id(handle, "show", "显示黑卡 (Ctrl+Shift+H)", true, None::<&str>)?;
             let sep0 = PredefinedMenuItem::separator(handle)?;
+
             let home_item = MenuItem::with_id(handle, "home", "首页（翻卡）", true, None::<&str>)?;
             let discover_item = MenuItem::with_id(handle, "discover", "发现", true, None::<&str>)?;
             let videos_item = MenuItem::with_id(handle, "videos", "视频流", true, None::<&str>)?;
@@ -1181,14 +1385,39 @@ pub fn run() {
             let atlas_item = MenuItem::with_id(handle, "atlas", "探索乐园 / 图鉴", true, None::<&str>)?;
             let gacha_item = MenuItem::with_id(handle, "gacha", "每日盲盒扭蛋机", true, None::<&str>)?;
             let messages_item = MenuItem::with_id(handle, "messages", "消息与通知", true, None::<&str>)?;
-            let sep1 = PredefinedMenuItem::separator(handle)?;
+            let nav_submenu = Submenu::with_items(
+                handle,
+                "快速前往",
+                true,
+                &[
+                    &home_item,
+                    &discover_item,
+                    &videos_item,
+                    &apps_item,
+                    &atlas_item,
+                    &gacha_item,
+                    &messages_item,
+                ],
+            )?;
+
             let back_item = MenuItem::with_id(handle, "back", "返回上一页", true, None::<&str>)?;
             let reload_item = MenuItem::with_id(handle, "reload", "刷新页面", true, None::<&str>)?;
             let clear_cache_item =
                 MenuItem::with_id(handle, "clear_cache", "清除网页缓存并刷新", true, None::<&str>)?;
+            let page_submenu = Submenu::with_items(
+                handle,
+                "页面操作",
+                true,
+                &[&back_item, &reload_item, &clear_cache_item],
+            )?;
+
             let open_dl_item =
                 MenuItem::with_id(handle, "open_dl", "打开最近下载位置", true, None::<&str>)?;
-            let sep2 = PredefinedMenuItem::separator(handle)?;
+            let open_dl_dir_item =
+                MenuItem::with_id(handle, "open_dl_dir", "打开下载目录", true, None::<&str>)?;
+            let dl_submenu =
+                Submenu::with_items(handle, "下载管理", true, &[&open_dl_item, &open_dl_dir_item])?;
+
             let pin_item = CheckMenuItem::with_id(
                 handle,
                 "pin",
@@ -1207,6 +1436,7 @@ pub fn run() {
             )?;
             let dnd_item =
                 CheckMenuItem::with_id(handle, "dnd", "消息免打扰", true, false, None::<&str>)?;
+            let pref_sep = PredefinedMenuItem::separator(handle)?;
             let check_update_item = MenuItem::with_id(
                 handle,
                 "check_update",
@@ -1214,7 +1444,20 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
-            let sep3 = PredefinedMenuItem::separator(handle)?;
+            let pref_submenu = Submenu::with_items(
+                handle,
+                "偏好与更新",
+                true,
+                &[
+                    &pin_item,
+                    &autostart_item,
+                    &dnd_item,
+                    &pref_sep,
+                    &check_update_item,
+                ],
+            )?;
+
+            let sep1 = PredefinedMenuItem::separator(handle)?;
             let quit_item = MenuItem::with_id(handle, "quit", "退出黑卡", true, None::<&str>)?;
 
             if let Ok(mut g) = app.state::<DesktopState>().pin_menu.lock() {
@@ -1226,24 +1469,11 @@ pub fn run() {
                 &[
                     &show_item,
                     &sep0,
-                    &home_item,
-                    &discover_item,
-                    &videos_item,
-                    &apps_item,
-                    &atlas_item,
-                    &gacha_item,
-                    &messages_item,
+                    &nav_submenu,
+                    &page_submenu,
+                    &dl_submenu,
+                    &pref_submenu,
                     &sep1,
-                    &back_item,
-                    &reload_item,
-                    &clear_cache_item,
-                    &open_dl_item,
-                    &sep2,
-                    &pin_item,
-                    &autostart_item,
-                    &dnd_item,
-                    &check_update_item,
-                    &sep3,
                     &quit_item,
                 ],
             )?;
@@ -1277,15 +1507,10 @@ pub fn run() {
                     "pin" => toggle_pin_state(app),
                     "check_update" => spawn_update_check(app.clone(), true),
                     "open_dl" => {
-                        let last = app
-                            .state::<DesktopState>()
-                            .last_download
-                            .lock()
-                            .ok()
-                            .and_then(|g| g.clone());
-                        if let Some(p) = last {
-                            let _ = app.opener().reveal_item_in_dir(p);
-                        } else if let Ok(dir) = app.path().download_dir() {
+                        open_last_download_location(app);
+                    }
+                    "open_dl_dir" => {
+                        if let Ok(dir) = app.path().download_dir() {
                             let _ = app
                                 .opener()
                                 .open_path(dir.to_string_lossy().to_string(), None::<&str>);

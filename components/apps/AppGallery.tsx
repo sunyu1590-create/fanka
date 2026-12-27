@@ -1,6 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type SyntheticEvent,
+} from "react";
 import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
 import { AppImage } from "./AppImage";
 import { IpChevronLeft, IpChevronRight, IpLayers, IpPreviewOpen, IpSparkles } from "./IconParkIcons";
@@ -189,6 +198,10 @@ function DefaultArtboardSlide({
   );
 }
 
+const DRAG_CLICK_SUPPRESS_PX = 6;
+const DRAG_SNAP_DISTANCE_PX = 48;
+const DRAG_SNAP_VELOCITY = 0.35; // px/ms
+
 export function AppGallery({
   appName,
   tagline,
@@ -207,7 +220,28 @@ export function AppGallery({
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
   const [ratios, setRatios] = useState<Record<string, number>>({});
   const [activeIdx, setActiveIdx] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const activeIdxRef = useRef(0);
+  const hoveredRef = useRef(false);
+  const wheelCooldownRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScrollLeft: number;
+    lastX: number;
+    lastTime: number;
+    velocity: number;
+    active: boolean;
+    moved: boolean;
+    startIdx: number;
+  } | null>(null);
+
+  useEffect(() => {
+    activeIdxRef.current = activeIdx;
+  }, [activeIdx]);
 
   const handleImgLoad = (slideId: string) => (e: SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -266,7 +300,39 @@ export function AppGallery({
     return [...videoSlide, ...imgSlides];
   }, [appName, tagline, coverUrl, screenshots, features, cleanVideoUrl]);
 
+  const findClosestSlideIndex = useCallback(() => {
+    const track = trackRef.current;
+    if (!track || !track.children.length) return 0;
+    let closestIdx = 0;
+    let minDiff = Infinity;
+    const scrollLeft = track.scrollLeft;
+    const trackOffset = track.offsetLeft;
+    for (let i = 0; i < track.children.length; i += 1) {
+      const child = track.children[i] as HTMLElement;
+      const childLeft = child.offsetLeft - trackOffset;
+      const diff = Math.abs(childLeft - scrollLeft);
+      if (diff < minDiff) {
+        minDiff = diff;
+        closestIdx = i;
+      }
+    }
+    return closestIdx;
+  }, []);
+
+  const scrollToSlide = useCallback((idx: number) => {
+    const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+    activeIdxRef.current = clamped;
+    setActiveIdx(clamped);
+    const track = trackRef.current;
+    if (!track) return;
+    const el = track.children[clamped] as HTMLElement | undefined;
+    if (!el) return;
+    const targetLeft = Math.max(0, el.offsetLeft - track.offsetLeft);
+    track.scrollTo({ left: targetLeft, behavior: "smooth" });
+  }, [slides.length]);
+
   const openSlideInViewer = (slideIndex: number) => {
+    if (suppressClickRef.current) return;
     const viewerEntries: { slideIdx: number; item: MediaViewerItem }[] = [];
     slides.forEach((s, idx) => {
       if (s.videoUrl && s.isDirectVideo) {
@@ -290,46 +356,164 @@ export function AppGallery({
     });
   };
 
-  const scrollToSlide = (idx: number) => {
-    const clamped = Math.max(0, Math.min(slides.length - 1, idx));
-    setActiveIdx(clamped);
-    const el = trackRef.current?.children[clamped] as HTMLElement | undefined;
-    el?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" });
+  const handleTrackScroll = () => {
+    if (dragRef.current?.active) return;
+    const closestIdx = findClosestSlideIndex();
+    if (closestIdx !== activeIdxRef.current) {
+      activeIdxRef.current = closestIdx;
+      setActiveIdx(closestIdx);
+    }
   };
 
-  const handleTrackScroll = () => {
-    const el = trackRef.current;
-    if (!el || !el.children.length) return;
-    let closestIdx = 0;
-    let minDiff = Infinity;
-    const scrollLeft = el.scrollLeft;
-    for (let i = 0; i < el.children.length; i += 1) {
-      const child = el.children[i] as HTMLElement;
-      const diff = Math.abs(child.offsetLeft - scrollLeft);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closestIdx = i;
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // 仅拦截鼠标左键拖拽，触控端保留原生横滑与 scroll-snap
+    if (e.pointerType !== "mouse" || e.button !== 0 || slides.length <= 1) return;
+    const track = trackRef.current;
+    if (!track) return;
+    suppressClickRef.current = false;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: track.scrollLeft,
+      lastX: e.clientX,
+      lastTime: performance.now(),
+      velocity: 0,
+      active: false,
+      moved: false,
+      startIdx: activeIdxRef.current,
+    };
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const track = trackRef.current;
+    if (!drag || !track || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    if (!drag.active && Math.abs(dx) > 4) {
+      drag.active = true;
+      drag.moved = true;
+      setIsDragging(true);
+      try {
+        track.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore capture errors */
       }
     }
-    if (closestIdx !== activeIdx) setActiveIdx(closestIdx);
+    if (!drag.active) return;
+
+    e.preventDefault();
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastTime);
+    drag.velocity = (e.clientX - drag.lastX) / dt;
+    drag.lastX = e.clientX;
+    drag.lastTime = now;
+    track.scrollLeft = drag.startScrollLeft - dx;
   };
 
+  const finishDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const track = trackRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+
+    if (track && drag.active) {
+      try {
+        if (track.hasPointerCapture(e.pointerId)) {
+          track.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    setIsDragging(false);
+
+    const totalDx = e.clientX - drag.startX;
+    if (Math.abs(totalDx) > DRAG_CLICK_SUPPRESS_PX || drag.moved) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+      let targetIdx = findClosestSlideIndex();
+      if (Math.abs(totalDx) > DRAG_SNAP_DISTANCE_PX || Math.abs(drag.velocity) > DRAG_SNAP_VELOCITY) {
+        const direction = totalDx < 0 || drag.velocity < -DRAG_SNAP_VELOCITY ? 1 : -1;
+        targetIdx = drag.startIdx + direction;
+      }
+      scrollToSlide(targetIdx);
+    }
+  };
+
+  // Shift + 滚轮转换为横向切图；原生触控板横向 deltaX 保持丝滑
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || slides.length <= 1) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      const isShiftWheel = e.shiftKey && absY > 0;
+      const isHorizontalWheel = absX > absY && absX > 6;
+      if (!isShiftWheel && !isHorizontalWheel) return;
+
+      e.preventDefault();
+      const now = performance.now();
+      if (now - wheelCooldownRef.current < 260) return;
+      const delta = isShiftWheel ? e.deltaY : e.deltaX;
+      if (Math.abs(delta) < 10) return;
+      wheelCooldownRef.current = now;
+      const step = delta > 0 ? 1 : -1;
+      scrollToSlide(activeIdxRef.current + step);
+    };
+    track.addEventListener("wheel", onWheel, { passive: false });
+    return () => track.removeEventListener("wheel", onWheel);
+  }, [slides.length, scrollToSlide]);
+
+  // 未输入且无弹窗时支持键盘 ArrowLeft / ArrowRight 切换（悬浮、聚焦或全局未占焦）
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const track = trackRef.current;
+      const focusedInside = Boolean(track && target && track.contains(target));
+      if (!focusedInside && !hoveredRef.current) {
+        // 全局未输入状态：如果当前焦点在 body/非交互容器，也允许切换
+        if (target && tag && tag !== "body" && tag !== "html" && tag !== "main") return;
+      }
+      e.preventDefault();
+      scrollToSlide(activeIdxRef.current + (e.key === "ArrowRight" ? 1 : -1));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [slides.length, scrollToSlide]);
+
   return (
-    <div className="apps-gallery-wrap">
+    <div
+      className="apps-gallery-wrap"
+      onMouseEnter={() => { hoveredRef.current = true; }}
+      onMouseLeave={() => { hoveredRef.current = false; }}
+    >
       <div
         ref={trackRef}
-        className="apps-gallery-track"
+        className={`apps-gallery-track${isDragging ? " is-dragging" : ""}`}
         tabIndex={0}
         role="region"
         aria-label={`${appName} 应用截图画廊`}
         onScroll={handleTrackScroll}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft" && activeIdx > 0) {
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onDragStart={(e) => e.preventDefault()}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
             e.preventDefault();
-            scrollToSlide(activeIdx - 1);
-          } else if (e.key === "ArrowRight" && activeIdx < slides.length - 1) {
-            e.preventDefault();
-            scrollToSlide(activeIdx + 1);
+            e.stopPropagation();
+            suppressClickRef.current = false;
           }
         }}
       >
@@ -397,6 +581,7 @@ export function AppGallery({
                   role="button"
                   tabIndex={0}
                   onClick={() => {
+                    if (suppressClickRef.current) return;
                     if (slide.isDirectVideo) openSlideInViewer(idx);
                     else window.open(slide.videoUrl!, "_blank", "noopener,noreferrer");
                   }}
@@ -539,7 +724,7 @@ export function AppHeroMultiPreview({
   coverUrl?: string | null;
   screenshots?: string[];
 }) {
-  const [broken, setBroken] = useState<Record<number, boolean>>({});
+  const [broken] = useState<Record<number, boolean>>({});
   const slides = useMemo(() => buildDefaultSlides(appName, tagline), [appName, tagline]);
   const imgs = useMemo(() => {
     const list = [coverUrl, ...(screenshots || [])]

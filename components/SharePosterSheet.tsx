@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Expand, Share2, X } from "lucide-react";
 import { openMediaViewer } from "@/lib/media-viewer";
+import { stopBackdropScroll, useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import {
   renderSharePoster,
   type SharePosterInput,
@@ -12,10 +13,9 @@ import {
 } from "@/lib/swiss-poster";
 
 const TEMPLATES: ReadonlyArray<{ id: SharePosterTemplate; label: string }> = [
-  { id: "showcase", label: "展示" },
-  { id: "compact", label: "紧凑" },
-  { id: "fusion", label: "融合" },
-  { id: "creator", label: "名片" },
+  { id: "showcase", label: "产品展示" },
+  { id: "compact", label: "紧凑交互" },
+  { id: "fusion", label: "内容融合" },
 ];
 
 export default function SharePosterSheet({
@@ -36,6 +36,8 @@ export default function SharePosterSheet({
   const [blob, setBlob] = useState<Blob | null>(null);
   const [progress, setProgress] = useState<SharePosterProgress | null>(null);
   const [error, setError] = useState("");
+
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
@@ -122,6 +124,8 @@ export default function SharePosterSheet({
       role="dialog"
       aria-modal="true"
       aria-label="分享海报预览"
+      style={{ overscrollBehavior: "contain" }}
+      onWheel={stopBackdropScroll}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="hk-poster-sheet hk-jelly-expand">
@@ -132,7 +136,12 @@ export default function SharePosterSheet({
           </button>
         </header>
 
-        <div className="hk-poster-templates" role="tablist" aria-label="海报模板">
+        <div
+          className="hk-poster-templates"
+          role="tablist"
+          aria-label="海报模板"
+          style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+        >
           {TEMPLATES.map((t) => (
             <button
               key={t.id}

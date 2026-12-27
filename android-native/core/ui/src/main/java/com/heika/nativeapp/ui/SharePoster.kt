@@ -19,6 +19,7 @@ import android.text.TextUtils
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -63,7 +64,7 @@ object SharePosterRenderer {
     private const val HEIGHT = 1350
     private const val MARGIN = 72f
     private const val QR_SIZE = 156f
-    private const val QR_PAD = 10f
+    private const val QR_PAD = 0f
     private const val FOOTER_BOTTOM = HEIGHT - 68f
     private const val QR_TOP = FOOTER_BOTTOM - QR_PAD - QR_SIZE
     private const val FOOTER_TOP = QR_TOP - 32f
@@ -189,17 +190,17 @@ object SharePosterRenderer {
         canvas.restore()
     }
 
-    private fun drawQr(canvas: Canvas, url: String, x: Float, y: Float, size: Float) {
+    private fun drawQr(canvas: Canvas, url: String, x: Float, y: Float, size: Float, fgColor: Int) {
         val hints = mapOf(
-            EncodeHintType.MARGIN to 1,
+            EncodeHintType.MARGIN to 2,
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.Q,
             EncodeHintType.CHARACTER_SET to "UTF-8",
         )
         val matrix = runCatching {
             QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size.toInt(), size.toInt(), hints)
         }.getOrNull() ?: return
-        canvas.drawRoundRect(x - QR_PAD, y - QR_PAD, x + size + QR_PAD, y + size + QR_PAD, 8f, 8f, fillPaint(Color.WHITE))
         val paint = Paint().apply {
-            color = 0xFF0E0F11.toInt()
+            color = fgColor
             isAntiAlias = false
         }
         val cell = size / maxOf(matrix.width, matrix.height)
@@ -227,6 +228,7 @@ object SharePosterRenderer {
         kickerColor: Int,
         brandColor: Int,
         captionColor: Int,
+        qrColor: Int,
     ) {
         val contentW = WIDTH - MARGIN * 2
         val textMaxW = contentW - QR_SIZE - QR_PAD * 2 - 48f
@@ -264,7 +266,7 @@ object SharePosterRenderer {
             captionPaint,
             1,
         )
-        drawQr(canvas, input.url, WIDTH - MARGIN - QR_SIZE - QR_PAD, QR_TOP, QR_SIZE)
+        drawQr(canvas, input.url, WIDTH - MARGIN - QR_SIZE - QR_PAD, QR_TOP, QR_SIZE, qrColor)
     }
 
     private fun metaLine(input: SharePosterInput): String =
@@ -348,6 +350,7 @@ object SharePosterRenderer {
             kickerColor = 0xFFD4B77A.toInt(),
             brandColor = 0xFFF5F3EE.toInt(),
             captionColor = 0xFF8E9298.toInt(),
+            qrColor = 0xFFF5F2EB.toInt(),
         )
     }
 
@@ -429,6 +432,7 @@ object SharePosterRenderer {
             kickerColor = 0xFF9C7E41.toInt(),
             brandColor = 0xFF141414.toInt(),
             captionColor = 0xFF6B655B.toInt(),
+            qrColor = 0xFF181B24.toInt(),
         )
     }
 
@@ -525,6 +529,7 @@ object SharePosterRenderer {
             kickerColor = 0xFFD4B77A.toInt(),
             brandColor = 0xFFFFFFFF.toInt(),
             captionColor = 0xFF9A98A0.toInt(),
+            qrColor = 0xFFF5F2EB.toInt(),
         )
     }
 

@@ -293,9 +293,6 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
         </button>
       </div>
 
-      {error && <p className="moderation-feedback error" role="alert">{error}</p>}
-      {notice && <p className="moderation-feedback" role="status">{notice}</p>}
-
       {loading || !data ? (
         <p className="moderation-empty">正在加载应用审核队列…</p>
       ) : activeTab === "review" ? (

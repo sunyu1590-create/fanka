@@ -1,6 +1,7 @@
 package com.heika.nativeapp.feature.messages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -264,6 +265,8 @@ private fun shareField(value: String?, maxLength: Int = 180): String? {
 internal fun DmShareCardView(
     share: JSONObject,
     modifier: Modifier = Modifier,
+    highContrastBackdrop: Boolean = false,
+    customPalette: com.heika.nativeapp.ui.HeikaReadingPalette? = null,
     onOpen: (String) -> Unit,
 ) {
     val snapshot = share.optJSONObject("snapshot") ?: JSONObject()
@@ -281,13 +284,24 @@ internal fun DmShareCardView(
     }
     val typeLabel = SHARE_TYPE_LABEL[type] ?: "分享"
     var coverFailed by rememberSaveable(cover) { mutableStateOf(false) }
+    val useSolidPanel = highContrastBackdrop || customPalette != null
+    val cardShape = RoundedCornerShape(12.dp)
+    val cardBg = if (useSolidPanel) {
+        (customPalette?.panel ?: MaterialTheme.colorScheme.surface).copy(alpha = 0.92f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
+    }
+    val cardBorder = (customPalette?.line ?: MaterialTheme.colorScheme.outline).copy(alpha = 0.65f)
+    val cardTitleColor = customPalette?.title ?: MaterialTheme.colorScheme.onSurface
+    val cardMetaColor = customPalette?.muted ?: MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
         modifier
             .fillMaxWidth()
             .widthIn(min = 190.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f))
+            .clip(cardShape)
+            .background(cardBg)
+            .then(if (useSolidPanel) Modifier.border(0.6.dp, cardBorder, cardShape) else Modifier)
             .then(
                 if (unavailable) Modifier else Modifier.clickable { onOpen(url.ifBlank { resourceId }) },
             )
@@ -307,7 +321,7 @@ internal fun DmShareCardView(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 title,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = cardTitleColor,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 fontWeight = FontWeight.Medium,
@@ -317,7 +331,7 @@ internal fun DmShareCardView(
             if (summary != null) {
                 Text(
                     summary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = cardMetaColor,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,
@@ -335,7 +349,7 @@ internal fun DmShareCardView(
                         append(meta ?: typeLabel)
                         append(" · 黑卡 HEIKA")
                     },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = cardMetaColor,
                     fontSize = 9.sp,
                     lineHeight = 12.sp,
                     maxLines = 1,
@@ -346,7 +360,7 @@ internal fun DmShareCardView(
                     Icon(
                         HeikaIcons.OpenExternal,
                         contentDescription = "打开$typeLabel",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = cardMetaColor,
                         modifier = Modifier.size(9.dp),
                     )
                 }

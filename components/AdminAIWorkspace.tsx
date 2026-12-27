@@ -168,7 +168,6 @@ export default function AdminAIWorkspace({ canManageCategories = true }: { canMa
   return <section className="admin-ai-workspace">
     <div className="admin-ai-workspace-head"><div><h2>AI 专区工作台</h2><p>内容审核、资源维护、失效反馈与分类标签统一在此处理。</p></div><button className="soft-button" disabled={busy} onClick={() => void load(1)}><RefreshCw size={14}/>刷新</button></div>
     <div className="admin-ai-area-tabs" role="tablist" aria-label="AI 管理模块">{visibleAreas.map((item) => <button type="button" key={item.id} role="tab" aria-selected={area === item.id} className={area === item.id ? "selected" : ""} onClick={() => { setArea(item.id); setNotice(""); setError(""); }}><strong>{item.label}</strong><small>{item.note}</small><ChevronRight size={16}/></button>)}</div>
-    {error && <p className="moderation-feedback error" role="alert">{error}</p>}{notice && <p className="moderation-feedback" role="status">{notice}</p>}
 
     {area === "reviews" && <AdminAiRevisionReviews/>}
 

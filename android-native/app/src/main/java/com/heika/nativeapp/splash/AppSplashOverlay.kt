@@ -2,7 +2,6 @@ package com.heika.nativeapp.splash
 
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.CubicBezierEasing
@@ -31,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -78,23 +76,23 @@ fun AppSplashOverlay(
         }
     }
 
-    val liftEasing = remember { CubicBezierEasing(0.32f, 0f, 0.18f, 1f) }
+    val dissolveEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     val exitProgress by animateFloatAsState(
         targetValue = if (exiting) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = liftEasing),
-        label = "splashLiftExit",
+        animationSpec = tween(durationMillis = 350, easing = dissolveEasing),
+        label = "splashDissolveExit",
     )
 
     LaunchedEffect(exiting) {
         if (exiting) {
-            delay(380L)
+            delay(360L)
             onDismiss()
         }
     }
 
     // 倒计时兜底（图片到点退场；视频以最长时长作为上限，防止异常卡住）
     LaunchedEffect(splash) {
-        AppSplashStore.markShown(context)
+        AppSplashStore.markShown(context, itemId = splash.itemId)
         val step = 100L
         while (remainingMs > 0L && !exiting) {
             delay(step)
@@ -135,23 +133,15 @@ fun AppSplashOverlay(
         label = "splashFadeEnter",
     )
 
-    val exitCornerDp = (26f * (exitProgress * 2.2f).coerceIn(0f, 1f)).dp
-    val exitBlurDp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && exitProgress > 0.01f) {
-        (exitProgress * 10f).dp
-    } else 0.dp
-    val exitTailAlpha = 1f - ((exitProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = -size.height * 1.04f * exitProgress
-                scaleX = 1f - 0.03f * exitProgress
-                scaleY = 1f - 0.02f * exitProgress
-                alpha = enterAlpha * exitTailAlpha
+                val zoom = 1f + 0.05f * exitProgress
+                scaleX = zoom
+                scaleY = zoom
+                alpha = enterAlpha * (1f - exitProgress)
             }
-            .let { m -> if (exitCornerDp > 0.dp) m.clip(RoundedCornerShape(exitCornerDp)) else m }
-            .let { m -> if (exitBlurDp > 0.dp) m.blur(exitBlurDp) else m }
             .background(Color(0xFF0D0F13))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -160,6 +150,8 @@ fun AppSplashOverlay(
                 val target = splash.targetUrl
                 if (!target.isNullOrBlank()) {
                     onNavigateTarget(target)
+                    triggerDismiss()
+                } else {
                     triggerDismiss()
                 }
             },

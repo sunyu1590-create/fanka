@@ -962,13 +962,18 @@ private fun PreviewCardFront(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                val previewExcerpt = remember(post?.cloudId, post?.aiSummary, post?.body, post?.appTagline, post?.title, isApp) {
+                    if (isApp) post?.appTagline?.takeIf(String::isNotBlank) ?: "黑卡应用中心推荐"
+                    else flipCardExcerpt(post).ifBlank { post?.author ?: "HEIKA" }
+                }
                 Text(
-                    if (isApp) (post?.appTagline?.takeIf(String::isNotBlank) ?: "黑卡应用中心推荐") else (post?.author ?: "HEIKA"),
+                    previewExcerpt,
                     authorSharedModifier,
                     style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
                     color = Color.White.copy(alpha = 0.80f),
                     fontSize = 12.sp,
-                    maxLines = if (isApp) 2 else 1,
+                    lineHeight = 17.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -1288,8 +1293,19 @@ private fun CardFront(
                 }
                 Text(post?.title ?: "已翻开的卡片", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.5.sp * titleScale, lineHeight = 21.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-            if (isApp && !post?.appTagline.isNullOrBlank()) {
-                Text(post!!.appTagline!!, style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.80f), fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val cardExcerpt = remember(post?.cloudId, post?.aiSummary, post?.body, post?.appTagline, post?.title, isApp) {
+                if (isApp) post?.appTagline?.trim().orEmpty() else flipCardExcerpt(post)
+            }
+            if (cardExcerpt.isNotBlank()) {
+                Text(
+                    cardExcerpt,
+                    style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.5.sp,
+                    maxLines = if (isApp) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 if (post?.hasRating == true) HeikaSolidBadgeSurface(
@@ -1312,6 +1328,21 @@ private fun CardFront(
         }
         if (post == null) Text("内容已记录", Modifier.align(Alignment.TopStart).padding(12.dp), color = Color.White, fontSize = 10.sp)
     }
+}
+
+private fun flipCardExcerpt(post: HeikaPost?): String {
+    if (post == null) return ""
+    val source = post.aiSummary?.takeIf(String::isNotBlank) ?: post.body
+    if (source.isBlank()) return ""
+    val cleaned = source
+        .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+        .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+        .replace(Regex("```[\\s\\S]*?```"), " ")
+        .replace(Regex("[#>*_`~]+"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    if (cleaned.isBlank()) return ""
+    return if (cleaned.equals(post.title.trim(), ignoreCase = true)) "" else cleaned
 }
 
 private fun rarityLabel(tier: String): String = when (tier) {
@@ -1338,7 +1369,7 @@ private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = 
     }
 }
 
-/** 翻卡专用：底层 GPU 模糊氛围图 + 前景完整不裁切主图（API <31 自动走柔和暗膜兜底）。 */
+/** 翻卡专用：底层预烘焙静态模糊氛围图 + 前景完整不裁切主图（零实时 GPU 模糊着色器）。 */
 @Composable
 private fun BlurredFullFitCover(
     uri: String,
@@ -1348,8 +1379,6 @@ private fun BlurredFullFitCover(
     onState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val motion = LocalHeikaMotion.current
-    val blurEnabled = !motion.turboPerformance && motion.mode != "reduce"
     val blurRequest = remember(uri, contentId, context) {
         heikaBlurBackdropRequest(context, uri, contentId, "daily-blur")
     }
@@ -1358,15 +1387,13 @@ private fun BlurredFullFitCover(
             model = blurRequest,
             contentDescription = null,
             imageLoader = LocalHeikaImageLoader.current,
-            modifier = Modifier
-                .fillMaxSize()
-                .heikaGaussianBlur(24.dp, enabled = blurEnabled),
+            modifier = Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         )
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && blurEnabled) 0.24f else 0.48f)),
+                .background(Color.Black.copy(alpha = 0.24f)),
         )
         AsyncImage(
             model = imageRequest(uri, contentId, 0),

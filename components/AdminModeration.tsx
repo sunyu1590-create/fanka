@@ -2,66 +2,71 @@
 
 import "@/app/admin-bento.css";
 import "@/app/control-center.css";
+import "@/app/decor-center.css";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
-import { Check, ShieldCheck, X } from "lucide-react";
+import { Check, Image as ImageIcon, ShieldCheck, Video, X } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
-import AdminUsersWorkbench from "./admin/AdminUsersWorkbench";
-import AdminAppsCenter from "./admin/AdminAppsCenter";
 import { confirmInApp } from "@/lib/in-app-dialog";
 import { userMessage } from "@/lib/user-message";
 import { MarkdownContent } from "./MarkdownContent";
-import AdminAIWorkspace from "./AdminAIWorkspace";
-import AdminGovernance from "./AdminGovernance";
-import AdminAppeals from "./AdminAppeals";
-import AdminMembership from "./AdminMembership";
-import AdminMembershipExtras from "./AdminMembershipExtras";
-import AdminSupportCenter from "./AdminSupportCenter";
-import AdminAds from "./AdminAds";
-import AdminAdsBilling from "./AdminAdsBilling";
-import AdminAudioConsents from "./admin/AdminAudioConsents";
-import AdminCommunityAccess from "./AdminCommunityAccess";
-import AnnouncementAdmin from "./AnnouncementAdmin";
-import AdminAITasks from "./AdminAITasks";
-import AdminDecorReview from "./AdminDecorReview";
-import AdminSystemMonitor from "./AdminSystemMonitor";
-import AdminMediaService from "./AdminMediaService";
-import AdminResources from "./AdminResources";
-import AdminTasks from "./admin/AdminTaskCenter";
-import AdminProcesses from "./AdminProcesses";
-import AdminCost from "./AdminCost";
-import AdminAlerts from "./AdminAlerts";
 import ControlCenter2 from "./admin/ControlCenter2";
-import AdminDistribution from "./admin/AdminDistribution";
-import AdminReviewCenter from "./admin/AdminReviewCenter";
 import AdminHub from "./admin/AdminHub";
-import AdminHomeBanners from "./admin/AdminHomeBanners";
-import AdminAppSplash from "./admin/AdminAppSplash";
-import AdminCoverTemplates from "./admin/AdminCoverTemplates";
+import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab , useAdminToastSync } from "./admin/AdminUIKit";
+import { canonicalAdminSection } from "@/lib/admin-navigation";
 
-import { AdminBatchTasks, AdminClassifyRecords } from "./admin/AdminBatchPages";
+const AdminPanelLoading = () => <p className="ab-empty-line">正在加载模块…</p>;
+
+// 按需分包：打开管理后台默认仅加载总览与壳层，非默认子模块在切换时才异步下载。
+const AdminUsersWorkbench = dynamic(() => import("./admin/AdminUsersWorkbench"), { ssr: false, loading: AdminPanelLoading });
+const AdminAppsCenter = dynamic(() => import("./admin/AdminAppsCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminAIWorkspace = dynamic(() => import("./AdminAIWorkspace"), { ssr: false, loading: AdminPanelLoading });
+const AdminGovernance = dynamic(() => import("./AdminGovernance"), { ssr: false, loading: AdminPanelLoading });
+const AdminAppeals = dynamic(() => import("./AdminAppeals"), { ssr: false, loading: AdminPanelLoading });
+const AdminMembership = dynamic(() => import("./AdminMembership"), { ssr: false, loading: AdminPanelLoading });
+const AdminMembershipExtras = dynamic(() => import("./AdminMembershipExtras"), { ssr: false, loading: AdminPanelLoading });
+const AdminSupportCenter = dynamic(() => import("./AdminSupportCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminAds = dynamic(() => import("./AdminAds"), { ssr: false, loading: AdminPanelLoading });
+const AdminAdsBilling = dynamic(() => import("./AdminAdsBilling"), { ssr: false, loading: AdminPanelLoading });
+const AdminAudioConsents = dynamic(() => import("./admin/AdminAudioConsents"), { ssr: false, loading: AdminPanelLoading });
+const AdminCommunityAccess = dynamic(() => import("./AdminCommunityAccess"), { ssr: false, loading: AdminPanelLoading });
+const AnnouncementAdmin = dynamic(() => import("./AnnouncementAdmin"), { ssr: false, loading: AdminPanelLoading });
+const AdminAITasks = dynamic(() => import("./AdminAITasks"), { ssr: false, loading: AdminPanelLoading });
+const AdminDecorReview = dynamic(() => import("./AdminDecorReview"), { ssr: false, loading: AdminPanelLoading });
+const AdminSystemMonitor = dynamic(() => import("./AdminSystemMonitor"), { ssr: false, loading: AdminPanelLoading });
+const AdminMediaService = dynamic(() => import("./AdminMediaService"), { ssr: false, loading: AdminPanelLoading });
+const AdminResources = dynamic(() => import("./AdminResources"), { ssr: false, loading: AdminPanelLoading });
+const AdminTasks = dynamic(() => import("./admin/AdminTaskCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminProcesses = dynamic(() => import("./AdminProcesses"), { ssr: false, loading: AdminPanelLoading });
+const AdminCost = dynamic(() => import("./AdminCost"), { ssr: false, loading: AdminPanelLoading });
+const AdminAlerts = dynamic(() => import("./AdminAlerts"), { ssr: false, loading: AdminPanelLoading });
+const AdminDistribution = dynamic(() => import("./admin/AdminDistribution"), { ssr: false, loading: AdminPanelLoading });
+const AdminReviewCenter = dynamic(() => import("./admin/AdminReviewCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminHomeBanners = dynamic(() => import("./admin/AdminHomeBanners"), { ssr: false, loading: AdminPanelLoading });
+const AdminAppSplash = dynamic(() => import("./admin/AdminAppSplash"), { ssr: false, loading: AdminPanelLoading });
+const AdminCoverTemplates = dynamic(() => import("./admin/AdminCoverTemplates"), { ssr: false, loading: AdminPanelLoading });
+const AdminBatchTasks = dynamic(() => import("./admin/AdminBatchPages").then((m) => m.AdminBatchTasks), { ssr: false, loading: AdminPanelLoading });
+const AdminClassifyRecords = dynamic(() => import("./admin/AdminBatchPages").then((m) => m.AdminClassifyRecords), { ssr: false, loading: AdminPanelLoading });
 // 三维引擎单独成包：只有真正进入 Nexus 时才下载 Three.js，管理后台其余页面不受影响。
 const NexusCenter = dynamic(() => import("./nexus/NexusCenter"), {
   ssr: false,
   loading: () => <p className="ab-empty-line">正在加载 HEIKA Nexus…</p>,
 });
-import AdminNetwork from "./AdminNetwork";
-import AdminAccess from "./AdminAccess";
-import AdminVideoBeta from "./admin/AdminVideoBeta";
-import AdminVideoCenter from "./admin/AdminVideoCenter";
-import AdminPostsManagePanel from "./admin/AdminPostsManagePanel";
-import AdminServer from "./AdminServer";
-import AdminLogs from "./AdminLogs";
-import AdminReviewInsights from "./AdminReviewInsights";
-import AdminTrash from "./AdminTrash";
-import AdminTraffic from "./AdminTraffic";
-import AdminAlertRules from "./AdminAlertRules";
-import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab , useAdminToastSync } from "./admin/AdminUIKit";
-import { canonicalAdminSection } from "@/lib/admin-navigation";
-import AdminSuperCenter from "./admin/AdminSuperCenter";
-import AdminCommunicationCenter from "./admin/AdminCommunicationCenter";
-import AdminStore from "./admin/AdminStore";
+const AdminNetwork = dynamic(() => import("./AdminNetwork"), { ssr: false, loading: AdminPanelLoading });
+const AdminAccess = dynamic(() => import("./AdminAccess"), { ssr: false, loading: AdminPanelLoading });
+const AdminVideoBeta = dynamic(() => import("./admin/AdminVideoBeta"), { ssr: false, loading: AdminPanelLoading });
+const AdminVideoCenter = dynamic(() => import("./admin/AdminVideoCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminPostsManagePanel = dynamic(() => import("./admin/AdminPostsManagePanel"), { ssr: false, loading: AdminPanelLoading });
+const AdminServer = dynamic(() => import("./AdminServer"), { ssr: false, loading: AdminPanelLoading });
+const AdminLogs = dynamic(() => import("./AdminLogs"), { ssr: false, loading: AdminPanelLoading });
+const AdminReviewInsights = dynamic(() => import("./AdminReviewInsights"), { ssr: false, loading: AdminPanelLoading });
+const AdminTrash = dynamic(() => import("./AdminTrash"), { ssr: false, loading: AdminPanelLoading });
+const AdminTraffic = dynamic(() => import("./AdminTraffic"), { ssr: false, loading: AdminPanelLoading });
+const AdminAlertRules = dynamic(() => import("./AdminAlertRules"), { ssr: false, loading: AdminPanelLoading });
+const AdminSuperCenter = dynamic(() => import("./admin/AdminSuperCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminCommunicationCenter = dynamic(() => import("./admin/AdminCommunicationCenter"), { ssr: false, loading: AdminPanelLoading });
+const AdminStore = dynamic(() => import("./admin/AdminStore"), { ssr: false, loading: AdminPanelLoading });
 
 type Report = {
   id: string;
@@ -72,7 +77,9 @@ type Report = {
   reviewed_at: string | null;
   target: { type: "post" | "comment"; title: string; body: string; status: string; images: string[]; videos?: string[] };
 };
-type Submission = { id: string; title: string; body: string; author: string; created_at: string; images: string[]; videos?: string[]; kind?: "new" | "revision"; originalTitle?: string | null; originalBody?: string | null };
+type Submission = { id: string; title: string; body: string; author: string; created_at: string; images: string[]; videos?: string[]; kind?: "new" | "revision"; originalTitle?: string | null; originalBody?: string | null; has_video?: boolean; media_type?: string | null; is_video?: boolean; review_mode?: "auto" | "manual" | string | null; reviewMode?: "auto" | "manual" | string | null; manual_review?: boolean; source?: string | null };
+type ReviewModeValue = "auto" | "manual";
+type ReviewModesState = { article: ReviewModeValue; video: ReviewModeValue };
 type AdminUser = { id: string; nickname: string; email: string; bio: string; role: "member" | "admin" | "content_manager" | "reviewer"; membership_tier: "free" | "plus" | "pro"; created_at: string; role_updated_at: string | null; community_restriction: { active: boolean; restricted_until: string | null; reason: string } | null };
 type DmReport = { id: string; reporter_id: string; user_id: string | null; message_id: string | null; reason: string; status: "open" | "resolved" | "dismissed"; created_at: string; review_note?: string | null; reviewed_at?: string | null };
 type TopicTag = { id: number; name: string };
@@ -154,6 +161,50 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [pendingSupportCount, setPendingSupportCount] = useState(0);
   const [sectionKey, setSectionKey] = useState(0);
   const [contentTab, setContentTab] = useState<"review" | "manage">("review");
+  const [reviewModes, setReviewModes] = useState<ReviewModesState>({ article: "auto", video: "auto" });
+  const [reviewModeSaving, setReviewModeSaving] = useState<"article" | "video" | null>(null);
+  const [reviewMediaFilter, setReviewMediaFilter] = useState<"" | "video" | "article">("");
+  const [reviewModeFilter, setReviewModeFilter] = useState<"" | "manual">("");
+
+  const loadReviewModes = useCallback(async () => {
+    try {
+      const res = await cloudRequest("/api/v1/admin/review-modes") as {
+        article?: string;
+        video?: string;
+        modes?: { article?: string; video?: string };
+        articleMode?: string;
+        videoMode?: string;
+      } | null;
+      const articleRaw = res?.article ?? res?.modes?.article ?? res?.articleMode;
+      const videoRaw = res?.video ?? res?.modes?.video ?? res?.videoMode;
+      setReviewModes({
+        article: articleRaw === "manual" ? "manual" : "auto",
+        video: videoRaw === "manual" ? "manual" : "auto",
+      });
+    } catch { /* 接口未就绪时保留默认自动审核显示 */ }
+  }, []);
+
+  useEffect(() => {
+    if (section === "content") void loadReviewModes();
+  }, [section, loadReviewModes]);
+
+  const changeReviewMode = async (scope: "article" | "video", mode: ReviewModeValue) => {
+    if (reviewModes[scope] === mode || reviewModeSaving) return;
+    const prev = reviewModes[scope];
+    setReviewModes((curr) => ({ ...curr, [scope]: mode }));
+    setReviewModeSaving(scope);
+    setError("");
+    setNotice("");
+    try {
+      await cloudRequest("/api/v1/admin/review-modes", { scope, mode }, "POST");
+      setNotice(`${scope === "video" ? "视频审核" : "图文审核"}已切换为「${mode === "manual" ? "手动审核" : "自动审核（默认）"}」`);
+    } catch (e) {
+      setReviewModes((curr) => ({ ...curr, [scope]: prev }));
+      setError(e instanceof Error ? e.message : "审核模式更新失败");
+    } finally {
+      setReviewModeSaving(null);
+    }
+  };
 
   const loadTopicEvents = useCallback(async () => {
     setTopicEventBusy(true); setError("");
@@ -265,9 +316,12 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
+      const postsQs = new URLSearchParams({ limit: "20" });
+      if (reviewMediaFilter) postsQs.set("media", reviewMediaFilter);
+      if (reviewModeFilter) postsQs.set("reviewMode", reviewModeFilter);
       const [reportData, contentData, accountSummary, dmReportData] = await Promise.all([
         cloudRequest(`/api/v1/admin/reports?status=${status}&limit=20`) as Promise<Queue>,
-        cloudRequest("/api/v1/admin/posts?limit=20") as Promise<Submissions>,
+        cloudRequest(`/api/v1/admin/posts?${postsQs.toString()}`) as Promise<Submissions>,
         role === "admin" ? cloudRequest("/api/v1/admin/users?limit=1") as Promise<{ total: number }> : Promise.resolve({ total: 0 }),
         cloudRequest("/api/v1/admin/message-reports") as Promise<DmReport[]>,
       ]);
@@ -285,7 +339,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [status, role]);
+  }, [status, role, reviewMediaFilter, reviewModeFilter]);
 
   const loadUsers = useCallback(async () => {
     setUsersLoading(true); setError("");
@@ -470,8 +524,6 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
 
       {["reports", "messages", "content", "users", "topic-events", "ai-settings", "exploration-ad", "app-download"].includes(section) ? (
         <div className="ab-legacy" style={{ marginTop: 16 }}>
-          {error ? <p className="moderation-feedback error animated-notice" role="alert">{userMessage(error, "管理操作失败，请稍后重试")}</p> : null}
-          {notice ? <p className="moderation-feedback animated-notice" role="status">{userMessage(notice)}</p> : null}
           {section === "reports" ? <>
             {reportOverview && <section className="report-overview" aria-label="举报总览">
               <div className="report-overview-counts">
@@ -509,17 +561,67 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
               <button type="button" className={contentTab === "review" ? "selected" : ""} onClick={() => setContentTab("review")}>待审核队列{submissions.length ? ` (${submissions.length})` : ""}</button>
               <button type="button" className={contentTab === "manage" ? "selected" : ""} onClick={() => setContentTab("manage")}>全量作品管理</button>
             </div>
-            {contentTab === "manage" ? <AdminPostsManagePanel onNotice={setNotice} /> : (submissions.length ? <div className="moderation-list">{submissions.map((post) => <article className="moderation-item" key={post.id}>
-              <div className="moderation-item-heading"><strong><ShieldCheck size={16} /> 待人工审核</strong><time>{new Date(post.created_at).toLocaleString("zh-CN")}</time></div>
-              <h2>{post.kind === "revision" ? "作品修改待审核" : "新内容待审核"}</h2><p className="moderation-author">作者：{post.author}{post.originalTitle ? ` · 当前公开标题：${post.originalTitle}` : ""}</p><strong className="moderation-submission-title">{post.title}</strong><CollapsibleMarkdown source={post.body} label="展开查看 Markdown 正文" />{post.kind === "revision" && post.originalBody != null && <details className="moderation-diff"><summary>对比新旧正文（线上版本 vs 待审版本）</summary><div className="moderation-diff-grid"><div><strong>线上版本</strong><pre>{post.originalBody || "（空）"}</pre></div><div><strong>待审版本</strong><pre>{post.body || "（空）"}</pre></div></div></details>}
-              <CollapsibleImages images={post.images} label="查看图片" /><CollapsibleVideos videos={post.videos || []} label="查看视频" />
-              <div className="moderation-presets" aria-label="快捷审核">
-                <div className="moderation-preset-row"><span>一键通过</span>{["内容合规，可公开展示", "质量合格，符合收录标准", "优质内容，予以推荐"].map((reason) => <button type="button" key={reason} disabled={saving === post.id} onClick={() => void processSubmission(post, "published", reason)}>{reason.split("，")[0]}</button>)}</div>
-                <div className="moderation-preset-row is-reject"><span>一键驳回</span>{["不符合社区规范", "内容不完整，需要补充", "重复投稿，已有同类内容", "与所选分类不符"].map((reason) => <button type="button" key={reason} disabled={saving === post.id} onClick={() => void processSubmission(post, "hidden", reason)}>{reason.split("，")[0]}</button>)}</div>
+            {contentTab === "manage" ? <AdminPostsManagePanel onNotice={setNotice} /> : <>
+              <div className="adm-review-mode-strip" role="region" aria-label="内容审核模式">
+                <div className="adm-review-mode-head">
+                  <span className="adm-review-mode-title"><ShieldCheck size={14} /> 内容审核模式</span>
+                  <div className="adm-review-mode-controls">
+                    <div className="adm-review-mode-group">
+                      <span>图文审核</span>
+                      <div className="adm-decor-seg" role="radiogroup" aria-label="图文审核模式">
+                        <button type="button" role="radio" aria-checked={reviewModes.article === "auto"} disabled={reviewModeSaving === "article"} className={reviewModes.article === "auto" ? "active" : ""} onClick={() => void changeReviewMode("article", "auto")}>自动审核（默认）</button>
+                        <button type="button" role="radio" aria-checked={reviewModes.article === "manual"} disabled={reviewModeSaving === "article"} className={reviewModes.article === "manual" ? "active" : ""} onClick={() => void changeReviewMode("article", "manual")}>手动审核</button>
+                      </div>
+                    </div>
+                    <div className="adm-review-mode-group">
+                      <span>视频审核</span>
+                      <div className="adm-decor-seg" role="radiogroup" aria-label="视频审核模式">
+                        <button type="button" role="radio" aria-checked={reviewModes.video === "auto"} disabled={reviewModeSaving === "video"} className={reviewModes.video === "auto" ? "active" : ""} onClick={() => void changeReviewMode("video", "auto")}>自动审核（默认）</button>
+                        <button type="button" role="radio" aria-checked={reviewModes.video === "manual"} disabled={reviewModeSaving === "video"} className={reviewModes.video === "manual" ? "active" : ""} onClick={() => void changeReviewMode("video", "manual")}>手动审核</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <p className="adm-review-mode-hint">切换为手动审核后，新发内容将跳过 AI 自动过审，保留在待审队列由管理员逐条处理</p>
               </div>
-              <label className="moderation-note">审核说明<textarea value={notes[post.id] || ""} maxLength={500} onChange={(event) => setNotes((current) => ({ ...current, [post.id]: event.target.value }))} placeholder="也可以自己写审核依据，至少 3 个字" /></label>
-              <div className="moderation-actions"><button disabled={saving === post.id} onClick={() => void processSubmission(post, "published")}><Check size={15} /> {post.kind === "revision" ? "通过并替换公开版" : "审核通过并公开"}</button><button disabled={saving === post.id} onClick={() => void processSubmission(post, "hidden")}><X size={15} /> {post.kind === "revision" ? "驳回修改，保留原版" : "驳回并保持隐藏"}</button></div>
-            </article>)}</div> : <p className="moderation-empty">目前没有待审核的新内容。</p>)}
+              <div className="adm-review-filter-bar">
+                <div className="adm-decor-seg" role="group" aria-label="内容类型筛选">
+                  {([["", "全部"], ["video", "仅视频"], ["article", "仅图文"]] as const).map(([val, label]) => (
+                    <button key={val || "all"} type="button" className={reviewMediaFilter === val ? "active" : ""} onClick={() => setReviewMediaFilter(val)}>{label}</button>
+                  ))}
+                </div>
+                <div className="adm-decor-seg" role="group" aria-label="审核来源筛选">
+                  {([["", "全部来源"], ["manual", "人工待审"]] as const).map(([val, label]) => (
+                    <button key={val || "all-src"} type="button" className={reviewModeFilter === val ? "active" : ""} onClick={() => setReviewModeFilter(val)}>{label}</button>
+                  ))}
+                </div>
+              </div>
+              {submissions.length ? <div className="moderation-list">{submissions.map((post) => {
+                const isVideo = Boolean(post.has_video || post.is_video || post.media_type === "video" || (post.videos && post.videos.length > 0));
+                const isManual = Boolean(post.manual_review || post.review_mode === "manual" || post.reviewMode === "manual" || post.source === "manual_review");
+                return <article className="moderation-item" key={post.id}>
+                  <div className="moderation-item-heading">
+                    <strong style={{ flexWrap: "wrap", gap: 6 }}>
+                      <ShieldCheck size={16} /> 待人工审核
+                      <span className={`adm-post-badge${isVideo ? " is-video" : ""}`}>
+                        {isVideo ? <Video size={11} /> : <ImageIcon size={11} />}
+                        {isVideo ? "视频" : "图文"}
+                      </span>
+                      {isManual && <span className="adm-post-badge is-manual">人工待审</span>}
+                    </strong>
+                    <time>{new Date(post.created_at).toLocaleString("zh-CN")}</time>
+                  </div>
+                  <h2>{post.kind === "revision" ? "作品修改待审核" : "新内容待审核"}</h2><p className="moderation-author">作者：{post.author}{post.originalTitle ? ` · 当前公开标题：${post.originalTitle}` : ""}</p><strong className="moderation-submission-title">{post.title}</strong><CollapsibleMarkdown source={post.body} label="展开查看 Markdown 正文" />{post.kind === "revision" && post.originalBody != null && <details className="moderation-diff"><summary>对比新旧正文（线上版本 vs 待审版本）</summary><div className="moderation-diff-grid"><div><strong>线上版本</strong><pre>{post.originalBody || "（空）"}</pre></div><div><strong>待审版本</strong><pre>{post.body || "（空）"}</pre></div></div></details>}
+                  <CollapsibleImages images={post.images} label="查看图片" /><CollapsibleVideos videos={post.videos || []} label="查看视频" />
+                  <div className="moderation-presets" aria-label="快捷审核">
+                    <div className="moderation-preset-row"><span>一键通过</span>{["内容合规，可公开展示", "质量合格，符合收录标准", "优质内容，予以推荐"].map((reason) => <button type="button" key={reason} disabled={saving === post.id} onClick={() => void processSubmission(post, "published", reason)}>{reason.split("，")[0]}</button>)}</div>
+                    <div className="moderation-preset-row is-reject"><span>一键驳回</span>{["不符合社区规范", "内容不完整，需要补充", "重复投稿，已有同类内容", "与所选分类不符"].map((reason) => <button type="button" key={reason} disabled={saving === post.id} onClick={() => void processSubmission(post, "hidden", reason)}>{reason.split("，")[0]}</button>)}</div>
+                  </div>
+                  <label className="moderation-note">审核说明<textarea value={notes[post.id] || ""} maxLength={500} onChange={(event) => setNotes((current) => ({ ...current, [post.id]: event.target.value }))} placeholder="也可以自己写审核依据，至少 3 个字" /></label>
+                  <div className="moderation-actions"><button disabled={saving === post.id} onClick={() => void processSubmission(post, "published")}><Check size={15} /> {post.kind === "revision" ? "通过并替换公开版" : "审核通过并公开"}</button><button disabled={saving === post.id} onClick={() => void processSubmission(post, "hidden")}><X size={15} /> {post.kind === "revision" ? "驳回修改，保留原版" : "驳回并保持隐藏"}</button></div>
+                </article>;
+              })}</div> : <p className="moderation-empty">目前没有符合筛选条件的待审核内容。</p>}
+            </>}
           </> : null}
           {section === "users" ? <AdminUsersWorkbench /> : null}
           {section === "topic-events" ? <>

@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Check, Download, Link2, Share2, X } from "lucide-react";
-import { buildQrMatrix } from "@/lib/qr";
 import { renderSharePoster } from "@/lib/share-poster";
 import type { SharePosterProgress, SharePosterTemplate } from "@/lib/share-poster";
 import { cloudFetch } from "@/lib/cloud";
@@ -437,18 +436,6 @@ export default function SharePanel({ open, payload, clientId, surface = "web", t
                       {template === "showcase" ? (payload.source || "黑卡 HEIKA") : template === "compact" ? "紧凑卡片 · 扫码直达" : "精选内容 + 应用联动"}
                     </small>
                   </div>
-                  {(() => {
-                    const qr = buildQrMatrix(payload.url);
-                    const n = qr.length;
-                    return (
-                      <svg className="share-poster-qr" width="68" height="68" viewBox={`-4 -4 ${n + 8} ${n + 8}`} aria-label="分享二维码">
-                        <rect x={-4} y={-4} width={n + 8} height={n + 8} fill="#fff" />
-                        {qr.flatMap((row, y) =>
-                          row.map((on, x) => (on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#111" /> : null)),
-                        )}
-                      </svg>
-                    );
-                  })()}
                 </div>
                 <button
                   type="button"

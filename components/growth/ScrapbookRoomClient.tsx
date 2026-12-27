@@ -14,7 +14,7 @@ import {
   SCRAPBOOK_THEMES,
   WEATHER_STICKERS,
 } from "@/lib/arcade-catalog";
-import { drawPosterQrBadge, loadPosterQrImage } from "@/lib/poster-qr";
+import { drawPosterQrBadge, isColorLight, loadPosterQrImage, resolveAdaptiveQrPalette } from "@/lib/poster-qr";
 import ExploreNotice from "./ExploreNotice";
 import { SpringTile } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
@@ -301,14 +301,29 @@ export default function ScrapbookRoomClient() {
     ctx.font = '500 24px "LXGW WenKai", "Kaiti SC", serif';
     ctx.textAlign = "left";
     ctx.fillText("黑卡 · 桌面手账墙", 72, H - 72);
-    const qrImg = await loadPosterQrImage();
+    const qrSize = 86;
+    const qrX = W - 166;
+    const qrY = H - 158;
+    const bgIsLight = isColorLight(activeTheme.bg, true);
+    const palette = resolveAdaptiveQrPalette(ctx, qrX, qrY, qrSize, bgIsLight, {
+      lightBgInk: bgIsLight ? activeTheme.ink : "#181B24",
+      darkBgInk: !bgIsLight ? activeTheme.ink : "#F5F2EB",
+    });
+    const qrImg = await loadPosterQrImage({
+      darkColor: palette.fg,
+      lightColor: "#00000000",
+      transparent: true,
+      margin: 2,
+      errorCorrectionLevel: "Q",
+    });
     if (qrImg) {
       drawPosterQrBadge(ctx, qrImg, {
-        x: W - 166,
-        y: H - 154,
-        size: 74,
-        bg: "#FFFFFF",
-        border: activeTheme.ink + "24",
+        x: qrX,
+        y: qrY,
+        size: qrSize,
+        borderless: true,
+        halo: palette.needsSoftHalo,
+        haloColor: palette.haloColor,
         textColor: activeTheme.ink + "CC",
         label: "",
       });

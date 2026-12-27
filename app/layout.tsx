@@ -6,11 +6,13 @@ import InAppDialogHost from '../components/InAppDialogHost';
 import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
 import ImageViewerHost from '../components/ImageViewerHost';
+import NoticeCenterProvider from '../components/NoticeCenterProvider';
 import IntentPrefetchBridge from '../components/IntentPrefetchBridge';
 import NavHistoryTracker from '../components/NavHistoryTracker';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
+import './skeletons.css';
 import './chat2.css';
 import './motion.css';
 import './settings.css';
@@ -36,6 +38,7 @@ import './guest.css';
 import './membership-support.css';
 import './benefits.css';
 import './growth.css';
+import './explore-atelier.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',
@@ -129,14 +132,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             root.style.setProperty('--press-bloom', String(bloom));
           } catch {}
         } catch {}`}</Script>
-        {children}
-        <NativeSessionBridge />
-        <LiteRuntimeBridge />
-        <InAppDialogHost />
-        <ImageViewerHost />
-        <IntentPrefetchBridge />
-        <Suspense fallback={null}><NavHistoryTracker /></Suspense>
-        <ServiceWorkerRegistration />
+        <NoticeCenterProvider>
+          {children}
+          <NativeSessionBridge />
+          <LiteRuntimeBridge />
+          <InAppDialogHost />
+          <ImageViewerHost />
+          <IntentPrefetchBridge />
+          <Suspense fallback={null}><NavHistoryTracker /></Suspense>
+          <ServiceWorkerRegistration />
+        </NoticeCenterProvider>
       </body>
     </html>
   );

@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import com.heika.nativeapp.data.AudioNormalizePrefs
 import com.heika.nativeapp.feature.messages.DmLocalKeep
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -241,6 +242,8 @@ private val SettingGroups = listOf(
         SettingsEntry("notifications", "通知与消息", HeikaIconRes.Notifications),
         SettingsEntry("topics-followed", "已订阅话题", HeikaIconRes.Tag),
         SettingsEntry("storage", "存储与缓存", HeikaIconRes.Storage),
+        SettingsEntry("playback", "播放与音频", HeikaIconRes.VolumeOn),
+        SettingsEntry("downloads", "下载管理", HeikaIconRes.Download),
     ),
     // 装扮与工坊只在网页端编辑，APP 用统一容器打开，应用后原生底栏与卡片同步生效。
     "个性化" to listOf(
@@ -696,6 +699,8 @@ fun SettingsDetailScreen(
     val cacheClearing by viewModel.cacheClearing.collectAsStateWithLifecycle()
     val bannerCacheBytes by viewModel.bannerCacheBytes.collectAsStateWithLifecycle()
     val bannerCacheClearing by viewModel.bannerCacheClearing.collectAsStateWithLifecycle()
+    val volumeNormalize by remember(context) { AudioNormalizePrefs.enabledFlow(context) }.collectAsStateWithLifecycle()
+    val videoMuteMode by remember(context) { AudioNormalizePrefs.videoMuteModeFlow(context) }.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val bookmarksVisible by viewModel.bookmarksVisible.collectAsStateWithLifecycle()
     val privacyLoading by viewModel.privacyLoading.collectAsStateWithLifecycle()
@@ -767,6 +772,8 @@ fun SettingsDetailScreen(
         "layout" -> "发现页布局"
         "reading" -> "阅读模式"
         "cache-capacity" -> "缓存容量"
+        "playback" -> "播放与音频"
+        "downloads" -> "下载管理"
         "certification" -> "兑换认证码"
         else -> "设置"
     }
@@ -781,10 +788,13 @@ fun SettingsDetailScreen(
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp),
             )
         }
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, top = if (focusQuery.isBlank()) 12.dp else 8.dp, end = 20.dp, bottom = 110.dp),
-        ) {
+        if (section == "downloads") {
+            DownloadsSettingsContent(modifier = Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 20.dp, top = if (focusQuery.isBlank()) 12.dp else 8.dp, end = 20.dp, bottom = 110.dp),
+            ) {
             when (section) {
                 "certification" -> item { CertificationSettingsContent() }
                 "account" -> {
@@ -1203,6 +1213,90 @@ fun SettingsDetailScreen(
                     message?.let { text -> item { SettingsHint(text, isError = false) } }
                 }
                 "cache-capacity" -> item { ChoiceList(SettingIconKey.STORAGE, listOf("256" to "256 MB", "512" to "512 MB"), capacity.toString(), onSelect = { viewModel.setCacheCapacity(it.toInt()) }) }
+                "playback" -> {
+                    item { SettingsGroupTitle("音频") }
+                    item {
+                        SettingsGroup {
+                            SettingsToggleRow(
+                                label = "音量自动均衡",
+                                hint = "统一音乐与视频响度，减少切篇忽大忽小",
+                                checked = volumeNormalize,
+                                onChange = { AudioNormalizePrefs.setEnabled(context, it) },
+                            )
+                        }
+                    }
+                    item { SettingsHint("开启后将对轻声片段施加柔和的响度补偿（+2.5 dB），切换视频或文章配乐立即生效。") }
+                    item { SettingsGroupTitle("视频流") }
+                    item {
+                        val muteHighlighted = isSettingsTitleMatch("进入视频流默认静音", LocalSettingsHighlight.current)
+                        val muteOptions = listOf(
+                            AudioNormalizePrefs.MUTE_MODE_REMEMBER to "记忆上次",
+                            AudioNormalizePrefs.MUTE_MODE_ALWAYS_MUTED to "默认静音",
+                            AudioNormalizePrefs.MUTE_MODE_ALWAYS_UNMUTED to "默认有声",
+                        )
+                        SettingsGroup {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(if (muteHighlighted) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .08f)) else Modifier)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "进入视频流默认静音",
+                                        color = if (muteHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        when (videoMuteMode) {
+                                            AudioNormalizePrefs.MUTE_MODE_ALWAYS_MUTED -> "每次打开视频流默认静音"
+                                            AudioNormalizePrefs.MUTE_MODE_ALWAYS_UNMUTED -> "每次打开视频流默认有声"
+                                            else -> "沿用上次在视频流里手动切换的状态"
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp,
+                                    )
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    muteOptions.forEach { (value, label) ->
+                                        val selected = videoMuteMode == value
+                                        Box(
+                                            Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                .clickable {
+                                                    if (!selected) {
+                                                        AudioNormalizePrefs.setVideoMuteMode(context, value)
+                                                        HeikaNoticeBus.show("设置已更新：$label", HeikaNoticeKind.SUCCESS)
+                                                    }
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                label,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { SettingsHint("在视频流里每次手动切换静音或有声时，会自动更新「记忆上次」状态。") }
+                }
                 "privacy" -> {
                     val amber = androidx.compose.ui.graphics.Color(0xFFD6B271)
                     val green = androidx.compose.ui.graphics.Color(0xFF34D399)
@@ -1557,6 +1651,7 @@ fun SettingsDetailScreen(
                     }
                 }
             }
+        }
         }
     }
     }

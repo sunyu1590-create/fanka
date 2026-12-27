@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { cloudRequest } from "@/lib/cloud";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
 
 export default function NotificationSettings({ accountId, messagesEnabled, onMessagesChange, onNotice }: { accountId: string | null; messagesEnabled: boolean; onMessagesChange: () => void; onNotice: (message: string) => void }) {
   const [commentsEnabled, setCommentsEnabled] = useState(true);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const reportError = (msg: string) => { if (msg.trim()) emitGlobalNotice(msg, { kind: "error" }); };
 
   useEffect(() => {
     setPermission("Notification" in window ? Notification.permission : "unsupported");
@@ -16,11 +17,11 @@ export default function NotificationSettings({ accountId, messagesEnabled, onMes
   useEffect(() => {
     if (!accountId) return;
     let active = true;
-    setLoading(true); setError("");
+    setLoading(true);
     void cloudRequest("/api/v1/settings/notifications").then((data) => {
       if (active && data) setCommentsEnabled(data.commentsEnabled !== false);
-      else if (active) setError("登录状态已失效，请重新登录");
-    }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "读取通知设置失败"); })
+      else if (active) reportError("登录状态已失效，请重新登录");
+    }).catch((cause) => { if (active) reportError(cause instanceof Error ? cause.message : "读取通知设置失败"); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [accountId]);
@@ -28,14 +29,14 @@ export default function NotificationSettings({ accountId, messagesEnabled, onMes
   const saveComments = async () => {
     if (!accountId || saving || loading) return;
     const next = !commentsEnabled;
-    setSaving(true); setError(""); setCommentsEnabled(next);
+    setSaving(true); setCommentsEnabled(next);
     try {
       const result = await cloudRequest("/api/v1/settings/notifications", { commentsEnabled: next }, "PATCH");
       if (!result) throw new Error("登录状态已失效，请重新登录");
       onNotice("已同步至账号");
     } catch {
       setCommentsEnabled(!next);
-      setError("同步失败，请重试");
+      reportError("同步失败，请重试");
     } finally { setSaving(false); }
   };
 
@@ -45,7 +46,7 @@ export default function NotificationSettings({ accountId, messagesEnabled, onMes
       const next = await Notification.requestPermission();
       setPermission(next);
       if (next === "granted") onNotice("已保存至此设备");
-    } catch { setError("无法请求浏览器通知权限"); }
+    } catch { reportError("无法请求浏览器通知权限"); }
   };
 
   return <div className="notification-settings">
@@ -57,6 +58,5 @@ export default function NotificationSettings({ accountId, messagesEnabled, onMes
     <div className="settings-module notification-permission-row"><div className="settings-module-heading"><strong>通知权限</strong><small>{permission === "granted" ? "已允许" : permission === "denied" ? "已拒绝" : permission === "unsupported" ? "浏览器不支持" : "尚未授权"}</small></div>
       {permission === "denied" ? <p className="settings-note">请在浏览器的网站权限中允许通知，再回来使用私信提醒。</p> : permission === "granted" ? <p className="settings-note">系统权限已允许；提醒仍受上方私信设置控制。</p> : <button type="button" className="secondary-button" disabled={permission === "unsupported"} onClick={() => void requestPermission()}>允许此设备通知</button>}
     </div>
-    {error && <p className="settings-error" role="alert">{error}</p>}
   </div>;
 }

@@ -221,9 +221,6 @@ export default function AdminAds() {
 
   return (
     <div className="membership-admin-panel">
-      {error ? <p className="membership-admin-error" role="alert">{error}</p> : null}
-      {notice ? <p className="membership-admin-notice">{notice}</p> : null}
-
       <section>
         <h3>经营看板</h3>
         <div className="membership-admin-stats">

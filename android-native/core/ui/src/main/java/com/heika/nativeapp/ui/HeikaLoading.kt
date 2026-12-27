@@ -337,8 +337,7 @@ fun HeikaLoadingIndicator(
                         .background(color),
                 )
             } else {
-                val motion = LocalHeikaMotion.current
-                if (motion.mode == "reduce") {
+                if (rememberMotionReduced()) {
                     Box(
                         Modifier
                             .fillMaxWidth(0.42f)

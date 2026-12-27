@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { browserDb } from "@/lib/browser-db";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
 
 /**
  * APP 内嵌网页的登录门。
@@ -35,7 +36,9 @@ export default function AppLoginGate({ title = "登录后继续", hint }: { titl
       }
       window.location.reload();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "登录失败，请稍后重试");
+      const msg = cause instanceof Error ? cause.message : "登录失败，请稍后重试";
+      setError(msg);
+      emitGlobalNotice(msg, { kind: "error" });
       setBusy(false);
     }
   };

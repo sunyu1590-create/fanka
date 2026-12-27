@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import { ArrowLeft, Check, Image as ImageIcon, LayoutTemplate, Loader2, Sparkles, Upload, Wand2 } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
@@ -38,6 +40,7 @@ const SOURCE_LABEL: Record<Source, string> = { auto: "自动生成", template: "
 const CATEGORY_ORDER = ["swiss", "glass", "magazine", "minimal", "literary", "creative"];
 
 export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
+  const router = useRouter();
   const [info, setInfo] = useState<CoverInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -278,7 +281,7 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
   return (
     <div className="sce-page">
       <header className="sce-head">
-        <button type="button" className="sce-back" onClick={() => window.history.back()} aria-label="返回">
+        <button type="button" className="sce-back" onClick={() => goBack(router, "/series")} aria-label="返回">
           <ArrowLeft size={18} />
         </button>
         <div className="sce-title">

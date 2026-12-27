@@ -118,6 +118,7 @@ data class HeikaAppItem(
     val sourceType: String = "original",
     val originalAuthor: String? = null,
     val originalUrl: String? = null,
+    val repostCommitmentAcceptedAt: String? = null,
     val license: String? = null,
     val pricingType: String,
     val priceCoins: Int,
@@ -234,6 +235,21 @@ data class LinkedAppStripItem(
     val tagline: String,
     val iconUrl: String?,
     val priceCoins: Int,
+)
+
+data class PostLinkedAppItem(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val tagline: String = "",
+    val iconUrl: String? = null,
+    val linked: Boolean = false,
+    val available: Boolean = true,
+)
+
+data class PostLinkedAppsResult(
+    val items: List<PostLinkedAppItem>,
+    val linkedIds: List<String>,
 )
 
 data class AppDetail(
@@ -665,6 +681,60 @@ class AppsRepository @Inject constructor(
                 priceCoins = it.optInt("priceCoins"),
             )
         }
+    }
+
+    suspend fun fetchLinkedApps(postId: String, query: String? = null): PostLinkedAppsResult = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext PostLinkedAppsResult(emptyList(), emptyList())
+        val qs = query?.trim()?.takeIf(String::isNotBlank)?.let { "?q=${encode(it)}" }.orEmpty()
+        val data = request("/api/v1/posts/${encode(postId)}/linked-apps$qs") ?: JSONObject()
+        val linkedIdSet = linkedSetOf<String>()
+        strings(data.optJSONArray("linkedAppIds")).forEach(linkedIdSet::add)
+        strings(data.optJSONArray("linkedIds")).forEach(linkedIdSet::add)
+        val linkedArr = data.optJSONArray("linked") ?: data.optJSONArray("linkedApps")
+        linkedArr.jsonObjects().forEach { obj ->
+            obj.optString("appId").ifBlank { obj.optString("id") }.takeIf(String::isNotBlank)?.let(linkedIdSet::add)
+        }
+        val rawItems = data.optJSONArray("items") ?: data.optJSONArray("apps") ?: data.optJSONArray("candidates") ?: linkedArr
+        val parsed = rawItems.jsonObjects().mapNotNull { row ->
+            val id = row.optString("id").ifBlank { row.optString("appId") }.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val isLinked = row.optBoolean("linked", false) || id in linkedIdSet
+            if (isLinked) linkedIdSet.add(id)
+            PostLinkedAppItem(
+                id = id,
+                slug = row.optString("slug"),
+                name = row.optString("name").ifBlank { row.optString("slug").ifBlank { "应用" } },
+                tagline = row.optString("tagline"),
+                iconUrl = resolveAppMediaUrl(row.optString("iconUrl").ifBlank { row.optString("icon_url") }),
+                linked = isLinked,
+                available = row.optBoolean("available", true),
+            )
+        }
+        val existingIds = parsed.mapTo(mutableSetOf()) { it.id }
+        val extras = linkedArr.jsonObjects().mapNotNull { row ->
+            val id = row.optString("id").ifBlank { row.optString("appId") }.takeIf { it.isNotBlank() && it !in existingIds } ?: return@mapNotNull null
+            PostLinkedAppItem(
+                id = id,
+                slug = row.optString("slug"),
+                name = row.optString("name").ifBlank { row.optString("slug").ifBlank { "应用" } },
+                tagline = row.optString("tagline"),
+                iconUrl = resolveAppMediaUrl(row.optString("iconUrl").ifBlank { row.optString("icon_url") }),
+                linked = true,
+                available = row.optBoolean("available", true),
+            )
+        }
+        PostLinkedAppsResult(
+            items = extras + parsed,
+            linkedIds = linkedIdSet.toList(),
+        )
+    }
+
+    suspend fun updateLinkedApps(postId: String, appIds: List<String>): List<String> = withContext(Dispatchers.IO) {
+        if (postId.isBlank()) return@withContext emptyList()
+        val deduped = appIds.filter(String::isNotBlank).distinct()
+        val payload = JSONObject().put("appIds", JSONArray(deduped))
+        val data = request("/api/v1/posts/${encode(postId)}/linked-apps", "PUT", payload) ?: JSONObject()
+        val serverIds = strings(data.optJSONArray("linkedAppIds")).ifEmpty { strings(data.optJSONArray("appIds")) }
+        if (serverIds.isNotEmpty()) serverIds else deduped
     }
 
     suspend fun searchUnified(query: String): UnifiedAppSearchData = withContext(Dispatchers.IO) {
@@ -1215,9 +1285,10 @@ class AppsRepository @Inject constructor(
         features = strings(row.optJSONArray("features")),
         privacySummary = row.optString("privacySummary"),
         permissions = strings(row.optJSONArray("permissionsSummary")),
-        sourceType = row.optString("sourceType", "original"),
-        originalAuthor = row.optString("originalAuthor").takeIf { it.isNotBlank() && it != "null" },
-        originalUrl = row.optString("originalUrl").takeIf { it.isNotBlank() && it != "null" },
+        sourceType = row.optString("sourceType").ifBlank { row.optString("source_type", "original") },
+        originalAuthor = row.optString("originalAuthor").ifBlank { row.optString("original_author") }.takeIf { it.isNotBlank() && it != "null" },
+        originalUrl = row.optString("originalUrl").ifBlank { row.optString("original_url") }.takeIf { it.isNotBlank() && it != "null" },
+        repostCommitmentAcceptedAt = row.optString("repostCommitmentAcceptedAt").ifBlank { row.optString("repost_commitment_accepted_at") }.takeIf { it.isNotBlank() && it != "null" },
         license = row.optString("license").takeIf { it.isNotBlank() && it != "null" },
         pricingType = row.optString("pricingType", "free"),
         priceCoins = row.optInt("priceCoins"),

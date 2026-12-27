@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
@@ -23,6 +24,7 @@ import {
 import { BLIND_BOX_BY_ID, SHOWCASE_SKINS } from "@/lib/arcade-catalog";
 import { getCategory3dIcon, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-icons";
 import { installNativeBridge, reportNativePageState, subscribeNativeEvent } from "@/lib/native-bridge";
+import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { registerExploreBackHandler, runTopExploreBackHandler } from "./explore-nav";
 import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
@@ -94,6 +96,7 @@ export default function AtlasClient() {
   const [selectedAchievement, setSelectedAchievement] = useState<AchievementView | null>(null);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [rareDrawerOpen, setRareDrawerOpen] = useState(false);
+  useBodyScrollLock(Boolean(activeCategory || rareDrawerOpen));
   const [pinnedKeys, setPinnedKeys] = useState<string[]>([]);
   const [showcaseSkin, setShowcaseSkin] = useState<"velvet" | "wood" | "candy">("velvet");
   const [ownedBoxIds, setOwnedBoxIds] = useState<string[]>([]);
@@ -248,15 +251,7 @@ export default function AtlasClient() {
 
   const handleAtlasBack = () => {
     if (runTopExploreBackHandler()) return;
-    if (typeof window !== "undefined") {
-      try {
-        if (document.referrer && document.referrer.startsWith(window.location.origin) && window.history.length > 1 && document.referrer.includes("/explore")) {
-          router.back();
-          return;
-        }
-      } catch { /* fallback */ }
-    }
-    router.push("/?mine=explore");
+    goBack(router, "/?mine=explore");
   };
 
   return (

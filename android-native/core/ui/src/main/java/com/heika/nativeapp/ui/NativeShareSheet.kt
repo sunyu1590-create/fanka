@@ -701,10 +701,40 @@ class NativeShareViewModel @Inject constructor(
         }
     }
 
-    fun sendShare(resourceType: String, resourceId: String, peerIds: List<String>, note: String) {
+    fun sendShare(resourceType: String, resourceId: String, peerIds: List<String>, note: String, fallbackText: String = "") {
         if (peerIds.isEmpty() || resourceId.isBlank()) return
         _shareState.update { it.copy(sending = true, notice = null) }
         viewModelScope.launch(HeikaCoroutineGuard) {
+            if (resourceType == "link") {
+                val contactsById = _shareState.value.contacts.associateBy { it.id }
+                val messageText = listOfNotNull(
+                    note.trim().takeIf(String::isNotBlank),
+                    fallbackText.trim().takeIf(String::isNotBlank) ?: resourceId.trim(),
+                ).joinToString("\n").take(1500)
+                val results = peerIds.map { peerId ->
+                    runCatching {
+                        val convId = contactsById[peerId]?.conversationId
+                        if (!convId.isNullOrBlank()) {
+                            repository.sendMessage(convId, messageText, java.util.UUID.randomUUID().toString())
+                        } else {
+                            repository.sendMessageRequest(peerId, messageText)
+                        }
+                    }.fold(
+                        onSuccess = { ShareTargetResult(peerId = peerId, ok = true, error = null) },
+                        onFailure = { err -> ShareTargetResult(peerId = peerId, ok = false, error = err.message ?: "发送失败") },
+                    )
+                }
+                val succeeded = results.count { it.ok }
+                if (succeeded == results.size && results.isNotEmpty()) {
+                    HeikaNoticeBus.show("已发送给 $succeeded 位联系人", HeikaNoticeKind.SUCCESS)
+                    _shareState.update { it.copy(sending = false, results = emptyList(), notice = "ALL_SENT") }
+                } else {
+                    val failedOnly = results.filter { !it.ok }
+                    HeikaNoticeBus.show("成功 $succeeded 位，失败 ${failedOnly.size} 位", HeikaNoticeKind.ERROR)
+                    _shareState.update { it.copy(sending = false, results = failedOnly, notice = null) }
+                }
+                return@launch
+            }
             runCatching { repository.sendShare(resourceType, resourceId, note, peerIds, idempotencyKey) }
                 .onSuccess { data ->
                     val rows = data.optJSONArray("results")
@@ -996,7 +1026,7 @@ fun NativeEntityShareSheet(
                             Modifier.clip(RoundedCornerShape(999.dp))
                                 .background(if (selected.isEmpty() || shareState.sending) palette.line else palette.accent)
                                 .clickable(enabled = selected.isNotEmpty() && !shareState.sending) {
-                                    viewModel.sendShare(payload.resourceType, payload.resourceId, selected.toList(), note)
+                                    viewModel.sendShare(payload.resourceType, payload.resourceId, selected.toList(), note, fallbackText = payload.shareText)
                                 }
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                         ) {

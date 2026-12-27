@@ -77,7 +77,7 @@ export default function FriendsRoomClient() {
           return;
         }
         const json = await res.json();
-        const uid = json.data?.user?.id || json.data?.id || null;
+        const uid = json.data?.profile?.id || json.data?.user?.id || json.data?.id || null;
         setSignedIn(Boolean(uid));
         if (uid) {
           const invite = new URLSearchParams(window.location.search).get("room");

@@ -68,6 +68,53 @@ function parseRiskNotice(notice: unknown): { title: string; body: string } {
   return { title: "", body: "" };
 }
 
+type RiskDismissSnapshot = {
+  dismissedAt: string;
+  lastRiskCreatedAt: string;
+  seenRiskIds: string[];
+  riskCount: number;
+};
+type RiskDismissMap = Record<string, RiskDismissSnapshot>;
+const CHAT_RISK_DISMISSED_KEY = "heika-chat-risk-dismissed-v1";
+function readRiskDismissMap(): RiskDismissMap {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CHAT_RISK_DISMISSED_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const result: RiskDismissMap = {};
+    for (const [roomId, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!val || typeof val !== "object") continue;
+      const entry = val as Partial<RiskDismissSnapshot>;
+      if (typeof entry.dismissedAt !== "string") continue;
+      result[roomId] = {
+        dismissedAt: entry.dismissedAt,
+        lastRiskCreatedAt: typeof entry.lastRiskCreatedAt === "string" ? entry.lastRiskCreatedAt : entry.dismissedAt,
+        seenRiskIds: Array.isArray(entry.seenRiskIds) ? entry.seenRiskIds.filter((id): id is string => typeof id === "string" && id.length > 0) : [],
+        riskCount: typeof entry.riskCount === "number" && Number.isFinite(entry.riskCount) ? entry.riskCount : 0,
+      };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+function writeRiskDismissMap(map: RiskDismissMap) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CHAT_RISK_DISMISSED_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+function isRiskyMessage(m: Message): boolean {
+  return Boolean(m.risk_event_id) || Number(m.risk_level || 0) >= 1;
+}
+function messageRiskKey(m: Message): string {
+  return m.risk_event_id || m.id;
+}
+
 type Message = {
   id: string;
   conversation_id: string;
@@ -243,7 +290,7 @@ export default function Messages({
   // ---- 通信 UI 2.1：内联搜索 / 发送前安全检测 / 会话级风险提醒 ----
   const [searchOpen, setSearchOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [dismissedSessionRiskKey, setDismissedSessionRiskKey] = useState<string | null>(null);
+  const [riskDismissMap, setRiskDismissMap] = useState<RiskDismissMap>(() => readRiskDismissMap());
   const [expandedSessionRiskKey, setExpandedSessionRiskKey] = useState<string | null>(null);
   const [multiSelected, setMultiSelected] = useState<string[]>([]);
   const [requestCount, setRequestCount] = useState(0);
@@ -441,23 +488,24 @@ export default function Messages({
       const rows: Room[] = summary.map((row) => ({ id: row.conversation_id, user_a: row.user_a, user_b: row.user_b, created_at: row.created_at }));
       setRooms(rows);
       const peers = [...new Set(rows.map((room) => room.user_a === user.id ? room.user_b : room.user_a))];
-      if (peers.length) {
-        const [{ data: profiles, error }, awards] = await Promise.all([
-          db.from("profiles").select("id,nickname,bio,avatar_url").in("id", peers),
-          db.from("user_badge_awards").select("user_id,profile_badge_types!inner(id,label,description,color,active)").in("user_id", peers).is("revoked_at", null).eq("profile_badge_types.active", true),
-        ]);
-        if (error) setError(error.message);
-        if (awards.error) setError(awards.error.message);
-        const badgesByUser = new Map<string, ProfileBadge[]>();
-        for (const award of awards.data || []) {
-          const badge = Array.isArray(award.profile_badge_types) ? award.profile_badge_types[0] : award.profile_badge_types;
-          if (!badge?.active) continue;
-          const items = badgesByUser.get(award.user_id) || [];
-          items.push({ id: badge.id, label: badge.label, description: badge.description, color: badge.color });
-          badgesByUser.set(award.user_id, items);
-        }
-        if (userIdRef.current === user.id) setNames(Object.fromEntries((profiles || []).map((item) => [item.id, { ...item, badges: badgesByUser.get(item.id) || [] }])));
-      } else setNames({});
+      const profileIds = [...new Set([user.id, ...peers])];
+      const [{ data: profiles, error }, awards] = await Promise.all([
+        db.from("profiles").select("id,nickname,bio,avatar_url").in("id", profileIds),
+        peers.length
+          ? db.from("user_badge_awards").select("user_id,profile_badge_types!inner(id,label,description,color,active)").in("user_id", peers).is("revoked_at", null).eq("profile_badge_types.active", true)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (error) setError(error.message);
+      if (awards.error) setError(awards.error.message);
+      const badgesByUser = new Map<string, ProfileBadge[]>();
+      for (const award of awards.data || []) {
+        const badge = Array.isArray(award.profile_badge_types) ? award.profile_badge_types[0] : award.profile_badge_types;
+        if (!badge?.active) continue;
+        const items = badgesByUser.get(award.user_id) || [];
+        items.push({ id: badge.id, label: badge.label, description: badge.description, color: badge.color });
+        badgesByUser.set(award.user_id, items);
+      }
+      if (userIdRef.current === user.id) setNames(Object.fromEntries((profiles || []).map((item) => [item.id, { ...item, badges: badgesByUser.get(item.id) || [] }])));
       setPreview(Object.fromEntries(summary.flatMap((row) => row.latest_message_id && row.latest_created_at
         ? [[row.conversation_id, {
             id: row.latest_message_id,
@@ -502,7 +550,7 @@ export default function Messages({
     if (!older) {
       setHistoryLoading(true);
       setExpandedSessionRiskKey(null);
-      setDismissedSessionRiskKey(null);
+      setRiskDismissMap(readRiskDismissMap());
     }
     try {
       // 走服务端历史接口：分享卡片在服务端复核，失效资源直接返回占位。
@@ -1980,26 +2028,63 @@ export default function Messages({
       ? active.user_b
       : active.user_a
     : "";
-  // 会话级风险：只聚合真实落库的风险事件；同一会话反复出现或出现 L3 时才提示，
-  // 普通单条 L1/L2 仍由消息级提示承担，避免整屏泛化告警。
+  // 会话级风险：按 conversationId 读取本地持久化快照；仅统计对方发来、尚未被快照覆盖的新增敏感消息（L1/L2/L3 或含 risk_event_id）。
+  const activeScopedMessages = active ? messages.filter((m) => m.conversation_id === active.id && !m.recalled) : [];
+  const allPeerRisky = activeScopedMessages.filter((m) => m.sender_id !== user.id && isRiskyMessage(m));
+  const riskSnapshot = active ? riskDismissMap[active.id] : undefined;
   const sessionRisk = (() => {
-    const risky = messages.filter((m) => !m.recalled && Number(m.risk_level || 0) > 0);
-    if (!risky.length) return null;
-    const recent = messages.slice(-30).filter((m) => !m.recalled);
-    const high = recent.filter((m) => Number(m.risk_level || 0) >= 3);
-    if (risky.length < 3 && !high.length) return null;
-    const categories = [...new Set(risky.flatMap((m) => m.risk_categories || []))].slice(0, 4);
-    const max = Math.max(...risky.map((m) => Number(m.risk_level || 0)));
+    if (!active || !allPeerRisky.length) return null;
+    const seenSet = new Set(riskSnapshot?.seenRiskIds || []);
+    const dismissedMs = riskSnapshot ? Date.parse(riskSnapshot.dismissedAt || "") : NaN;
+    const unseen = riskSnapshot
+      ? allPeerRisky.filter((m) => {
+          const rid = messageRiskKey(m);
+          if (seenSet.has(rid) || seenSet.has(m.id)) return false;
+          const msgMs = Date.parse(m.created_at || "");
+          if (Number.isFinite(dismissedMs) && Number.isFinite(msgMs) && msgMs <= dismissedMs) return false;
+          return true;
+        })
+      : allPeerRisky;
+    if (!unseen.length) return null;
+    const categories = [...new Set(unseen.flatMap((m) => m.risk_categories || []))].slice(0, 4);
+    const max = Math.max(...unseen.map((m) => Math.max(1, Number(m.risk_level || 0))));
+    const high = unseen.filter((m) => Number(m.risk_level || 0) >= 3);
     return {
-      count: risky.length,
+      count: unseen.length,
       max,
       categories,
       high: high.length,
-      highRiskKey: [...new Set(high.map((message) => message.risk_event_id || message.id))].join("|"),
+      key: [...new Set(unseen.map((m) => messageRiskKey(m)))].join("|"),
+      isReturning: Boolean(riskSnapshot),
     };
   })();
-  const sessionRiskKey = `${active?.id || ""}:${sessionRisk?.highRiskKey || ""}`;
+  const sessionRiskKey = `${active?.id || ""}:${sessionRisk?.key || ""}`;
   const sessionRiskOpen = expandedSessionRiskKey === sessionRiskKey;
+  const dismissCurrentSessionRisk = () => {
+    if (!active) return;
+    const latestMap = readRiskDismissMap();
+    const existing = latestMap[active.id];
+    const mergedIds = new Set<string>(existing?.seenRiskIds || []);
+    let latestCreated = existing?.lastRiskCreatedAt || "";
+    for (const m of allPeerRisky) {
+      if (m.risk_event_id) mergedIds.add(m.risk_event_id);
+      mergedIds.add(m.id);
+      if (m.created_at && m.created_at > latestCreated) latestCreated = m.created_at;
+    }
+    const dismissedAt = new Date().toISOString();
+    const nextMap: RiskDismissMap = {
+      ...latestMap,
+      [active.id]: {
+        dismissedAt,
+        lastRiskCreatedAt: latestCreated || dismissedAt,
+        seenRiskIds: [...mergedIds],
+        riskCount: mergedIds.size,
+      },
+    };
+    writeRiskDismissMap(nextMap);
+    setRiskDismissMap(nextMap);
+    setExpandedSessionRiskKey(null);
+  };
   return (
     <section className={`page messages-page${active ? " is-chat-open" : ""}`}>
       <div className="messages-inbox-pane">
@@ -2171,6 +2256,7 @@ export default function Messages({
               className="chat-back"
               aria-label="返回消息列表"
               onClick={() => {
+                setError("");
                 updateActiveConversation(null);
                 void refresh();
               }}
@@ -2182,21 +2268,35 @@ export default function Messages({
               aria-label={`打开${names[peer]?.nickname || "探索者"}的个人主页`}
               onClick={() => showPublicProfile(names[peer] || { id: peer, nickname: "探索者", bio: "" })}
             >
+              <span className="chat-peer-avatar" aria-hidden="true">
+                {(names[peer]?.nickname || "探").slice(0, 1) || "探"}
+                {names[peer]?.avatar_url && (
+                  <img
+                    src={names[peer].avatar_url!}
+                    alt=""
+                    onError={(event) => { event.currentTarget.dataset.failed = "true"; }}
+                  />
+                )}
+              </span>
               <span className="chat-peer-copy"><strong>{names[peer]?.nickname || "探索者"}<ProfileBadgeMarks badges={names[peer]?.badges || []} compact/></strong></span>
             </button>
             <button className="chat-more" aria-label="聊天设置" onClick={() => setPanel("settings")}>
               <MoreHorizontal size={21} />
             </button>
           </header>
-          {sessionRisk && dismissedSessionRiskKey !== sessionRiskKey && (
+          {sessionRisk && (
             <div className={`chat-session-risk level-${sessionRisk.max}${sessionRiskOpen ? " is-open" : ""}`} role="status">
               <div className="chat-session-risk-row">
                 <span className="chat-session-risk-icon-wrap"><Shield size={15} className="chat-session-risk-icon" aria-hidden="true" /></span>
-                <span className="chat-session-risk-text">当前会话存在 {sessionRisk.count} 处敏感信息风险，注意保护隐私</span>
+                <span className="chat-session-risk-text">
+                  {sessionRisk.isReturning
+                    ? `对方新发送了 ${sessionRisk.count} 处敏感信息风险，注意保护隐私`
+                    : `当前会话存在 ${sessionRisk.count} 处敏感信息风险，注意保护隐私`}
+                </span>
                 <button type="button" className="chat-session-risk-toggle" aria-expanded={sessionRiskOpen} onClick={() => setExpandedSessionRiskKey(sessionRiskOpen ? null : sessionRiskKey)}>
                   {sessionRiskOpen ? "收起 ⌃" : "详情 ⌄"}
                 </button>
-                <button type="button" className="chat-session-risk-close" aria-label="关闭本次会话提醒" onClick={() => setDismissedSessionRiskKey(sessionRiskKey)}><X size={14}/></button>
+                <button type="button" className="chat-session-risk-close" aria-label="关闭本次会话提醒" onClick={dismissCurrentSessionRisk}><X size={14}/></button>
               </div>
               {sessionRiskOpen && (
                 <div className="chat-session-risk-detail">
@@ -2271,11 +2371,28 @@ export default function Messages({
               {day !== previousDay && <div className="chat-day-divider"><span>{day}</span></div>}
               <div className={`message-row ${m.sender_id === user.id ? "own" : ""}`}
                 onClick={multiMode ? () => setMultiSelected((s) => s.includes(m.id) ? s.filter((x) => x !== m.id) : [...s, m.id]) : undefined}>
-                <span className="chat-message-avatar" aria-hidden="true">
-                  {(m.sender_id === user.id ? user.user_metadata?.nickname || user.email : names[peer]?.nickname || "探")?.toString().slice(0, 1) || "探"}
-                  {m.sender_id === user.id && typeof user.user_metadata?.avatar_url === "string" && <img src={user.user_metadata.avatar_url} alt="" />}
-                  {m.sender_id !== user.id && names[peer]?.avatar_url && <img src={names[peer].avatar_url!} alt="" />}
-                </span>
+                {(() => {
+                  const isMine = m.sender_id === user.id;
+                  const senderProfile = isMine ? names[user.id] : names[peer];
+                  const fallbackName = (isMine
+                    ? (senderProfile?.nickname || user.user_metadata?.nickname || user.email)
+                    : (senderProfile?.nickname || "探"))?.toString() || "探";
+                  const avatarUrl = isMine
+                    ? (senderProfile?.avatar_url || (typeof user.user_metadata?.avatar_url === "string" ? user.user_metadata.avatar_url : null))
+                    : (senderProfile?.avatar_url || null);
+                  return (
+                    <span className="chat-message-avatar" aria-hidden="true">
+                      {fallbackName.slice(0, 1) || "探"}
+                      {avatarUrl && (
+                        <img
+                          src={avatarUrl}
+                          alt=""
+                          onError={(event) => { event.currentTarget.dataset.failed = "true"; }}
+                        />
+                      )}
+                    </span>
+                  );
+                })()}
                 <div className="message-content">
                   <small className="message-time">{new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</small>
                   <div

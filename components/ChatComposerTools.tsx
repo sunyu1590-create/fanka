@@ -3,6 +3,7 @@
 import { DM_RETENTION_NOTE } from "@/lib/dm-files";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudFetch } from "@/lib/cloud";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
 import {
   ArrowLeft, Bookmark, Camera, Check, FileText, Heart, Image as ImageIcon,
   Layers, Loader2, Search, Send, Sparkles, X,
@@ -92,7 +93,9 @@ export default function ChatComposerTools({
       setHasMore(Boolean(data?.has_more));
       setPage(nextPage);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "资源加载失败");
+      const msg = cause instanceof Error ? cause.message : "资源加载失败";
+      setError(msg);
+      emitGlobalNotice(msg, { kind: "error" });
     } finally { setLoading(false); }
   }, []);
 

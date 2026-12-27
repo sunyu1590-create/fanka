@@ -215,7 +215,7 @@ export default async function DownloadPage() {
             <ul className={styles.steps}>
               <li><b>安卓原生版</b>：完整原生体验。</li>
               <li><b>安卓轻量版</b>：体积小，适合旧设备与平板。</li>
-              <li><b>Windows 版</b>：Tauri 2 + Rust，托盘常驻、Ctrl+Shift+H 唤起。</li>
+              <li><b>Windows 版</b>：Tauri 2 + Rust，无边框自绘标题栏、官方图标、托盘未读角标与下载状态提示、Ctrl+K 全局搜索、Ctrl+Shift+H 唤起，支持 SHA-256 校验自动更新。</li>
             </ul>
           </details>
           <details className={styles.fold}>

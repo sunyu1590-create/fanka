@@ -67,6 +67,10 @@ private val allSettingsSearchHits = listOf(
     hit("storage", "清理图片缓存", "偏好 · 存储与缓存", "只清理可重新下载的图片", "清理 图片 缓存 释放空间", HeikaIconRes.Storage),
     hit("storage", "首页视频缓存", "偏好 · 存储与缓存", "查看并清理首页轮播视频缓存", "视频 缓存 轮播 首页 清理", HeikaIconRes.Video),
     hit("cache-capacity", "缓存容量", "偏好 · 存储与缓存", "256 MB 或 512 MB 上限", "缓存容量 上限 256 512 MB 磁盘", HeikaIconRes.Storage),
+    hit("playback", "播放与音频", "偏好", "音量自动均衡与视频流静音偏好", "播放 音频 音量 均衡 响度 音乐 视频 静音", HeikaIconRes.VolumeOn),
+    hit("playback", "音量自动均衡", "偏好 · 播放与音频", "统一音乐与视频响度，减少切篇忽大忽小", "音量 自动 均衡 响度 标准化 音乐 视频 忽大忽小 normalize", HeikaIconRes.VolumeOn),
+    hit("playback", "进入视频流默认静音", "偏好 · 播放与音频", "记忆上次、默认静音或默认有声", "静音 有声 声音 视频流 默认 记忆 播放 mute", HeikaIconRes.VolumeOff),
+    hit("downloads", "下载管理", "偏好", "查看、打开、分享或清理已下载文件", "下载 文件 安装包 apk 管理 仅wifi 保存 清理", HeikaIconRes.Download),
     // 个性化
     hit("decor-liquid-glass", "液态玻璃效果", "个性化", "预设、模糊、折射与悬浮质感", "液态玻璃 玻璃 材质 模糊 折射 透明度 预设 质感", HeikaIconRes.Magic),
     hit("decor-bg-hub", "背景装扮", "个性化", "全局、首页、发现、阅读与聊天背景", "背景 壁纸 场景 主题 全局 首页 发现 阅读 聊天", HeikaIconRes.Image),

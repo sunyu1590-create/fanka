@@ -18,6 +18,7 @@ import { useNexusStream } from "@/lib/nexus/useNexusStream";
 import NexusCanvas from "./NexusCanvas";
 import NexusFallback2D from "./NexusFallback2D";
 import ChoiceSelect from "../ChoiceSelect";
+import { emitGlobalNotice } from "../NoticeCenterProvider";
 
 const SCENES: Array<{ key: NexusSceneKey; label: string; hint: string; icon: typeof Orbit }> = [
   { key: "overview", label: "全域运行态势", hint: "拓扑 · 健康 · 实时请求", icon: Orbit },
@@ -137,7 +138,10 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
   const [selected, setSelected] = useState<{ type: "node" | "link"; id: string } | null>(null);
   const [sideTab, setSideTab] = useState<"detail" | "events">("events");
   const [focusRequest, setFocusRequest] = useState<{ id: string; seq: number } | null>(null);
-  const [toast, setToast] = useState("");
+  const setToast = (msg: string) => {
+    const trimmed = msg.trim();
+    if (trimmed) emitGlobalNotice(trimmed);
+  };
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [historyRange, setHistoryRange] = useState<RangeKey>("1h");
   const [history, setHistory] = useState<NexusHistoryResponse | null>(null);
@@ -326,12 +330,6 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
     }
     alertSignature.current = signature;
   }, [snapshot, immersive, interruptOnAlert]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 4200);
-    return () => clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     const onContext = (event: Event) => {
@@ -684,8 +682,6 @@ export default function NexusCenter({ onExit, onNavigate, role }: { onExit: () =
           </>
         )}
       </footer>
-
-      {toast ? <div className="nx-toast" role="status">{toast}</div> : null}
 
       <div className="nx-mobilebar">
         <button type="button" className={sheet === "detail" ? "is-active" : ""} onClick={() => { setSheet("detail"); setSideTab("detail"); }}><Crosshair size={15} />详情</button>

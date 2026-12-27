@@ -158,6 +158,10 @@ class VideoFeedViewModel @Inject constructor(
                             if (o.optBoolean("saved")) saved += id
                             if (authorId.isNotBlank() && o.optBoolean("followingAuthor")) following += authorId
                             val clientId = if (o.has("clientId") && !o.isNull("clientId")) o.optInt("clientId") else 0
+                            val createdAt = o.optString("createdAt")
+                                .ifBlank { o.optString("created_at") }
+                                .ifBlank { o.optString("publishedAt") }
+                                .ifBlank { o.optString("published_at") }
                             add(
                                 HeikaVideoFeedEntry(
                                     id = id,
@@ -175,6 +179,7 @@ class VideoFeedViewModel @Inject constructor(
                                     authorId = authorId,
                                     authorName = o.optString("authorName", "黑卡创作者"),
                                     authorAvatar = absUrl(o.optString("authorAvatar")),
+                                    createdAt = createdAt,
                                     likeCount = o.optInt("likeCount"),
                                     commentCount = o.optInt("commentCount"),
                                     bookmarkCount = o.optInt("bookmarkCount"),

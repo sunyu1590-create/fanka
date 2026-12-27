@@ -12,15 +12,7 @@
 @media (max-width: 380px) { .page.mine-page .profile-hero { --hero-bleed: 14px; } }
 .public-profile-content .profile-hero { --hero-bleed: 18px; margin-top: -15px; }
 
-/* 桌面宽屏：封面铺满整个可用宽度，资料与作品仍按内容列对齐。
-   用 100vw + 半宽负边距破出居中容器；页面本身已裁掉横向溢出，不会产生滚动条。 */
-@media (min-width: 1000px) {
-  .page.mine-page .profile-hero > .profile-hero-cover {
-    width: 100vw;
-    margin-left: calc(50% - 50vw);
-    margin-right: calc(50% - 50vw);
-  }
-}
+/* 桌面宽屏封面收敛进统一工作台容器（见文末 1024px 规则），不再无限破出 100vw。 */
 
 
 .profile-hero {
@@ -407,7 +399,7 @@
 .profile-cover-viewer {
   position: fixed;
   inset: 0;
-  z-index: 320;
+  z-index: 1200;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -450,12 +442,13 @@
 .avatar-cropper {
   position: fixed;
   inset: 0;
-  z-index: 340;
+  z-index: 1250;
   display: flex;
   flex-direction: column;
   padding: max(12px, env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-  background: rgba(9, 10, 12, .97);
+  background: #090a0c;
   color: #f2f1ec;
+  overscroll-behavior: contain;
   animation: cover-viewer-in .2s ease both;
 }
 
@@ -591,13 +584,14 @@
 .cover-editor {
   position: fixed;
   inset: 0;
-  z-index: 340;
+  z-index: 1250;
   display: flex;
   flex-direction: column;
   padding: max(12px, env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-  background: rgba(9, 10, 12, .97);
+  background: #090a0c;
   color: #f2f1ec;
   overflow-y: auto;
+  overscroll-behavior: contain;
   animation: cover-viewer-in .2s ease both;
 }
 
@@ -935,6 +929,12 @@
 /* 7) 快捷入口：三项同尺寸同档颜色，草稿箱不再单独金色，也不套独立卡片 */
 .mine-exploration-hub { margin: 2px 0 4px; }
 .mine-exploration-row { border: 0; }
+.mine-exploration-entry,
+.mine-exploration-entry:hover,
+.mine-exploration-entry:focus-visible,
+.mine-exploration-entry:visited {
+  text-decoration: none;
+}
 .mine-exploration-entry { min-height: 52px; gap: 4px; padding: 6px 4px; }
 .mine-exploration-entry-icon { width: 24px; height: 24px; color: var(--muted); }
 .mine-exploration-entry-icon svg { width: 18px; height: 18px; }
@@ -1035,28 +1035,164 @@
   .page.mine-page .profile-hero-cover-actions { top: calc(var(--topbar-h, 58px) + 10px); }
 }
 
-/* 11) 桌面：封面通栏到整个可用宽度，资料/数据/入口/作品统一收进同一条内容列。
-   此前封面虽然通栏，但统计块被限到 420px、入口与标签被限到 620px、作品区却是 1056px，
-   三条右边线互不重合，整页视觉重心被压到左上。现在统一为一条居中的内容列：
-   封面继续按 100vw 破出到屏幕两侧，内容列只约束文字与卡片，不约束封面。 */
+/* 11) 桌面个人工作台（>= 1024px）：统一容器 + 圆角封面 + 身份/统计同行 + 左栏双卡/右栏标签与作品网格 */
 @media (min-width: 1024px) {
   .page.mine-page {
-    max-width: 900px;
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: auto 46px auto 1fr;
+    column-gap: 28px;
+    row-gap: 0;
+    align-content: start;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding: 20px 32px 72px;
+  }
+  .page.mine-page .profile-hero {
+    --hero-bleed: 0px;
+    --profile-avatar-size: 92px;
+    --profile-avatar-shift: -36px;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin: 0 0 22px;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+    overflow: hidden;
+  }
+  .page.mine-page .profile-hero > .profile-hero-cover,
+  .page.mine-page .profile-hero > .profile-hero-body {
+    width: 100%;
+    margin-inline: 0;
+  }
+  .page.mine-page .profile-hero > .profile-hero-cover {
+    height: 210px !important;
+    max-height: 220px;
+    border-radius: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .page.mine-page .profile-hero-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 32px;
+    row-gap: 6px;
+    align-items: center;
+    padding: 0 28px 20px;
+    background: transparent;
+  }
+  .page.mine-page .profile-hero-identity {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 76px;
+    column-gap: 16px;
+  }
+  .page.mine-page .profile-hero-name-row h1 {
+    font-size: 22px;
+  }
+  .page.mine-page .profile-hero-bio-block {
+    grid-column: 1;
+    grid-row: 2;
+    padding-left: calc(var(--profile-avatar-size) + 16px);
+    margin-top: -12px;
+  }
+  .page.mine-page .profile-hero-facts {
+    grid-column: 1;
+    grid-row: 3;
+    padding-left: calc(var(--profile-avatar-size) + 16px);
+  }
+  .page.mine-page .profile-hero-stats {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    max-width: none;
+    margin: 12px 0 0;
+    padding: 12px 24px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--bg) 52%, transparent);
+  }
+  .page.mine-page .profile-hero-stats > * {
+    min-width: 60px;
+    align-items: center;
+    text-align: center;
+  }
+  .page.mine-page .profile-hero-stats strong {
+    font-size: 19px;
+    font-weight: 650;
+  }
+  .page.mine-page .profile-hero-stats span {
+    font-size: 11px;
+  }
+  .page.mine-page .mine-exploration-hub {
+    grid-column: 1;
+    grid-row: 2 / 4;
+    align-self: start;
+    display: block;
+    margin: 0 0 14px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+  }
+  .page.mine-page .mine-exploration-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    max-width: none;
+    border: 0;
+  }
+  .page.mine-page .mine-exploration-entry {
+    min-height: 76px;
+    padding: 10px 6px;
+    border-radius: 10px;
+    align-items: center;
+    transition: background-color 0.16s ease;
+  }
+  .page.mine-page .mine-exploration-entry:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .page.mine-page .mine-apps-card {
+    grid-column: 1;
+    grid-row: 4;
+    align-self: start;
+    margin: 0;
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .page.mine-page .mine-tabs-shell {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .page.mine-page .mine-tabs.mine-content-tabs {
+    max-width: none;
+    margin: 0;
+    gap: 28px;
+  }
+  .page.mine-page .mine-category-panel {
+    grid-column: 2;
+    grid-row: 3 / 5;
+    align-self: start;
+    min-width: 0;
+    min-height: 360px;
+    padding-top: 14px;
+    scroll-margin-top: 84px;
+  }
+  .page.mine-page .mine-works-masonry {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 16px !important;
+  }
+  .public-profile-page {
+    max-width: 1200px;
     margin-inline: auto;
   }
-  .page.mine-page .profile-hero { --hero-bleed: 32px; margin-bottom: 14px; }
-  .profile-hero { --profile-avatar-size: 96px; --profile-avatar-shift: -32px; margin-top: 0; }
-  .profile-hero-body { padding: 0 32px 4px; }
-  .profile-hero-name-row h1 { font-size: 22px; }
-  .profile-hero-stats { max-width: none; margin-top: 12px; }
-  /* 旧桌面版把入口容器拆成两列，只放一行三入口时会把整行压成半宽；
-     这里统一成一列，三入口与资料、标签、作品同宽。 */
-  .mine-exploration-hub { grid-template-columns: 1fr; }
-  .mine-exploration-row { max-width: none; }
-  .mine-exploration-entry { min-height: 56px; align-items: center; }
-  .mine-works-masonry { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) !important; }
-  .mine-tabs.mine-content-tabs { max-width: none; }
-  .mine-category-panel { scroll-margin-top: 84px; }
 }
 
 /* 10.6) 顶栏左上角品牌切换器：移除默认厚重深色矩形，单行紧贴「黑卡」与下拉箭头 */
@@ -1221,21 +1357,13 @@
 
 
 /* === Round 14 Desktop Web Polish (Profile) === */
-@media (min-width: 1024px) {
-  .page.mine-page,
-  .public-profile-page {
-    max-width: 1180px;
-    margin-inline: auto;
-  }
-  .mine-works-masonry {
-    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important;
-    gap: 16px;
-  }
-}
 @media (min-width: 1440px) {
   .page.mine-page,
   .public-profile-page {
-    max-width: 1260px;
+    max-width: 1280px;
+  }
+  .page.mine-page .mine-works-masonry {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 }
 .mine-works-masonry > * {

@@ -11,10 +11,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
 import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
+import { stopBackdropScroll, useBodyScrollLock } from "@/lib/useBodyScrollLock";
+import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import AppsShell from "./AppsShell";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery } from "./AppGallery";
+import AppQuickAcquireDrawer, { openExternalOnce } from "./AppQuickAcquireDrawer";
+import RepostPledgeCard from "./RepostPledgeCard";
 const AppGuideModal = dynamic(() => import("./AppGuideModal"), { ssr: false });
 const SharePanel = dynamic(() => import("../SharePanel"), { ssr: false });
 const AppCollectionsPanel = dynamic(() => import("./AppCollectionsDrawer"), { ssr: false });
@@ -231,7 +235,18 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [scrolledHeader, setScrolledHeader] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [acquireDrawerOpen, setAcquireDrawerOpen] = useState(false);
+  const setNotice = useCallback((msg: string) => {
+    if (!msg) return;
+    emitGlobalNotice(msg, { kind: /(失败|错误|请先登录)/.test(msg) ? "error" : "success" });
+  }, []);
+  const notifyError = useCallback((msg: string) => {
+    if (!msg) return;
+    emitGlobalNotice(msg, {
+      kind: "error",
+      onActivate: msg.includes("登录") ? () => router.push("/?tab=messages") : undefined,
+    });
+  }, [router]);
   const [app, setApp] = useState<AppDetail | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [myReview, setMyReview] = useState<ReviewItem | null>(null);
@@ -273,7 +288,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [reviewPros, setReviewPros] = useState("");
   const [reviewCons, setReviewCons] = useState("");
   const PLATFORM_TAG_OPTIONS = ["Windows", "Android", "macOS", "Web", "开源", "免费额度"];
-  const [lastDownload, setLastDownload] = useState<{ url: string; fileName?: string; sha256?: string } | null>(null);
+  const [lastDownload, setLastDownload] = useState<{ url: string; isDownload?: boolean; fileName?: string; sha256?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [isTeam, setIsTeam] = useState(false);
   const [myClaim, setMyClaim] = useState<{
@@ -287,6 +302,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const [claimModalOpen, setClaimModalOpen] = useState(false);
   const [claimProofUrl, setClaimProofUrl] = useState("");
   const [claimReason, setClaimReason] = useState("");
+
+  useBodyScrollLock(collectionsOpen || claimModalOpen || Boolean(loginPromptMsg));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -451,7 +468,6 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const acquire = async (ch: Channel) => {
     if (!app || busy) return;
     setBusy(true);
-    setNotice("");
     setError("");
     try {
       const resp = await cloudFetch(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
@@ -493,26 +509,39 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setAcquiredRecord(rec);
       setApp((prev) => (prev ? { ...prev, acquisitionCount: prev.acquisitionCount + 1 } : prev));
 
-      if (res.mode === "download") {
-        setLastDownload({ url: res.url, fileName: res.fileName, sha256: res.sha256 });
-        setNotice(`已签发安全下载链接（SHA-256: ${res.sha256?.slice(0, 12)}…）`);
-      } else {
-        setLastDownload({ url: res.url });
-        setNotice("已记录至我的获取，正在打开应用");
-      }
-      const win = window.open(res.url, "_blank", "noopener,noreferrer");
-      if (!win) {
-        window.location.assign(res.url);
-      }
+      const isDownload = res.mode === "download";
+      const targetUrl = res.url;
+      setLastDownload({ url: targetUrl, isDownload, fileName: res.fileName, sha256: res.sha256 });
+      openExternalOnce(targetUrl, isDownload);
+      emitGlobalNotice(
+        isDownload
+          ? `已签发安全下载链接${res.sha256 ? `（SHA-256: ${res.sha256.slice(0, 12)}…）` : ""}，如未自动开始可点击此处重新打开`
+          : "已记录至我的获取，正在打开应用（如被拦截可点此重试）",
+        {
+          kind: "success",
+          onActivate: () => openExternalOnce(targetUrl, isDownload),
+        },
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : "获取失败，请先登录或购买对应权益";
       if (/游客今日免费获取|请先登录|登录后可无限获取/.test(msg)) {
         setLoginPromptMsg(msg);
       } else {
-        setError(msg);
+        notifyError(msg);
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handlePrimaryAcquireClick = () => {
+    if (!app || busy || requiresPurchase) return;
+    if (app.channels.length > 1) {
+      setAcquireDrawerOpen(true);
+      return;
+    }
+    if (app.channels.length === 1) {
+      void acquire(app.channels[0]);
     }
   };
 
@@ -564,7 +593,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     } catch (e) {
       setFavorited(prevFavorited);
       setApp((prev) => (prev ? { ...prev, favoriteCount: prevCount } : prev));
-      setError(e instanceof Error ? e.message : "请先登录后收藏");
+      notifyError(e instanceof Error ? e.message : "请先登录后收藏");
     } finally {
       setBusy(false);
     }
@@ -591,7 +620,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setEditingReview(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "评价提交失败");
+      notifyError(e instanceof Error ? e.message : "评价提交失败");
     } finally {
       setBusy(false);
     }
@@ -612,7 +641,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setNotice("已删除评价");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "删除失败");
+      notifyError(e instanceof Error ? e.message : "删除失败");
     } finally {
       setBusy(false);
     }
@@ -627,7 +656,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, { action: "report", reason: reason.trim() });
       setNotice("举报已提交审核团队");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "举报提交失败");
+      notifyError(e instanceof Error ? e.message : "举报提交失败");
     } finally {
       setBusy(false);
     }
@@ -636,11 +665,10 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const submitClaim = async () => {
     if (!app || busy) return;
     if (!claimProofUrl.trim() || claimReason.trim().length < 5) {
-      setError("请填写可核验的出处链接及至少 5 字认领说明");
+      notifyError("请填写可核验的出处链接及至少 5 字认领说明");
       return;
     }
     setBusy(true);
-    setError("");
     try {
       await cloudRequest(`/api/v1/apps/${encodeURIComponent(app.slug)}`, {
         action: "claim_ownership",
@@ -653,7 +681,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setNotice("原作者认领申请已发送给当前发布者，你也可在开发者工作台查看进度");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "认领申请提交失败");
+      notifyError(e instanceof Error ? e.message : "认领申请提交失败");
     } finally {
       setBusy(false);
     }
@@ -662,7 +690,6 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const escalateClaim = async () => {
     if (!myClaim || busy) return;
     setBusy(true);
-    setError("");
     try {
       await cloudRequest("/api/v1/apps/developer", {
         action: "respond_transfer",
@@ -672,7 +699,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       setNotice("已提交平台人工仲裁，管理员核验后会处理过户");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "提交仲裁失败");
+      notifyError(e instanceof Error ? e.message : "提交仲裁失败");
     } finally {
       setBusy(false);
     }
@@ -781,7 +808,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   await cloudRequest("/api/v1/apps/beta", { action: "redeem", appId: app.id, code: code.trim() });
                   setNotice("内测资格已解锁，现可获取灰度版本");
                 } catch (e) {
-                  setError(e instanceof Error ? e.message : "内测码校验失败");
+                  notifyError(e instanceof Error ? e.message : "内测码校验失败");
                 }
               }}
             >
@@ -877,51 +904,46 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       <div className="apc-detail-root" style={{ display: "grid", gap: 14, paddingBottom: 96 }}>
         <div ref={topSentinelRef} aria-hidden="true" style={{ position: "absolute", top: 0, left: 0, width: 1, height: 110, pointerEvents: "none" }} />
 
-        {error && (
-          <div className="apps-notice-bar error" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span>{error}</span>
-            {error.includes("登录") && (
-              <Link href="/" className="apps-btn-ghost" style={{ fontSize: 12, textDecoration: "none" }}>前往登录</Link>
-            )}
-          </div>
-        )}
-        {notice && (
-          <div className="apps-notice-bar" role="status" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span>{notice}</span>
-            {lastDownload && (
-              <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-                <a href={lastDownload.url} target="_blank" rel="noopener noreferrer" className="apps-btn-ghost" style={{ fontSize: 11, textDecoration: "none" }}>
-                  手动打开
-                </a>
-                {lastDownload.sha256 && (
-                  <button
-                    type="button"
-                    className="apps-btn-ghost"
-                    style={{ fontSize: 11 }}
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(lastDownload.sha256!);
-                      setNotice("已复制 SHA-256 校验值");
-                    }}
-                  >
-                    <IpCopy size={11} /> SHA-256
-                  </button>
-                )}
-                {lastDownload.sha256 && (
-                  <button
-                    type="button"
-                    className="apps-btn-ghost"
-                    style={{ fontSize: 11 }}
-                    onClick={() => {
-                      const cmd = `echo "${lastDownload.sha256}  ${lastDownload.fileName || "package"}" | shasum -a 256 -c`;
-                      void navigator.clipboard?.writeText(cmd);
-                      setNotice("已复制终端校验命令");
-                    }}
-                  >
-                    校验命令
-                  </button>
-                )}
-              </span>
-            )}
+        {lastDownload && (
+          <div className="apps-reopen-bar" role="status">
+            <span>{lastDownload.fileName ? `已签发：${lastDownload.fileName}` : "已生成获取链接（若被浏览器拦截可点右侧重试）"}</span>
+            <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="apps-btn-ghost"
+                style={{ fontSize: 11.5, padding: "4px 10px" }}
+                onClick={() => openExternalOnce(lastDownload.url, Boolean(lastDownload.isDownload ?? lastDownload.fileName))}
+              >
+                <IpExternal size={11} /> 重新打开链接
+              </button>
+              {lastDownload.sha256 && (
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 11.5, padding: "4px 10px" }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(lastDownload.sha256!);
+                    setNotice("已复制 SHA-256 校验值");
+                  }}
+                >
+                  <IpCopy size={11} /> SHA-256
+                </button>
+              )}
+              {lastDownload.sha256 && (
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 11.5, padding: "4px 10px" }}
+                  onClick={() => {
+                    const cmd = `echo "${lastDownload.sha256}  ${lastDownload.fileName || "package"}" | shasum -a 256 -c`;
+                    void navigator.clipboard?.writeText(cmd);
+                    setNotice("已复制终端校验命令");
+                  }}
+                >
+                  校验命令
+                </button>
+              )}
+            </span>
           </div>
         )}
 
@@ -935,7 +957,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
           <div className="apc-detail-placeholder" role="status">
             <div className="apc-ph-icon"><IpSparkles size={28} /></div>
             <h2>该应用暂无详情页</h2>
-            <p>应用可能已下架、正在审核，或链接已失效。你可以返回应用中心查看其他应用。</p>
+            <p>{error || "应用可能已下架、正在审核，或链接已失效。你可以返回应用中心查看其他应用。"}</p>
             <Link href={`/apps${suffix}`} className="apps-btn-primary">返回应用中心</Link>
           </div>
         ) : (
@@ -947,6 +969,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 <div style={{ flex: 1, minWidth: 190, display: "grid", gap: 4 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <h1 style={{ margin: 0, fontSize: 21, fontWeight: 600, letterSpacing: "-0.02em" }}>{app.name}</h1>
+                    {app.sourceType === "repost" && <span className="apps-badge-provenance is-repost">搬运</span>}
+                    {app.sourceType === "fork" && <span className="apps-badge-provenance is-fork">二开</span>}
                     {app.developer?.verified && <span className="apps-badge-gold"><IpCertified size={11} color="var(--apps-gold)" /> 官方认证</span>}
                     {app.isOpenSource && <span className="apps-badge-jade">开源</span>}
                   </div>
@@ -1005,8 +1029,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                     <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary">
                       <IpShoppingBag size={14} /> {app.priceCoins} 黑卡币购买
                     </Link>
-                  ) : primaryChannel ? (
-                    <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
+                  ) : app.channels.length > 0 ? (
+                    <button type="button" className="apps-btn-primary" disabled={busy || requiresPurchase} onClick={handlePrimaryAcquireClick}>
                       {primaryCtaLabel}
                     </button>
                   ) : null}
@@ -1063,6 +1087,13 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   {copiedKey === "md" ? <IpCheck size={12} color="var(--apps-gold)" /> : <IpLink size={12} />} {copiedKey === "md" ? "已复制" : "文章引用"}
                 </button>
               </div>
+              {app.sourceType === "repost" && (
+                <RepostPledgeCard
+                  compact
+                  originalAuthor={app.originalAuthor}
+                  originalUrl={app.originalUrl}
+                />
+              )}
               </section>
             </aside>
 
@@ -1809,8 +1840,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                 <Link href={`/store/${encodeURIComponent(buyableProduct.productId)}${suffix}`} className="apps-btn-primary apps-sticky-main-btn">
                   {app.priceCoins} 黑卡币购买
                 </Link>
-              ) : primaryChannel ? (
-                <button type="button" className="apps-btn-primary apps-sticky-main-btn" disabled={busy || requiresPurchase} onClick={() => void acquire(primaryChannel)}>
+              ) : app.channels.length > 0 ? (
+                <button type="button" className="apps-btn-primary apps-sticky-main-btn" disabled={busy || requiresPurchase} onClick={handlePrimaryAcquireClick}>
                   {primaryCtaLabel}
                 </button>
               ) : (
@@ -1825,6 +1856,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
       {app && collectionsOpen && (
         <div
           className="apps-drawer-backdrop"
+          style={{ overscrollBehavior: "contain" }}
+          onWheel={stopBackdropScroll}
           onClick={() => setCollectionsOpen(false)}
           role="dialog"
           aria-modal="true"
@@ -1872,7 +1905,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         />
       )}
       {claimModalOpen && app && (
-        <div className="apps-modal-backdrop" role="dialog" aria-modal="true" aria-label="原作者认领申请" onClick={() => setClaimModalOpen(false)}>
+        <div
+          className="apps-modal-backdrop"
+          style={{ overscrollBehavior: "contain" }}
+          onWheel={stopBackdropScroll}
+          role="dialog"
+          aria-modal="true"
+          aria-label="原作者认领申请"
+          onClick={() => setClaimModalOpen(false)}
+        >
           <div className="apps-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <strong style={{ fontSize: 15 }}>申请认领《{app.name}》</strong>
@@ -1911,7 +1952,15 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         </div>
       )}
       {loginPromptMsg && (
-        <div className="apps-guest-login-backdrop" role="dialog" aria-modal="true" aria-label="登录提醒" onClick={() => setLoginPromptMsg(null)}>
+        <div
+          className="apps-guest-login-backdrop"
+          style={{ overscrollBehavior: "contain" }}
+          onWheel={stopBackdropScroll}
+          role="dialog"
+          aria-modal="true"
+          aria-label="登录提醒"
+          onClick={() => setLoginPromptMsg(null)}
+        >
           <div className="apps-guest-login-modal" onClick={(e) => e.stopPropagation()}>
             <strong>登录后继续获取应用</strong>
             <p>{loginPromptMsg}</p>
@@ -1923,6 +1972,66 @@ export default function AppDetailClient({ slug }: { slug: string }) {
         </div>
       )}
       <AppGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      {app && (
+        <AppQuickAcquireDrawer
+          app={
+            acquireDrawerOpen
+              ? {
+                  slug: app.slug,
+                  name: app.name,
+                  tagline: app.tagline,
+                  iconUrl: app.iconUrl,
+                  pricingType: app.pricingType,
+                  priceCoins: app.priceCoins,
+                  sourceType: app.sourceType,
+                  originalAuthor: app.originalAuthor,
+                  originalUrl: app.originalUrl,
+                }
+              : null
+          }
+          suffix={suffix}
+          title="选择获取渠道"
+          hideDetailLink
+          initialDetail={{
+            slug: app.slug,
+            name: app.name,
+            tagline: app.tagline,
+            iconUrl: app.iconUrl,
+            pricingType: app.pricingType,
+            priceCoins: app.priceCoins,
+            sourceType: app.sourceType,
+            originalAuthor: app.originalAuthor,
+            originalUrl: app.originalUrl,
+            latestVersion: { versionName: latestVersion },
+            versions: app.versions,
+            channels: app.channels.map((ch, idx) => ({
+              id: ch.id,
+              channelType: ch.channelType,
+              label: ch.label || CHANNEL_LABEL[ch.channelType] || ch.channelType,
+              url: ch.url,
+              targetPlatforms: ch.targetPlatforms,
+              priority: ch.priority,
+              isPrimary: idx === 0,
+              fileSizeBytes: ch.fileSizeBytes,
+              fileName: ch.fileName,
+              fileSha256: ch.fileSha256,
+            })),
+          }}
+          onClose={() => setAcquireDrawerOpen(false)}
+          onAcquired={(_slug, payload) => {
+            const rec: LocalAcquireRecord = {
+              acquiredAt: new Date().toISOString(),
+              versionName: payload?.versionName || latestVersion,
+              later: false,
+            };
+            setAcquiredRecord(rec);
+            setApp((prev) => (prev ? { ...prev, acquisitionCount: prev.acquisitionCount + 1 } : prev));
+            if (payload?.url) {
+              setLastDownload({ url: payload.url, isDownload: payload.mode === "download", fileName: payload.fileName, sha256: payload.sha256 });
+            }
+          }}
+        />
+      )}
     </AppsShell>
   );
 }

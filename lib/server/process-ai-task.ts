@@ -71,10 +71,14 @@ export async function processNextAiTask() {
     let isSingleVideoPost = false;
     if (task.taskType === "review_pending") {
       const [postMeta, priorRejection, mediaRowsRes] = await Promise.all([
-        admin.from("posts").select("post_kind").eq("id", task.postId).maybeSingle(),
+        admin.from("posts").select("post_kind,review_mode").eq("id", task.postId).maybeSingle(),
         admin.from("post_rejections").select("id").eq("post_id", task.postId).limit(1).maybeSingle(),
         admin.from("post_media").select("storage_path").eq("post_id", task.postId),
       ]);
+      if ((postMeta.data as { review_mode?: string } | null)?.review_mode === "manual") {
+        await finish(admin, task, "skipped", { reason: "该作品处于人工审核模式，AI 跳过自动审批" }, "人工审核模式");
+        return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
+      }
       const mediaPaths = (mediaRowsRes.data || []).map((m) => String((m as { storage_path?: string }).storage_path || ""));
       const videoCount = mediaPaths.filter((p) => /\.(?:mp4|webm)$/i.test(p)).length;
       const imageCount = mediaPaths.filter((p) => p && !/\.(?:mp4|webm)$/i.test(p)).length;
@@ -108,9 +112,13 @@ export async function processNextAiTask() {
       taskId: task.batchId,
       taskItemId: task.itemId,
     });
-    const latest = await admin.from("posts").select("title,body,status,channel").eq("id", task.postId).maybeSingle();
+    const latest = await admin.from("posts").select("title,body,status,channel,review_mode").eq("id", task.postId).maybeSingle();
     if (latest.error || !latest.data || contentHash(latest.data.title, latest.data.body) !== task.contentHash || (task.taskType === "review_pending" && latest.data.status !== "pending_review")) {
       await finish(admin, task, "skipped", { reason: "处理期间作品内容或审核状态发生变化，本次结果未应用" }, "作品内容已变化");
+      return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
+    }
+    if (task.taskType === "review_pending" && (latest.data as { review_mode?: string }).review_mode === "manual") {
+      await finish(admin, task, "skipped", { reason: "处理期间已切换为人工审核模式，本次 AI 结果未应用" }, "人工审核模式");
       return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
     }
     if (task.taskType === "review_pending") {

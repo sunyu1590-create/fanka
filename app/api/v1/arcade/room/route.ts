@@ -14,6 +14,37 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+type PetPos = { x: number; y: number };
+type StoredRoomEntry = RoomPlacedItem | { uid: "__pet__"; kind: "pet"; id: "pet"; x: number; y: number; scale: number };
+
+function clampPetPos(raw: unknown): PetPos | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { x?: unknown; y?: unknown };
+  const x = Number(r.x);
+  const y = Number(r.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    x: Math.min(92, Math.max(8, Math.round(x * 100) / 100)),
+    y: Math.min(96, Math.max(45, Math.round(y * 100) / 100)),
+  };
+}
+
+function splitRoomLayout(raw: unknown): { items: RoomPlacedItem[]; petPos: PetPos | null } {
+  if (!Array.isArray(raw)) return { items: [], petPos: null };
+  const items: RoomPlacedItem[] = [];
+  let petPos: PetPos | null = null;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as { uid?: unknown; kind?: unknown; x?: unknown; y?: unknown };
+    if (e.kind === "pet" || e.uid === "__pet__") {
+      petPos = clampPetPos(e);
+      continue;
+    }
+    items.push(entry as RoomPlacedItem);
+  }
+  return { items, petPos };
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { user } = await context(req, false);
@@ -38,7 +69,7 @@ export async function GET(req: NextRequest) {
           .limit(12),
       ]);
       const tPet = (target.pet_state || {}) as { petId?: string; name?: string; xp?: number };
-      const tLayout = Array.isArray(target.room_layout) ? (target.room_layout as RoomPlacedItem[]) : [];
+      const { items: tLayout, petPos: tPetPos } = splitRoomLayout(target.room_layout);
       return {
         visit: {
           code: visitCode,
@@ -48,6 +79,7 @@ export async function GET(req: NextRequest) {
           showcaseSkin: String(target.showcase_skin || "velvet"),
           hugs: Number(target.showcase_hugs || 0),
           roomLayout: tLayout,
+          petPos: tPetPos,
           roomSkin: String(target.room_skin || "cream"),
           comfort: computeRoomComfort(tLayout),
           pet: tPet.petId
@@ -94,14 +126,16 @@ export async function GET(req: NextRequest) {
       .limit(12);
     const pet = synced.profile.pet_state || {};
 
+    const { items: ownLayout, petPos: ownPetPos } = splitRoomLayout(synced.profile.room_layout);
     return {
       signedIn: true,
-      roomLayout: synced.profile.room_layout || [],
+      roomLayout: ownLayout,
+      petPos: ownPetPos,
       roomSkin: synced.profile.room_skin || "cream",
       ownedIds: synced.profile.owned_ids || [],
       showcaseCode: code,
       showcaseHugs: synced.profile.showcase_hugs || 0,
-      comfort: computeRoomComfort(synced.profile.room_layout || []),
+      comfort: computeRoomComfort(ownLayout),
       pet: pet.petId
         ? {
             petId: pet.petId,
@@ -199,35 +233,39 @@ export async function POST(req: NextRequest) {
     const validFurn = new Set<string>(ROOM_FURNITURE.map((f) => f.id));
     const owned = new Set(synced.profile.owned_ids);
     const validSkin = ROOM_SKINS.some((s) => s.id === body.roomSkin) ? String(body.roomSkin) : "cream";
-    const layout: RoomPlacedItem[] = Array.isArray(body.roomLayout)
-      ? body.roomLayout
-          .map((raw) => {
-            if (!raw || typeof raw !== "object") return null;
-            const r = raw as Partial<RoomPlacedItem>;
-            const kind = r.kind === "box" ? "box" : "furn";
-            const id = String(r.id || "");
-            if (kind === "furn" && !validFurn.has(id)) return null;
-            if (kind === "box" && (!BLIND_BOX_BY_ID.has(id) || !owned.has(id))) return null;
-            return {
-              uid: String(r.uid || `rm-${Math.random().toString(36).slice(2, 8)}`).slice(0, 24),
-              kind,
-              id,
-              x: Math.min(94, Math.max(6, Number(r.x) || 50)),
-              y: Math.min(94, Math.max(10, Number(r.y) || 60)),
-              scale: Math.min(1.85, Math.max(0.4, Number(r.scale) || 1)),
-              flipX: Boolean(r.flipX),
-              locked: Boolean(r.locked),
-              z: typeof r.z === "number" ? Math.floor(r.z) : 0,
-            } as RoomPlacedItem;
-          })
-          .filter((x): x is RoomPlacedItem => Boolean(x))
-          .slice(0, 60)
-      : [];
+    const explicitPetPos = clampPetPos(body.petPos);
+    const incoming = splitRoomLayout(body.roomLayout);
+    const petPos = explicitPetPos ?? incoming.petPos ?? splitRoomLayout(synced.profile.room_layout).petPos;
+
+    const layout: RoomPlacedItem[] = incoming.items
+      .map((r) => {
+        const kind = r.kind === "box" ? "box" : "furn";
+        const id = String(r.id || "");
+        if (kind === "furn" && !validFurn.has(id)) return null;
+        if (kind === "box" && (!BLIND_BOX_BY_ID.has(id) || !owned.has(id))) return null;
+        return {
+          uid: String(r.uid || `rm-${Math.random().toString(36).slice(2, 8)}`).slice(0, 24),
+          kind,
+          id,
+          x: Math.min(94, Math.max(6, Number(r.x) || 50)),
+          y: Math.min(96, Math.max(10, Number(r.y) || 72)),
+          scale: Math.min(1.85, Math.max(0.45, Number(r.scale) || 1)),
+          flipX: Boolean(r.flipX),
+          locked: Boolean(r.locked),
+          z: typeof r.z === "number" ? Math.floor(r.z) : 0,
+        } as RoomPlacedItem;
+      })
+      .filter((x): x is RoomPlacedItem => Boolean(x))
+      .slice(0, 59);
+
+    const stored: StoredRoomEntry[] = petPos
+      ? [...layout, { uid: "__pet__", kind: "pet", id: "pet", x: petPos.x, y: petPos.y, scale: 1 }]
+      : layout;
 
     await admin
       .from("arcade_profiles")
-      .update({ room_layout: layout, room_skin: validSkin, updated_at: new Date().toISOString() })
+      .update({ room_layout: stored, room_skin: validSkin, updated_at: new Date().toISOString() })
       .eq("user_id", user.id);
-    return { roomLayout: layout, roomSkin: validSkin, comfort: computeRoomComfort(layout), notice: "盲盒小屋已保存到云端" };
+    return { roomLayout: layout, petPos, roomSkin: validSkin, comfort: computeRoomComfort(layout), notice: "盲盒小屋已保存到云端" };
   });
 }

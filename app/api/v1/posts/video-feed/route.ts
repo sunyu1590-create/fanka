@@ -25,6 +25,7 @@ export type VideoFeedItem = {
   category: string;
   videoUrl: string;
   hlsUrl?: string | null;
+  hlsStatus?: string;
   posterUrl: string | null;
   images?: string[];
   bgmUrl?: string | null;
@@ -120,8 +121,8 @@ export async function GET(req: NextRequest) {
       videoByPost.set(pid, {
         path: String(m.storage_path),
         posterPath: m.thumbnail_path ? String(m.thumbnail_path) : null,
-        hlsManifestPath: m.hls_manifest_path ? String(m.hls_manifest_path) : null,
-        hlsStatus: String(m.hls_status || "none"),
+        hlsManifestPath: m.hls_manifest_path ? String(m.hls_manifest_path).trim() || null : null,
+        hlsStatus: String(m.hls_status || "none").trim().toLowerCase(),
       });
     }
     const videoPostIds = Array.from(videoByPost.keys());
@@ -295,7 +296,8 @@ export async function GET(req: NextRequest) {
       const videoUrl = itemKind === "video" && vid
         ? (signedUrlMap.get(vid.path) || `/api/v1/media?path=${encodeURIComponent(vid.path)}&redirect=1`)
         : "";
-      const hlsUrl = itemKind === "video" && vid && vid.hlsStatus === "ready" && vid.hlsManifestPath
+      const hlsReady = itemKind === "video" && Boolean(vid && vid.hlsStatus === "ready" && vid.hlsManifestPath);
+      const hlsUrl = hlsReady && vid
         ? buildHlsUrl(vid.hlsManifestPath)
         : null;
       const bgmUrl = p.bgm_path && !p.bgm_disabled
@@ -310,6 +312,7 @@ export async function GET(req: NextRequest) {
         category: String(tag?.name || ""),
         videoUrl,
         hlsUrl,
+        hlsStatus: itemKind === "video" && vid ? vid.hlsStatus : undefined,
         posterUrl,
         images: itemKind === "article" ? articleImgs : undefined,
         bgmUrl,

@@ -133,11 +133,21 @@ function extractMediaPathFromCandidate(candidate: unknown): string | null {
   if (typeof candidate !== "string") return null;
   const raw = candidate.trim();
   if (!raw) return null;
+  if (validMediaPath.test(raw)) return raw;
   if (!raw.includes("/api/v1/media")) return null;
   try {
     const parsed = new URL(raw, "https://heika.local");
     if (parsed.pathname !== "/api/v1/media") return null;
-    const p = parsed.searchParams.get("path") || "";
+    let p = parsed.searchParams.get("path") || "";
+    if (!p) return null;
+    // 兼容历史双重编码（如 %252F）
+    if (/%2f/i.test(p)) {
+      try {
+        p = decodeURIComponent(p);
+      } catch {
+        /* ignore malformed escape */
+      }
+    }
     return p || null;
   } catch {
     return null;
@@ -149,7 +159,7 @@ function matchesAppMediaPath(candidate: unknown, targetPath: string): boolean {
   if (!extracted) return false;
   if (extracted === targetPath) return true;
   // 兼容原图与派生缩略图路径比对
-  const norm = (p: string) => p.replace(/-(?:480|960)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
+  const norm = (p: string) => p.replace(/-(?:480|960|poster)\.webp$/i, "").replace(/\.[a-z0-9]+$/i, "");
   return norm(extracted) === norm(targetPath);
 }
 
@@ -193,12 +203,12 @@ async function canReadAppMedia(path: string, viewerUserId: string | null): Promi
     if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
   }
 
-  // screenshots 是 JSONB 字符串数组：同时支持精确相对路径与历史绝对路径（过滤 text 匹配 fileId）。
-  const url = `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
+  // screenshots 是 JSONB 字符串数组：先走精确路径快速命中（兼容编码与未编码形式）。
+  const encodedUrl = `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
   const { data: shotsExact } = await admin
     .from("app_revisions")
     .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id)")
-    .contains("screenshots", [url])
+    .contains("screenshots", [encodedUrl])
     .limit(10);
   for (const row of shotsExact || []) {
     const app = row.apps as unknown as { status?: string; public_revision_id?: string | null; owner_user_id?: string | null } | null;
@@ -206,19 +216,57 @@ async function canReadAppMedia(path: string, viewerUserId: string | null): Promi
     if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
   }
 
-  // 兜底匹配历史绝对 URL 截图（如 https://heika.cloud/api/v1/media?path=...&redirect=1）
-  const { data: shotsFallback } = await admin
-    .from("app_revisions")
-    .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(status,public_revision_id,owner_user_id)")
-    .not("screenshots", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(120);
-  for (const row of shotsFallback || []) {
-    const list = Array.isArray(row.screenshots) ? row.screenshots : [];
-    if (!list.some((item) => matchesAppMediaPath(item, path))) continue;
-    const app = row.apps as unknown as { status?: string; public_revision_id?: string | null; owner_user_id?: string | null } | null;
-    if (app && app.status === "published" && app.public_revision_id === row.id) return true;
-    if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
+  // 全量检查所有已发布应用的公开修订截图（分批按 public_revision_id 查询，避免旧应用被 limit(120) 漏掉，
+  // 并规避 PostgREST GET URL 长度与 jsonb::text 转换语法差异）。
+  const { data: pubApps } = await admin
+    .from("apps")
+    .select("public_revision_id")
+    .eq("status", "published")
+    .not("public_revision_id", "is", null)
+    .is("deleted_at", null)
+    .range(0, 999);
+  const pubRevIds = [...new Set((pubApps || []).map((a) => String(a.public_revision_id || "")).filter(Boolean))];
+  if (pubRevIds.length) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < pubRevIds.length; i += 100) {
+      chunks.push(pubRevIds.slice(i, i + 100));
+    }
+    const revResults = await Promise.all(
+      chunks.map((chunk) =>
+        admin
+          .from("app_revisions")
+          .select("id,screenshots")
+          .in("id", chunk)
+          .not("screenshots", "is", null),
+      ),
+    );
+    for (const res of revResults) {
+      for (const row of res.data || []) {
+        const list = Array.isArray(row.screenshots) ? row.screenshots : [];
+        if (list.some((item) => matchesAppMediaPath(item, path))) return true;
+      }
+    }
+  }
+
+  // 草稿/待审核截图授权兜底：仅对已登录的所属开发者本人或管理员检查。
+  if (viewerUserId) {
+    const adminViewer = await isViewerAuthorizedForDraft(null);
+    let draftQuery = admin
+      .from("app_revisions")
+      .select("id,screenshots,apps!app_revisions_app_id_fkey!inner(owner_user_id)")
+      .not("screenshots", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (!adminViewer) {
+      draftQuery = draftQuery.eq("apps.owner_user_id", viewerUserId);
+    }
+    const { data: draftShots } = await draftQuery;
+    for (const row of draftShots || []) {
+      const list = Array.isArray(row.screenshots) ? row.screenshots : [];
+      if (!list.some((item) => matchesAppMediaPath(item, path))) continue;
+      const app = row.apps as unknown as { owner_user_id?: string | null } | null;
+      if (await isViewerAuthorizedForDraft(app?.owner_user_id)) return true;
+    }
   }
 
   // 文章正文内嵌图片（Markdown 插图）授权：已发布文章对所有读者开放，草稿/待审仅作者与管理员可见
@@ -232,6 +280,15 @@ async function canReadAppMedia(path: string, viewerUserId: string | null): Promi
     if (await isViewerAuthorizedForDraft(post.author_id as string | null)) return true;
   }
   return false;
+}
+
+function redirectMediaSigned(url: string) {
+  const res = NextResponse.redirect(url, 302);
+  // 签名有效期 7 天；短期私有缓存可减少拖动/重播时的重复 302 跳转，同时避免签名过期后被长期缓存
+  res.headers.set("Cache-Control", "private, max-age=300");
+  res.headers.set("Vary", "Authorization, Cookie");
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
 }
 
 export async function GET(req: NextRequest) {
@@ -275,10 +332,10 @@ export async function GET(req: NextRequest) {
           });
         } catch (error) {
           console.warn("[media] feed thumbnail fallback", error instanceof Error ? error.name : "unknown");
-          return NextResponse.redirect(publicStorageUrl(data.signedUrl), 302);
+          return redirectMediaSigned(publicStorageUrl(data.signedUrl));
         }
       }
-      return NextResponse.redirect(publicStorageUrl(data.signedUrl), 302);
+      return redirectMediaSigned(publicStorageUrl(data.signedUrl));
     } catch (error) {
       return NextResponse.json({ error: error instanceof ApiError ? error.message : "媒体加载失败" }, { status: error instanceof ApiError ? error.status : 500 });
     }

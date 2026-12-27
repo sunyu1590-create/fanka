@@ -4,10 +4,12 @@ import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
+import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.ContentControlsState
 import com.heika.nativeapp.data.HeikaCollection
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.data.PostLinkedAppItem
 import com.heika.nativeapp.data.jsonObjects
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -87,10 +89,29 @@ data class ProfileState(
     val mySeries: List<HeikaCollection> = emptyList(),
 )
 
+data class LinkedAppsSheetState(
+    val postId: String,
+    val postTitle: String,
+    val query: String = "",
+    val loading: Boolean = true,
+    val saving: Boolean = false,
+    val items: List<PostLinkedAppItem> = emptyList(),
+    val selectedIds: Set<String> = emptySet(),
+    val error: String? = null,
+)
+
 @HiltViewModel
-class ProfileViewModel @Inject constructor(private val repository: HeikaRepository, private val auth: AuthRepository) : ViewModel() {
+class ProfileViewModel @Inject constructor(
+    private val repository: HeikaRepository,
+    private val appsRepository: AppsRepository,
+    private val auth: AuthRepository,
+) : ViewModel() {
     private val mutableState = MutableStateFlow(ProfileState())
     val state = mutableState.asStateFlow()
+    private val mutableLinkedAppsSheet = MutableStateFlow<LinkedAppsSheetState?>(null)
+    val linkedAppsSheet = mutableLinkedAppsSheet.asStateFlow()
+    private val linkedAppCache = mutableMapOf<String, PostLinkedAppItem>()
+    private var linkedAppsSearchJob: Job? = null
     private var loadedFor: String? = null
     private var lastRefreshAt: Long = 0L
     private var requestedOwnProfile = false
@@ -614,5 +635,104 @@ class ProfileViewModel @Inject constructor(private val repository: HeikaReposito
         badge.optString("label").takeIf(String::isNotBlank)?.let {
             NativeBadge(badge.optString("id"), it, badge.optString("description"), badge.optString("color", "#78613B"))
         }
+    }
+
+    fun openLinkedAppsSheet(post: HeikaPost) {
+        val postId = post.cloudId.ifBlank { post.id.toString() }
+        if (postId.isBlank()) return
+        linkedAppCache.clear()
+        linkedAppsSearchJob?.cancel()
+        mutableLinkedAppsSheet.value = LinkedAppsSheetState(
+            postId = postId,
+            postTitle = post.title.ifBlank { "未命名内容" },
+            loading = true,
+        )
+        linkedAppsSearchJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { appsRepository.fetchLinkedApps(postId, query = null) }
+                .onSuccess { res ->
+                    res.items.forEach { linkedAppCache[it.id] = it }
+                    val selected = res.linkedIds.toSet()
+                    mutableLinkedAppsSheet.update { cur ->
+                        if (cur == null || cur.postId != postId) cur
+                        else cur.copy(
+                            loading = false,
+                            items = res.items,
+                            selectedIds = selected,
+                            error = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    mutableLinkedAppsSheet.update { cur ->
+                        if (cur == null || cur.postId != postId) cur
+                        else cur.copy(loading = false, error = err.message ?: "加载关联应用失败")
+                    }
+                }
+        }
+    }
+
+    fun searchLinkedApps(query: String) {
+        val cur = mutableLinkedAppsSheet.value ?: return
+        mutableLinkedAppsSheet.update { it?.copy(query = query, loading = true, error = null) }
+        linkedAppsSearchJob?.cancel()
+        linkedAppsSearchJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            kotlinx.coroutines.delay(220L)
+            runCatching { appsRepository.fetchLinkedApps(cur.postId, query = query) }
+                .onSuccess { res ->
+                    res.items.forEach { linkedAppCache[it.id] = it }
+                    mutableLinkedAppsSheet.update { latest ->
+                        if (latest == null || latest.postId != cur.postId) latest
+                        else {
+                            val resultIds = res.items.mapTo(mutableSetOf()) { it.id }
+                            val pinnedSelected = if (query.isBlank()) {
+                                latest.selectedIds.mapNotNull { id -> if (id !in resultIds) linkedAppCache[id] else null }
+                            } else emptyList()
+                            latest.copy(
+                                loading = false,
+                                items = pinnedSelected + res.items,
+                                error = null,
+                            )
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    mutableLinkedAppsSheet.update { latest ->
+                        if (latest == null || latest.postId != cur.postId) latest
+                        else latest.copy(loading = false, error = err.message ?: "搜索应用失败")
+                    }
+                }
+        }
+    }
+
+    fun toggleLinkedAppSelection(appId: String) {
+        mutableLinkedAppsSheet.update { cur ->
+            if (cur == null || cur.saving) return@update cur
+            val next = if (appId in cur.selectedIds) cur.selectedIds - appId else cur.selectedIds + appId
+            cur.copy(selectedIds = next)
+        }
+    }
+
+    fun saveLinkedApps() {
+        val cur = mutableLinkedAppsSheet.value ?: return
+        if (cur.saving) return
+        mutableLinkedAppsSheet.update { it?.copy(saving = true, error = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { appsRepository.updateLinkedApps(cur.postId, cur.selectedIds.toList()) }
+                .onSuccess {
+                    HeikaNoticeBus.show("已更新关联应用", HeikaNoticeKind.SUCCESS)
+                    mutableLinkedAppsSheet.value = null
+                }
+                .onFailure { err ->
+                    mutableLinkedAppsSheet.update { latest ->
+                        if (latest == null || latest.postId != cur.postId) latest
+                        else latest.copy(saving = false, error = err.message ?: "保存失败，请重试")
+                    }
+                }
+        }
+    }
+
+    fun dismissLinkedAppsSheet() {
+        linkedAppsSearchJob?.cancel()
+        mutableLinkedAppsSheet.value = null
     }
 }

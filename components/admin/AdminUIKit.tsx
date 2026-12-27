@@ -27,7 +27,7 @@ import {
   X,
   type AdminIcon,
 } from "./AdminIcons";
-import { ackNotify, notify as dispatchNotify, subscribeNotify, type NotifyPayload } from "@/lib/notify";
+import { notify as dispatchNotify } from "@/lib/notify";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
 import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
@@ -540,7 +540,6 @@ export function AdminShell({
       </div>
 
       {showBottomNavBlock(showBottomNav(narrow), { ADMIN_NAV, tab, moreNavOpen, setMoreNavOpen, onNavigate })}
-      <AdminToastHost />
       <CommandPalette
         open={cmdkOpen}
         onClose={() => setCmdkOpen(false)}
@@ -921,76 +920,9 @@ export function Bars({
   );
 }
 
-type ToastItem = NotifyPayload & { id: string; leaving?: boolean };
-
+/** 已统一收口至全局 NoticeCenterProvider 胶囊通知，此处仅保留兼容空壳。 */
 export function AdminToastHost() {
-  const [items, setItems] = useState<ToastItem[]>([]);
-
-  useEffect(() => {
-    const timers = new Map<string, number>();
-    const dismiss = (id: string, payload: NotifyPayload) => {
-      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, leaving: true } : it)));
-      window.setTimeout(() => {
-        setItems((prev) => prev.filter((it) => it.id !== id));
-        ackNotify(payload);
-      }, 220);
-    };
-    const unsubscribe = subscribeNotify((payload) => {
-      const id = `${payload.createdAt}-${Math.random().toString(36).slice(2, 7)}`;
-      setItems((prev) => [...prev.slice(-2), { ...payload, id }]);
-      const ttl = payload.kind === "error" ? 4400 : 3000;
-      const timer = window.setTimeout(() => {
-        timers.delete(id);
-        dismiss(id, payload);
-      }, ttl);
-      timers.set(id, timer);
-    });
-    return () => {
-      unsubscribe();
-      timers.forEach((timer) => window.clearTimeout(timer));
-      timers.clear();
-    };
-  }, []);
-
-  if (!items.length) return null;
-
-  return (
-    <div className="ab-toast-host" role="region" aria-label="系统通知" aria-live="polite">
-      {items.map((item) => {
-        const tone = item.kind === "error" ? "error" : item.kind === "reward" ? "gold" : item.kind === "success" ? "success" : "info";
-        return (
-          <div
-            key={item.id}
-            role={item.kind === "error" ? "alert" : "status"}
-            className={`ab-toast ab-toast--${tone}${item.leaving ? " is-leaving" : ""}`}
-            onClick={() => {
-              setItems((prev) => prev.filter((it) => it.id !== item.id));
-              ackNotify(item);
-            }}
-          >
-            <span className="ab-toast__icon" aria-hidden="true">
-              {tone === "error" ? <WarningCircle size={16} /> : tone === "success" || tone === "gold" ? <CheckCircle size={16} /> : <Info size={16} />}
-            </span>
-            <div className="ab-toast__body">
-              <span className="ab-toast__text">{item.body}</span>
-            </div>
-            <button
-              type="button"
-              className="ab-toast__close"
-              aria-label="关闭通知"
-              onClick={(e) => {
-                e.stopPropagation();
-                setItems((prev) => prev.filter((it) => it.id !== item.id));
-                ackNotify(item);
-              }}
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+  return null;
 }
 
 export function ToggleSwitch({

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
@@ -20,7 +21,9 @@ import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery, isDirectVideoUrl } from "./AppGallery";
 import AiPromptChartModal from "./AiPromptChartModal";
+import RepostPledgeCard from "./RepostPledgeCard";
 import { closeNativeWebView } from "@/lib/native-bridge";
+import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import {
   IpArrowDown,
   IpArrowLeft,
@@ -46,6 +49,7 @@ import {
 import "./apps.css";
 
 type LicenseMode = "closed" | "oss_preset" | "oss_custom";
+type SourceType = "original" | "repost" | "fork";
 
 type ChannelDraft = {
   channelType: string;
@@ -64,6 +68,11 @@ type DeveloperInit = {
     category_id?: number | null;
     is_open_source?: boolean;
     license?: string | null;
+    source_type?: SourceType | null;
+    original_author?: string | null;
+    original_url?: string | null;
+    repost_commitment_accepted?: boolean | null;
+    repost_commitment_accepted_at?: string | null;
     pricing_type: string;
     tags?: string[];
     revisions: {
@@ -94,6 +103,10 @@ type DraftPayload = {
   appTags: string[];
   licenseMode: LicenseMode;
   appLicense: string;
+  sourceType?: SourceType;
+  originalAuthor?: string;
+  originalUrl?: string;
+  repostCommitmentAccepted?: boolean;
   appIconUrl: string;
   appCoverUrl: string;
   screenshots: string[];
@@ -148,6 +161,9 @@ function normalizeDraftPayload(raw: unknown): DraftPayload | null {
       r.savedAt ??
       (updatedAtMs ? new Date(updatedAtMs).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : ""),
   );
+  const rawSourceType = String(r.sourceType ?? r.source_type ?? "original");
+  const sourceType: SourceType =
+    rawSourceType === "repost" || rawSourceType === "fork" ? rawSourceType : "original";
   return {
     appName,
     appTagline,
@@ -155,6 +171,10 @@ function normalizeDraftPayload(raw: unknown): DraftPayload | null {
     appTags: Array.isArray(r.appTags ?? r.tags) ? ((r.appTags ?? r.tags) as unknown[]).map(String).filter(Boolean).slice(0, 6) : [],
     licenseMode,
     appLicense: String(r.appLicense ?? r.license ?? ""),
+    sourceType,
+    originalAuthor: String(r.originalAuthor ?? r.original_author ?? ""),
+    originalUrl: String(r.originalUrl ?? r.original_url ?? ""),
+    repostCommitmentAccepted: Boolean(r.repostCommitmentAccepted ?? r.repost_commitment_accepted),
     appIconUrl: String(r.appIconUrl ?? r.iconUrl ?? ""),
     appCoverUrl: String(r.appCoverUrl ?? r.coverUrl ?? ""),
     screenshots: Array.isArray(r.screenshots) ? (r.screenshots as unknown[]).map(String).filter(Boolean).slice(0, 8) : [],
@@ -301,6 +321,7 @@ function makeUploadId(): string {
 }
 
 export default function AppsPublishClient() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
   const queryAppId = searchParams?.get("appId") || "";
@@ -334,6 +355,10 @@ export default function AppsPublishClient() {
   const [customTagInput, setCustomTagInput] = useState("");
   const [licenseMode, setLicenseMode] = useState<LicenseMode>("closed");
   const [appLicense, setAppLicense] = useState("");
+  const [sourceType, setSourceType] = useState<SourceType>("original");
+  const [originalAuthor, setOriginalAuthor] = useState("");
+  const [originalUrl, setOriginalUrl] = useState("");
+  const [repostCommitmentAccepted, setRepostCommitmentAccepted] = useState(false);
   const [appIconUrl, setAppIconUrl] = useState("");
   const [appCoverUrl, setAppCoverUrl] = useState("");
   const [screenshots, setScreenshots] = useState<string[]>([]);
@@ -413,8 +438,16 @@ export default function AppsPublishClient() {
     setFeedback("已取消本次图片上传");
   }, []);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const [, setFeedbackState] = useState("");
+  const [errorMsg, setErrorMsgState] = useState("");
+  const setFeedback = useCallback((msg: string) => {
+    setFeedbackState(msg);
+    if (msg) emitGlobalNotice(msg, { kind: /(请先|至少|不支持|不能)/.test(msg) ? "general" : "success" });
+  }, []);
+  const setErrorMsg = useCallback((msg: string) => {
+    setErrorMsgState(msg);
+    if (msg) emitGlobalNotice(msg, { kind: "error" });
+  }, []);
   const [rejectionNote, setRejectionNote] = useState("");
   const [submittedInfo, setSubmittedInfo] = useState<{
     name: string;
@@ -459,6 +492,10 @@ export default function AppsPublishClient() {
     setAppTags(Array.isArray(d.appTags) ? d.appTags.slice(0, 6) : []);
     setLicenseMode(d.licenseMode || "closed");
     setAppLicense(d.appLicense || "");
+    setSourceType(d.sourceType === "repost" || d.sourceType === "fork" ? d.sourceType : "original");
+    setOriginalAuthor(d.originalAuthor || "");
+    setOriginalUrl(d.originalUrl || "");
+    setRepostCommitmentAccepted(Boolean(d.repostCommitmentAccepted));
     setAppIconUrl(d.appIconUrl || "");
     setAppCoverUrl(d.appCoverUrl || "");
     setScreenshots(Array.isArray(d.screenshots) ? d.screenshots.slice(0, 8) : []);
@@ -548,6 +585,11 @@ export default function AppsPublishClient() {
               setLicenseMode("oss_custom");
               setAppLicense(rawLic);
             }
+            const rawSrc = target.source_type;
+            setSourceType(rawSrc === "repost" || rawSrc === "fork" ? rawSrc : "original");
+            setOriginalAuthor(target.original_author || "");
+            setOriginalUrl(target.original_url || "");
+            setRepostCommitmentAccepted(Boolean(target.repost_commitment_accepted_at ?? target.repost_commitment_accepted));
             setAppPricing(target.pricing_type || "free");
             setAppPriceCoins(Number((target as { price_coins?: number }).price_coins || 0));
             setAppIconUrl(latestRev?.icon_url || "");
@@ -618,6 +660,10 @@ export default function AppsPublishClient() {
       appTags,
       licenseMode,
       appLicense,
+      sourceType,
+      originalAuthor,
+      originalUrl,
+      repostCommitmentAccepted,
       appIconUrl,
       appCoverUrl,
       screenshots,
@@ -658,7 +704,8 @@ export default function AppsPublishClient() {
     };
   }, [
     phase, editingAppId, appName, appTagline, appCategoryId, appTags, licenseMode,
-    appLicense, appIconUrl, appCoverUrl, screenshots, appDesc, featureItems,
+    appLicense, sourceType, originalAuthor, originalUrl, repostCommitmentAccepted,
+    appIconUrl, appCoverUrl, screenshots, appDesc, featureItems,
     channelsList, appPricing, storeProductIds, versionName, versionChangelog,
     versionMinOs, versionArchs, privacySummary, appVideoUrl,
   ]);
@@ -1117,6 +1164,10 @@ export default function AppsPublishClient() {
     setCustomTagInput("");
     setLicenseMode("closed");
     setAppLicense("");
+    setSourceType("original");
+    setOriginalAuthor("");
+    setOriginalUrl("");
+    setRepostCommitmentAccepted(false);
     setAppIconUrl("");
     setAppCoverUrl("");
     setScreenshots([]);
@@ -1154,6 +1205,28 @@ export default function AppsPublishClient() {
       setFeedback("请填写自定义开源协议名称");
       return;
     }
+    if (submitForReview && sourceType === "repost") {
+      if (!originalAuthor.trim()) {
+        setStep(0);
+        setErrorMsg("搬运应用请填写原作者 / 团队名称");
+        return;
+      }
+      if (!/^https?:\/\/\S+/i.test(originalUrl.trim())) {
+        setStep(0);
+        setErrorMsg("搬运应用请填写可核验的官方源链接（以 https:// 或 http:// 开头）");
+        return;
+      }
+      if (!repostCommitmentAccepted) {
+        setStep(0);
+        setErrorMsg("提交搬运应用前，请勾选「我已知晓并承诺严格遵守以上搬运应用承诺」");
+        return;
+      }
+    }
+    if (submitForReview && sourceType === "fork" && !originalAuthor.trim()) {
+      setStep(0);
+      setErrorMsg("二开衍生应用请填写原作者 / 团队名称");
+      return;
+    }
     setBusy(true);
     setFeedback("");
     setErrorMsg("");
@@ -1181,6 +1254,10 @@ export default function AppsPublishClient() {
         storeProductId: storeProductIds[0] || null,
         isOpenSource: appOpenSource,
         license: resolvedLicense || null,
+        sourceType,
+        originalAuthor: sourceType === "original" ? null : originalAuthor.trim() || null,
+        originalUrl: sourceType === "original" ? null : originalUrl.trim() || null,
+        repostCommitmentAccepted: sourceType === "repost" ? repostCommitmentAccepted : false,
         privacySummary: privacySummary.trim(),
         permissionsSummary: [],
         submitForReview,
@@ -1189,6 +1266,27 @@ export default function AppsPublishClient() {
       })) as { appId?: string } | null;
 
       const subWarnings: string[] = [];
+      if (
+        saved?.appId &&
+        (sourceType === "original"
+          ? Boolean(editingAppId)
+          : sourceType === "fork"
+            ? Boolean(originalAuthor.trim())
+            : Boolean(repostCommitmentAccepted && (originalAuthor.trim() || originalUrl.trim())))
+      ) {
+        try {
+          await cloudRequest("/api/v1/apps/developer", {
+            action: "set_provenance",
+            appId: saved.appId,
+            sourceType,
+            originalAuthor: sourceType === "original" ? null : originalAuthor.trim() || null,
+            originalUrl: sourceType === "original" ? null : originalUrl.trim() || null,
+            repostCommitmentAccepted: sourceType === "repost" ? repostCommitmentAccepted : false,
+          });
+        } catch (pe) {
+          subWarnings.push(`来源声明同步失败：${pe instanceof Error ? pe.message : "请稍后在开发者中心核对"}`);
+        }
+      }
       if (saved?.appId && versionName.trim()) {
         try {
           await cloudRequest("/api/v1/apps/developer", {
@@ -1417,9 +1515,13 @@ export default function AppsPublishClient() {
         <div className="apps-publish-header-inner">
           <div className="apps-pub-hdr-left">
             {!isAppEmbed && (
-              <Link href={`/apps/developer${suffix}`} className="apps-btn-ghost apps-pub-hdr-btn">
+              <button
+                type="button"
+                onClick={() => goBack(router, `/apps/developer${suffix}`)}
+                className="apps-btn-ghost apps-pub-hdr-btn"
+              >
                 <IpArrowLeft size={14} /> <span>返回</span>
-              </Link>
+              </button>
             )}
             <div className="apps-pub-hdr-title-wrap">
               <strong className="apps-pub-hdr-title">
@@ -1705,8 +1807,6 @@ export default function AppsPublishClient() {
 
             {sourcePost && <div className="apps-notice-bar" role="status">已从帖子《{sourcePost.title}》同步内容；应用审核通过并上架后会自动链接到这篇帖子，并发送站内通知。</div>}
             {rejectionNote && <div className="apps-notice-bar error" role="alert">上次驳回原因：{rejectionNote}</div>}
-            {errorMsg && <div className="apps-notice-bar error" role="alert">{errorMsg}</div>}
-            {feedback && <div className="apps-notice-bar" role="status">{feedback}</div>}
 
             {previewOpen && (
               <section className="apps-panel apps-publish-mobile-preview" aria-label="实时预览">
@@ -2094,6 +2194,99 @@ export default function AppsPublishClient() {
                         onChange={(e) => setAppLicense(e.target.value)}
                         placeholder="填写自定义开源协议名称，如 BUSL-1.1"
                       />
+                    )}
+                  </div>
+
+                  <div className="apps-field">
+                    <span className="apps-label">作品来源声明</span>
+                    <div className="apps-seg-group" role="radiogroup" aria-label="作品来源声明">
+                      {(
+                        [
+                          { id: "original", label: "本人原创" },
+                          { id: "repost", label: "搬运（转载）" },
+                          { id: "fork", label: "二开衍生" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={sourceType === opt.id}
+                          className={`apps-seg-btn${sourceType === opt.id ? " active" : ""}`}
+                          onClick={() => setSourceType(opt.id)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {sourceType === "repost" && (
+                      <div className="apps-provenance-fields">
+                        <RepostPledgeCard />
+                        <div className="apps-provenance-grid">
+                          <div className="apps-field" style={{ gap: 4 }}>
+                            <label className="apps-label" htmlFor="pub-original-author">原作者 / 团队 *</label>
+                            <input
+                              id="pub-original-author"
+                              className="apps-input"
+                              maxLength={80}
+                              value={originalAuthor}
+                              onChange={(e) => setOriginalAuthor(e.target.value)}
+                              placeholder="填写原作者或官方团队名称"
+                            />
+                          </div>
+                          <div className="apps-field" style={{ gap: 4 }}>
+                            <label className="apps-label" htmlFor="pub-original-url">官方源链接 *</label>
+                            <input
+                              id="pub-original-url"
+                              type="url"
+                              className="apps-input"
+                              maxLength={500}
+                              value={originalUrl}
+                              onChange={(e) => setOriginalUrl(e.target.value)}
+                              placeholder="https://github.com/owner/repo"
+                            />
+                          </div>
+                        </div>
+                        <label className={`apps-pledge-check${repostCommitmentAccepted ? " is-accepted" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={repostCommitmentAccepted}
+                            onChange={(e) => setRepostCommitmentAccepted(e.target.checked)}
+                          />
+                          <span>我已知晓并承诺严格遵守以上搬运应用承诺</span>
+                        </label>
+                      </div>
+                    )}
+
+                    {sourceType === "fork" && (
+                      <div className="apps-provenance-fields">
+                        <div className="apps-provenance-grid">
+                          <div className="apps-field" style={{ gap: 4 }}>
+                            <label className="apps-label" htmlFor="pub-fork-author">原作者 / 团队 *</label>
+                            <input
+                              id="pub-fork-author"
+                              className="apps-input"
+                              maxLength={80}
+                              value={originalAuthor}
+                              onChange={(e) => setOriginalAuthor(e.target.value)}
+                              placeholder="填写上游项目作者或团队"
+                            />
+                          </div>
+                          <div className="apps-field" style={{ gap: 4 }}>
+                            <label className="apps-label" htmlFor="pub-fork-url">官方源链接（选填）</label>
+                            <input
+                              id="pub-fork-url"
+                              type="url"
+                              className="apps-input"
+                              maxLength={500}
+                              value={originalUrl}
+                              onChange={(e) => setOriginalUrl(e.target.value)}
+                              placeholder="https://github.com/upstream/repo"
+                            />
+                          </div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2935,6 +3128,18 @@ export default function AppsPublishClient() {
                   <div className="apps-publish-live-row">
                     <span>协议与版本</span>
                     <b className="is-ready">{licenseMode === "closed" ? "闭源" : (resolvedLicense || "开源")} · v{versionName || "1.0.0"}</b>
+                  </div>
+                  <div className="apps-publish-live-row">
+                    <span>来源与承诺</span>
+                    <b className={sourceType !== "repost" || (repostCommitmentAccepted && originalAuthor.trim() && /^https?:\/\/\S+/i.test(originalUrl.trim())) ? "is-ready" : ""}>
+                      {sourceType === "original"
+                        ? "本人原创"
+                        : sourceType === "fork"
+                          ? "二开衍生"
+                          : repostCommitmentAccepted
+                            ? "搬运（已承诺）"
+                            : "搬运（待勾选承诺）"}
+                    </b>
                   </div>
                 </div>
               </section>

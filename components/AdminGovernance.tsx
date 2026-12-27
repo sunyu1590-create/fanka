@@ -174,8 +174,6 @@ export default function AdminGovernance({ mode }: Props) {
       <p>{mode === "keywords" ? "拦截作品、评论、私信和公开资料中的指定词语；规则只在服务端执行。" : mode === "comments" ? `统一搜索、隐藏和恢复评论 · 共 ${total} 条` : `记录管理员的内容处置、账号限制和规则变更 · 共 ${total} 条`}</p></div>
       <button type="button" className="moderation-refresh" aria-label="刷新管理数据" onClick={() => void load()} disabled={loading}><RefreshCw size={16}/></button>
     </div>
-    {error && <p className="moderation-feedback error animated-notice" role="alert">{userMessage(error, "管理操作失败，请稍后重试")}</p>}
-    {notice && <p className="moderation-feedback animated-notice" role="status">{notice}</p>}
 
     {mode === "keywords" ? <>
       <form className="admin-rule-form" onSubmit={(event) => void saveRule(event)}>

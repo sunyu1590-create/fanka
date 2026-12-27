@@ -1,8 +1,17 @@
 package com.heika.nativeapp.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -14,15 +23,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private data class WelcomeTourStep(
@@ -110,12 +118,12 @@ private val WELCOME_TOUR_STEPS = listOf(
     ),
     WelcomeTourStep(
         id = "explore",
-        badge = "05 / 07 · 探索乐园与福利",
-        title = "探索乐园、图鉴与福利中心",
-        description = "探索乐园（图鉴、盲盒扭蛋、萌宠小屋与海报工坊）与福利中心已统一接入网页端预热容器，与网页实时同步体验。",
-        route = "web/explore-center",
+        badge = "05 / 07 · 探索中心与福利",
+        title = "探索中心、图鉴与福利中心",
+        description = "原生探索中心聚合了每日任务、图鉴奖励、共创活动、故事链与探索日历，也可从这里一键前往福利中心。",
+        route = "exploration",
         targetKey = null,
-        pills = listOf("探索乐园", "翻卡图鉴", "福利中心"),
+        pills = listOf("探索任务", "图鉴奖励", "福利中心"),
     ),
     WelcomeTourStep(
         id = "apps",
@@ -150,15 +158,60 @@ fun WelcomeTourOverlay(
 ) {
     if (!visible) return
 
+    val reducedMotion = rememberMotionReduced()
     var stepIndex by remember { mutableIntStateOf(0) }
     val step = WELCOME_TOUR_STEPS[stepIndex.coerceIn(0, WELCOME_TOUR_STEPS.lastIndex)]
 
-    LaunchedEffect(stepIndex) {
+    var overlayMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        overlayMounted = true
+    }
+    val overlayAlpha by animateFloatAsState(
+        targetValue = if (overlayMounted) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing),
+        label = "tour-overlay-alpha",
+    )
+
+    // 每次切换步骤触发分段错峰进场（尊重减少动态效果偏好）
+    var badgeVisible by remember { mutableStateOf(reducedMotion) }
+    var titleVisible by remember { mutableStateOf(reducedMotion) }
+    var descVisible by remember { mutableStateOf(reducedMotion) }
+    var extraVisible by remember { mutableStateOf(reducedMotion) }
+
+    LaunchedEffect(stepIndex, reducedMotion) {
         step.route?.let(onNavigateRoute)
         if (step.discoveryChannel != null) {
             registry.requestedDiscoveryChannel.value = step.discoveryChannel
         }
+        if (reducedMotion) {
+            badgeVisible = true
+            titleVisible = true
+            descVisible = true
+            extraVisible = true
+        } else {
+            badgeVisible = false
+            titleVisible = false
+            descVisible = false
+            extraVisible = false
+            badgeVisible = true
+            delay(45)
+            titleVisible = true
+            delay(55)
+            descVisible = true
+            delay(55)
+            extraVisible = true
+        }
     }
+
+    val staggerDuration = if (reducedMotion) 0 else 280
+    val badgeAlpha by animateFloatAsState(if (badgeVisible) 1f else 0f, tween(staggerDuration), label = "tour-badge-a")
+    val badgeSlide by animateFloatAsState(if (badgeVisible) 0f else 12f, spring(dampingRatio = 0.85f, stiffness = 360f), label = "tour-badge-y")
+    val titleAlpha by animateFloatAsState(if (titleVisible) 1f else 0f, tween(staggerDuration), label = "tour-title-a")
+    val titleSlide by animateFloatAsState(if (titleVisible) 0f else 14f, spring(dampingRatio = 0.85f, stiffness = 340f), label = "tour-title-y")
+    val descAlpha by animateFloatAsState(if (descVisible) 1f else 0f, tween(staggerDuration), label = "tour-desc-a")
+    val descSlide by animateFloatAsState(if (descVisible) 0f else 12f, spring(dampingRatio = 0.86f, stiffness = 340f), label = "tour-desc-y")
+    val extraAlpha by animateFloatAsState(if (extraVisible) 1f else 0f, tween(staggerDuration), label = "tour-extra-a")
+    val extraSlide by animateFloatAsState(if (extraVisible) 0f else 10f, spring(dampingRatio = 0.86f, stiffness = 340f), label = "tour-extra-y")
 
     BackHandler(enabled = true) {
         if (stepIndex > 0) stepIndex -= 1 else onFinish(false)
@@ -180,9 +233,26 @@ fun WelcomeTourOverlay(
 
     val rawRect: Rect? = step.targetKey?.let { registry[it] }
 
+    // 聚光灯柔和呼吸光晕（reducedMotion 时静止）
+    val pulseProgress = if (reducedMotion) {
+        0.5f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "tour-spot-pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "tour-pulse-value",
+        ).value
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = overlayAlpha }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -203,21 +273,26 @@ fun WelcomeTourOverlay(
             }
         }
 
-        val animSpec = tween<Float>(durationMillis = 300, easing = FastOutSlowInEasing)
+        val spotSpec = if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.86f, stiffness = 290f)
         val hasSpot = targetRect != null && !step.isFinalGift && targetRect.width > 8f && targetRect.height > 8f
-        val spotLeft by animateFloatAsState(if (hasSpot) targetRect!!.left else screenW * 0.5f, animSpec, label = "tour-l")
-        val spotTop by animateFloatAsState(if (hasSpot) targetRect!!.top else screenH * 0.5f, animSpec, label = "tour-t")
-        val spotRight by animateFloatAsState(if (hasSpot) targetRect!!.right else screenW * 0.5f, animSpec, label = "tour-r")
-        val spotBottom by animateFloatAsState(if (hasSpot) targetRect!!.bottom else screenH * 0.5f, animSpec, label = "tour-b")
+        val spotLeft by animateFloatAsState(if (hasSpot) targetRect!!.left else screenW * 0.5f, spotSpec, label = "tour-l")
+        val spotTop by animateFloatAsState(if (hasSpot) targetRect!!.top else screenH * 0.5f, spotSpec, label = "tour-t")
+        val spotRight by animateFloatAsState(if (hasSpot) targetRect!!.right else screenW * 0.5f, spotSpec, label = "tour-r")
+        val spotBottom by animateFloatAsState(if (hasSpot) targetRect!!.bottom else screenH * 0.5f, spotSpec, label = "tour-b")
+        val spotRingAlpha by animateFloatAsState(
+            targetValue = if (hasSpot) 1f else 0f,
+            animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing),
+            label = "tour-ring-alpha",
+        )
 
-        // 全屏暗幕 + 真实聚光灯镂空框
+        // 全屏暗幕 + 真实聚光灯镂空框 + 柔和呼吸光环
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen),
         ) {
             drawRect(color = Color.Black.copy(alpha = 0.74f))
-            if (hasSpot && spotRight > spotLeft + 4f && spotBottom > spotTop + 4f) {
+            if (spotRingAlpha > 0.02f && spotRight > spotLeft + 4f && spotBottom > spotTop + 4f) {
                 val r = CornerRadius(16.dp.toPx(), 16.dp.toPx())
                 val topLeft = Offset(spotLeft, spotTop)
                 val size = Size(spotRight - spotLeft, spotBottom - spotTop)
@@ -228,8 +303,19 @@ fun WelcomeTourOverlay(
                     cornerRadius = r,
                     blendMode = BlendMode.Clear,
                 )
+                // 外层呼吸光环
+                val expandPx = (2f + pulseProgress * 5f).dp.toPx()
+                val glowAlpha = (0.34f - pulseProgress * 0.22f) * spotRingAlpha
                 drawRoundRect(
-                    color = gold.copy(alpha = 0.88f),
+                    color = gold.copy(alpha = glowAlpha),
+                    topLeft = Offset(spotLeft - expandPx, spotTop - expandPx),
+                    size = Size(size.width + expandPx * 2f, size.height + expandPx * 2f),
+                    cornerRadius = CornerRadius(16.dp.toPx() + expandPx, 16.dp.toPx() + expandPx),
+                    style = Stroke(width = (1.5f + pulseProgress * 1.4f).dp.toPx()),
+                )
+                // 内层主金边
+                drawRoundRect(
+                    color = gold.copy(alpha = 0.90f * spotRingAlpha),
                     topLeft = topLeft,
                     size = size,
                     cornerRadius = r,
@@ -258,7 +344,8 @@ fun WelcomeTourOverlay(
             (spotTop - gapPx - estimatedCardH).coerceIn(topSafePx, (screenH - estimatedCardH - bottomSafePx).coerceAtLeast(topSafePx))
         }
 
-        val animatedCardTop by animateFloatAsState(cardTopPx, animSpec, label = "tour-card-y")
+        val cardPosSpec = if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.88f, stiffness = 280f)
+        val animatedCardTop by animateFloatAsState(cardTopPx, cardPosSpec, label = "tour-card-y")
         val arrowCenterX = if (hasSpot) {
             ((spotLeft + spotRight) / 2f).coerceIn(edgePadPx + 28f, screenW - edgePadPx - 28f)
         } else {
@@ -305,7 +392,12 @@ fun WelcomeTourOverlay(
             ) {
                 // 顶行：步骤徽章 + 关闭按钮
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = badgeAlpha
+                            translationY = if (reducedMotion) 0f else badgeSlide
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -343,7 +435,7 @@ fun WelcomeTourOverlay(
                     }
                 }
 
-                // 标题与说明
+                // 标题与说明（错峰淡入上浮）
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         step.title,
@@ -351,107 +443,121 @@ fun WelcomeTourOverlay(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 23.sp,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = titleAlpha
+                            translationY = if (reducedMotion) 0f else titleSlide
+                        },
                     )
                     Text(
                         step.description,
                         color = inkMuted,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = descAlpha
+                            translationY = if (reducedMotion) 0f else descSlide
+                        },
                     )
                 }
 
-                // Step 1：布局即时切换按钮
-                if (step.showLayoutToggle) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TourToggleChip(
-                            label = "双列瀑布流",
-                            active = feedLayout != "single",
-                            gold = gold,
-                            surface = surfacePill,
-                            inkPrimary = inkPrimary,
-                            inkMuted = inkMuted,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSetFeedLayout("waterfall") },
-                        )
-                        TourToggleChip(
-                            label = "单列卡片流",
-                            active = feedLayout == "single",
-                            gold = gold,
-                            surface = surfacePill,
-                            inkPrimary = inkPrimary,
-                            inkMuted = inkMuted,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSetFeedLayout("single") },
-                        )
-                    }
-                }
-
-                // 功能标签胶囊
-                if (step.pills.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        step.pills.forEach { pill ->
-                            Text(
-                                pill,
-                                color = inkPrimary.copy(alpha = 0.85f),
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(surfacePill)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                // 扩展交互区（布局切换 / 功能胶囊 / 新人礼卡片）
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = extraAlpha
+                        translationY = if (reducedMotion) 0f else extraSlide
+                    },
+                ) {
+                    if (step.showLayoutToggle) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            TourToggleChip(
+                                label = "双列瀑布流",
+                                active = feedLayout != "single",
+                                gold = gold,
+                                surface = surfacePill,
+                                inkMuted = inkMuted,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSetFeedLayout("waterfall") },
+                            )
+                            TourToggleChip(
+                                label = "单列卡片流",
+                                active = feedLayout == "single",
+                                gold = gold,
+                                surface = surfacePill,
+                                inkMuted = inkMuted,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSetFeedLayout("single") },
                             )
                         }
                     }
+
+                    if (step.pills.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            step.pills.forEach { pill ->
+                                Text(
+                                    pill,
+                                    color = inkPrimary.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(surfacePill)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (step.isFinalGift) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(gold.copy(alpha = 0.08f))
+                                .border(0.8.dp, gold.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("新用户专享 · 手动随时激活", color = gold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text("免费领取 7 天 Pro 会员 + 每周签到 200 应用币", color = inkPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(gold)
+                                    .clickable {
+                                        onFinish(false)
+                                        onOpenWelfare()
+                                    }
+                                    .padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("去福利中心领 7 天 Pro", color = Color(0xFF14120E), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(surfacePill)
+                                    .clickable { onFinish(true) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("直接开始翻卡 →", color = inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
                 }
 
-                // Step 7 专属：新人礼双按钮
-                if (step.isFinalGift) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(gold.copy(alpha = 0.08f))
-                            .border(0.8.dp, gold.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text("新用户专享 · 手动随时激活", color = gold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        Text("免费领取 7 天 Pro 会员 + 每周签到 200 应用币", color = inkPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(gold)
-                                .clickable {
-                                    onFinish(false)
-                                    onOpenWelfare()
-                                }
-                                .padding(vertical = 11.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("去福利中心领 7 天 Pro", color = Color(0xFF14120E), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(surfacePill)
-                                .clickable { onFinish(true) }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("直接开始翻卡 →", color = inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                } else {
-                    // 底部：可点击 7 步进度点 + 上一步 / 下一步
+                // 底部：平滑动画分段进度条 + 上一步 / 下一步
+                if (!step.isFinalGift) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -463,12 +569,27 @@ fun WelcomeTourOverlay(
                         ) {
                             WELCOME_TOUR_STEPS.indices.forEach { idx ->
                                 val active = idx == stepIndex
+                                val passed = idx < stepIndex
+                                val segWidth by animateDpAsState(
+                                    targetValue = if (active) 20.dp else 7.dp,
+                                    animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.82f, stiffness = 360f),
+                                    label = "tour-seg-w-$idx",
+                                )
+                                val segColor by animateColorAsState(
+                                    targetValue = when {
+                                        active -> gold
+                                        passed -> gold.copy(alpha = 0.45f)
+                                        else -> Color.White.copy(alpha = 0.22f)
+                                    },
+                                    animationSpec = if (reducedMotion) snap() else tween(220),
+                                    label = "tour-seg-c-$idx",
+                                )
                                 Box(
                                     modifier = Modifier
                                         .height(6.dp)
-                                        .width(if (active) 18.dp else 6.dp)
+                                        .width(segWidth)
                                         .clip(CircleShape)
-                                        .background(if (active) gold else Color.White.copy(alpha = 0.24f))
+                                        .background(segColor)
                                         .clickable { stepIndex = idx },
                                 )
                             }
@@ -532,27 +653,25 @@ private fun TourToggleChip(
     active: Boolean,
     gold: Color,
     surface: Color,
-    inkPrimary: Color,
     inkMuted: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val bgColor by animateColorAsState(if (active) gold.copy(alpha = 0.16f) else surface, tween(200), label = "tour-chip-bg")
+    val borderColor by animateColorAsState(if (active) gold.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f), tween(200), label = "tour-chip-bd")
+    val txtColor by animateColorAsState(if (active) gold else inkMuted.copy(alpha = 0.9f), tween(200), label = "tour-chip-tx")
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(11.dp))
-            .background(if (active) gold.copy(alpha = 0.16f) else surface)
-            .border(
-                width = 1.dp,
-                color = if (active) gold.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(11.dp),
-            )
+            .background(bgColor)
+            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(11.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (active) gold else inkMuted.copy(alpha = 0.9f),
+            color = txtColor,
             fontSize = 12.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         )

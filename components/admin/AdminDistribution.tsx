@@ -78,13 +78,14 @@ export default function AdminDistribution() {
   const save = async () => {
     if (!draft || saving) return;
     setSaving(true);
+    setError("");
     setNotice("");
     try {
       await cloudRequest("/api/v1/admin/distribution", { action: "save_config", config: draft, note: "后台调整" });
       setNotice("配置已保存并生成新版本");
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "保存失败");
+      setError(e instanceof Error ? e.message : "保存失败");
     } finally {
       setSaving(false);
     }
@@ -92,34 +93,38 @@ export default function AdminDistribution() {
 
   const refresh = async (key: string) => {
     setRefreshing(key);
+    setError("");
     setNotice("");
     try {
       await cloudRequest("/api/v1/admin/distribution", { action: "refresh", key });
       setNotice(`已重新计算：${key === "all" ? "全部榜单" : key}`);
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "刷新失败");
+      setError(e instanceof Error ? e.message : "刷新失败");
     } finally {
       setRefreshing("");
     }
   };
 
   const curate = async (seriesId: string, featured: boolean, rank: number) => {
+    setError("");
     try {
       await cloudRequest("/api/v1/admin/distribution", { action: "curate", seriesId, featured, rank });
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "设置失败");
+      setError(e instanceof Error ? e.message : "设置失败");
     }
   };
 
   const rollback = async (version: number) => {
+    setError("");
+    setNotice("");
     try {
       await cloudRequest("/api/v1/admin/distribution", { action: "rollback", version });
       setNotice(`已回滚到版本 ${version}`);
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "回滚失败");
+      setError(e instanceof Error ? e.message : "回滚失败");
     }
   };
 
@@ -128,8 +133,6 @@ export default function AdminDistribution() {
   if (!data || !draft) return null;
 
   return <div className="ab-dist">
-    {notice && <p className="ab-dist-notice">{notice}</p>}
-
     <div className="ab-dist-kpis">
       <div className="ab-dist-kpi"><span className="ab-label">近 7 日搜索</span><b>{data.search.totals.searches}</b><small>{data.search.totals.uniqueTerms} 个关键词</small></div>
       <div className="ab-dist-kpi"><span className="ab-label">搜索结果点击率</span><b>{(data.search.totals.ctr * 100).toFixed(1)}%</b><small>{data.search.totals.zeroResult} 次无结果</small></div>

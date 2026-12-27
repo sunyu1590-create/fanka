@@ -32,10 +32,10 @@ function fullCrop(): CropRect {
   return { x: 0, y: 0, w: 1, h: 1 };
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+function loadImage(url: string, crossOrigin: "anonymous" | null = "anonymous"): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    if (crossOrigin) img.crossOrigin = crossOrigin;
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("load failed"));
     img.src = url;
@@ -58,6 +58,8 @@ export default function ImageEditor({
   const [mode, setMode] = useState<EditMode>("crop");
   const [working, setWorking] = useState<HTMLCanvasElement | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [taintedWarn, setTaintedWarn] = useState("");
+  const [exportError, setExportError] = useState("");
   const [crop, setCrop] = useState<CropRect>(fullCrop);
   const [aspect, setAspect] = useState<string>("free");
   const [presetId, setPresetId] = useState("original");
@@ -94,23 +96,69 @@ export default function ImageEditor({
     return `${preset} ${adj}`.trim();
   }, [presetId, brightness, contrast, saturation, warmth]);
 
-  // 读取图片：优先 fetch 成 blob，避免跨域污染 canvas 导致无法导出。
+  // 读取图片：优先 fetch 成 blob（依次尝试 omit、same-origin include、相对 /api/v1/media 代理），
+  // 避免跨域污染 canvas 导致无法导出；实在受跨域限制时仅作预览并提示用户。
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
+    setLoadFailed(false);
+    setTaintedWarn("");
+    setExportError("");
+    const tryFetchBlob = async (target: string, credentials: RequestCredentials) => {
+      const res = await fetch(target, { credentials });
+      if (!res.ok) throw new Error("fetch failed");
+      const blob = await res.blob();
+      if (!blob.size) throw new Error("empty blob");
+      return blob;
+    };
+    const sameOriginMediaUrl = (() => {
+      if (typeof window === "undefined") return null;
+      try {
+        const parsed = new URL(url, window.location.origin);
+        if (parsed.pathname === "/api/v1/media" && parsed.searchParams.get("path")) {
+          return `/api/v1/media${parsed.search}`;
+        }
+      } catch {
+        /* ignore */
+      }
+      return null;
+    })();
     (async () => {
       try {
         let src = url;
-        try {
-          const res = await fetch(url, { credentials: "omit" });
-          if (!res.ok) throw new Error("fetch failed");
-          const blob = await res.blob();
-          objectUrl = URL.createObjectURL(blob);
-          src = objectUrl;
-        } catch {
-          src = url;
+        let cleanBlob = false;
+        const attempts: Array<{ target: string; creds: RequestCredentials }> = url.startsWith("blob:") || url.startsWith("data:")
+          ? []
+          : [
+              { target: url, creds: "omit" },
+              { target: url, creds: "include" },
+              ...(sameOriginMediaUrl && sameOriginMediaUrl !== url
+                ? [{ target: sameOriginMediaUrl, creds: "include" as RequestCredentials }]
+                : []),
+            ];
+        for (const attempt of attempts) {
+          try {
+            const blob = await tryFetchBlob(attempt.target, attempt.creds);
+            if (cancelled) return;
+            objectUrl = URL.createObjectURL(blob);
+            src = objectUrl;
+            cleanBlob = true;
+            break;
+          } catch {
+            /* try next fallback */
+          }
         }
-        const img = await loadImage(src);
+        let img: HTMLImageElement;
+        if (cleanBlob || url.startsWith("blob:") || url.startsWith("data:")) {
+          img = await loadImage(src, "anonymous");
+        } else {
+          try {
+            img = await loadImage(src, "anonymous");
+          } catch {
+            img = await loadImage(src, null);
+            if (!cancelled) setTaintedWarn("当前图片受跨域安全限制，预览可编辑但可能无法导出保存");
+          }
+        }
         if (cancelled) return;
         const maxSide = 2400;
         const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
@@ -437,6 +485,7 @@ export default function ImageEditor({
   const finish = async () => {
     if (!working || busy) return;
     setBusy(true);
+    setExportError("");
     try {
       const sw = Math.max(1, Math.round(working.width * crop.w));
       const sh = Math.max(1, Math.round(working.height * crop.h));
@@ -446,7 +495,7 @@ export default function ImageEditor({
       out.width = sw;
       out.height = sh;
       const ctx = out.getContext("2d");
-      if (!ctx) throw new Error("no ctx");
+      if (!ctx) throw new Error("画布上下文不可用");
       try {
         ctx.filter = filterString || "none";
       } catch {
@@ -454,17 +503,22 @@ export default function ImageEditor({
       }
       ctx.drawImage(working, sx, sy, sw, sh, 0, 0, sw, sh);
       ctx.filter = "none";
-      // 把裁剪后的内容先画回标准坐标，再叠加涂鸦
+      // 在输出画布像素坐标系 (sw × sh) 上绘制涂鸦标注并按裁剪范围裁剪
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, sw, sh);
+      ctx.clip();
       for (const stroke of strokes) {
+        if (!stroke.points.length) continue;
         ctx.strokeStyle = stroke.color;
         ctx.fillStyle = stroke.color;
         ctx.lineWidth = Math.max(1, stroke.width * working.width);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        const pts = stroke.points
-          .map((p) => ({ x: (p.x * working.width - sx) / crop.w, y: (p.y * working.height - sy) / crop.h }))
-          .filter((p) => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
-        if (!pts.length) continue;
+        const pts = stroke.points.map((p) => ({
+          x: p.x * working.width - sx,
+          y: p.y * working.height - sy,
+        }));
         if (pts.length === 1) {
           ctx.beginPath();
           ctx.arc(pts[0].x, pts[0].y, Math.max(1, ctx.lineWidth / 2), 0, Math.PI * 2);
@@ -476,10 +530,24 @@ export default function ImageEditor({
           ctx.stroke();
         }
       }
-      const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png", 0.95));
-      if (!blob) throw new Error("export failed");
+      ctx.restore();
+      const blob = await new Promise<Blob | null>((resolve, reject) => {
+        try {
+          out.toBlob((res) => resolve(res), "image/png", 0.95);
+        } catch (err) {
+          reject(err);
+        }
+      });
+      if (!blob) throw new Error("生成编辑图片失败，请重试");
       onDone(URL.createObjectURL(blob));
-    } catch {
+    } catch (err) {
+      const msg =
+        err instanceof DOMException && err.name === "SecurityError"
+          ? "图片受跨域安全限制，无法导出编辑结果，请先保存原图"
+          : err instanceof Error && err.message
+            ? `导出失败：${err.message}`
+            : "导出编辑图片失败，请重试";
+      setExportError(msg);
       setBusy(false);
     }
   };
@@ -523,6 +591,23 @@ export default function ImageEditor({
       </div>
 
       <div className="hie-panel">
+        {(exportError || taintedWarn) && (
+          <div
+            role={exportError ? "alert" : "status"}
+            style={{
+              margin: "0 0 8px",
+              padding: "7px 10px",
+              borderRadius: 10,
+              fontSize: 12,
+              lineHeight: 1.4,
+              color: exportError ? "#ffb4ae" : "#ffe08a",
+              background: exportError ? "rgba(255, 69, 58, 0.16)" : "rgba(255, 214, 10, 0.12)",
+              border: exportError ? "1px solid rgba(255, 69, 58, 0.35)" : "1px solid rgba(255, 214, 10, 0.28)",
+            }}
+          >
+            {exportError || taintedWarn}
+          </div>
+        )}
         <div className="hie-tabs">
           {(
             [

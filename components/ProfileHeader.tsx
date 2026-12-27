@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Camera, ChevronDown, Image as ImageIcon, PenLine, X } from "lucide-react";
 import { coverBackground, type CoverMeta } from "./CoverEditor";
 
@@ -48,12 +49,15 @@ export default function ProfileHeader({
   const baseHeight = Math.min(320, Math.max(260, Number(coverMeta?.collapsedHeight) || 284));
 
   useEffect(() => {
+    if (!viewer) return;
+    const prevOverflow = document.body.style.overflow;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setViewer(false); };
-    if (viewer) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", onKey);
-    }
-    return () => { document.body.style.overflow = ""; window.removeEventListener("keydown", onKey); };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [viewer]);
 
   const scrollTopOf = () => {
@@ -155,12 +159,13 @@ export default function ProfileHeader({
 
       {children}
 
-      {viewer && coverUrl && (
+      {viewer && coverUrl && typeof document !== "undefined" && createPortal(
         <div className="profile-cover-viewer" role="dialog" aria-modal="true" aria-label="完整封面" onClick={() => setViewer(false)}>
           <button type="button" aria-label="关闭" onClick={() => setViewer(false)}><X size={20} /></button>
           <img src={coverUrl} alt={`${nickname}的封面`} onClick={(event) => event.stopPropagation()} />
           <small>点击空白处关闭 · 这是完整原图</small>
-        </div>
+        </div>,
+        document.body,
       )}
       {onNotice && <span className="sr-only" aria-live="polite" />}
     </section>

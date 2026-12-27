@@ -3,16 +3,20 @@ package com.heika.lite
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.random.Random
 
 data class LiteReadySplash(
     val version: Int,
@@ -24,22 +28,51 @@ data class LiteReadySplash(
     val videoMutedDefault: Boolean,
     val skipEnabled: Boolean,
     val targetUrl: String?,
+    val itemId: String = "",
 )
 
 /**
- * 轻量版自定义开屏缓存与同步器：复用官网 /api/v1/app-splash 接口，
- * 冷启动 0ms 纯本地同步读取，主页就绪后后台静默拉取并原子缓存图片/视频与封面图。
+ * 轻量版自定义开屏缓存与同步器：复用官网 /api/v1/app-splash?platform=lite&appCode=<code> 接口，
+ * 支持多图/多视频轮播（完整向后兼容旧单条响应），冷启动 0ms 纯本地同步读取并轮换展示。
  */
 internal object LiteSplashStore {
     private const val DIR_NAME = "app_splash"
     private const val CONFIG_FILE = "config.json"
     private const val PREFS_NAME = "heika_lite_splash_prefs"
     private const val KEY_LAST_SHOWN_MS = "last_shown_ms"
+    private const val KEY_LAST_SHOWN_ITEM_ID = "last_shown_item_id"
+    private const val KEY_ROUND_ROBIN_INDEX = "round_robin_index"
+
+    private const val ROTATION_RANDOM_NO_REPEAT = "random_no_repeat"
+    private const val ROTATION_ROUND_ROBIN = "round_robin"
+    private const val ROTATION_WEIGHTED = "weighted"
 
     private const val SYNC_THROTTLE_MS = 5L * 60L * 1000L
     private const val MAX_IMAGE_BYTES = 15L * 1024L * 1024L
     private const val MAX_VIDEO_BYTES = 60L * 1024L * 1024L
     private const val MAX_REDIRECTS = 3
+
+    private data class RemoteItemSpec(
+        val id: String,
+        val version: Int,
+        val mediaType: String,
+        val mediaUrl: String,
+        val posterUrl: String,
+        val durationMs: Long,
+        val videoPlayUntilEnd: Boolean,
+        val videoMutedDefault: Boolean,
+        val videoWifiOnly: Boolean,
+        val skipEnabled: Boolean,
+        val startsAt: String,
+        val endsAt: String,
+        val targetUrl: String,
+        val weight: Int,
+    )
+
+    private data class CandidateItem(
+        val splash: LiteReadySplash,
+        val weight: Int,
+    )
 
     private val syncExecutor = Executors.newSingleThreadExecutor()
 
@@ -53,7 +86,7 @@ internal object LiteSplashStore {
 
     /**
      * 0ms 纯本地同步读取：在首帧前判断本次冷启动是否展示自定义开屏。
-     * 绝不触发网络请求；任何校验不通过或文件缺失均返回 null，直接回退默认启动页。
+     * 按 rotationMode 从本地已就绪候选素材中选取一条，并避开 last_shown_item_id。
      */
     fun readReadySplashSync(context: Context, nowMs: Long = System.currentTimeMillis()): LiteReadySplash? {
         return try {
@@ -62,12 +95,12 @@ internal object LiteSplashStore {
             val json = JSONObject(cfgFile.readText(Charsets.UTF_8))
             if (!json.optBoolean("enabled", false)) return null
 
-            val startsAt = json.optString("startsAt", "").trim()
+            val startsAt = optNullableString(json, "startsAt")
             if (startsAt.isNotEmpty()) {
                 val startMs = runCatching { Instant.parse(startsAt).toEpochMilli() }.getOrNull()
                 if (startMs != null && nowMs < startMs) return null
             }
-            val endsAt = json.optString("endsAt", "").trim()
+            val endsAt = optNullableString(json, "endsAt")
             if (endsAt.isNotEmpty()) {
                 val endMs = runCatching { Instant.parse(endsAt).toEpochMilli() }.getOrNull()
                 if (endMs != null && nowMs >= endMs) return null
@@ -84,43 +117,50 @@ internal object LiteSplashStore {
                 }
             }
 
-            val mediaType = if (json.optString("mediaType") == "video") "video" else "image"
-            val localMediaName = json.optString("localMediaFile", "").trim()
-            if (localMediaName.isEmpty()) return null
-            val mediaFile = File(splashDir(context), localMediaName)
-            if (!mediaFile.exists() || mediaFile.length() <= 0L) return null
+            val dir = splashDir(context)
+            val itemsArr = json.optJSONArray("items")
+            val candidates = if (itemsArr != null && itemsArr.length() > 0) {
+                parseLocalCandidates(dir, itemsArr, nowMs)
+            } else {
+                readLegacyCandidate(dir, json)?.let(::listOf) ?: emptyList()
+            }
+            if (candidates.isEmpty()) return null
 
-            val localPosterName = json.optString("localPosterFile", "").trim()
-            val posterFile = if (localPosterName.isNotEmpty()) {
-                File(splashDir(context), localPosterName).takeIf { it.exists() && it.length() > 0L }
-            } else null
+            val rotationMode = normalizeRotationMode(json.optString("rotationMode", ROTATION_RANDOM_NO_REPEAT))
+            val lastShownItemId = prefs.getString(KEY_LAST_SHOWN_ITEM_ID, "").orEmpty()
+            val roundRobinIndex = prefs.getInt(KEY_ROUND_ROBIN_INDEX, 0).coerceAtLeast(0)
 
-            val targetUrl = json.optString("targetUrl", "").trim().ifEmpty { null }
-            LiteReadySplash(
-                version = json.optInt("version", 0),
-                mediaType = mediaType,
-                mediaFile = mediaFile,
-                posterFile = posterFile,
-                durationMs = json.optLong("durationMs", 2500L).coerceIn(1000L, 8000L),
-                videoPlayUntilEnd = json.optBoolean("videoPlayUntilEnd", true),
-                videoMutedDefault = json.optBoolean("videoMutedDefault", true),
-                skipEnabled = json.optBoolean("skipEnabled", true),
-                targetUrl = targetUrl,
+            val (chosen, nextRrIndex) = selectCandidate(
+                candidates = candidates,
+                rotationMode = rotationMode,
+                lastShownItemId = lastShownItemId,
+                roundRobinIndex = roundRobinIndex,
             )
+
+            val editor = prefs.edit().putString(KEY_LAST_SHOWN_ITEM_ID, chosen.splash.itemId)
+            if (rotationMode == ROTATION_ROUND_ROBIN) {
+                editor.putInt(KEY_ROUND_ROBIN_INDEX, nextRrIndex)
+            }
+            editor.apply()
+
+            chosen.splash
         } catch (_: Throwable) {
             null
         }
     }
 
-    fun markShown(context: Context, nowMs: Long = System.currentTimeMillis()) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun markShown(context: Context, nowMs: Long = System.currentTimeMillis(), itemId: String = "") {
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong(KEY_LAST_SHOWN_MS, nowMs)
-            .apply()
+        if (itemId.isNotBlank()) {
+            editor.putString(KEY_LAST_SHOWN_ITEM_ID, itemId)
+        }
+        editor.apply()
     }
 
     /**
-     * 主页就绪后后台异步调用：拉取最新开屏配置并原子预下载素材，供下次冷启动秒开。
+     * 主页就绪后后台异步调用：拉取最新多图/多视频开屏配置并原子预下载素材，供下次冷启动秒开。
      */
     fun syncInBackground(context: Context, apiBaseUrl: String, diagnostics: LiteDiagnostics? = null) {
         val now = System.currentTimeMillis()
@@ -131,7 +171,8 @@ internal object LiteSplashStore {
 
         syncExecutor.execute {
             try {
-                val respText = httpGetText("$base/api/v1/app-splash") ?: return@execute
+                val appCode = URLEncoder.encode(appContext.packageName.removeSuffix(".debug"), "UTF-8")
+                val respText = httpGetText("$base/api/v1/app-splash?platform=lite&appCode=$appCode") ?: return@execute
                 val root = JSONObject(respText)
                 val data = root.optJSONObject("data") ?: return@execute
 
@@ -144,109 +185,401 @@ internal object LiteSplashStore {
                 val enabled = data.optBoolean("enabled", false)
                 val active = data.optBoolean("active", false)
                 val remoteVersion = data.optInt("version", 0)
-                val mediaType = if (data.optString("mediaType") == "video") "video" else "image"
-                val mediaUrl = normalizeHttpsUrl(data.optString("mediaUrl", "").trim(), base)
-                val posterUrl = normalizeHttpsUrl(data.optString("posterUrl", "").trim(), base)
-                val videoWifiOnly = data.optBoolean("videoWifiOnly", true)
+                val rotationMode = normalizeRotationMode(data.optString("rotationMode", ROTATION_RANDOM_NO_REPEAT))
+                val videoWifiOnlyDefault = data.optBoolean("videoWifiOnly", true)
+                val frequency = data.optString("frequency", "every_cold_start")
+                val intervalHours = data.optInt("intervalHours", 6)
+                val startsAt = optNullableString(data, "startsAt")
+                val endsAt = optNullableString(data, "endsAt")
 
-                if (!enabled || !active || mediaUrl.isEmpty()) {
+                if (!enabled || !active) {
                     val disabledJson = JSONObject().apply {
                         put("enabled", false)
                         put("version", remoteVersion)
+                        put("rotationMode", rotationMode)
+                        put("items", JSONArray())
                     }
                     writeFileAtomic(cfgFile, disabledJson.toString().toByteArray(Charsets.UTF_8))
                     cleanupUnusedMedia(dir, setOf(CONFIG_FILE))
                     return@execute
                 }
 
-                val currentVersion = currentCfg?.optInt("version", -1) ?: -1
-                val currentMediaType = currentCfg?.optString("mediaType", "") ?: ""
-                val currentMediaUrl = currentCfg?.optString("mediaUrl", "") ?: ""
-                val currentPosterUrl = currentCfg?.optString("posterUrl", "") ?: ""
-                val currentLocalMedia = currentCfg?.optString("localMediaFile", "") ?: ""
-                val currentLocalPoster = currentCfg?.optString("localPosterFile", "") ?: ""
-
-                val mediaAlreadyValid =
-                    currentVersion == remoteVersion &&
-                        currentMediaType == mediaType &&
-                        currentMediaUrl == mediaUrl &&
-                        currentLocalMedia.isNotEmpty() &&
-                        File(dir, currentLocalMedia).let { it.exists() && it.length() > 0L }
-
-                val posterMatches =
-                    mediaType != "video" ||
-                        posterUrl.isEmpty() ||
-                        (currentPosterUrl == posterUrl &&
-                            currentLocalPoster.isNotEmpty() &&
-                            File(dir, currentLocalPoster).let { it.exists() && it.length() > 0L })
-
-                var finalMediaFileName = currentLocalMedia
-                var finalPosterFileName = currentLocalPoster
-
-                if (!mediaAlreadyValid) {
-                    // 视频默认仅 Wi-Fi 静默预下载，避免消耗蜂窝流量
-                    if (mediaType == "video" && videoWifiOnly && !isOnWifi(appContext)) {
-                        diagnostics?.record("splash_video_deferred_wifi")
-                        return@execute
+                val remoteItems = parseRemoteItems(data, base, remoteVersion, videoWifiOnlyDefault)
+                if (remoteItems.isEmpty()) {
+                    val disabledJson = JSONObject().apply {
+                        put("enabled", false)
+                        put("version", remoteVersion)
+                        put("rotationMode", rotationMode)
+                        put("items", JSONArray())
                     }
-                    val ext = resolveExtension(mediaUrl, mediaType)
-                    val mediaFileName = "splash_v${remoteVersion}.$ext"
-                    val mediaTarget = File(dir, mediaFileName)
-                    val maxBytes = if (mediaType == "video") MAX_VIDEO_BYTES else MAX_IMAGE_BYTES
-                    if (!downloadFileAtomic(mediaUrl, mediaTarget, maxBytes)) {
-                        diagnostics?.record("splash_download_failed")
-                        return@execute
+                    writeFileAtomic(cfgFile, disabledJson.toString().toByteArray(Charsets.UTF_8))
+                    cleanupUnusedMedia(dir, setOf(CONFIG_FILE))
+                    return@execute
+                }
+
+                val existingById = buildExistingItemsMap(currentCfg)
+                val onWifi = isOnWifi(appContext)
+                val finalItemsArray = JSONArray()
+                val keepFiles = mutableSetOf(CONFIG_FILE)
+                var downloadedAny = false
+                var deferredByWifiCount = 0
+
+                for (spec in remoteItems) {
+                    val prev = existingById[spec.id]
+                    val prevMediaUrl = prev?.optString("mediaUrl", "").orEmpty()
+                    val prevPosterUrl = prev?.optString("posterUrl", "").orEmpty()
+                    val prevLocalMedia = prev?.optString("localMediaFile", "").orEmpty()
+                    val prevLocalPoster = prev?.optString("localPosterFile", "").orEmpty()
+
+                    val mediaValid =
+                        prevMediaUrl == spec.mediaUrl &&
+                            prevLocalMedia.isNotEmpty() &&
+                            File(dir, prevLocalMedia).let { it.exists() && it.length() > 0L }
+
+                    val posterValid =
+                        spec.mediaType != "video" ||
+                            spec.posterUrl.isEmpty() ||
+                            (prevPosterUrl == spec.posterUrl &&
+                                prevLocalPoster.isNotEmpty() &&
+                                File(dir, prevLocalPoster).let { it.exists() && it.length() > 0L })
+
+                    var finalLocalMedia = if (mediaValid) prevLocalMedia else ""
+                    var finalLocalPoster = if (posterValid) prevLocalPoster else ""
+                    var storedMediaUrl = if (mediaValid) prevMediaUrl else spec.mediaUrl
+                    var storedPosterUrl = if (posterValid) prevPosterUrl else spec.posterUrl
+
+                    if (!mediaValid) {
+                        // 视频默认仅 Wi-Fi 静默预下载，避免消耗蜂窝流量
+                        if (spec.mediaType == "video" && spec.videoWifiOnly && !onWifi) {
+                            deferredByWifiCount++
+                            diagnostics?.record("splash_video_deferred_wifi")
+                            if (prevLocalMedia.isNotEmpty() && File(dir, prevLocalMedia).let { it.exists() && it.length() > 0L }) {
+                                finalLocalMedia = prevLocalMedia
+                                finalLocalPoster = prevLocalPoster
+                                storedMediaUrl = prevMediaUrl
+                                storedPosterUrl = prevPosterUrl
+                            } else {
+                                continue
+                            }
+                        } else {
+                            val safeId = sanitizeId(spec.id)
+                            val hash = shortHash("${spec.version}|${spec.mediaUrl}")
+                            val ext = resolveExtension(spec.mediaUrl, spec.mediaType)
+                            val mediaFileName = "splash_${safeId}_${hash}.$ext"
+                            val mediaTarget = File(dir, mediaFileName)
+                            val maxBytes = if (spec.mediaType == "video") MAX_VIDEO_BYTES else MAX_IMAGE_BYTES
+                            if (!downloadFileAtomic(spec.mediaUrl, mediaTarget, maxBytes)) {
+                                diagnostics?.record("splash_download_failed")
+                                if (prevLocalMedia.isNotEmpty() && File(dir, prevLocalMedia).let { it.exists() && it.length() > 0L }) {
+                                    finalLocalMedia = prevLocalMedia
+                                    finalLocalPoster = prevLocalPoster
+                                    storedMediaUrl = prevMediaUrl
+                                    storedPosterUrl = prevPosterUrl
+                                } else {
+                                    continue
+                                }
+                            } else {
+                                finalLocalMedia = mediaFileName
+                                storedMediaUrl = spec.mediaUrl
+                                downloadedAny = true
+                            }
+                        }
                     }
-                    finalMediaFileName = mediaFileName
+
+                    if (spec.mediaType == "video" && spec.posterUrl.isNotEmpty() && !posterValid && storedMediaUrl == spec.mediaUrl) {
+                        val safeId = sanitizeId(spec.id)
+                        val hash = shortHash("${spec.version}|${spec.posterUrl}")
+                        val posterExt = resolveExtension(spec.posterUrl, "image")
+                        val posterFileName = "poster_${safeId}_${hash}.$posterExt"
+                        val posterTarget = File(dir, posterFileName)
+                        if (downloadFileAtomic(spec.posterUrl, posterTarget, MAX_IMAGE_BYTES)) {
+                            finalLocalPoster = posterFileName
+                            storedPosterUrl = spec.posterUrl
+                        } else {
+                            finalLocalPoster = ""
+                            storedPosterUrl = ""
+                        }
+                    } else if (spec.mediaType != "video") {
+                        finalLocalPoster = ""
+                        storedPosterUrl = ""
+                    }
+
+                    if (finalLocalMedia.isEmpty()) continue
+                    keepFiles.add(finalLocalMedia)
+                    if (finalLocalPoster.isNotEmpty()) keepFiles.add(finalLocalPoster)
+
+                    finalItemsArray.put(
+                        JSONObject().apply {
+                            put("id", spec.id)
+                            put("enabled", true)
+                            put("version", spec.version)
+                            put("mediaType", spec.mediaType)
+                            put("mediaUrl", storedMediaUrl)
+                            put("posterUrl", storedPosterUrl)
+                            put("localMediaFile", finalLocalMedia)
+                            put("localPosterFile", finalLocalPoster)
+                            put("durationMs", spec.durationMs)
+                            put("videoPlayUntilEnd", spec.videoPlayUntilEnd)
+                            put("videoMutedDefault", spec.videoMutedDefault)
+                            put("videoWifiOnly", spec.videoWifiOnly)
+                            put("skipEnabled", spec.skipEnabled)
+                            put("startsAt", spec.startsAt)
+                            put("endsAt", spec.endsAt)
+                            put("targetUrl", spec.targetUrl)
+                            put("weight", spec.weight)
+                        }
+                    )
+                }
+
+                if (downloadedAny) {
                     diagnostics?.record("splash_synced", remoteVersion.toLong())
                 }
 
-                if (mediaType == "video" && posterUrl.isNotEmpty()) {
-                    if (!mediaAlreadyValid || !posterMatches) {
-                        val posterExt = resolveExtension(posterUrl, "image")
-                        val posterFileName = "poster_v${remoteVersion}.$posterExt"
-                        val posterTarget = File(dir, posterFileName)
-                        finalPosterFileName = if (downloadFileAtomic(posterUrl, posterTarget, MAX_IMAGE_BYTES)) {
-                            posterFileName
-                        } else {
-                            ""
-                        }
-                    }
-                } else {
-                    finalPosterFileName = ""
+                if (finalItemsArray.length() == 0 && deferredByWifiCount > 0 && currentCfg?.optBoolean("enabled", false) == true) {
+                    return@execute
                 }
 
+                val firstItem = finalItemsArray.optJSONObject(0)
                 val nextJson = JSONObject().apply {
-                    put("enabled", true)
+                    put("enabled", finalItemsArray.length() > 0)
                     put("version", remoteVersion)
-                    put("mediaType", mediaType)
-                    put("mediaUrl", mediaUrl)
-                    put("posterUrl", posterUrl)
-                    put("localMediaFile", finalMediaFileName)
-                    put("localPosterFile", finalPosterFileName)
-                    put("durationMs", data.optLong("durationMs", 2500L))
-                    put("videoPlayUntilEnd", data.optBoolean("videoPlayUntilEnd", true))
-                    put("videoMutedDefault", data.optBoolean("videoMutedDefault", true))
-                    put("videoWifiOnly", videoWifiOnly)
-                    put("skipEnabled", data.optBoolean("skipEnabled", true))
-                    put("frequency", data.optString("frequency", "every_cold_start"))
-                    put("intervalHours", data.optInt("intervalHours", 6))
-                    put("startsAt", optNullableString(data, "startsAt"))
-                    put("endsAt", optNullableString(data, "endsAt"))
-                    put("targetUrl", optNullableString(data, "targetUrl"))
+                    put("rotationMode", rotationMode)
+                    put("frequency", frequency)
+                    put("intervalHours", intervalHours)
+                    put("startsAt", startsAt)
+                    put("endsAt", endsAt)
+                    put("items", finalItemsArray)
+                    if (firstItem != null) {
+                        put("mediaType", firstItem.optString("mediaType", "image"))
+                        put("mediaUrl", firstItem.optString("mediaUrl", ""))
+                        put("posterUrl", firstItem.optString("posterUrl", ""))
+                        put("localMediaFile", firstItem.optString("localMediaFile", ""))
+                        put("localPosterFile", firstItem.optString("localPosterFile", ""))
+                        put("durationMs", firstItem.optLong("durationMs", 2500L))
+                        put("videoPlayUntilEnd", firstItem.optBoolean("videoPlayUntilEnd", true))
+                        put("videoMutedDefault", firstItem.optBoolean("videoMutedDefault", true))
+                        put("videoWifiOnly", firstItem.optBoolean("videoWifiOnly", true))
+                        put("skipEnabled", firstItem.optBoolean("skipEnabled", true))
+                        put("targetUrl", firstItem.optString("targetUrl", ""))
+                    }
                 }
                 writeFileAtomic(cfgFile, nextJson.toString().toByteArray(Charsets.UTF_8))
-
-                val keep = buildSet {
-                    add(CONFIG_FILE)
-                    if (finalMediaFileName.isNotEmpty()) add(finalMediaFileName)
-                    if (finalPosterFileName.isNotEmpty()) add(finalPosterFileName)
-                }
-                cleanupUnusedMedia(dir, keep)
+                cleanupUnusedMedia(dir, keepFiles)
             } catch (_: Throwable) {
                 // 静默容错，绝不影响主流程
             }
         }
+    }
+
+    private fun parseRemoteItems(
+        data: JSONObject,
+        base: String,
+        remoteVersion: Int,
+        videoWifiOnlyDefault: Boolean,
+    ): List<RemoteItemSpec> {
+        val globalMediaType = if (data.optString("mediaType") == "video") "video" else "image"
+        val globalDurationMs = data.optLong("durationMs", 2500L).coerceIn(1000L, 8000L)
+        val globalPlayEnd = data.optBoolean("videoPlayUntilEnd", true)
+        val globalMuted = data.optBoolean("videoMutedDefault", true)
+        val globalSkip = data.optBoolean("skipEnabled", true)
+        val globalStartsAt = optNullableString(data, "startsAt")
+        val globalEndsAt = optNullableString(data, "endsAt")
+        val globalTargetUrl = optNullableString(data, "targetUrl")
+
+        val arr = data.optJSONArray("items")
+        if (arr != null && arr.length() > 0) {
+            val result = ArrayList<RemoteItemSpec>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("enabled", true)) continue
+                if (!obj.optBoolean("active", true)) continue
+                val mediaType = if (obj.optString("mediaType", globalMediaType) == "video") "video" else "image"
+                val mediaUrl = normalizeHttpsUrl(optNullableString(obj, "mediaUrl"), base)
+                if (mediaUrl.isEmpty()) continue
+                val posterUrl = normalizeHttpsUrl(optNullableString(obj, "posterUrl"), base)
+                val rawId = optNullableString(obj, "id")
+                val id = rawId.ifEmpty { "item_${i}_${shortHash(mediaUrl)}" }
+                result.add(
+                    RemoteItemSpec(
+                        id = id,
+                        version = obj.optInt("version", remoteVersion),
+                        mediaType = mediaType,
+                        mediaUrl = mediaUrl,
+                        posterUrl = posterUrl,
+                        durationMs = obj.optLong("durationMs", globalDurationMs).coerceIn(1000L, 8000L),
+                        videoPlayUntilEnd = obj.optBoolean("videoPlayUntilEnd", globalPlayEnd),
+                        videoMutedDefault = obj.optBoolean("videoMutedDefault", globalMuted),
+                        videoWifiOnly = obj.optBoolean("videoWifiOnly", videoWifiOnlyDefault),
+                        skipEnabled = obj.optBoolean("skipEnabled", globalSkip),
+                        startsAt = optNullableString(obj, "startsAt").ifEmpty { globalStartsAt },
+                        endsAt = optNullableString(obj, "endsAt").ifEmpty { globalEndsAt },
+                        targetUrl = optNullableString(obj, "targetUrl").ifEmpty { globalTargetUrl },
+                        weight = obj.optInt("weight", 1).coerceAtLeast(1),
+                    )
+                )
+            }
+            if (result.isNotEmpty()) return result
+        }
+
+        // 完整向后兼容旧单字段响应
+        val legacyMediaUrl = normalizeHttpsUrl(optNullableString(data, "mediaUrl"), base)
+        if (legacyMediaUrl.isEmpty()) return emptyList()
+        val legacyPosterUrl = normalizeHttpsUrl(optNullableString(data, "posterUrl"), base)
+        val legacyId = "legacy_v${remoteVersion}_${shortHash(legacyMediaUrl)}"
+        return listOf(
+            RemoteItemSpec(
+                id = legacyId,
+                version = remoteVersion,
+                mediaType = globalMediaType,
+                mediaUrl = legacyMediaUrl,
+                posterUrl = legacyPosterUrl,
+                durationMs = globalDurationMs,
+                videoPlayUntilEnd = globalPlayEnd,
+                videoMutedDefault = globalMuted,
+                videoWifiOnly = videoWifiOnlyDefault,
+                skipEnabled = globalSkip,
+                startsAt = globalStartsAt,
+                endsAt = globalEndsAt,
+                targetUrl = globalTargetUrl,
+                weight = 1,
+            )
+        )
+    }
+
+    private fun buildExistingItemsMap(currentCfg: JSONObject?): Map<String, JSONObject> {
+        if (currentCfg == null) return emptyMap()
+        val map = LinkedHashMap<String, JSONObject>()
+        val arr = currentCfg.optJSONArray("items")
+        if (arr != null && arr.length() > 0) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                if (id.isNotEmpty()) map[id] = obj
+            }
+        } else {
+            val legacyMedia = currentCfg.optString("mediaUrl", "").trim()
+            val legacyLocal = currentCfg.optString("localMediaFile", "").trim()
+            if (legacyMedia.isNotEmpty() && legacyLocal.isNotEmpty()) {
+                val legacyId = "legacy_v${currentCfg.optInt("version", 0)}_${shortHash(legacyMedia)}"
+                map[legacyId] = JSONObject(currentCfg.toString()).put("id", legacyId)
+            }
+        }
+        return map
+    }
+
+    private fun parseLocalCandidates(dir: File, arr: JSONArray, nowMs: Long): List<CandidateItem> {
+        val result = ArrayList<CandidateItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (!obj.optBoolean("enabled", true)) continue
+            val startsAt = optNullableString(obj, "startsAt")
+            if (startsAt.isNotEmpty()) {
+                val startMs = runCatching { Instant.parse(startsAt).toEpochMilli() }.getOrNull()
+                if (startMs != null && nowMs < startMs) continue
+            }
+            val endsAt = optNullableString(obj, "endsAt")
+            if (endsAt.isNotEmpty()) {
+                val endMs = runCatching { Instant.parse(endsAt).toEpochMilli() }.getOrNull()
+                if (endMs != null && nowMs >= endMs) continue
+            }
+            val localMediaName = optNullableString(obj, "localMediaFile")
+            if (localMediaName.isEmpty()) continue
+            val mediaFile = File(dir, localMediaName)
+            if (!mediaFile.exists() || mediaFile.length() <= 0L) continue
+            val localPosterName = optNullableString(obj, "localPosterFile")
+            val posterFile = if (localPosterName.isNotEmpty()) {
+                File(dir, localPosterName).takeIf { it.exists() && it.length() > 0L }
+            } else null
+            val mediaType = if (obj.optString("mediaType") == "video") "video" else "image"
+            val itemId = optNullableString(obj, "id").ifEmpty { localMediaName }
+            result.add(
+                CandidateItem(
+                    splash = LiteReadySplash(
+                        version = obj.optInt("version", 0),
+                        mediaType = mediaType,
+                        mediaFile = mediaFile,
+                        posterFile = posterFile,
+                        durationMs = obj.optLong("durationMs", 2500L).coerceIn(1000L, 8000L),
+                        videoPlayUntilEnd = obj.optBoolean("videoPlayUntilEnd", true),
+                        videoMutedDefault = obj.optBoolean("videoMutedDefault", true),
+                        skipEnabled = obj.optBoolean("skipEnabled", true),
+                        targetUrl = optNullableString(obj, "targetUrl").ifEmpty { null },
+                        itemId = itemId,
+                    ),
+                    weight = obj.optInt("weight", 1).coerceAtLeast(1),
+                )
+            )
+        }
+        return result
+    }
+
+    private fun readLegacyCandidate(dir: File, json: JSONObject): CandidateItem? {
+        val localMediaName = optNullableString(json, "localMediaFile")
+        if (localMediaName.isEmpty()) return null
+        val mediaFile = File(dir, localMediaName)
+        if (!mediaFile.exists() || mediaFile.length() <= 0L) return null
+        val localPosterName = optNullableString(json, "localPosterFile")
+        val posterFile = if (localPosterName.isNotEmpty()) {
+            File(dir, localPosterName).takeIf { it.exists() && it.length() > 0L }
+        } else null
+        return CandidateItem(
+            splash = LiteReadySplash(
+                version = json.optInt("version", 0),
+                mediaType = if (json.optString("mediaType") == "video") "video" else "image",
+                mediaFile = mediaFile,
+                posterFile = posterFile,
+                durationMs = json.optLong("durationMs", 2500L).coerceIn(1000L, 8000L),
+                videoPlayUntilEnd = json.optBoolean("videoPlayUntilEnd", true),
+                videoMutedDefault = json.optBoolean("videoMutedDefault", true),
+                skipEnabled = json.optBoolean("skipEnabled", true),
+                targetUrl = optNullableString(json, "targetUrl").ifEmpty { null },
+                itemId = localMediaName,
+            ),
+            weight = 1,
+        )
+    }
+
+    private fun selectCandidate(
+        candidates: List<CandidateItem>,
+        rotationMode: String,
+        lastShownItemId: String,
+        roundRobinIndex: Int,
+    ): Pair<CandidateItem, Int> {
+        if (candidates.size == 1) return candidates[0] to 0
+        return when (rotationMode) {
+            ROTATION_ROUND_ROBIN -> {
+                var idx = roundRobinIndex % candidates.size
+                if (candidates[idx].splash.itemId == lastShownItemId) {
+                    idx = (idx + 1) % candidates.size
+                }
+                candidates[idx] to ((idx + 1) % candidates.size)
+            }
+            ROTATION_WEIGHTED -> {
+                val pool = candidates.filter { it.splash.itemId != lastShownItemId }.ifEmpty { candidates }
+                val totalWeight = pool.sumOf { it.weight.coerceAtLeast(1) }.coerceAtLeast(1)
+                var roll = Random.nextInt(totalWeight)
+                var picked = pool.last()
+                for (item in pool) {
+                    val w = item.weight.coerceAtLeast(1)
+                    if (roll < w) {
+                        picked = item
+                        break
+                    }
+                    roll -= w
+                }
+                picked to roundRobinIndex
+            }
+            else -> {
+                val pool = candidates.filter { it.splash.itemId != lastShownItemId }.ifEmpty { candidates }
+                pool[Random.nextInt(pool.size)] to roundRobinIndex
+            }
+        }
+    }
+
+    private fun normalizeRotationMode(raw: String?): String = when (raw?.trim()) {
+        ROTATION_ROUND_ROBIN -> ROTATION_ROUND_ROBIN
+        ROTATION_WEIGHTED -> ROTATION_WEIGHTED
+        else -> ROTATION_RANDOM_NO_REPEAT
     }
 
     private fun optNullableString(json: JSONObject, key: String): String {
@@ -261,6 +594,14 @@ internal object LiteSplashStore {
             raw.startsWith("/") && !raw.startsWith("//") -> "$base$raw"
             else -> ""
         }
+    }
+
+    private fun sanitizeId(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(48).ifEmpty { "item" }
+
+    private fun shortHash(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.take(4).joinToString("") { "%02x".format(it) }
     }
 
     private fun resolveExtension(urlStr: String, mediaType: String): String {

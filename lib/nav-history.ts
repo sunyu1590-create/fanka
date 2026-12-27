@@ -10,7 +10,16 @@ export type NavStackEntry = {
 
 const STORAGE_KEY = "heika-nav-stack-v1";
 const RESTORE_SCROLL_KEY = "heika-nav-restore-scroll-v1";
-const MAX_ENTRIES = 30;
+const MAX_ENTRIES = 40;
+
+function normalizeRelativeUrl(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "/";
+  // Strip hash fragment so anchor jumps don't pollute back-stack history
+  const hashIdx = trimmed.indexOf("#");
+  const clean = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+  return clean || "/";
+}
 
 function readStack(): NavStackEntry[] {
   if (typeof window === "undefined") return [];
@@ -18,7 +27,9 @@ function readStack(): NavStackEntry[] {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((e) => e && typeof e.url === "string") : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((e) => e && typeof e.url === "string" && e.url.length > 0)
+      : [];
   } catch {
     return [];
   }
@@ -35,50 +46,95 @@ function writeStack(entries: NavStackEntry[]) {
 
 export function currentRelativeUrl(): string {
   if (typeof window === "undefined") return "/";
-  return `${window.location.pathname}${window.location.search}`;
+  return normalizeRelativeUrl(`${window.location.pathname}${window.location.search}`);
 }
 
-export function recordNavigation(url: string) {
+export function recordNavigation(url: string, options?: { fromPopState?: boolean }) {
   if (typeof window === "undefined" || !url) return;
+  const normalized = normalizeRelativeUrl(url);
   const stack = readStack();
   const top = stack[stack.length - 1];
-  if (top && top.url === url) return;
-  // Save scroll position of the page we just left
-  if (top) {
+  if (top && top.url === normalized) return;
+
+  // Save scroll position of the entry we are leaving (skip when triggered after popstate jump)
+  if (top && !options?.fromPopState) {
     top.scrollY = window.scrollY || 0;
   }
-  // If user moved backwards to an earlier entry (browser back), truncate forward entries
-  const existingIdx = stack.length >= 2 && stack[stack.length - 2]?.url === url ? stack.length - 2 : -1;
-  if (existingIdx >= 0) {
-    const trimmed = stack.slice(0, existingIdx + 1);
-    writeStack(trimmed);
-    return;
+
+  // Browser back / forward matching an earlier entry: truncate forward history cleanly
+  if (options?.fromPopState) {
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      if (stack[i].url === normalized) {
+        const trimmed = stack.slice(0, i + 1);
+        const target = trimmed[trimmed.length - 1];
+        if (target && target.scrollY > 0) {
+          setPendingRestoreScroll(target.url, target.scrollY);
+        }
+        writeStack(trimmed);
+        return;
+      }
+    }
+  } else {
+    const prevIdx = stack.length >= 2 && stack[stack.length - 2]?.url === normalized ? stack.length - 2 : -1;
+    if (prevIdx >= 0) {
+      writeStack(stack.slice(0, prevIdx + 1));
+      return;
+    }
   }
-  stack.push({ url, scrollY: 0, ts: Date.now() });
+
+  stack.push({ url: normalized, scrollY: 0, ts: Date.now() });
   writeStack(stack);
 }
 
 export function saveCurrentScroll() {
   if (typeof window === "undefined") return;
+  const cur = currentRelativeUrl();
   const stack = readStack();
   const top = stack[stack.length - 1];
-  if (!top) return;
+  if (!top) {
+    writeStack([{ url: cur, scrollY: window.scrollY || 0, ts: Date.now() }]);
+    return;
+  }
+  if (top.url !== cur) return;
   top.scrollY = window.scrollY || 0;
   writeStack(stack);
 }
 
+function setPendingRestoreScroll(url: string, scrollY: number) {
+  if (typeof window === "undefined" || !(scrollY > 0)) return;
+  try {
+    window.sessionStorage.setItem(
+      RESTORE_SCROLL_KEY,
+      JSON.stringify({ url: normalizeRelativeUrl(url), scrollY }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 export function consumeRestoreScroll(url: string): number | null {
   if (typeof window === "undefined") return null;
+  const normalized = normalizeRelativeUrl(url);
   try {
     const raw = window.sessionStorage.getItem(RESTORE_SCROLL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { url?: string; scrollY?: number };
-    if (parsed.url === url && typeof parsed.scrollY === "number" && parsed.scrollY > 0) {
+    if (parsed.url === normalized && typeof parsed.scrollY === "number" && parsed.scrollY > 0) {
       window.sessionStorage.removeItem(RESTORE_SCROLL_KEY);
       return parsed.scrollY;
     }
   } catch {
     /* ignore */
+  }
+  return null;
+}
+
+export function peekPreviousUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const cur = currentRelativeUrl();
+  const stack = readStack();
+  for (let i = stack.length - 1; i >= 0; i -= 1) {
+    if (stack[i].url && stack[i].url !== cur) return stack[i].url;
   }
   return null;
 }
@@ -94,7 +150,7 @@ export function goBack(router: AppRouterInstance, fallback: string) {
   const cur = currentRelativeUrl();
   const stack = readStack();
 
-  // Drop current entry if it's on top
+  // Drop current entry and any consecutive duplicates from top
   while (stack.length > 0 && stack[stack.length - 1].url === cur) {
     stack.pop();
   }
@@ -102,23 +158,20 @@ export function goBack(router: AppRouterInstance, fallback: string) {
 
   if (prev && prev.url && prev.url !== cur) {
     writeStack(stack);
-    try {
-      window.sessionStorage.setItem(
-        RESTORE_SCROLL_KEY,
-        JSON.stringify({ url: prev.url, scrollY: prev.scrollY || 0 }),
-      );
-    } catch {
-      /* ignore */
-    }
+    setPendingRestoreScroll(prev.url, prev.scrollY || 0);
     router.push(prev.url);
     return;
   }
 
-  // Deep link with empty in-app stack: check browser history safely
-  const sameOriginRef = document.referrer && document.referrer.startsWith(window.location.origin);
-  if (sameOriginRef && window.history.length > 1) {
-    router.back();
-    return;
+  // Deep link / empty in-app stack: check browser history safely
+  try {
+    const sameOriginRef = Boolean(document.referrer && document.referrer.startsWith(window.location.origin));
+    if (sameOriginRef && window.history.length > 1) {
+      router.back();
+      return;
+    }
+  } catch {
+    /* ignore cross-origin referrer errors */
   }
   router.push(fallback);
 }

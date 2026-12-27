@@ -457,7 +457,44 @@ export async function POST(req: NextRequest) {
         if (!data) throw new ApiError(404, "应用不存在或无权限编辑");
         if (data.status === "suspended") throw new ApiError(409, "已紧急下架的应用不能通过普通编辑恢复，请先联系审核团队");
         existingApp = data;
-      } else {
+      }
+
+      const rawSourceType = body.sourceType;
+      const sourceType: "original" | "repost" | "fork" =
+        rawSourceType === "repost" || rawSourceType === "fork" || rawSourceType === "original"
+          ? rawSourceType
+          : existingApp && (existingApp.source_type === "repost" || existingApp.source_type === "fork")
+            ? (existingApp.source_type as "repost" | "fork")
+            : "original";
+      const originalAuthor = body.originalAuthor !== undefined
+        ? (typeof body.originalAuthor === "string" ? body.originalAuthor.trim().slice(0, 80) || null : null)
+        : (existingApp ? ((existingApp.original_author as string | null) ?? null) : null);
+      const originalUrl = body.originalUrl !== undefined
+        ? (typeof body.originalUrl === "string" && body.originalUrl.trim()
+            ? validateSafeExternalUrl(body.originalUrl.trim(), "原作者出处链接")
+            : null)
+        : (existingApp ? ((existingApp.original_url as string | null) ?? null) : null);
+      const repostCommitmentAccepted = body.repostCommitmentAccepted === true;
+      const existingAcceptedAt = (existingApp?.repost_commitment_accepted_at as string | null) ?? null;
+
+      if (sourceType === "repost" && submitForReview) {
+        if (!repostCommitmentAccepted) {
+          throw new ApiError(400, "转载应用提交审核前须勾选并同意转载/授权承诺");
+        }
+        if (!originalAuthor && !originalUrl) {
+          throw new ApiError(400, "转载应用请至少填写原作者名称或出处链接");
+        }
+      }
+      const provenancePatch = {
+        source_type: sourceType,
+        original_author: sourceType === "original" ? null : originalAuthor,
+        original_url: sourceType === "original" ? null : originalUrl,
+        repost_commitment_accepted_at: sourceType === "repost"
+          ? (repostCommitmentAccepted ? new Date().toISOString() : existingAcceptedAt)
+          : null,
+      };
+
+      if (!appId) {
         const { data: createdApp, error: createErr } = await admin
           .from("apps")
           .insert({
@@ -470,6 +507,7 @@ export async function POST(req: NextRequest) {
             license,
             pricing_type: pricingType,
             price_coins: pricingType === "free" ? 0 : Math.max(0, Math.min(99999, Math.floor(Number(body.priceCoins || 0)))),
+            ...provenancePatch,
             ...(sourcePostId ? { source_post_id: sourcePostId } : {}),
           })
           .select("*")
@@ -488,6 +526,7 @@ export async function POST(req: NextRequest) {
             license,
             pricing_type: pricingType,
             price_coins: pricingType === "free" ? 0 : Math.max(0, Math.min(99999, Math.floor(Number(body.priceCoins || 0)))),
+            ...provenancePatch,
             ...(sourcePostId && !existingApp.source_post_id ? { source_post_id: sourcePostId } : {}),
             ...(submitForReview && existingApp.status === "draft" ? { status: "pending_review" } : {}),
             updated_at: new Date().toISOString(),
@@ -1258,29 +1297,42 @@ export async function POST(req: NextRequest) {
       throw new ApiError(400, "不支持的处理动作");
     }
 
-    if (action === "update_provenance") {
+    if (action === "update_provenance" || action === "set_provenance") {
       const access = await resolveDeveloperAccess(admin, user!.id);
       if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可更新来源声明");
       const appId = uuid(body.appId, "应用 ID");
       const sourceType = body.sourceType === "repost" ? "repost" : body.sourceType === "fork" ? "fork" : "original";
-      const originalAuthor = typeof body.originalAuthor === "string" ? body.originalAuthor.trim().slice(0, 80) : "";
+      const originalAuthor = typeof body.originalAuthor === "string" ? body.originalAuthor.trim().slice(0, 80) || null : null;
       const rawUrl = typeof body.originalUrl === "string" ? body.originalUrl.trim() : "";
       const originalUrl = rawUrl ? validateSafeExternalUrl(rawUrl, "原作者出处链接") : null;
-      if (sourceType !== "original" && !originalAuthor) {
-        throw new ApiError(400, "转载或二开应用请填写原作者名称");
+      const repostCommitmentAccepted = body.repostCommitmentAccepted === true;
+      if (sourceType === "repost") {
+        if (!repostCommitmentAccepted) {
+          throw new ApiError(400, "转载应用须勾选并同意转载/授权承诺");
+        }
+        if (!originalAuthor && !originalUrl) {
+          throw new ApiError(400, "转载应用请至少填写原作者名称或出处链接");
+        }
+      } else if (sourceType === "fork" && !originalAuthor && !originalUrl) {
+        throw new ApiError(400, "二开应用请至少填写原作者名称或出处链接");
       }
+      const now = new Date().toISOString();
+      const nextAuthor = sourceType === "original" ? null : originalAuthor;
+      const nextUrl = sourceType === "original" ? null : originalUrl;
+      const nextAcceptedAt = sourceType === "repost" ? now : null;
       const { error } = await admin
         .from("apps")
         .update({
           source_type: sourceType,
-          original_author: sourceType === "original" ? null : originalAuthor,
-          original_url: sourceType === "original" ? null : originalUrl,
-          updated_at: new Date().toISOString(),
+          original_author: nextAuthor,
+          original_url: nextUrl,
+          repost_commitment_accepted_at: nextAcceptedAt,
+          updated_at: now,
         })
         .eq("id", appId)
         .eq("developer_id", access.dev.id);
       dbError(error);
-      return { updated: true, appId, sourceType };
+      return { updated: true, appId, sourceType, originalAuthor: nextAuthor, originalUrl: nextUrl, repostCommitmentAcceptedAt: nextAcceptedAt };
     }
 
     if (action === "recall_version") {

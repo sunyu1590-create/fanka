@@ -1,15 +1,17 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
+import { adminClient } from "@/lib/server/admin-client";
 import { normalizeDecor, type DecorConfig } from "@/lib/decor/types";
 import { presetConfig } from "@/lib/decor/official";
 
-const LIST_FIELDS = "id,slug,title,description,origin,kind,author_id,author_name,status,version,tags,config,published_config,review_note,published_at,created_at,updated_at";
+const LIST_FIELDS = "id,slug,title,description,origin,kind,author_id,author_name,status,version,tags,config,published_config,review_note,is_featured,featured_order,published_at,created_at,updated_at";
 
 type Row = {
   id: string; slug: string | null; title: string; description: string; origin: "official" | "community";
   kind: "bundle" | "bottom" | "card"; author_id: string | null; author_name: string | null;
   status: "pending" | "approved" | "rejected" | "delisted"; version: number; tags: string[];
   config: unknown; published_config: unknown; review_note: string | null;
+  is_featured?: boolean; featured_order?: number;
   published_at: string | null; created_at: string; updated_at: string;
 };
 
@@ -34,6 +36,8 @@ function present(row: Row, viewerId: string | null, favorite: boolean, favoriteC
     config: mine || !live ? draft : live,
     liveConfig: live,
     reviewNote: mine ? row.review_note : null,
+    isFeatured: Boolean(row.is_featured),
+    featuredOrder: Number(row.featured_order || 0),
     publishedAt: row.published_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -52,7 +56,7 @@ export async function GET(req: NextRequest) {
     const kind = req.nextUrl.searchParams.get("kind") || "all";
     const query = (req.nextUrl.searchParams.get("q") || "").trim().slice(0, 40);
 
-    let builder = db.from("decor_themes").select(LIST_FIELDS);
+    let builder = db.from("decor_themes").select(LIST_FIELDS).is("deleted_at", null);
     if (scope === "official") builder = builder.eq("origin", "official").eq("status", "approved");
     else if (scope === "community") builder = builder.eq("origin", "community").eq("status", "approved");
     else if (scope === "mine") {
@@ -74,7 +78,12 @@ export async function GET(req: NextRequest) {
       if (safeQuery) builder = builder.or(`title.ilike.%${safeQuery}%,description.ilike.%${safeQuery}%`);
     }
 
-    const { data, error } = await builder.order("origin", { ascending: true }).order("published_at", { ascending: false, nullsFirst: false }).limit(60);
+    const { data, error } = await builder
+      .order("is_featured", { ascending: false })
+      .order("featured_order", { ascending: true })
+      .order("origin", { ascending: true })
+      .order("published_at", { ascending: false, nullsFirst: false })
+      .limit(60);
     dbError(error);
     const rows = (data || []) as unknown as Row[];
     if (!rows.length) return { items: [], signedIn: Boolean(user) };
@@ -107,6 +116,15 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
+    const { data: restriction } = await adminClient()
+      .from("decor_submit_restrictions")
+      .select("reason")
+      .eq("user_id", user!.id)
+      .maybeSingle();
+    if (restriction) {
+      const reason = typeof restriction.reason === "string" ? restriction.reason.trim() : "";
+      throw new ApiError(403, reason ? `你已被限制提交装扮主题：${reason}` : "你已被限制提交装扮主题，如有疑问请联系管理员");
+    }
     const body = await jsonBody(req);
     const title = textField(body.title, "主题名称", 2, 24);
     const description = textField(body.description, "简介", 4, 120);

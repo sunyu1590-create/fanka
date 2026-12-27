@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, dbError, jsonBody, respond, textField } from "@/lib/server/api";
 import { resolveUserEntitlements } from "@/lib/server/entitlements";
 
@@ -47,6 +48,16 @@ export async function PATCH(req: NextRequest) {
       const result = await db.from("profiles").update(values).eq("id", user!.id).select("id,nickname,bio,timezone,avatar_url,cover_url,cover_meta,cover_version,cover_updated_at,show_bookmarks,role,membership_tier").single();
       dbError(result.error);
       profile = result.data;
+      if (values.avatar_url !== undefined) {
+        try {
+          const supabaseAdmin = adminClient();
+          await supabaseAdmin.auth.admin.updateUserById(user!.id, {
+            user_metadata: { ...(user!.user_metadata || {}), avatar_url: values.avatar_url },
+          });
+        } catch {
+          // Keep profile update intact if auth metadata sync fails.
+        }
+      }
     }
 
     if (Array.isArray(body.details)) {

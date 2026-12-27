@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
 import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
+import { emitGlobalNotice } from "./NoticeCenterProvider";
 import { BUILTIN_SUPPORT_FAQS } from "@/lib/support-faq";
 
 /**
@@ -64,6 +67,7 @@ const SECTION_IDS = [
 ];
 
 export default function SupportCenter() {
+  const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [faqs, setFaqs] = useState<Faq[]>([]);
@@ -82,6 +86,14 @@ export default function SupportCenter() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const text = notice.trim();
+    if (text) emitGlobalNotice(text, { kind: "success" });
+  }, [notice]);
+  useEffect(() => {
+    const text = error.trim();
+    if (text) emitGlobalNotice(text, { kind: "error" });
+  }, [error]);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [faqFeedback, setFaqFeedback] = useState<Record<string, "up" | "down">>({});
   const [routeHint, setRouteHint] = useState<{ category: string; matched: { id: string; question: string; answer: string }[] } | null>(null);
@@ -406,7 +418,16 @@ export default function SupportCenter() {
             <ArrowLeft size={16} />返回客服中心
           </button>
         ) : (
-          !isInApp ? <Link href="/" className="support-back is-root-home"><ArrowLeft size={16} />返回黑卡</Link> : null
+          !isInApp ? (
+            <button
+              type="button"
+              className="support-back is-root-home"
+              onClick={() => goBack(router, "/?tab=mine")}
+              style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}
+            >
+              <ArrowLeft size={16} />返回
+            </button>
+          ) : null
         )}
 
         <header className="support-head">
@@ -666,7 +687,6 @@ export default function SupportCenter() {
               />
               <button type="button" aria-label="发送" onClick={() => void ask()} disabled={chatting || !chatInput.trim()}><Send size={16} /><span>发送</span></button>
             </div>
-            {error ? <p className="support-error" role="alert">{error}</p> : null}
           </div>
         </section>
 
@@ -767,7 +787,6 @@ export default function SupportCenter() {
                   ))}
                 </div>
               ) : null}
-              {notice ? <p className="support-notice">{notice}</p> : null}
               <button type="button" className="support-submit" disabled={busy || newSubject.trim().length < 4 || newContent.trim().length < 10} onClick={() => void createTicket()}>{busy ? "提交中…" : "提交工单"}</button>
             </div>
           </div>
@@ -845,7 +864,6 @@ export default function SupportCenter() {
               <Link href="/">去登录</Link>
             </div>
           )}
-          {notice ? <p className="support-notice">{notice}</p> : null}
         </section>
 
         <section className="support-card hm-disclosure" aria-label="详细说明">

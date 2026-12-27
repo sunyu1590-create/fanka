@@ -22,6 +22,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -72,6 +73,7 @@ import android.widget.Toast
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.heika.nativeapp.core.data.BuildConfig
+import com.heika.nativeapp.data.HeikaDownloadManager
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.LocalHeikaDark
@@ -420,11 +422,32 @@ fun NativeWebScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        setDownloadListener { url, _, _, _, _ ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
+                            val currentTitle = this.title?.takeIf { it.isNotBlank() } ?: title
+                            if (dlUrl.startsWith("blob:", ignoreCase = true)) {
+                                val guessedName = HeikaDownloadManager.guessCleanFileName(dlUrl, contentDisposition, mimeType)
+                                evaluateJavascript(
+                                    HeikaDownloadManager.buildTriggerBlobDownloadJs(dlUrl, guessedName, mimeType.orEmpty()),
+                                    null,
+                                )
+                            } else {
+                                HeikaDownloadManager.enqueueHttpDownload(
+                                    context = context,
+                                    url = dlUrl,
+                                    userAgent = userAgent,
+                                    contentDisposition = contentDisposition,
+                                    mimeType = mimeType,
+                                    pageTitle = currentTitle,
+                                    referer = this.url,
+                                )
                             }
                         }
+                        addJavascriptInterface(
+                            HeikaDownloadManager.createJsBridge(context) {
+                                this.title?.takeIf { it.isNotBlank() } ?: title
+                            },
+                            HeikaDownloadManager.JS_BRIDGE_NAME,
+                        )
                         addJavascriptInterface(
                             Bridge(
                                 session = { latestSession.value },
@@ -464,7 +487,26 @@ fun NativeWebScreen(
                             ): Boolean {
                                 val href = view?.hitTestResult?.extra
                                 if (!href.isNullOrBlank()) {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href))) }
+                                    if (HeikaDownloadManager.isLikelyDownloadUrl(href)) {
+                                        val currentTitle = view.title?.takeIf { it.isNotBlank() } ?: title
+                                        if (href.startsWith("blob:", ignoreCase = true)) {
+                                            val guessedName = HeikaDownloadManager.guessCleanFileName(href, null, null)
+                                            view.evaluateJavascript(
+                                                HeikaDownloadManager.buildTriggerBlobDownloadJs(href, guessedName, ""),
+                                                null,
+                                            )
+                                        } else {
+                                            HeikaDownloadManager.enqueueHttpDownload(
+                                                context = context,
+                                                url = href,
+                                                userAgent = view.settings.userAgentString,
+                                                pageTitle = currentTitle,
+                                                referer = view.url,
+                                            )
+                                        }
+                                    } else {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(href))) }
+                                    }
                                     return false
                                 }
                                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
@@ -472,9 +514,19 @@ fun NativeWebScreen(
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                                             val u = req?.url ?: return true
+                                            val uStr = u.toString()
                                             val trustedHost = Uri.parse(BuildConfig.API_BASE_URL).host
-                                            if (u.scheme == "https" && u.host == trustedHost && u.path.orEmpty().startsWith("/apps")) {
-                                                view?.loadUrl(u.toString())
+                                            if (HeikaDownloadManager.isLikelyDownloadUrl(uStr)) {
+                                                val currentTitle = view?.title?.takeIf { it.isNotBlank() } ?: title
+                                                HeikaDownloadManager.enqueueHttpDownload(
+                                                    context = context,
+                                                    url = uStr,
+                                                    userAgent = view?.settings?.userAgentString,
+                                                    pageTitle = currentTitle,
+                                                    referer = view?.url,
+                                                )
+                                            } else if (u.scheme == "https" && u.host == trustedHost && u.path.orEmpty().startsWith("/apps")) {
+                                                view?.loadUrl(uStr)
                                             } else {
                                                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, u)) }
                                             }
@@ -569,6 +621,20 @@ fun NativeWebScreen(
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                val reqUrl = request?.url
+                                if (reqUrl != null && request.method.equals("GET", ignoreCase = true)) {
+                                    val trustedHost = Uri.parse(BuildConfig.API_BASE_URL).host
+                                    if (reqUrl.host.equals(trustedHost, ignoreCase = true)) {
+                                        val reqPath = reqUrl.path.orEmpty()
+                                        if (reqPath.startsWith(ExploreAssetSyncManager.EXPLORE_PATH_PREFIX)) {
+                                            ExploreAssetSyncManager.buildCacheResponseIfAvailable(reqPath)?.let { return it }
+                                        }
+                                    }
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
+
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
                                 canGoBack = view?.canGoBack() == true
@@ -634,7 +700,7 @@ fun NativeWebScreen(
                                     }catch(e){};
                                 """.trimIndent()
                                 view.evaluateJavascript(
-                                    wvFixJs + themeSyncJs(themeName, themeColorHex),
+                                    wvFixJs + themeSyncJs(themeName, themeColorHex) + "\n" + HeikaDownloadManager.buildBlobInterceptJs(),
                                     null,
                                 )
                             }

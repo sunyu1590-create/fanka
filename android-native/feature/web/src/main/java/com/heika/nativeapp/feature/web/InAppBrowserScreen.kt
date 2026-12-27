@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslCertificate
+import android.os.SystemClock
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -16,7 +18,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -57,6 +58,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +79,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.HeikaDownloadManager
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaBottomSheetHost
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
@@ -84,13 +87,24 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
+import com.heika.nativeapp.ui.HeikaSharePayload
 import com.heika.nativeapp.ui.LinkWarningPage
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.LocalHeikaDark
-import javax.inject.Inject
+import com.heika.nativeapp.ui.NativeEntityShareSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 @HiltViewModel
 class InAppBrowserViewModel @Inject constructor(
@@ -105,14 +119,80 @@ class InAppBrowserViewModel @Inject constructor(
     }
 }
 
+private data class BrowserSecurityInfo(
+    val host: String,
+    val isHttps: Boolean,
+    val tlsProtocol: String? = null,
+    val rttMs: Long? = null,
+    val probeError: String? = null,
+)
+
+private object BrowserSecurityProbe {
+    private val cache = ConcurrentHashMap<String, BrowserSecurityInfo>()
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(4, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    private fun formatTlsProtocol(raw: String?): String? = when (raw) {
+        "TLSv1.3" -> "TLS 1.3"
+        "TLSv1.2" -> "TLS 1.2"
+        "TLSv1.1" -> "TLS 1.1"
+        "TLSv1" -> "TLS 1.0"
+        "SSLv3" -> "SSL 3.0"
+        null, "" -> null
+        else -> raw
+    }
+
+    suspend fun probe(url: String): BrowserSecurityInfo? {
+        val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return null
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if (scheme != "http" && scheme != "https") return null
+        val host = parsed.host?.removePrefix("www.").orEmpty().ifBlank { return null }
+        val portPart = if (parsed.port > 0) ":${parsed.port}" else ""
+        val cacheKey = "$scheme://$host$portPart"
+        cache[cacheKey]?.let { return it }
+        val isHttps = scheme == "https"
+        return withContext(Dispatchers.IO) {
+            try {
+                val startNs = System.nanoTime()
+                val req = Request.Builder().url(url).head().build()
+                client.newCall(req).execute().use { resp ->
+                    val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                    val info = BrowserSecurityInfo(
+                        host = host,
+                        isHttps = isHttps,
+                        tlsProtocol = formatTlsProtocol(resp.handshake?.tlsVersion?.javaName),
+                        rttMs = rttMs,
+                    )
+                    cache[cacheKey] = info
+                    info
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                BrowserSecurityInfo(
+                    host = host,
+                    isHttps = isHttps,
+                    probeError = t.message?.take(80),
+                )
+            }
+        }
+    }
+}
+
 /**
  * 深度优化版微信风格沉浸式端内浏览器：
  * 1. 使用 HeikaWebViewPool 预热复用 WebView + 轻量 DNS 预热，大幅降低冷启动延迟；
  * 2. 彻底解耦 WebView 与实时 hazeSource GPU 截屏采样，滑动流畅不掉帧；
  * 3. 首帧（onPageCommitVisible）前铺设深浅主题底色与轻盈骨架，告别刺眼大白屏；
  * 4. 支持主帧失败 / 慢加载超时友好兜底（重试 / 外部浏览器打开）；
- * 5. 下滑网页自动收起顶栏与底部迷你导航胶囊（后退 / 前进 / 刷新），上滑即时唤出；
- * 6. 点击「浏览器打开」真正离开黑卡时才弹出新版外部链接风险提示页。
+ * 5. 顶栏永久固定展示页面标题、TLS 加密协议与往返延迟；下滑仅收起底部迷你导航胶囊（后退 / 前进 / 刷新），上滑即时唤出；
+ * 6. 点击「分享」拉起站内统一分享面板；点击「浏览器打开」真正离开黑卡时才弹出新版外部链接风险提示页。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -142,12 +222,36 @@ fun InAppBrowserScreen(
     var reportDialogOpen by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf("") }
     var externalWarningUrl by remember { mutableStateOf<String?>(null) }
+    var sharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
+    var securityDialogOpen by remember { mutableStateOf(false) }
+    var securityInfo by remember { mutableStateOf<BrowserSecurityInfo?>(null) }
+    var sslCert by remember { mutableStateOf<SslCertificate?>(null) }
+    var pageLoadStartMs by remember { mutableLongStateOf(0L) }
+    var firstPaintMs by remember { mutableStateOf<Long?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
     val hostLabel = remember(currentUrl) {
         runCatching { Uri.parse(currentUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault(currentUrl)
     }
     val isHttps = remember(currentUrl) { currentUrl.startsWith("https://", ignoreCase = true) }
+
+    LaunchedEffect(currentUrl) {
+        securityInfo = BrowserSecurityProbe.probe(currentUrl)
+    }
+
+    val activeProtocolLabel = when {
+        !isHttps -> "HTTP 未加密"
+        securityInfo?.host == hostLabel && !securityInfo?.tlsProtocol.isNullOrBlank() -> securityInfo?.tlsProtocol.orEmpty()
+        else -> "HTTPS"
+    }
+    val latencyLabelMs = securityInfo?.takeIf { it.host == hostLabel }?.rttMs ?: firstPaintMs
+    val securitySubtitle = remember(isHttps, activeProtocolLabel, hostLabel, latencyLabelMs) {
+        buildString {
+            append(activeProtocolLabel)
+            if (hostLabel.isNotBlank()) append(" · ").append(hostLabel)
+            if (latencyLabelMs != null) append(" · ").append(latencyLabelMs).append("ms")
+        }
+    }
 
     fun launchSystemBrowser(url: String) {
         runCatching {
@@ -183,6 +287,8 @@ fun InAppBrowserScreen(
         val wv = webViewRef
         when {
             externalWarningUrl != null -> externalWarningUrl = null
+            sharePayload != null -> sharePayload = null
+            securityDialogOpen -> securityDialogOpen = false
             moreOpen -> moreOpen = false
             wv != null && wv.canGoBack() -> wv.goBack()
             else -> onClose()
@@ -213,11 +319,6 @@ fun InAppBrowserScreen(
         animationSpec = tween(durationMillis = 220),
         label = "browser_web_fade",
     )
-    val topBarInset by animateDpAsState(
-        targetValue = if (barsVisible) 52.dp else 0.dp,
-        animationSpec = tween(durationMillis = 210),
-        label = "browser_top_collapse",
-    )
 
     Box(Modifier.fillMaxSize().background(barBg)) {
         // 1. 网页主体层（完全脱离 hazeSource，保障 WebView 硬件渲染零掉帧）
@@ -225,7 +326,7 @@ fun InAppBrowserScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = topBarInset)
+                .padding(top = 52.dp)
                 .alpha(webAlpha),
             factory = { ctx ->
                 HeikaWebViewPool.acquire(ctx, dark).apply {
@@ -239,6 +340,30 @@ fun InAppBrowserScreen(
                             barsVisible = true
                         }
                     }
+                    setDownloadListener { dlUrl, userAgent, contentDisposition, mimeType, _ ->
+                        val currentTitle = pageTitle.ifBlank { this.title.orEmpty() }
+                        if (dlUrl.startsWith("blob:", ignoreCase = true)) {
+                            val guessedName = HeikaDownloadManager.guessCleanFileName(dlUrl, contentDisposition, mimeType)
+                            evaluateJavascript(
+                                HeikaDownloadManager.buildTriggerBlobDownloadJs(dlUrl, guessedName, mimeType.orEmpty()),
+                                null,
+                            )
+                        } else {
+                            HeikaDownloadManager.enqueueHttpDownload(
+                                context = ctx,
+                                url = dlUrl,
+                                userAgent = userAgent,
+                                contentDisposition = contentDisposition,
+                                mimeType = mimeType,
+                                pageTitle = currentTitle,
+                                referer = currentUrl.ifBlank { this.url },
+                            )
+                        }
+                    }
+                    addJavascriptInterface(
+                        HeikaDownloadManager.createJsBridge(ctx) { pageTitle },
+                        HeikaDownloadManager.JS_BRIDGE_NAME,
+                    )
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             progress = newProgress
@@ -254,6 +379,9 @@ fun InAppBrowserScreen(
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             if (!url.isNullOrBlank()) currentUrl = url
+                            pageLoadStartMs = SystemClock.elapsedRealtime()
+                            firstPaintMs = null
+                            sslCert = view?.certificate
                             loadError = null
                             slowLoadHint = false
                             pageCommitted = false
@@ -263,6 +391,10 @@ fun InAppBrowserScreen(
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
+                            if (pageLoadStartMs > 0L && firstPaintMs == null) {
+                                firstPaintMs = (SystemClock.elapsedRealtime() - pageLoadStartMs).coerceAtLeast(1L)
+                            }
+                            sslCert = view?.certificate
                             pageCommitted = true
                             canGoBack = view?.canGoBack() == true
                             canGoForward = view?.canGoForward() == true
@@ -275,10 +407,12 @@ fun InAppBrowserScreen(
                                     view.clearHistory()
                                 }
                             }
+                            sslCert = view?.certificate
                             pageCommitted = true
                             progress = 100
                             canGoBack = view?.canGoBack() == true
                             canGoForward = view?.canGoForward() == true
+                            view?.evaluateJavascript(HeikaDownloadManager.buildBlobInterceptJs(), null)
                         }
 
                         override fun onReceivedError(
@@ -294,11 +428,30 @@ fun InAppBrowserScreen(
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val next = request?.url ?: return false
                             val scheme = next.scheme?.lowercase().orEmpty()
-                            return if (scheme == "http" || scheme == "https") {
-                                false
-                            } else {
-                                requestOpenExternal(next.toString())
-                                true
+                            val nextStr = next.toString()
+                            return when (scheme) {
+                                "http", "https" -> false
+                                "data" -> {
+                                    HeikaDownloadManager.saveDataUrl(
+                                        context = ctx,
+                                        dataUrl = nextStr,
+                                        fileName = HeikaDownloadManager.guessCleanFileName(nextStr, null, null),
+                                        pageTitle = pageTitle,
+                                    )
+                                    true
+                                }
+                                "blob" -> {
+                                    val guessedName = HeikaDownloadManager.guessCleanFileName(nextStr, null, null)
+                                    view?.evaluateJavascript(
+                                        HeikaDownloadManager.buildTriggerBlobDownloadJs(nextStr, guessedName, ""),
+                                        null,
+                                    )
+                                    true
+                                }
+                                else -> {
+                                    requestOpenExternal(nextStr)
+                                    true
+                                }
                             }
                         }
                     }
@@ -395,74 +548,72 @@ fun InAppBrowserScreen(
             }
         }
 
-        // 4. 可自动收起的沉浸式顶部标题栏
-        AnimatedVisibility(
-            visible = barsVisible,
-            enter = slideInVertically(tween(200)) { -it } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(180)) { -it } + fadeOut(tween(140)),
-            modifier = Modifier.align(Alignment.TopCenter),
+        // 4. 永久固定的顶部标题栏（展示标题 + TLS 协议 · 域名 · 延迟，点击副标题查看安全详情）
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(barBg.copy(alpha = if (dark) 0.96f else 0.98f))
+                .statusBarsPadding(),
         ) {
-            Column(
-                Modifier
+            Row(
+                modifier = Modifier
                     .fillMaxWidth()
-                    .background(barBg.copy(alpha = if (dark) 0.94f else 0.96f))
-                    .statusBarsPadding(),
+                    .height(52.dp)
+                    .padding(start = 14.dp, end = 104.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .padding(start = 14.dp, end = 104.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = pageTitle.ifBlank { hostLabel.ifBlank { "网页" } },
+                        color = barInk,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { securityDialogOpen = true }
+                            .padding(end = 4.dp, top = 1.dp, bottom = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isHttps) HeikaIcons.Locked else HeikaIcons.Warning,
+                            contentDescription = if (isHttps) "加密连接详情" else "非加密连接详情",
+                            tint = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
+                            modifier = Modifier.size(11.dp),
+                        )
                         Text(
-                            text = pageTitle.ifBlank { hostLabel.ifBlank { "网页" } },
-                            color = barInk,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = securitySubtitle,
+                            color = if (isHttps) subInk else Color(0xFFF59E0B),
+                            fontSize = 10.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (isHttps) HeikaIcons.Locked else HeikaIcons.Warning,
-                                contentDescription = if (isHttps) "HTTPS 加密" else "非加密连接",
-                                tint = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Text(
-                                text = if (isHttps) hostLabel else "非加密 · $hostLabel",
-                                color = if (isHttps) subInk else Color(0xFFF59E0B),
-                                fontSize = 10.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 }
-                if (progress in 1..99) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent)) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(smoothProgress)
-                                .fillMaxHeight()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            barInk.copy(alpha = 0.45f),
-                                            barInk.copy(alpha = 0.92f),
-                                        ),
+            }
+            if (progress in 1..99) {
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(smoothProgress)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        barInk.copy(alpha = 0.45f),
+                                        barInk.copy(alpha = 0.92f),
                                     ),
                                 ),
-                        )
-                    }
-                } else {
-                    HorizontalDivider(color = capsuleBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
+                            ),
+                    )
                 }
+            } else {
+                HorizontalDivider(color = capsuleBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
             }
         }
 
@@ -552,13 +703,18 @@ fun InAppBrowserScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         BrowserActionTile(HeikaIcons.Share, "分享", Modifier.weight(1f)) {
                             requestDismiss()
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "$pageTitle\n$currentUrl")
-                            }
-                            runCatching { context.startActivity(Intent.createChooser(send, "分享链接")) }
-                                .onSuccess { HeikaNoticeBus.show("已唤起系统分享", HeikaNoticeKind.SUCCESS) }
-                                .onFailure { HeikaNoticeBus.show("分享失败，已复制链接", HeikaNoticeKind.INFO) }
+                            val cleanTitle = pageTitle.ifBlank { hostLabel.ifBlank { "网页链接" } }
+                            sharePayload = HeikaSharePayload(
+                                sheetTitle = "分享网页",
+                                title = cleanTitle,
+                                subtitle = hostLabel.ifBlank { currentUrl },
+                                badge = if (isHttps) "$activeProtocolLabel · 端内浏览器" else "网页链接 · 端内浏览器",
+                                thumbUrl = null,
+                                shareUrl = currentUrl,
+                                shareText = "$cleanTitle\n$currentUrl",
+                                resourceType = "link",
+                                resourceId = currentUrl,
+                            )
                         }
                         BrowserActionTile(HeikaIcons.Copy, "复制链接", Modifier.weight(1f)) {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -621,6 +777,78 @@ fun InAppBrowserScreen(
                 dismissButton = {
                     TextButton(onClick = { reportDialogOpen = false }) { Text("取消") }
                 },
+            )
+        }
+
+        if (securityDialogOpen) {
+            val activeInfo = securityInfo?.takeIf { it.host == hostLabel }
+            val cert = sslCert
+            val issuerText = cert?.issuedBy?.let { d ->
+                listOfNotNull(d.cName?.takeIf(String::isNotBlank), d.oName?.takeIf(String::isNotBlank))
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifBlank { null }
+            }
+            val validUntilText = cert?.validNotAfterDate?.let { date ->
+                runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(date) }.getOrNull()
+            }
+            HeikaAlertDialog(
+                onDismissRequest = { securityDialogOpen = false },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isHttps) HeikaIcons.Locked else HeikaIcons.Warning,
+                            contentDescription = null,
+                            tint = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(if (isHttps) "安全连接信息" else "连接未加密")
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecurityInfoRow(
+                            label = "加密协议",
+                            value = if (isHttps) {
+                                activeInfo?.tlsProtocol?.let { "$it (HTTPS)" } ?: "HTTPS"
+                            } else {
+                                "HTTP（明文传输）"
+                            },
+                            valueColor = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
+                        )
+                        SecurityInfoRow(label = "主机域名", value = hostLabel.ifBlank { currentUrl })
+                        if (isHttps) {
+                            SecurityInfoRow(
+                                label = "证书颁发者",
+                                value = issuerText ?: if (cert != null) "已由系统信任根校验" else "等待网页证书信息",
+                            )
+                            if (!validUntilText.isNullOrBlank()) {
+                                SecurityInfoRow(label = "有效期至", value = validUntilText)
+                            }
+                        }
+                        SecurityInfoRow(
+                            label = "往返延迟 (RTT)",
+                            value = activeInfo?.rttMs?.let { "${it} ms" } ?: if (activeInfo != null) "探测不可用" else "探测中…",
+                        )
+                        SecurityInfoRow(
+                            label = "首屏渲染耗时",
+                            value = firstPaintMs?.let { "${it} ms" } ?: "加载中…",
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { securityDialogOpen = false }) { Text("知道了") }
+                },
+            )
+        }
+
+        sharePayload?.let { payload ->
+            NativeEntityShareSheet(
+                payload = payload,
+                onDismiss = { sharePayload = null },
             )
         }
 
@@ -721,6 +949,33 @@ private fun MiniNavIcon(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = tint.copy(alpha = if (enabled) 1f else 0.32f), modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun SecurityInfoRow(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onBackground,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            modifier = Modifier.width(88.dp),
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

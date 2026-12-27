@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
-import { fmtNum, Ring, Segmented } from "./admin/AdminUIKit";
+import { fmtNum, Ring, Segmented, useAdminToastSync } from "./admin/AdminUIKit";
 
 /**
  * 客服工作台：工单认领与回复、用户数据导出申请队列、FAQ 维护、快捷回复模板、响应时长与命中统计。
@@ -111,6 +111,7 @@ export default function AdminSupportCenter({ onNotice }: { onNotice: (message: s
   const [templateDraft, setTemplateDraft] = useState<Partial<Template>>({ category: "general", active: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useAdminToastSync(undefined, error);
 
   const loadTickets = useCallback(async () => {
     try {
@@ -247,8 +248,6 @@ export default function AdminSupportCenter({ onNotice }: { onNotice: (message: s
           ]}
         />
       </div>
-
-      {error ? <p className="support-admin-error" role="alert">{error}</p> : null}
 
       {view === "tickets" && (
         <div className="support-admin-tickets">

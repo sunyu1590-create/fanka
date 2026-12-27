@@ -20,23 +20,33 @@ data class TopicSummary(
     val canEditCover: Boolean = false,
 ) {
     companion object {
-        fun from(obj: JSONObject): TopicSummary = TopicSummary(
-            id = obj.optInt("id", obj.optInt("topicId", 0)),
-            name = obj.optString("name").trim(),
-            description = obj.optString("description").takeIf { it != "null" }.orEmpty()
-                .takeIf { it != "围绕这个话题，发现新的内容与观察。" }.orEmpty(),
-            postCount = obj.optInt("postCount", obj.optInt("post_count", 0)),
-            participantCount = obj.optInt("participantCount", obj.optInt("participant_count", 0)),
-            followerCount = obj.optInt("followerCount", obj.optInt("follower_count", 0)),
-            following = obj.optBoolean("following", false),
-            isCustom = obj.optBoolean("isCustom", obj.optBoolean("is_custom", false)),
-            channel = obj.optString("channel").takeIf { it != "null" }.orEmpty(),
-            iconKey = obj.optString("iconKey", obj.optString("icon_key", "brand")).ifBlank { "brand" },
-            coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
-            coverAccent = obj.optString("coverAccent").takeIf { it.isNotBlank() && it != "null" },
-            coverTemplateId = obj.optString("coverTemplateId").takeIf { it.isNotBlank() && it != "null" },
-            canEditCover = obj.optBoolean("canEditCover", false),
-        )
+        fun from(obj: JSONObject): TopicSummary {
+            val id = obj.optInt("id", obj.optInt("topicId", obj.optInt("topic_id", 0)))
+            val interestTagName = obj.optJSONObject("interest_tags")
+                ?.optString("name")
+                ?.takeIf { it.isNotBlank() && it != "null" }
+                ?.trim()
+            val rawName = obj.optString("name")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?.trim()
+            return TopicSummary(
+                id = id,
+                name = rawName ?: interestTagName.orEmpty(),
+                description = obj.optString("description").takeIf { it != "null" }.orEmpty()
+                    .takeIf { it != "围绕这个话题，发现新的内容与观察。" }.orEmpty(),
+                postCount = obj.optInt("postCount", obj.optInt("post_count", 0)),
+                participantCount = obj.optInt("participantCount", obj.optInt("participant_count", 0)),
+                followerCount = obj.optInt("followerCount", obj.optInt("follower_count", 0)),
+                following = obj.optBoolean("following", false),
+                isCustom = obj.optBoolean("isCustom", obj.optBoolean("is_custom", false)),
+                channel = obj.optString("channel").takeIf { it != "null" }.orEmpty(),
+                iconKey = obj.optString("iconKey", obj.optString("icon_key", "brand")).ifBlank { "brand" },
+                coverUrl = obj.optString("coverUrl").takeIf { it.isNotBlank() && it != "null" },
+                coverAccent = obj.optString("coverAccent").takeIf { it.isNotBlank() && it != "null" },
+                coverTemplateId = obj.optString("coverTemplateId").takeIf { it.isNotBlank() && it != "null" },
+                canEditCover = obj.optBoolean("canEditCover", false),
+            )
+        }
     }
 }
 

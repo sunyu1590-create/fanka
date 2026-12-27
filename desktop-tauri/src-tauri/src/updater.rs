@@ -12,8 +12,8 @@ use tauri::{AppHandle, Manager};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
-pub const APP_VERSION: &str = "0.4.0";
-pub const APP_CODE: u32 = 400;
+pub const APP_VERSION: &str = "0.4.2";
+pub const APP_CODE: u32 = 402;
 pub const MANIFEST_URL: &str = "https://heika.cloud/dl/manifest.json";
 pub const DL_BASE_URL: &str = "https://heika.cloud/dl/";
 pub const AUTO_CHECK_INTERVAL_MS: u64 = 12 * 60 * 60 * 1000;

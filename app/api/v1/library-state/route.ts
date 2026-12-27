@@ -19,6 +19,7 @@ import { signPostMedia } from "@/lib/server/media";
 import { postAttachments, withPostAttachments } from "@/lib/server/post-attachments";
 import { rebuildPostMedia } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
+import { getReviewModeForPost } from "@/lib/server/review-modes";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 import { adminClient } from "@/lib/server/admin-client";
@@ -131,7 +132,8 @@ export async function GET(req: NextRequest) {
       if (!data) return { post: null, status: "not_found" };
       if (!data.submission_completed_at) return { post: null, status: "processing" };
       const post = (await presentMany(db, [data as unknown as LibraryRow]))[0];
-      return { post, status: data.status || "pending_review" };
+      const reviewMode = await getReviewModeForPost((await import("@/lib/server/admin-client")).adminClient(), String(data.id));
+      return { post, status: data.status || "pending_review", reviewMode };
     }
     const [profile, details, prefs, bookmarks, interactions, interests, own, revisions, reviews, flipState] =
       await Promise.all([
@@ -759,12 +761,15 @@ export async function POST(req: NextRequest) {
       }
       if (b.routeConfirmed !== true) await enqueuePostClassification(postId);
       await enqueuePostReview(postId);
+      const admForMode = (await import("@/lib/server/admin-client")).adminClient();
+      const reviewMode = await getReviewModeForPost(admForMode, postId);
       if (submissionKey) {
         const completed = await db.from("posts").update({ submission_completed_at: new Date().toISOString() })
           .eq("id", postId).eq("author_id", user!.id).eq("submission_key", submissionKey);
         dbError(completed.error);
       }
-      return (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
+      const presentedPost = (await presentMany(db, [refreshed.data as unknown as LibraryRow]))[0];
+      return { ...presentedPost, reviewMode };
     }
     let postQuery = db
       .from("posts")

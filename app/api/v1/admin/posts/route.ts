@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
 import { recordModerationAudit } from "@/lib/server/moderation-audit";
 import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
+import { getPostVideoSet, isVideoMediaRow } from "@/lib/server/review-modes";
 
 type MediaRow = { storage_path: string; sort_order: number };
 const first = <T,>(value: T | T[] | null | undefined): T | null => Array.isArray(value) ? value[0] || null : value || null;
@@ -16,6 +17,10 @@ export async function GET(req: NextRequest) {
     const { db } = await requirePermission(req, "content.read");
     const params = req.nextUrl.searchParams;
     const mode = params.get("mode") || "review";
+    const rawMedia = params.get("media") || "all";
+    const mediaFilter = rawMedia === "video" || rawMedia === "article" ? rawMedia : "all";
+    const rawReviewMode = params.get("reviewMode") || "all";
+    const reviewModeFilter = rawReviewMode === "auto" || rawReviewMode === "manual" ? rawReviewMode : "all";
     const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1));
     const limit = Math.max(1, Math.min(50, Number(params.get("limit")) || 20));
     const from = (page - 1) * limit;
@@ -39,13 +44,39 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      let videoPostIdsFilter: string[] | null = null;
+      if (mediaFilter !== "all") {
+        const { data: vmRows, error: vmErr } = await admin
+          .from("post_media")
+          .select("post_id,storage_path,hls_manifest_path")
+          .or("storage_path.ilike.%.mp4,storage_path.ilike.%.webm,storage_path.ilike.%.mov,storage_path.ilike.%.m4v,storage_path.ilike.%.m3u8,hls_manifest_path.not.is.null")
+          .limit(500);
+        dbError(vmErr);
+        const ids = new Set<string>();
+        for (const vm of vmRows || []) {
+          if (isVideoMediaRow(vm as { storage_path?: string | null; hls_manifest_path?: string | null })) {
+            ids.add(String((vm as { post_id: string }).post_id));
+          }
+        }
+        videoPostIdsFilter = [...ids];
+        if (mediaFilter === "video" && !videoPostIdsFilter.length) {
+          return { items: [], total: 0, page, limit };
+        }
+      }
+
       let pq = admin
         .from("posts")
-        .select("id,client_id,title,summary,channel,status,author_id,created_at,updated_at,likes_count,comments_count,views_count", { count: "exact" })
+        .select("id,client_id,title,summary,channel,status,review_mode,author_id,created_at,updated_at,likes_count,comments_count,views_count", { count: "exact" })
         .order("created_at", { ascending: false });
       if (status !== "all") pq = pq.eq("status", status);
       if (channel !== "all") pq = pq.eq("channel", channel);
+      if (reviewModeFilter !== "all") pq = pq.eq("review_mode", reviewModeFilter);
       if (authorIds) pq = pq.in("author_id", authorIds);
+      if (mediaFilter === "video" && videoPostIdsFilter && videoPostIdsFilter.length <= 150) {
+        pq = pq.in("id", videoPostIdsFilter);
+      } else if (mediaFilter === "article" && videoPostIdsFilter && videoPostIdsFilter.length > 0 && videoPostIdsFilter.length <= 150) {
+        pq = pq.not("id", "in", `(${videoPostIdsFilter.join(",")})`);
+      }
       if (q) {
         const uuidMatch = q.match(UUID_RE);
         const clientMatch = q.match(/(?:\/p\/|[?&](?:post|postId|v)=)(\d{1,12})(?:[/?#&]|$)/i) || (/^\d{1,12}$/.test(q) ? [q, q] : null);
@@ -57,43 +88,93 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const { data, error, count } = await pq.range(from, from + limit - 1);
+      const needMemoryMediaFilter = mediaFilter !== "all" && videoPostIdsFilter !== null && videoPostIdsFilter.length > 150;
+      const { data, error, count } = needMemoryMediaFilter
+        ? await pq.limit(500)
+        : await pq.range(from, from + limit - 1);
       dbError(error);
-      const rows = data || [];
+      let rows = data || [];
+      let total = count || 0;
+      if (needMemoryMediaFilter && videoPostIdsFilter) {
+        const vidSet = new Set(videoPostIdsFilter);
+        const filtered = rows.filter((r) => (mediaFilter === "video" ? vidSet.has(String(r.id)) : !vidSet.has(String(r.id))));
+        total = filtered.length;
+        rows = filtered.slice(from, from + limit);
+      }
       const aIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))];
-      const { data: profs } = aIds.length ? await admin.from("profiles").select("id,nickname").in("id", aIds) : { data: [] };
-      const nameById = new Map((profs || []).map((p) => [p.id, p.nickname || "探索者"]));
+      const [profsRes, videoSet] = await Promise.all([
+        aIds.length ? admin.from("profiles").select("id,nickname").in("id", aIds) : Promise.resolve({ data: [] }),
+        getPostVideoSet(admin, rows.map((r) => String(r.id))),
+      ]);
+      const nameById = new Map((profsRes.data || []).map((p) => [p.id, p.nickname || "探索者"]));
       return {
-        items: rows.map((r) => ({ ...r, author: nameById.get(r.author_id) || "探索者" })),
-        total: count || 0,
+        items: rows.map((r) => ({
+          ...r,
+          review_mode: r.review_mode === "manual" ? "manual" : "auto",
+          has_video: videoSet.has(String(r.id)),
+          author: nameById.get(r.author_id) || "探索者",
+        })),
+        total,
         page,
         limit,
       };
     }
 
+    const fetchWindow = mediaFilter !== "all" || reviewModeFilter !== "all"
+      ? Math.min(499, Math.max(199, from + limit - 1))
+      : from + limit - 1;
+    let newPostsQuery = db
+      .from("posts")
+      .select("id,title,body,status,review_mode,created_at,image_url,profiles!posts_author_id_fkey(nickname),post_media(storage_path,sort_order)", { count: "exact" })
+      .eq("channel", "community")
+      .eq("status", "pending_review");
+    if (reviewModeFilter !== "all") {
+      newPostsQuery = newPostsQuery.eq("review_mode", reviewModeFilter);
+    }
+    let revisionsQuery = db
+      .from("post_revisions")
+      .select("post_id,payload,created_at,posts!inner(id,title,body,status,review_mode,author_id,channel,profiles!posts_author_id_fkey(nickname))", { count: "exact" })
+      .eq("status", "pending")
+      .eq("posts.channel", "community");
+    if (reviewModeFilter !== "all") {
+      revisionsQuery = revisionsQuery.eq("posts.review_mode", reviewModeFilter);
+    }
     const [newPosts, revisions] = await Promise.all([
-      db.from("posts").select("id,title,body,status,created_at,image_url,profiles!posts_author_id_fkey(nickname),post_media(storage_path,sort_order)", { count: "exact" }).eq("channel", "community").eq("status", "pending_review").order("created_at", { ascending: true }).range(0, from + limit - 1),
-      db.from("post_revisions").select("post_id,payload,created_at,posts!inner(id,title,body,status,author_id,channel,profiles!posts_author_id_fkey(nickname))", { count: "exact" }).eq("status", "pending").eq("posts.channel", "community").order("created_at", { ascending: true }).range(0, from + limit - 1),
+      newPostsQuery.order("created_at", { ascending: true }).range(0, fetchWindow),
+      revisionsQuery.order("created_at", { ascending: true }).range(0, fetchWindow),
     ]);
     dbError(newPosts.error); dbError(revisions.error);
-    const newRows = (newPosts.data || []) as unknown as { id: string; title: string; body: string; status: string; created_at: string; image_url: string | null; profiles: { nickname: string } | { nickname: string }[] | null; post_media?: MediaRow[] }[];
-    const revisionRows = (revisions.data || []) as unknown as { post_id: string; payload: Record<string, unknown>; created_at: string; posts: { title: string; body: string; status: string; profiles: { nickname: string } | { nickname: string }[] | null } | { title: string; body: string; status: string; profiles: { nickname: string } | { nickname: string }[] | null }[] }[];
-    const submissions = [
-      ...newRows.map((post) => ({ kind: "new" as const, id: post.id, title: post.title, body: post.body, status: post.status, created_at: post.created_at, author: first(post.profiles)?.nickname || "探索者", originalTitle: null, originalBody: null, paths: (post.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order).map((item) => item.storage_path), coverUrl: post.image_url })),
+    const newRows = (newPosts.data || []) as unknown as { id: string; title: string; body: string; status: string; review_mode?: string; created_at: string; image_url: string | null; profiles: { nickname: string } | { nickname: string }[] | null; post_media?: MediaRow[] }[];
+    const revisionRows = (revisions.data || []) as unknown as { post_id: string; payload: Record<string, unknown>; created_at: string; posts: { title: string; body: string; status: string; review_mode?: string; profiles: { nickname: string } | { nickname: string }[] | null } | { title: string; body: string; status: string; review_mode?: string; profiles: { nickname: string } | { nickname: string }[] | null }[] }[];
+    const allSubmissions = [
+      ...newRows.map((post) => {
+        const paths = (post.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order).map((item) => item.storage_path);
+        return { kind: "new" as const, id: post.id, title: post.title, body: post.body, status: post.status, review_mode: post.review_mode === "manual" ? "manual" as const : "auto" as const, has_video: paths.some((p) => isVideoMediaPath(p)), created_at: post.created_at, author: first(post.profiles)?.nickname || "探索者", originalTitle: null, originalBody: null, paths, coverUrl: post.image_url };
+      }),
       ...revisionRows.flatMap((revision) => {
         const post = first(revision.posts);
         if (!post || post.status !== "published") return [];
         const paths = Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.filter((path): path is string => typeof path === "string") : [];
-        return [{ kind: "revision" as const, id: revision.post_id, title: String(revision.payload.title || ""), body: String(revision.payload.body || ""), status: "pending_review", created_at: revision.created_at, author: first(post.profiles)?.nickname || "探索者", originalTitle: post.title, originalBody: String(post.body || ""), paths, coverUrl: typeof revision.payload.coverUrl === "string" ? revision.payload.coverUrl : null }];
+        return [{ kind: "revision" as const, id: revision.post_id, title: String(revision.payload.title || ""), body: String(revision.payload.body || ""), status: "pending_review", review_mode: post.review_mode === "manual" ? "manual" as const : "auto" as const, has_video: paths.some((p) => isVideoMediaPath(p)), created_at: revision.created_at, author: first(post.profiles)?.nickname || "探索者", originalTitle: post.title, originalBody: String(post.body || ""), paths, coverUrl: typeof revision.payload.coverUrl === "string" ? revision.payload.coverUrl : null }];
       }),
-    ].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(from, from + limit);
+    ].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const filteredSubmissions = allSubmissions.filter((item) => {
+      if (reviewModeFilter !== "all" && item.review_mode !== reviewModeFilter) return false;
+      if (mediaFilter === "video" && !item.has_video) return false;
+      if (mediaFilter === "article" && item.has_video) return false;
+      return true;
+    });
+    const total = mediaFilter !== "all"
+      ? filteredSubmissions.length
+      : (newPosts.count || 0) + (revisions.count || 0);
+    const submissions = filteredSubmissions.slice(from, from + limit);
     const allPaths = [...new Set(submissions.flatMap((submission) => submission.paths))];
     const signed = allPaths.length ? await signPostMedia(db, allPaths, 600) : { data: [], error: null };
     dbError(signed.error);
     const signedByPath = new Map((signed.data || []).flatMap((item) => item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : []));
     return {
-      items: submissions.map((submission) => ({ id: submission.id, title: submission.title, body: submission.body, status: submission.status, created_at: submission.created_at, author: submission.author, originalTitle: submission.originalTitle, originalBody: submission.originalBody || null, kind: submission.kind, images: [...(submission.coverUrl ? [submission.coverUrl] : []), ...submission.paths.flatMap((path) => !isVideoMediaPath(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : [])], videos: submission.paths.flatMap((path) => isVideoMediaPath(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : []) })),
-      total: (newPosts.count || 0) + (revisions.count || 0),
+      items: submissions.map((submission) => ({ id: submission.id, title: submission.title, body: submission.body, status: submission.status, review_mode: submission.review_mode, has_video: submission.has_video, created_at: submission.created_at, author: submission.author, originalTitle: submission.originalTitle, originalBody: submission.originalBody || null, kind: submission.kind, images: [...(submission.coverUrl ? [submission.coverUrl] : []), ...submission.paths.flatMap((path) => !isVideoMediaPath(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : [])], videos: submission.paths.flatMap((path) => isVideoMediaPath(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : []) })),
+      total,
       page,
       limit,
     };

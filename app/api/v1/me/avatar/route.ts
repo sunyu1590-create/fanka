@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, dbError, respond } from "@/lib/server/api";
 
 const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -32,6 +33,14 @@ export async function POST(req: NextRequest) {
     if (updated.error) {
       await db.storage.from("heika-avatars").remove([path]);
       dbError(updated.error);
+    }
+    try {
+      const supabaseAdmin = adminClient();
+      await supabaseAdmin.auth.admin.updateUserById(user!.id, {
+        user_metadata: { ...(user!.user_metadata || {}), avatar_url: publicUrl.publicUrl },
+      });
+    } catch {
+      // Keep profile avatar update intact if auth metadata sync fails.
     }
     if (current.data.avatar_url) {
       try {

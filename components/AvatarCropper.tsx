@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Move, RotateCcw, X, ZoomIn } from "lucide-react";
 
 const OUTPUT = 512;
@@ -195,7 +196,18 @@ export default function AvatarCropper({ file, frameUrl, onCancel, onConfirm }: P
     }
   };
 
-  return (
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  const cropperNode = (
     <div className="avatar-cropper" role="dialog" aria-modal="true" aria-label="裁剪头像">
       <div className="avatar-cropper-head">
         <button type="button" onClick={onCancel} aria-label="取消"><X size={19} /></button>
@@ -257,4 +269,7 @@ export default function AvatarCropper({ file, frameUrl, onCancel, onConfirm }: P
       {error && <p className="avatar-cropper-error" role="alert">{error}</p>}
     </div>
   );
+
+  if (!mounted || typeof document === "undefined") return null;
+  return createPortal(cropperNode, document.body);
 }

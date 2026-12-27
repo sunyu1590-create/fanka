@@ -14,6 +14,7 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.heika.nativeapp.data.HeikaDownloadManager
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +88,7 @@ object HeikaWebViewPool {
     /** 站内自有页专用取出（探索乐园 / 福利中心 / 商城 / 会员等）：挂载 live Activity Context。 */
     fun acquireInternal(context: Context, dark: Boolean): WebView {
         val appContext = context.applicationContext
+        ExploreAssetSyncManager.init(appContext)
         val wv = takeOrCreate(appContext)
         val activity = context.findActivity()
         (wv.context as? MutableContextWrapper)?.baseContext = activity ?: appContext
@@ -170,6 +172,7 @@ object HeikaWebViewPool {
 
     private fun stripBridgeAndCallbacks(webView: WebView) {
         runCatching { webView.removeJavascriptInterface("HeikaNative") }
+        runCatching { webView.removeJavascriptInterface(HeikaDownloadManager.JS_BRIDGE_NAME) }
         runCatching { webView.setOnScrollChangeListener(null) }
         runCatching { webView.setDownloadListener(null) }
         runCatching { webView.webViewClient = WebViewClient() }

@@ -32,6 +32,14 @@ const nextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
       {
+        source: "/images/explore/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=604800" }],
+      },
+      {
+        source: "/images/benefits/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=604800" }],
+      },
+      {
         source: "/sw.js",
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
@@ -40,7 +48,7 @@ const nextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
       {
-        source: "/((?!_next/|api/|icons/|data/|dl/|sw\\.js|manifest\\.webmanifest|favicon\\.ico).*)",
+        source: "/((?!_next/|api/|icons/|images/|data/|dl/|sw\\.js|manifest\\.webmanifest|favicon\\.ico).*)",
         headers: [{ key: "Cache-Control", value: "no-cache, must-revalidate" }],
       },
     ];

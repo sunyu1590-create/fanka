@@ -1,4 +1,5 @@
 import { adminClient } from "@/lib/server/admin-client";
+import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 import { bjDateString } from "@/lib/growth";
 import {
   BLIND_BOX_BY_ID,
@@ -354,12 +355,18 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
 const SYS_SYNC_KINDS = new Set([
   "pet_evolve",
   "pet_postcard",
+  "pet_return",
+  "pet_diary",
   "bottle_reply",
   "compliment_received",
+  "hug_received",
   "showcase_hug",
+  "room_joined",
+  "room_revealed",
   "gift_redeemed",
   "series_claimed",
   "room_note",
+  "achievement_unlocked",
 ]);
 
 export async function pushInboxItem(opts: {
@@ -381,7 +388,8 @@ export async function pushInboxItem(opts: {
       href: opts.href || "/?mine=explore",
       is_read: false,
     });
-    // Mirror meaningful events into unified app_notifications (Web + Android App) when enabled.
+    // Route meaningful Explore events through the unified Notification Center (Web + Android)
+    // so items render with clickable deep links instead of dead app_notifications rows.
     if (SYS_SYNC_KINDS.has(opts.kind)) {
       const { data: prof } = await admin
         .from("arcade_profiles")
@@ -389,14 +397,12 @@ export async function pushInboxItem(opts: {
         .eq("user_id", opts.userId)
         .maybeSingle();
       if (prof?.sync_sys_notify !== false) {
-        await admin.from("app_notifications").insert({
-          recipient_id: opts.userId,
-          actor_id: null,
-          notification_type: "explore_arcade",
-          entity_id: null,
-          post_id: null,
-          comment_id: null,
-          title: `${opts.title.slice(0, 34)} · ${opts.body.slice(0, 46)}`.slice(0, 84),
+        await dispatchUserInboxNotice(admin, {
+          userId: opts.userId,
+          title: opts.title.slice(0, 120),
+          body: opts.body.slice(0, 1800),
+          actionLabel: "前往查看",
+          actionUrl: opts.href || "/?mine=explore",
         });
       }
     }

@@ -2,7 +2,7 @@ export const POST_IMAGE_BUCKET = "post-covers";
 export const POST_VIDEO_BUCKET = "post-videos";
 
 export function isVideoMediaPath(path: string) {
-  return /\.(?:mp4|webm)$/i.test(path);
+  return /\.(?:mp4|webm|mov|m4v|m3u8)(?:\?.*)?$/i.test(path);
 }
 
 export function isAudioMediaPath(path: string) {

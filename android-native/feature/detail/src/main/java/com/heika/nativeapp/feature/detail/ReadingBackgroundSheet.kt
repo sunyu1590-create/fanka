@@ -6,9 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
-import android.os.Build
-import androidx.compose.ui.graphics.asImageBitmap
 import android.net.Uri
+import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -80,7 +79,6 @@ import com.heika.nativeapp.ui.HeikaRadii
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
 import com.heika.nativeapp.ui.heikaAuroraAmbientBackground
-import com.heika.nativeapp.ui.heikaGaussianBlur
 import com.heika.nativeapp.ui.heikaReadingPalette
 import java.io.File
 import java.io.FileOutputStream
@@ -104,14 +102,25 @@ val ReadingSolidPresets = listOf(
     ReadingSolidPreset("雾灰白", "#F2F4F7", isLight = true),
 )
 
+private object ReadingBgBlurCache {
+    private val cache = object : LruCache<String, Bitmap>(8 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
 @Composable
 fun ReadingBackgroundLayer(
     config: ReadingBackgroundConfig,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
-    val glassEnabled = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
-    val effectiveBlurDp = if (glassEnabled) 0f else config.blurDp
+    val blurDp = config.blurDp.coerceIn(0f, 24f)
     if (config.mode == "ambient") {
         Box(modifier.fillMaxSize().heikaAuroraAmbientBackground())
         return
@@ -133,18 +142,29 @@ fun ReadingBackgroundLayer(
                         .memoryCacheKey("reading-bg-${file.lastModified()}")
                         .build()
                 }
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && effectiveBlurDp > 0.5f) {
-                    var compatBlurred by remember(config.imagePath, file.lastModified(), effectiveBlurDp.toInt()) {
-                        mutableStateOf<Bitmap?>(null)
+                if (blurDp > 0.5f) {
+                    val blurBucket = (blurDp * 2f).roundToInt()
+                    val cacheKey = "${file.absolutePath}:${file.lastModified()}:$blurBucket"
+                    var blurredBitmap by remember(config.imagePath, file.lastModified()) {
+                        mutableStateOf(ReadingBgBlurCache.get(cacheKey))
                     }
-                    LaunchedEffect(config.imagePath, file.lastModified(), effectiveBlurDp.toInt()) {
-                        compatBlurred = withContext(Dispatchers.IO) {
-                            buildCompatBlurredBitmap(file, effectiveBlurDp)
+                    LaunchedEffect(cacheKey) {
+                        val cached = ReadingBgBlurCache.get(cacheKey)
+                        if (cached != null) {
+                            blurredBitmap = cached
+                        } else {
+                            val generated = withContext(Dispatchers.IO) {
+                                buildCompatBlurredBitmap(file, blurDp)
+                            }
+                            if (generated != null) {
+                                ReadingBgBlurCache.put(cacheKey, generated)
+                                blurredBitmap = generated
+                            }
                         }
                     }
-                    val bmp = compatBlurred
+                    val bmp = blurredBitmap
                     if (bmp != null) {
-                        androidx.compose.foundation.Image(
+                        Image(
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
@@ -163,9 +183,7 @@ fun ReadingBackgroundLayer(
                         model = req,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .heikaGaussianBlur(effectiveBlurDp.dp, enabled = effectiveBlurDp > 0.5f),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 val scrimColor = if (dark) Color.Black else Color.White
@@ -226,40 +244,135 @@ fun BackgroundCenterScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text(
+                "默认/跟随全局的页面会自动同步全局背景",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
             val previewShape = RoundedCornerShape(HeikaRadii.group)
+            val isChatScene = sceneIdx == 4
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(142.dp)
+                    .height(if (isChatScene) 186.dp else 142.dp)
                     .clip(previewShape)
                     .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f), previewShape),
             ) {
                 ReadingBackgroundLayer(config = activeConfig)
-                Column(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        "${sceneLabels[sceneIdx]}背景预览",
-                        color = previewPalette.muted,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        if (activeConfig.mode == "default" && sceneIdx != 0) "当前跟随全局默认背景" else "审美是一种生产力",
-                        color = previewPalette.title,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "黑卡自动适配正文、标题与气泡对比度，确保任何配色下都清晰锐利。",
-                        color = previewPalette.body,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        maxLines = 2,
-                    )
+                if (isChatScene) {
+                    val isFollowingGlobal = activeConfig.mode == "default" || activeConfig.mode == "follow_global"
+                    val incomingBg = previewPalette.panel.copy(alpha = 0.88f)
+                    val outgoingBg = previewPalette.accent.copy(alpha = 0.24f)
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            if (isFollowingGlobal) "私聊背景预览 · 跟随全局" else "私聊背景预览",
+                            color = previewPalette.muted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 12.dp))
+                                    .background(incomingBg)
+                                    .border(0.5.dp, previewPalette.line.copy(alpha = 0.65f), RoundedCornerShape(topStart = 4.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    "这张背景的模糊度刚刚好",
+                                    color = previewPalette.body,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 12.dp))
+                                    .background(outgoingBg)
+                                    .border(0.5.dp, previewPalette.accent.copy(alpha = 0.45f), RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    "文字和气泡对比度很清晰",
+                                    color = previewPalette.title,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth(0.84f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(incomingBg)
+                                .border(0.6.dp, previewPalette.line.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(previewPalette.accent.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    HeikaIcons.Image,
+                                    contentDescription = null,
+                                    tint = previewPalette.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "设计中的留白与克制",
+                                    color = previewPalette.title,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    "黑卡 HEIKA · 分享卡片",
+                                    color = previewPalette.muted,
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "${sceneLabels[sceneIdx]}背景预览",
+                            color = previewPalette.muted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            if ((activeConfig.mode == "default" || activeConfig.mode == "follow_global") && sceneIdx != 0) "当前跟随全局背景" else "审美是一种生产力",
+                            color = previewPalette.title,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "黑卡自动适配正文、标题与气泡对比度，确保任何配色下都清晰锐利。",
+                            color = previewPalette.body,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 2,
+                        )
+                    }
                 }
             }
             ReadingBackgroundEditorContent(
@@ -354,7 +467,7 @@ fun ReadingBackgroundEditorContent(
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             modes.forEach { (key, label) ->
-                val active = config.mode == key
+                val active = config.mode == key || (key == "default" && config.mode == "follow_global")
                 Box(
                     Modifier
                         .weight(1f)
@@ -449,28 +562,26 @@ fun ReadingBackgroundEditorContent(
                         Text(if (config.imagePath.isBlank()) "选择图片并裁切" else "更换图片并重新裁切", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                val glassEnabled = com.heika.nativeapp.ui.rememberHeikaLiquidGlassEnabled()
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "模糊程度",
-                            color = if (glassEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
+                            color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            if (glassEnabled) "液态玻璃开启中 · 已保持清晰" else "${config.blurDp.roundToInt()} dp",
-                            color = if (glassEnabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            "${config.blurDp.coerceIn(0f, 24f).roundToInt()} dp",
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                     Slider(
-                        value = if (glassEnabled) 0f else config.blurDp,
-                        onValueChange = { onUpdate(config.copy(blurDp = it.coerceIn(0f, 28f))) },
-                        enabled = !glassEnabled,
-                        valueRange = 0f..28f,
+                        value = config.blurDp.coerceIn(0f, 24f),
+                        onValueChange = { onUpdate(config.copy(blurDp = it.coerceIn(0f, 24f))) },
+                        valueRange = 0f..24f,
                         colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
                     )
                 }
@@ -722,54 +833,64 @@ fun decodeSampledOrientedBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap
 }.getOrNull()
 
 /**
- * Android 11 及以下（API < 31）离屏降采样高斯模糊兜底：
- * 先将背景图缩放到低分辨率，再执行两遍水平/垂直盒式模糊，保证低端机型零卡顿且模糊滑块实时生效。
+ * 离屏降采样静态盒式模糊（全 Android 版本统一使用，零实时 GPU 着色器开销）：
+ * 先将背景图缩放到低分辨率，再执行两遍 O(W*H) 滑动窗口水平/垂直盒式模糊。
  */
 private fun buildCompatBlurredBitmap(file: File, blurDp: Float): Bitmap? = runCatching {
     val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
     val base = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return@runCatching null
-    val radius = (blurDp / 2.2f).toInt().coerceIn(1, 14)
     val scaledW = (base.width / 2).coerceAtLeast(32)
     val scaledH = (base.height / 2).coerceAtLeast(32)
     val work = Bitmap.createScaledBitmap(base, scaledW, scaledH, true)
     if (work !== base) base.recycle()
     val w = work.width
     val h = work.height
+    if (w < 2 || h < 2) return@runCatching work
+    val radius = (blurDp / 1.8f).toInt().coerceIn(1, minOf(16, minOf(w, h) - 1))
+    val window = radius * 2 + 1
     val pixels = IntArray(w * h)
     val temp = IntArray(w * h)
     work.getPixels(pixels, 0, w, 0, 0, w, h)
     repeat(2) {
-        // Horizontal pass
         for (y in 0 until h) {
             val row = y * w
+            var rSum = 0; var gSum = 0; var bSum = 0
+            for (i in -radius..radius) {
+                val c = pixels[row + i.coerceIn(0, w - 1)]
+                rSum += (c ushr 16) and 0xFF
+                gSum += (c ushr 8) and 0xFF
+                bSum += c and 0xFF
+            }
             for (x in 0 until w) {
-                var r = 0; var g = 0; var b = 0; var count = 0
-                val x0 = (x - radius).coerceAtLeast(0)
-                val x1 = (x + radius).coerceAtMost(w - 1)
-                for (kx in x0..x1) {
-                    val c = pixels[row + kx]
-                    r += (c shr 16) and 0xFF
-                    g += (c shr 8) and 0xFF
-                    b += c and 0xFF
-                    count++
-                }
-                temp[row + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                temp[row + x] = (0xFF shl 24) or
+                    ((rSum / window) shl 16) or
+                    ((gSum / window) shl 8) or
+                    (bSum / window)
+                val oldC = pixels[row + (x - radius).coerceIn(0, w - 1)]
+                val newC = pixels[row + (x + radius + 1).coerceIn(0, w - 1)]
+                rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                bSum += (newC and 0xFF) - (oldC and 0xFF)
             }
         }
-        // Vertical pass
         for (x in 0 until w) {
+            var rSum = 0; var gSum = 0; var bSum = 0
+            for (i in -radius..radius) {
+                val c = temp[i.coerceIn(0, h - 1) * w + x]
+                rSum += (c ushr 16) and 0xFF
+                gSum += (c ushr 8) and 0xFF
+                bSum += c and 0xFF
+            }
             for (y in 0 until h) {
-                var r = 0; var g = 0; var b = 0; var count = 0
-                val y0 = (y - radius).coerceAtLeast(0)
-                val y1 = (y + radius).coerceAtMost(h - 1)
-                for (ky in y0..y1) {
-                    val c = temp[ky * w + x]
-                    r += (c shr 16) and 0xFF
-                    g += (c shr 8) and 0xFF
-                    b += c and 0xFF
-                    count++
-                }
-                pixels[y * w + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                pixels[y * w + x] = (0xFF shl 24) or
+                    ((rSum / window) shl 16) or
+                    ((gSum / window) shl 8) or
+                    (bSum / window)
+                val oldC = temp[(y - radius).coerceIn(0, h - 1) * w + x]
+                val newC = temp[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                rSum += ((newC ushr 16) and 0xFF) - ((oldC ushr 16) and 0xFF)
+                gSum += ((newC ushr 8) and 0xFF) - ((oldC ushr 8) and 0xFF)
+                bSum += (newC and 0xFF) - (oldC and 0xFF)
             }
         }
     }

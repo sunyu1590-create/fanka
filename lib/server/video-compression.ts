@@ -50,9 +50,24 @@ async function isFfprobeAvailable(): Promise<boolean> {
   return ffprobeAvailableCache;
 }
 
+export const LOUDNORM_FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11";
+
+/**
+ * 构建 FFmpeg EBU R128 响度归一化滤镜参数（默认 -16 LUFS，真峰值 -1.5 dBTP，响度范围 11 LU），
+ * 仅在重编码音轨时启用，使 Web / Desktop / Android 播放音量统一且零端侧耗电。
+ */
+export function buildLoudnormFilter(targetLufs = -16, truePeak = -1.5, lra = 11): string {
+  const i = Number.isFinite(targetLufs) ? Math.max(-30, Math.min(-5, targetLufs)) : -16;
+  const tp = Number.isFinite(truePeak) ? Math.max(-9, Math.min(0, truePeak)) : -1.5;
+  const range = Number.isFinite(lra) ? Math.max(1, Math.min(20, lra)) : 11;
+  return `loudnorm=I=${i}:TP=${tp}:LRA=${range}`;
+}
+
 type VideoProbe = {
   codec: string | null;
   audioCodec: string | null;
+  /** true=确认含音轨，false=ffprobe 成功且确认无音轨，null=ffprobe 不可用或探测失败 */
+  hasAudio: boolean | null;
   width: number | null;
   height: number | null;
   bitrate: number | null;
@@ -61,7 +76,7 @@ type VideoProbe = {
 
 async function probeVideo(filePath: string): Promise<VideoProbe> {
   if (!(await isFfprobeAvailable())) {
-    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null, durationSec: null };
+    return { codec: null, audioCodec: null, hasAudio: null, width: null, height: null, bitrate: null, durationSec: null };
   }
   try {
     const { stdout } = await execFileAsync(
@@ -85,13 +100,14 @@ async function probeVideo(filePath: string): Promise<VideoProbe> {
     return {
       codec: v?.codec_name?.toLowerCase() || null,
       audioCodec: a?.codec_name?.toLowerCase() || null,
+      hasAudio: Boolean(a),
       width: typeof v?.width === "number" ? v.width : null,
       height: typeof v?.height === "number" ? v.height : null,
       bitrate: parsed.format?.bit_rate ? Number(parsed.format.bit_rate) : null,
       durationSec: Number.isFinite(dur) && dur > 0 ? dur : null,
     };
   } catch {
-    return { codec: null, audioCodec: null, width: null, height: null, bitrate: null, durationSec: null };
+    return { codec: null, audioCodec: null, hasAudio: null, width: null, height: null, bitrate: null, durationSec: null };
   }
 }
 
@@ -298,6 +314,13 @@ export async function compressUploadedVideo(
       meta.bitrate <= 2_400_000;
 
     const targetKbps = computeTargetVideoBitrateKbps(meta.durationSec, MAX_COMPRESSED_VIDEO_BYTES, 64);
+    const loudnormFilter = buildLoudnormFilter();
+    const audioArgsFor = (bitrate: string): string[] => {
+      if (meta.hasAudio === false) return ["-an"];
+      if (meta.hasAudio === true) return ["-af", loudnormFilter, "-ar", "48000", "-c:a", "aac", "-b:a", bitrate];
+      // ffprobe 不可用/失败时避免误删音轨，也避免无音轨视频被 -af 报错中断
+      return ["-c:a", "aac", "-b:a", bitrate];
+    };
 
     const args = alreadyCompact
       ? ["-y", "-i", inPath, "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", outPath]
@@ -316,8 +339,7 @@ export async function compressUploadedVideo(
           "-maxrate", `${targetKbps}k`,
           "-bufsize", `${targetKbps * 2}k`,
           "-pix_fmt", "yuv420p",
-          "-c:a", "aac",
-          "-b:a", "64k",
+          ...audioArgsFor("64k"),
           "-map_metadata", "-1",
           "-movflags", "+faststart",
           outPath,
@@ -344,8 +366,7 @@ export async function compressUploadedVideo(
         "-maxrate", `${tightKbps}k`,
         "-bufsize", `${tightKbps * 2}k`,
         "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "48k",
+        ...audioArgsFor("48k"),
         "-map_metadata", "-1",
         "-movflags", "+faststart",
         outPath,
@@ -536,7 +557,11 @@ export async function transcodeFileToHls(inputPath: string, outDir: string): Pro
           "-maxrate", spec.maxRate,
           "-bufsize", spec.bufSize,
           "-pix_fmt", "yuv420p",
-          ...(hasAudio ? ["-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"] : ["-an"]),
+          ...(meta.hasAudio === true
+            ? ["-af", buildLoudnormFilter(), "-ar", "48000", "-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"]
+            : meta.hasAudio === false
+              ? ["-an"]
+              : ["-c:a", "aac", "-b:a", spec.audioBitrate, "-ac", "2"]),
           "-f", "hls",
           "-hls_time", "4",
           "-hls_playlist_type", "vod",

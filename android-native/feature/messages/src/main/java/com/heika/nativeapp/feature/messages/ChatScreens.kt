@@ -3,6 +3,7 @@ package com.heika.nativeapp.feature.messages
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,14 +14,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +44,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +67,13 @@ import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaLoadingIndicator
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
+import com.heika.nativeapp.ui.HeikaLiquidSegmentedBar
 import com.heika.nativeapp.ui.LiquidGlassTier
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaSpacing
 import com.heika.nativeapp.ui.HeikaType
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import org.json.JSONObject
@@ -229,8 +242,10 @@ internal fun ChatSettingsScreen(
                         val previewPalette = heikaReadingPalette(chatBackground)
                         val (previewBackground, bubbleTint) = chatDecorationColors(decor.theme, decor.bubble)
                         val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
-                        val peerBubbleBg = if (customActive) previewPalette.panel else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-                        val peerBubbleFg = if (customActive) previewPalette.body else MaterialTheme.colorScheme.onSurface
+                        val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                        val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
+                        val mineBubbleBg = if (customActive) lerp(previewPalette.panel, bubbleTint, 0.24f).copy(alpha = 0.90f) else bubbleTint.copy(alpha = 0.28f)
+                        val bubbleShape = RoundedCornerShape(12.dp)
                         Box(
                             Modifier.fillMaxWidth().padding(12.dp).height(118.dp)
                                 .clip(RoundedCornerShape(14.dp))
@@ -250,7 +265,10 @@ internal fun ChatSettingsScreen(
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                                         Text(
                                             "这张背景的柔焦刚刚好",
-                                            Modifier.clip(RoundedCornerShape(12.dp)).background(peerBubbleBg).padding(horizontal = 10.dp, vertical = 6.dp),
+                                            Modifier.clip(bubbleShape)
+                                                .background(peerBubbleBg)
+                                                .then(if (customActive) Modifier.border(0.6.dp, previewPalette.line.copy(alpha = 0.65f), bubbleShape) else Modifier)
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
                                             color = peerBubbleFg,
                                             fontSize = (12f * decor.scale).coerceAtMost(15f).sp,
                                         )
@@ -258,7 +276,10 @@ internal fun ChatSettingsScreen(
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                         Text(
                                             "可以自定义纯色与图片",
-                                            Modifier.clip(RoundedCornerShape(12.dp)).background(bubbleTint.copy(alpha = 0.28f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                                            Modifier.clip(bubbleShape)
+                                                .background(mineBubbleBg)
+                                                .then(if (customActive) Modifier.border(0.6.dp, bubbleTint.copy(alpha = 0.55f), bubbleShape) else Modifier)
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
                                             color = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface,
                                             fontSize = (12f * decor.scale).coerceAtMost(15f).sp,
                                         )
@@ -518,65 +539,404 @@ internal fun ChatRequestsScreen(
     var tab by remember { mutableStateOf(0) }
     var peerId by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
+    var peerFocused by remember { mutableStateOf(false) }
+    var contentFocused by remember { mutableStateOf(false) }
+    val dark = LocalHeikaDark.current
+    val cardShape = RoundedCornerShape(18.dp)
+    val inputShape = RoundedCornerShape(13.dp)
+    val cardSurface = if (dark) Color(0xFF14161A) else MaterialTheme.colorScheme.surface
+    val fieldBg = if (dark) Color(0xFF0D0F12) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val focusBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val canSend = peerId.isNotBlank() && content.isNotBlank()
+
     LaunchedEffect(Unit) { viewModel.loadRequests() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding(),
+    ) {
         ChatSubHeader("消息请求", onBack)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChatChoiceChip("收到的 · ${state.pendingRequestCount}", tab == 0) { tab = 0 }
-            ChatChoiceChip("发出的 · ${state.requestsSent.size}", tab == 1) { tab = 1 }
-        }
-        if (state.loadingRequests && state.requestsReceived.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        HorizontalDivider(thickness = 0.5.dp, color = borderColor.copy(alpha = 0.65f))
+        HeikaLiquidSegmentedBar(
+            labels = listOf(
+                "收到的 · ${state.pendingRequestCount}",
+                "发出的 · ${state.requestsSent.size}",
+            ),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            height = 40.dp,
+            fontSize = 12.5.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        if (state.loadingRequests && state.requestsReceived.isEmpty() && state.requestsSent.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                HeikaLoadingIndicator(text = "正在加载消息请求…", progress = null)
+            }
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (tab == 0) {
                     items(state.requestsReceived, key = { it.id }) { request ->
-                        HeikaGlassSurface(hazeState = null, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), drawTopHighlight = false) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                HeikaAvatar(request.peer.avatar, request.peer.name, 38.dp)
-                                Column(Modifier.weight(1f)) {
-                                    Text(request.peer.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text(request.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(cardSurface)
+                                .border(0.7.dp, borderColor, cardShape)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                                HeikaAvatar(request.peer.avatar, request.peer.name, 42.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        request.peer.name,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        request.body,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     val level = if (request.riskLevel > 0) request.riskLevel else if (request.safetyFlag != null) 1 else 0
                                     if (level > 0) {
                                         RiskNotice(level = level, categories = request.riskCategories, eventKey = request.riskEventId)
                                     }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { viewModel.updateRequest(request.id, "ignored") }) { Text("忽略") }
-                                TextButton(onClick = { viewModel.updateRequest(request.id, "deleted") }) { Text("删除") }
-                                Button(onClick = {
-                                    viewModel.acceptRequest(request.id, request.peer)
-                                    onBack()
-                                }) { Text("接受") }
+                            HorizontalDivider(thickness = 0.5.dp, color = borderColor)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.updateRequest(request.id, "deleted") },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("删除", fontSize = 12.5.sp) }
+                                TextButton(
+                                    onClick = { viewModel.updateRequest(request.id, "ignored") },
+                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) { Text("忽略", fontSize = 12.5.sp) }
+                                Button(
+                                    onClick = {
+                                        viewModel.acceptRequest(request.id, request.peer)
+                                        onBack()
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                                    modifier = Modifier.height(34.dp),
+                                ) { Text("接受", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
                             }
                         }
                     }
-                    if (state.requestsReceived.isEmpty()) item { Text("暂时没有收到新的私信请求", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                    if (state.requestsReceived.isEmpty()) {
+                        item {
+                            ChatRequestEmptyCard(
+                                title = "暂时没有收到的私信请求",
+                                subtitle = "陌生人向你发送的打招呼消息会集中展示在这里，接受后才会进入会话列表",
+                                cardSurface = cardSurface,
+                                borderColor = borderColor,
+                                cardShape = cardShape,
+                            )
+                        }
+                    }
                 } else {
                     items(state.requestsSent, key = { it.id }) { request ->
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            HeikaAvatar(request.peer.avatar, request.peer.name, 36.dp)
-                            Column(Modifier.weight(1f)) {
-                                Text(request.peer.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                                Text(request.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val statusLabel = when (request.status) {
+                            "pending" -> "待处理"
+                            "accepted" -> "已接受"
+                            "ignored" -> "已忽略"
+                            else -> request.status
+                        }
+                        val statusColor = when (request.status) {
+                            "accepted" -> MaterialTheme.colorScheme.primary
+                            "ignored" -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(cardSurface)
+                                .border(0.7.dp, borderColor, cardShape)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            HeikaAvatar(request.peer.avatar, request.peer.name, 40.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    request.peer.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    request.body,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Text(when (request.status) { "pending" -> "待处理"; "accepted" -> "已接受"; "ignored" -> "已忽略"; else -> request.status }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(
+                                statusLabel,
+                                color = statusColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(statusColor.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
                         }
                     }
-                    if (state.requestsSent.isEmpty()) item { Text("还没有发出私信请求", Modifier.fillMaxWidth().padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                    if (state.requestsSent.isEmpty()) {
+                        item {
+                            ChatRequestEmptyCard(
+                                title = "还没有发出私信请求",
+                                subtitle = "在下方填入对方用户编号和附言，对方同意后即可开始对话",
+                                cardSurface = cardSurface,
+                                borderColor = borderColor,
+                                cardShape = cardShape,
+                            )
+                        }
+                    }
                 }
+
                 item {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("发起私信请求", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        TextField(value = peerId, onValueChange = { peerId = it.take(60) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("对方用户编号") })
-                        TextField(value = content, onValueChange = { content = it.take(200) }, modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp), label = { Text("附言") })
-                        Button(onClick = { viewModel.sendRequest(peerId.trim(), content); peerId = ""; content = "" }, enabled = peerId.isNotBlank() && content.isNotBlank()) { Text("发送请求") }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .clip(cardShape)
+                            .background(cardSurface)
+                            .border(0.7.dp, borderColor, cardShape)
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    HeikaIcons.Send,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    "发起私信请求",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "对方同意后才会建立会话并通知你",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "对方用户编号",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            BasicTextField(
+                                value = peerId,
+                                onValueChange = { peerId = it.take(60) },
+                                singleLine = true,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(inputShape)
+                                    .background(fieldBg)
+                                    .border(
+                                        width = if (peerFocused) 1.dp else 0.7.dp,
+                                        color = if (peerFocused) focusBorderColor else borderColor,
+                                        shape = inputShape,
+                                    )
+                                    .onFocusChanged { peerFocused = it.isFocused }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (peerId.isEmpty()) {
+                                            Text(
+                                                "输入用户 ID 或编号",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
+                                                fontSize = 13.5.sp,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "附言",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    "${content.length}/200",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    fontSize = 10.5.sp,
+                                )
+                            }
+                            BasicTextField(
+                                value = content,
+                                onValueChange = { content = it.take(200) },
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 96.dp)
+                                    .clip(inputShape)
+                                    .background(fieldBg)
+                                    .border(
+                                        width = if (contentFocused) 1.dp else 0.7.dp,
+                                        color = if (contentFocused) focusBorderColor else borderColor,
+                                        shape = inputShape,
+                                    )
+                                    .onFocusChanged { contentFocused = it.isFocused }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (content.isEmpty()) {
+                                            Text(
+                                                "简单介绍一下自己或说明来意…",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f),
+                                                fontSize = 13.5.sp,
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                },
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                viewModel.sendRequest(peerId.trim(), content.trim())
+                                peerId = ""
+                                content = ""
+                            },
+                            enabled = canSend,
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = if (dark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                        ) {
+                            Text(
+                                "发送请求",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
+            Spacer(Modifier.navigationBarsPadding())
         }
+    }
+}
+
+@Composable
+private fun ChatRequestEmptyCard(
+    title: String,
+    subtitle: String,
+    cardSurface: Color,
+    borderColor: Color,
+    cardShape: RoundedCornerShape,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardSurface.copy(alpha = 0.72f))
+            .border(0.7.dp, borderColor, cardShape)
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                HeikaIcons.UserSearch,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            subtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -682,7 +1042,9 @@ fun ChatBackgroundSettingsScreen(
 ) {
     val customActive = config.mode != "default"
     val previewPalette = heikaReadingPalette(config)
-    val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val previewBubbleTint = MaterialTheme.colorScheme.primary
+    val peerBubbleBg = if (customActive) previewPalette.panel.copy(alpha = 0.92f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+    val mineBubbleBg = if (customActive) lerp(previewPalette.panel, previewBubbleTint, 0.24f).copy(alpha = 0.90f) else previewBubbleTint.copy(alpha = 0.28f)
     val peerBubbleFg = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface
     val timeColor = if (customActive) previewPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
@@ -719,6 +1081,7 @@ fun ChatBackgroundSettingsScreen(
                                     "换一张柔和背景，聊天更舒心",
                                     Modifier.clip(RoundedCornerShape(14.dp))
                                         .background(peerBubbleBg)
+                                        .then(if (customActive) Modifier.border(0.6.dp, previewPalette.line.copy(alpha = 0.65f), RoundedCornerShape(14.dp)) else Modifier)
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     color = peerBubbleFg,
                                     fontSize = 13.5.sp,
@@ -728,7 +1091,8 @@ fun ChatBackgroundSettingsScreen(
                                 Text(
                                     "支持纯色预设、相册裁切与模糊度调节",
                                     Modifier.clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                                        .background(mineBubbleBg)
+                                        .then(if (customActive) Modifier.border(0.6.dp, previewBubbleTint.copy(alpha = 0.55f), RoundedCornerShape(14.dp)) else Modifier)
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                     color = if (customActive) previewPalette.title else MaterialTheme.colorScheme.onSurface,
                                     fontSize = 13.5.sp,
