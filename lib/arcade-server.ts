@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { adminClient } from "@/lib/server/admin-client";
 import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 import { bjDateString } from "@/lib/growth";
@@ -121,6 +122,7 @@ export type ArcadeProfileRow = {
   pet_outfit: string[];
   pet_diary: PetDiaryEntry[];
   room_preset: string;
+  updated_at?: string | null;
 };
 
 export function isMissingArcadeTable(err: unknown): boolean {
@@ -171,6 +173,7 @@ export function emptyArcadeProfile(userId: string): ArcadeProfileRow {
     pet_outfit: [],
     pet_diary: [],
     room_preset: "custom",
+    updated_at: null,
   };
 }
 
@@ -241,6 +244,7 @@ export function normalizeArcadeProfile(row: Record<string, unknown>, userId: str
     pet_outfit: Array.isArray(row.pet_outfit) ? row.pet_outfit.map(String).slice(0, 6) : [],
     pet_diary: Array.isArray(row.pet_diary) ? (row.pet_diary as PetDiaryEntry[]).slice(0, 30) : [],
     room_preset: typeof row.room_preset === "string" ? row.room_preset : "custom",
+    updated_at: row.updated_at ? String(row.updated_at) : null,
   };
 }
 
@@ -307,13 +311,15 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
 
   if (!profRes.data) {
     earnedToday = targetSteps;
+    const initIso = new Date().toISOString();
     profile = {
       ...profile,
       bonus_tickets: earnedToday,
       flip_bonus_date: today,
       flip_bonus_steps: targetSteps,
+      updated_at: initIso,
     };
-    await admin.from("arcade_profiles").upsert({
+    const { data: createdRow } = await admin.from("arcade_profiles").upsert({
       user_id: userId,
       owned_ids: [],
       duplicate_counts: {},
@@ -321,24 +327,51 @@ export async function loadAndSyncArcadeProfile(userId: string): Promise<{
       bonus_tickets: profile.bonus_tickets,
       flip_bonus_date: today,
       flip_bonus_steps: targetSteps,
-    });
+      updated_at: initIso,
+    }, { onConflict: "user_id", ignoreDuplicates: true }).select("*").maybeSingle();
+    if (createdRow) {
+      profile = normalizeArcadeProfile(createdRow as Record<string, unknown>, userId);
+    } else {
+      const { data: existingRow } = await admin
+        .from("arcade_profiles")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (existingRow) {
+        profile = normalizeArcadeProfile(existingRow as Record<string, unknown>, userId);
+      }
+      earnedToday = 0;
+    }
   } else if (targetSteps > prevSteps) {
     earnedToday = targetSteps - prevSteps;
+    const expectedUpdatedAt = profile.updated_at;
+    const nextIso = nextArcadeUpdatedAt(expectedUpdatedAt);
     profile = {
       ...profile,
       bonus_tickets: profile.bonus_tickets + earnedToday,
       flip_bonus_date: today,
       flip_bonus_steps: targetSteps,
     };
-    await admin
+    let upd = admin
       .from("arcade_profiles")
       .update({
         bonus_tickets: profile.bonus_tickets,
         flip_bonus_date: today,
         flip_bonus_steps: targetSteps,
-        updated_at: new Date().toISOString(),
+        updated_at: nextIso,
       })
       .eq("user_id", userId);
+    if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+    const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+    if (updErr || !updatedRow) {
+      const { data: fresh } = await admin.from("arcade_profiles").select("*").eq("user_id", userId).maybeSingle();
+      if (fresh) {
+        profile = normalizeArcadeProfile(fresh as Record<string, unknown>, userId);
+      }
+      earnedToday = 0;
+    } else {
+      profile.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nextIso;
+    }
   }
 
   return {
@@ -434,11 +467,17 @@ export function buildSeriesProgress(profile: ArcadeProfileRow) {
   });
 }
 
+export function nextArcadeUpdatedAt(prev?: string | null): string {
+  const now = Date.now();
+  const prevMs = prev ? Date.parse(prev) : 0;
+  return new Date(Math.max(now, Number.isFinite(prevMs) ? prevMs + 1 : now)).toISOString();
+}
+
 export function makeExchangeCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let out = "";
   for (let i = 0; i < 6; i += 1) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+    out += chars[randomInt(chars.length)];
   }
   return out;
 }

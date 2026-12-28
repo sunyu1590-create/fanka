@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { ApiError } from "./api";
 import { adminClient } from "./admin-client";
+import { assertSafeHttpUrl, SafeFetchError } from "./safe-fetch";
+import { getCachedOrFetch } from "./ttl-cache";
 
 export const DEFAULT_MAX_APP_FILE_BYTES = 100 * 1024 * 1024; // 104,857,600 bytes (100 MB)
 
@@ -16,59 +18,42 @@ export type AppPlatformSettings = {
 };
 
 export async function getAppPlatformSettings(): Promise<AppPlatformSettings> {
-  const db = adminClient();
-  const { data } = await db.from("app_platform_settings").select("key,value");
-  const map = new Map((data || []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
-  const rawMax = Number(map.get("max_file_bytes"));
-  const rawStorage = Number(map.get("max_developer_storage_bytes"));
-  const rawExts = map.get("allowed_extensions");
-  return {
-    appsEnabled: map.get("apps_enabled") !== false,
-    maxFileBytes: Number.isFinite(rawMax) && rawMax > 0 ? rawMax : DEFAULT_MAX_APP_FILE_BYTES,
-    allowedExtensions: Array.isArray(rawExts) ? rawExts.map(String) : [...ALLOWED_APP_EXTENSIONS],
-    maxDeveloperStorageBytes: Number.isFinite(rawStorage) && rawStorage > 0 ? rawStorage : 2 * 1024 * 1024 * 1024,
-  };
+  return getCachedOrFetch(
+    "apps:platform-settings",
+    async () => {
+      const db = adminClient();
+      const { data } = await db.from("app_platform_settings").select("key,value");
+      const map = new Map((data || []).map((r: { key: string; value: unknown }) => [r.key, r.value]));
+      const rawMax = Number(map.get("max_file_bytes"));
+      const rawStorage = Number(map.get("max_developer_storage_bytes"));
+      const rawExts = map.get("allowed_extensions");
+      return {
+        appsEnabled: map.get("apps_enabled") !== false,
+        maxFileBytes: Number.isFinite(rawMax) && rawMax > 0 ? rawMax : DEFAULT_MAX_APP_FILE_BYTES,
+        allowedExtensions: Array.isArray(rawExts) ? rawExts.map(String) : [...ALLOWED_APP_EXTENSIONS],
+        maxDeveloperStorageBytes: Number.isFinite(rawStorage) && rawStorage > 0 ? rawStorage : 2 * 1024 * 1024 * 1024,
+      };
+    },
+    { ttlMs: 30_000, staleMs: 60_000 },
+  );
 }
 
 /**
  * SSRF 防护：严格校验外链协议并拦截内网、回环、链路本地及云元数据地址。
  */
 export function validateSafeExternalUrl(raw: string, fieldName = "外部链接"): string {
-  const trimmed = String(raw || "").trim();
-  let parsed: URL;
   try {
-    parsed = new URL(trimmed);
-  } catch {
+    return assertSafeHttpUrl(String(raw || "")).toString();
+  } catch (err) {
+    if (err instanceof SafeFetchError) {
+      if (err.code === "invalid_protocol") throw new ApiError(400, `${fieldName}仅支持 HTTP/HTTPS 协议`);
+      if (err.code === "credentials_forbidden") throw new ApiError(400, `${fieldName}不得包含账号凭证`);
+      if (err.code === "blocked_host" || err.code === "blocked_ip") {
+        throw new ApiError(400, `${fieldName}不允许指向内网、本地或保留地址`);
+      }
+    }
     throw new ApiError(400, `${fieldName}格式无效`);
   }
-  if (!["https:", "http:"].includes(parsed.protocol)) {
-    throw new ApiError(400, `${fieldName}仅支持 HTTP/HTTPS 协议`);
-  }
-  if (parsed.username || parsed.password) {
-    throw new ApiError(400, `${fieldName}不得包含账号凭证`);
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "::1" ||
-    host === "0.0.0.0" ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    /^f[cd][0-9a-f]{2}:/i.test(host) ||
-    /^fe80:/i.test(host) ||
-    /^::ffff:/i.test(host) ||
-    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
-    /^(?:0x[0-9a-f]+|\d+)$/i.test(host)
-  ) {
-    throw new ApiError(400, `${fieldName}不允许指向内网或本地地址`);
-  }
-  return parsed.toString();
 }
 
 const SAFE_INTERNAL_MEDIA_PATH =

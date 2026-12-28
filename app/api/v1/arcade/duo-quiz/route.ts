@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
       }
       const score = matches === 3 ? 100 : matches === 2 ? 78 : matches === 1 ? 45 : 22;
 
-      await admin
+      const { data: matched, error: matchErr } = await admin
         .from("arcade_duo_quizzes")
         .update({
           partner_id: user.id,
@@ -110,7 +110,12 @@ export async function POST(req: NextRequest) {
           score,
           status: "matched",
         })
-        .eq("id", row.id);
+        .eq("id", row.id)
+        .eq("status", "waiting")
+        .select("id")
+        .maybeSingle();
+      if (matchErr) throw new ApiError(500, "提交失败，请重试");
+      if (!matched) throw new ApiError(409, "这个口令已经揭晓过结果啦");
 
       return {
         code,

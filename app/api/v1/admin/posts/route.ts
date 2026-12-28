@@ -30,14 +30,14 @@ export async function GET(req: NextRequest) {
       const status = params.get("status") || "all";
       const channel = params.get("channel") || "all";
       const q = (params.get("q") || "").trim().slice(0, 120);
-      const authorQ = (params.get("author") || "").trim().replace(/[%_,]/g, "").slice(0, 80);
+      const authorQ = (params.get("author") || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
 
       let authorIds: string[] | null = null;
       if (authorQ) {
         if (UUID_RE.test(authorQ)) {
           authorIds = [authorQ.match(UUID_RE)![0]];
         } else {
-          const { data: profs, error: profErr } = await admin.from("profiles").select("id").ilike("nickname", `%${authorQ}%`).limit(50);
+          const { data: profs, error: profErr } = await admin.from("profiles").select("id").ilike("nickname", `%${authorQ.replace(/[\\%_]/g, "\\$&")}%`).limit(50);
           dbError(profErr);
           authorIds = (profs || []).map((p) => String(p.id));
           if (!authorIds.length) return { items: [], total: 0, page, limit };
@@ -83,8 +83,8 @@ export async function GET(req: NextRequest) {
         if (uuidMatch) pq = pq.eq("id", uuidMatch[0]);
         else if (clientMatch) pq = pq.eq("client_id", Number(clientMatch[1]));
         else {
-          const safeQ = q.replace(/[%_,]/g, "").slice(0, 80);
-          pq = pq.or(`title.ilike.%${safeQ}%,summary.ilike.%${safeQ}%`);
+          const safeQ = q.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 80);
+          if (safeQ) pq = pq.or(`title.ilike.%${safeQ}%,summary.ilike.%${safeQ}%`);
         }
       }
 

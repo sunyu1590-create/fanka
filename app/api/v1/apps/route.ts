@@ -4,7 +4,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { guestAccessLimits, guestAppAcquireUsage } from "@/lib/server/guest-flip-quota";
-import { getCachedOrFetch } from "@/lib/server/ttl-cache";
+import { canonicalQueryKey, getCachedOrFetch } from "@/lib/server/ttl-cache";
 import { formatCategorySpotlightTitle } from "@/lib/apps-editorial-config";
 import {
   buildHomeStories,
@@ -16,6 +16,13 @@ import {
 export const dynamic = "force-dynamic";
 
 const IN_CHUNK_SIZE = 100;
+const APP_PUBLIC_SELECT =
+  "id,slug,status,source_type,original_author,original_url,repost_commitment_accepted_at,is_open_source,license,pricing_type,featured,view_count,acquisition_count,favorite_count,rating_sum,rating_count,updated_at,created_at,sort_order,public_revision_id,developer_id,category_id,price_coins";
+const APP_REVISION_PUBLIC_SELECT =
+  "id,name,tagline,description,icon_url,cover_url,screenshots,video_url,features,privacy_summary,permissions_summary";
+const APP_CHANNEL_PUBLIC_SELECT =
+  "id,app_id,channel_type,label,url,file_id,target_platforms,priority,requires_entitlement_key,is_available";
+const APPS_QUERY_KEYS = ["view", "q", "category", "pricing", "openSource", "platform", "channel", "sort", "page", "limit"];
 
 function chunkIds<T>(ids: T[], size = IN_CHUNK_SIZE): T[][] {
   if (ids.length <= size) return ids.length ? [ids] : [];
@@ -42,14 +49,16 @@ async function queryInChunks<T>(
 }
 
 export async function GET(req: NextRequest) {
-  return respond(async () => {
+  let isAuthed = false;
+  const response = await respond(async () => {
     const { user } = await context(req, false);
+    isAuthed = Boolean(user);
     if (!user) {
       enforceGuestTotal(req);
       enforceGuestRate(req, "apps");
     }
     const guestUsed = user ? 0 : await guestAppAcquireUsage(req);
-    const cacheKey = `apps:${user ? "auth" : "guest"}:${req.nextUrl.search}`;
+    const cacheKey = `apps:${user ? "auth" : "guest"}:${canonicalQueryKey(req.nextUrl.searchParams, APPS_QUERY_KEYS)}`;
     const payload = await getCachedOrFetch(cacheKey, async () => {
     const settings = await getAppPlatformSettings();
     if (!settings.appsEnabled) {
@@ -88,7 +97,7 @@ export async function GET(req: NextRequest) {
 
     let appQuery = admin
       .from("apps")
-      .select("*", { count: "exact" })
+      .select(APP_PUBLIC_SELECT, { count: "exact" })
       .eq("status", "published")
       .not("public_revision_id", "is", null)
       .is("deleted_at", null);
@@ -136,9 +145,9 @@ export async function GET(req: NextRequest) {
 
     // PostgREST GET URL 受 16KB Header 限制，分批查询避免应用数增长后触发 UND_ERR_HEADERS_OVERFLOW
     const [revRes, devRes, chRes, prodLinksRes] = await Promise.all([
-      queryInChunks(revIds, (chunk) => admin.from("app_revisions").select("*").in("id", chunk)),
+      queryInChunks(revIds, (chunk) => admin.from("app_revisions").select(APP_REVISION_PUBLIC_SELECT).in("id", chunk)),
       queryInChunks(devIds, (chunk) => admin.from("developers").select("id,slug,display_name,bio,avatar_url,website_url,verified,status").in("id", chunk).eq("status", "active")),
-      queryInChunks(appIds, (chunk) => admin.from("app_channels").select("*").in("app_id", chunk).eq("is_available", true).neq("safety_status", "blocked").order("priority")),
+      queryInChunks(appIds, (chunk) => admin.from("app_channels").select(APP_CHANNEL_PUBLIC_SELECT).in("app_id", chunk).eq("is_available", true).neq("safety_status", "blocked").order("priority")),
       queryInChunks(appIds, (chunk) => admin.from("app_product_links").select("app_id,store_products(price_points,status)").in("app_id", chunk).eq("active", true)),
     ]);
     dbError(revRes.error as Parameters<typeof dbError>[0]);
@@ -273,4 +282,9 @@ export async function GET(req: NextRequest) {
           },
     };
   });
+  if (response.ok) {
+    // 匿名响应也包含按访客计算的 guestQuota，禁止进入共享 CDN 缓存；内部目录查询已走 20s TTL 缓存。
+    response.headers.set("Cache-Control", "private, no-store");
+  }
+  return response;
 }

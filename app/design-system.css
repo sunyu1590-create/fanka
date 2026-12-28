@@ -4024,7 +4024,7 @@ hr, [class*="divider"], .section-head, .editorial-section-head,
 .followed-topic-open,.followed-topic-remove{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--ink);font-size:13px}.followed-topic-remove{color:var(--muted);font-size:11px}.followed-topics-empty{padding:14px;background:var(--surface);font-size:12px;color:var(--muted);line-height:1.65}
 
 /* Unified compact iOS Dynamic Capsule Pill notification (shared aesthetic with Admin pill). */
-.toast{position:fixed;top:max(62px,calc(env(safe-area-inset-top, 0px) + 58px));right:auto;bottom:auto;left:50%;z-index:var(--z-toast,9999);width:max-content;max-width:min(400px,calc(100vw - 24px));min-height:36px;display:grid;grid-template-columns:20px minmax(0,1fr) 22px;align-items:center;gap:8px;padding:7px 12px 7px 9px;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.35;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(20,21,26,.88);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);color:#F4F5F8;box-shadow:0 10px 28px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.08);transform:translateX(-50%);translate:0 0;touch-action:pan-x;animation:toast-banner-enter 260ms cubic-bezier(.22,1,.36,1) both}
+.toast{position:fixed;top:max(64px,calc(env(safe-area-inset-top, 0px) + 64px));right:auto;bottom:auto;left:50%;z-index:var(--z-toast,9999);width:max-content;max-width:min(400px,calc(100vw - 24px));min-height:36px;display:grid;grid-template-columns:20px minmax(0,1fr) 22px;align-items:center;gap:8px;padding:7px 12px 7px 9px;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.35;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(20,21,26,.88);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);color:#F4F5F8;box-shadow:0 10px 28px rgba(0,0,0,.44),inset 0 1px 0 rgba(255,255,255,.08);transform:translateX(-50%);translate:0 0;touch-action:pan-x;animation:toast-banner-enter 260ms cubic-bezier(.22,1,.36,1) both}
 :root[data-theme="light"] .toast{background:rgba(255,255,255,.88);border-color:rgba(17,24,39,.1);color:#16181D;box-shadow:0 10px 28px rgba(17,24,39,.12),inset 0 1px 0 rgba(255,255,255,.72)}
 .toast.is-success{border-color:rgba(63,209,156,.34)}.toast.is-reward{border-color:rgba(212,180,117,.38)}.toast.is-error{border-color:rgba(242,116,116,.42)}.toast.is-message{border-color:rgba(96,165,250,.34)}
 .toast.is-leaving{animation:toast-banner-exit 200ms cubic-bezier(.4,0,1,1) both}
@@ -6902,10 +6902,55 @@ html[data-lite="1"] .flip-cold-wave { display:none !important; }
   .moderation-preset-row > span { width: 100%; }
 }
 
-/* 关于页：开发者双署名与版本折叠 */
-.about-developer-people { display: flex; flex-wrap: wrap; gap: 18px; margin: 4px 0 8px; }
-.about-developer-people > div { min-width: 150px; display: flex; flex-direction: column; gap: 2px; }
-.about-developer-people strong { color: var(--ink); font-size: 14px; font-weight: 620; }
+/* 关于页：开发者双名片卡片、品牌故事与版本折叠 */
+.about-developer-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 18px; }
+.about-developer-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  min-width: 0;
+}
+.about-developer-avatar {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.about-developer-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.about-developer-name-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.about-developer-name-row strong { color: var(--ink); font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+.about-developer-role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.about-developer .about-developer-desc { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.about-developer-divider { height: 1px; background: var(--line); margin: 4px 0 18px; }
+.about-developer-story { display: flex; flex-direction: column; gap: 11px; max-width: 68ch; }
+.about-developer-story p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.85; }
+@media (max-width: 640px) {
+  .about-developer-people { grid-template-columns: 1fr; }
+}
 .about-release-history-block { margin-top: 4px; }
 .about-release-history-block > summary { color: var(--ink); }
 .about-release-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }

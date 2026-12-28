@@ -575,7 +575,7 @@ export default function ImmersiveStageModal({
                 <div className="card3d-back-center">
                   <div className="card3d-back-emblem">
                     <div className="card3d-back-emblem-inner">
-                      <img src="/icons/heika-192.png" alt="HEIKA" className="card3d-back-emblem-img" />
+                      <img src="/icons/heika-192.png" alt="HEIKA" className="card3d-back-emblem-img" loading="lazy" decoding="async" />
                     </div>
                   </div>
                   <div className="card3d-back-wordmark">HEIKA</div>

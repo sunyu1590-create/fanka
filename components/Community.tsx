@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { Fragment, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import AppLoginGate from "./AppLoginGate";
 import LoginWall from "./LoginWall";
-import WelcomeOnboarding from "./WelcomeOnboarding";
+const WelcomeOnboarding = dynamic(() => import("./WelcomeOnboarding"), { ssr: false });
 import HomeBannerCarousel from "./HomeBannerCarousel";
 import AdSlot from "./AdSlot";
 const ReadingBackgroundPanel = dynamic(() => import("./ReadingBackgroundPanel"), { ssr: false });
-import ExploreQuickControls from "./ExploreQuickControls";
 import { bindFlipRetryListeners, enqueueFlipRetry } from "@/lib/flip-retry-queue";
 import { applyQuietModeToDom, readExploreFeatureState, subscribeExploreFeatures, writeExploreFeatureState } from "@/lib/explore-features";
 import { isLightHexColor, useReadingBackground, useChatBackground } from "@/lib/readingBackground";
@@ -76,8 +77,7 @@ import {
   type SavedCollectionCard,
   type VisibilityLevel,
 } from "./MineContentControls";
-import AudioCopyrightModal from "./AudioCopyrightModal";
-import dynamic from "next/dynamic";
+const AudioCopyrightModal = dynamic(() => import("./AudioCopyrightModal"), { ssr: false });
 const AnnouncementAdmin = dynamic(() => import("./AnnouncementAdmin"), { loading: () => <div className="empty">正在加载公告管理…</div> });
 import NetworkAccessNotice from "./NetworkAccessNotice";
 import ProgressiveImage from "./ProgressiveImage";
@@ -146,7 +146,7 @@ const DetailRecommendPanel = dynamic(() => import("./DetailRecommendPanel"));
 const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
 import { LinkedAppsStrip, PostAppLinker, type LinkedAppSelection } from "./apps/LinkedAppsStrip";
-import PostLinkedAppsModal from "./PostLinkedAppsModal";
+const PostLinkedAppsModal = dynamic(() => import("./PostLinkedAppsModal"), { ssr: false });
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { loading: () => <div className="empty">正在加载…</div> });
@@ -554,6 +554,7 @@ export default function Community({
   /** 地址里的原始片段，用于把无效地址也留在原页面提示 */
   detailPath?: string;
 } = {}) {
+  const router = useRouter();
   const platformSwipe = usePlatformSwipe({ current: "heika" });
   const [theme, setTheme] = useState<"dark" | "light" | "system">("dark");
   const [themeReady, setThemeReady] = useState(false);
@@ -2540,7 +2541,7 @@ export default function Community({
       const startKey = candidate.cloudId || String(candidate.id);
       if (typeof window !== "undefined") {
         const fromParam = encodeURIComponent(tab === "mine" ? "mine" : tab === "discover" ? "discover" : tab === "topic" ? "topic" : "home");
-        window.location.assign(`/videos?start=${encodeURIComponent(startKey)}&from=${fromParam}`);
+        router.push(`/videos?start=${encodeURIComponent(startKey)}&from=${fromParam}`);
       }
       return;
     }
@@ -7307,7 +7308,7 @@ export default function Community({
                         <article key={item.id} className="heika-collection-item">
                           <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
                             <span className="heika-collection-cover">
-                              {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
+                              {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" decoding="async" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
                             </span>
                             <span className="heika-collection-copy">
                               <strong>{item.title}</strong>
@@ -7400,7 +7401,7 @@ export default function Community({
                     return <article key={series.id} className="heika-collection-item">
                     <button type="button" className="heika-collection-main" onClick={() => openCollection(series.id)}>
                       <span className="heika-collection-cover">
-                        {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教程" : series.kind === "resource" ? "资源" : "连载"}</em>}
+                        {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" decoding="async" /> : <em>{series.kind === "tutorial" ? "教程" : series.kind === "resource" ? "资源" : "连载"}</em>}
                       </span>
                       <span className="heika-collection-copy">
                         <strong>{series.title}{isPinned ? <i className="mine-pin-badge" style={{ marginLeft: 6 }}><Pin size={10} />置顶</i> : null}</strong>
@@ -7418,7 +7419,7 @@ export default function Community({
                     <div className={`heika-collection-list is-${collectionView} is-saved`}>{savedCols.map((item) => <article key={item.id} className="heika-collection-item">
                       <button type="button" className="heika-collection-main" onClick={() => openCollection(item.id)}>
                         <span className="heika-collection-cover">
-                          {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
+                          {item.coverUrl ? <img src={item.coverUrl} alt="" loading="lazy" decoding="async" /> : <em>{item.kind === "tutorial" ? "教程" : item.kind === "resource" ? "资源" : "连载"}</em>}
                         </span>
                         <span className="heika-collection-copy">
                           <strong>{item.title}</strong>
@@ -7633,7 +7634,7 @@ export default function Community({
                 return (
                   <button type="button" className="mc-series-row" key={series.id} onClick={() => openCollection(series.id)}>
                     <span className="mc-series-thumb">
-                      {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" /> : <em>{series.kind === "tutorial" ? "教" : series.kind === "resource" ? "资" : "连"}</em>}
+                      {series.coverUrl ? <img src={series.coverUrl} alt="" loading="lazy" decoding="async" /> : <em>{series.kind === "tutorial" ? "教" : series.kind === "resource" ? "资" : "连"}</em>}
                     </span>
                     <span className="mc-series-copy">
                       <strong>{series.title}</strong>
@@ -7669,7 +7670,7 @@ export default function Community({
                   <div className="mc-work-row" key={post.id}>
                     <button type="button" className="mc-work-main" onClick={() => post.status === "draft" ? void openComposer(post) : openPost(post.id)}>
                       <span className="mc-work-thumb">
-                        {post.image ? <img src={post.image} alt="" loading="lazy" /> : <FileText size={16} />}
+                        {post.image ? <img src={post.image} alt="" loading="lazy" decoding="async" /> : <FileText size={16} />}
                       </span>
                       <span className="mc-work-copy">
                         <strong>{post.title || "未命名内容"}</strong>
@@ -8441,7 +8442,7 @@ export default function Community({
         <div className="recent-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRecentPreview(null); }}>
           <section className="recent-preview-card" role="dialog" aria-modal="true" aria-labelledby="recent-preview-title">
             <button type="button" className="recent-preview-close" aria-label="关闭预览" onClick={() => setRecentPreview(null)}><X size={19}/></button>
-            {recentPreview.post.image || recentPreview.post.images?.[0] ? <img className="recent-preview-image" src={recentPreview.post.image || recentPreview.post.images?.[0]} alt="" onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }} /> : recentPreview.post.video && <video className="recent-preview-image" src={recentPreview.post.video} controls playsInline preload="metadata" aria-label="最近发现的视频" />}
+            {recentPreview.post.image || recentPreview.post.images?.[0] ? <img className="recent-preview-image" src={recentPreview.post.image || recentPreview.post.images?.[0]} alt="" loading="lazy" decoding="async" onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }} /> : recentPreview.post.video && <video className="recent-preview-image" src={recentPreview.post.video} controls playsInline preload="metadata" aria-label="最近发现的视频" />}
             {!recentPreview.post.image && !recentPreview.post.images?.[0] && !recentPreview.post.video && <div className="recent-preview-image recent-preview-placeholder" style={{ background: coverColor(recentPreview.post.tag) }} aria-hidden="true"><span>{recentPreview.post.tag}</span></div>}
             <div className="recent-preview-copy"><small>{recentPreview.post.tag} · {recentPreview.post.author}</small><h2 id="recent-preview-title">{recentPreview.post.title}</h2><p>{markdownToText(recentPreview.post.body)}</p><button type="button" className="recent-preview-open" onClick={() => { const item = recentPreview; setRecentPreview(null); requestAnimationFrame(() => openPost(item.post.id, item.source)); }}>查看内容 <ArrowRight size={17}/></button></div>
           </section>
@@ -9058,6 +9059,7 @@ export default function Community({
                     </div>
                   )}
                 </div>
+                {audioCopyrightOpen && (
                 <AudioCopyrightModal
                   open={audioCopyrightOpen}
                   onClose={() => setAudioCopyrightOpen(false)}
@@ -9067,6 +9069,7 @@ export default function Community({
                     window.setTimeout(() => audioInputRef.current?.click(), 50);
                   }}
                 />
+                )}
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 </div>
                 </div>
@@ -9116,7 +9119,7 @@ export default function Community({
                   <button type="button" className="is-danger" onClick={() => void deleteCurrentDraft()}><Trash2 size={15} /> 删除当前草稿</button>
                   <small>草稿只保存在当前设备，不会上传云端。</small>
                 </section>
-</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=><img key={image.id} src={image.url} alt="内容图片预览"/>)}</div><MarkdownContent source={body} className="article"/><LinkedAppsStrip previewItems={writeLinkedApps}/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
+</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=><img key={image.id} src={image.url} alt="内容图片预览" loading="lazy" decoding="async"/>)}</div><MarkdownContent source={body} className="article"/><LinkedAppsStrip previewItems={writeLinkedApps}/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
             </ComposerSheet>}
             {modal === "write" && markdownOptimizeOpen && <ComposerSheet title="Markdown 优化" full onClose={() => { if (!markdownOptimizeBusy) setMarkdownOptimizeOpen(false); }}>
               {markdownOptimizeBusy ? <section className="composer-markdown-state" aria-live="polite"><strong>正在整理 Markdown 结构…</strong><small>保持原意与事实，只调整标题层级、列表、引用和代码块。</small></section> : markdownOptimizeError ? <section className="composer-markdown-state"><p role="alert">{markdownOptimizeError}</p><div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={() => void optimizeMarkdown()}>重试</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>关闭</button></div></section> : <>
@@ -9125,7 +9128,7 @@ export default function Community({
                 <div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={applyMarkdownOptimize}>使用此版本</button><button type="button" className="soft-button" onClick={() => void copyMarkdownOptimize()}>复制</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>取消</button></div>
               </>}
             </ComposerSheet>}
-            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`}/><div className="composer-media-actions"><button type="button" onClick={()=>{const targetUrl=image.path ? `/api/v1/media?path=${encodeURIComponent(image.path)}&redirect=1` : image.url; const snippet=`\n\n![图片 ${index+1}](${targetUrl})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
+            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`} loading="lazy" decoding="async"/><div className="composer-media-actions"><button type="button" onClick={()=>{const targetUrl=image.path ? `/api/v1/media?path=${encodeURIComponent(image.path)}&redirect=1` : image.url; const snippet=`\n\n![图片 ${index+1}](${targetUrl})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
             {modal === "write" && composerHelpTip && <ComposerSheet title={composerHelpTip === "series" ? "加入合集说明" : composerHelpTip === "help" ? "求助帖规则说明" : "互动投票说明"} onClose={() => setComposerHelpTip(null)}>
               <div className="composer-help-tip-body">
                 {composerHelpTip === "series" && <><p>合集用于把系列文章、教程或资源归档在一起，方便读者按章节连续阅读。</p><p>{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集可在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</p></>}
@@ -9140,7 +9143,7 @@ export default function Community({
                 <h2>{composerOutcome.kind === "published" ? "发布成功" : "已提交审核"}</h2>
                 <p>{composerOutcome.kind === "published" ? "作品已公开展示，可在「我的作品」里继续编辑。" : composerOutcome.reviewMode === "manual" ? "已提交管理员审核，通过后将自动公开展示" : "内容已进入审核流程，通过后自动公开展示；这段时间可以直接离开。"}</p>
                 <div className="composer-outcome-summary">
-                  {composerOutcome.cover ? <img src={composerOutcome.cover} alt="" /> : <span className="composer-outcome-cover-fallback" aria-hidden="true"><ImagePlus size={18}/></span>}
+                  {composerOutcome.cover ? <img src={composerOutcome.cover} alt="" loading="lazy" decoding="async" /> : <span className="composer-outcome-cover-fallback" aria-hidden="true"><ImagePlus size={18}/></span>}
                   <div>
                     <strong>{composerOutcome.title || "未命名作品"}</strong>
                     <small>{composerOutcome.imageCount ? `${composerOutcome.imageCount} 张图片 · ` : ""}{new Date(composerOutcome.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 提交</small>

@@ -21,23 +21,25 @@ export async function GET(req: NextRequest) {
   try {
     const { db } = await context(req, false);
     const templates = await loadTemplates(db, { enabledOnly: true });
-    return NextResponse.json({
-      data: {
-        categories: Object.entries(CATEGORY_LABEL).map(([key, label]) => ({ key, label })),
-        templates: templates.map((template) => ({
-          id: template.id,
-          name: template.name,
-          category: template.category,
-          categoryLabel: CATEGORY_LABEL[template.category] || template.category,
-          renderType: template.render_type,
-          editable: template.editable,
-          previewPath: template.previewPath || null,
-          isDefault: template.isDefault === true,
-        })),
-        total: templates.length,
+    return NextResponse.json(
+      {
+        data: {
+          categories: Object.entries(CATEGORY_LABEL).map(([key, label]) => ({ key, label })),
+          templates: templates.map((template) => ({
+            id: template.id,
+            name: template.name,
+            category: template.category,
+            categoryLabel: CATEGORY_LABEL[template.category] || template.category,
+            renderType: template.render_type,
+            editable: template.editable,
+            previewPath: template.previewPath || null,
+            isDefault: template.isDefault === true,
+          })),
+          total: templates.length,
+        },
       },
-      headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
-    });
+      { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } },
+    );
   } catch (error) {
     if (!(error instanceof ApiError)) console.error("[cover-templates]", error);
     return NextResponse.json({ error: error instanceof ApiError ? error.message : "模板读取失败" }, { status: error instanceof ApiError ? error.status : 500 });

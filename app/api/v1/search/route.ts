@@ -28,8 +28,11 @@ export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
   const kindParam = params.get("kind");
   const kind = kindParam === "people" ? "people" : kindParam === "collections" ? "collections" : "content";
+  let isAuthed = false;
+  let isGuestCapped = false;
   const response = await respond(async () => {
     const { db, user } = await context(req, false);
+    isAuthed = Boolean(user);
     if (!user) {
       enforceGuestTotal(req);
       enforceGuestRate(req, "search");
@@ -50,8 +53,9 @@ export async function GET(req: NextRequest) {
         page: user ? Math.max(1, Math.min(200, Number(params.get("page")) || 1)) : 1,
         limit: user ? Math.max(4, Math.min(24, Number(params.get("limit")) || 12)) : guestAccessLimits.search,
       });
-      if (query) await recordSearch(query, user?.id || null, payload.counts.all);
-      return { ...payload, guestCapped: !user && payload.counts.all > guestAccessLimits.search };
+      if (query) void recordSearch(query, user?.id || null, payload.counts.all).catch(() => {});
+      isGuestCapped = !user && payload.counts.all > guestAccessLimits.search;
+      return { ...payload, guestCapped: isGuestCapped };
     }
     const page = user ? Math.max(1, Math.min(10000, Number(params.get("page")) || 1)) : 1;
     const limit = user ? Math.max(1, Math.min(24, Number(params.get("limit")) || 12)) : guestAccessLimits.search;
@@ -113,6 +117,7 @@ export async function GET(req: NextRequest) {
     dbError(error);
     const fetched = (data || []) as unknown as LibraryRow[];
     const hasMore = fetched.length > limit;
+    isGuestCapped = !user && hasMore;
     const rows = fetched.slice(0, limit);
     return {
       kind,
@@ -124,6 +129,14 @@ export async function GET(req: NextRequest) {
       limit,
     };
   });
-  if (response.ok && kind === "content") response.headers.set("Cache-Control", "public, max-age=0, s-maxage=20, stale-while-revalidate=60");
+  response.headers.set("Vary", response.headers.get("Vary") ? `${response.headers.get("Vary")}, Authorization` : "Authorization");
+  if (response.ok) {
+    response.headers.set(
+      "Cache-Control",
+      !isAuthed && !isGuestCapped && kind === "content"
+        ? "public, max-age=0, s-maxage=20, stale-while-revalidate=60"
+        : "private, no-store",
+    );
+  }
   return response;
 }

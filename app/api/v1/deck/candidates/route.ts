@@ -44,11 +44,21 @@ export async function GET(req: NextRequest) {
       interest_tags: { name: string } | { name: string }[] | null;
     }>;
     if (!posts.length) return [];
-    const { data: ratings, error: ratingError } = await db.from("post_rating_stats")
-      .select("post_id,rating_count,rating_sum")
-      .in("post_id", posts.map((post) => post.id));
-    dbError(ratingError);
-    const ratingsById = new Map((ratings || []).map((row) => [row.post_id, row]));
+    const postIdChunks: string[][] = [];
+    for (let i = 0; i < posts.length; i += 100) {
+      postIdChunks.push(posts.slice(i, i + 100).map((post) => post.id));
+    }
+    const ratingChunks = await Promise.all(
+      postIdChunks.map((chunk) =>
+        db.from("post_rating_stats").select("post_id,rating_count,rating_sum").in("post_id", chunk),
+      ),
+    );
+    const ratings: Array<{ post_id: string; rating_count: number | null; rating_sum: number | null }> = [];
+    for (const chunkRes of ratingChunks) {
+      dbError(chunkRes.error);
+      if (chunkRes.data?.length) ratings.push(...chunkRes.data);
+    }
+    const ratingsById = new Map(ratings.map((row) => [row.post_id, row]));
     const interestRows = (interestsResult.data || []) as unknown as Array<{ interest_tags: { name: string } | { name: string }[] | null }>;
     const interestNames = interestRows.flatMap((row) => {
       const topic = row.interest_tags;

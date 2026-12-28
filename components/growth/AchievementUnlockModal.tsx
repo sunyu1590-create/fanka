@@ -82,6 +82,8 @@ export default function AchievementUnlockModal({
               className="growth-unlock-bg"
               src="/images/growth/celebration-bg.webp"
               alt=""
+              loading="lazy"
+              decoding="async"
               aria-hidden="true"
               onError={(e) => {
                 e.currentTarget.style.display = "none";

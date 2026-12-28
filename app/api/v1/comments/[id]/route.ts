@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { isStaffRole } from "@/lib/server/require-permission";
 
 type Params = { params: Promise<{ id: string }> };
 
 async function isAdminOrStaff(userId: string): Promise<boolean> {
   const admin = adminClient();
   const { data } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
-  return data?.role === "admin" || data?.role === "moderator";
+  return isStaffRole(data?.role);
 }
 
 /**

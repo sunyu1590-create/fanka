@@ -4,6 +4,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline, aiSummarizeChangelog, checkAndConsumeAiQuota, generateVisualPrompts, generateColdStartPostDraft } from "@/lib/server/apps-repost-ai";
+import { safeFetch } from "@/lib/server/safe-fetch";
 
 export const dynamic = "force-dynamic";
 
@@ -638,7 +639,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (Array.isArray(body.channels) && body.channels.length > 0) {
-        await admin.from("app_channels").delete().eq("app_id", appId).neq("channel_type", "heika_hosted");
+        const preparedChannels: Array<Record<string, unknown>> = [];
         for (const ch of body.channels.slice(0, 6)) {
           if (!ch || typeof ch !== "object") continue;
           const rec = ch as Record<string, unknown>;
@@ -650,7 +651,16 @@ export async function POST(req: NextRequest) {
           const label = String(rec.label || chType).trim().slice(0, 60);
           const safeUrl = rec.url ? validateSafeExternalUrl(String(rec.url), "渠道链接") : null;
           const fileId = typeof rec.fileId === "string" && rec.fileId ? uuid(rec.fileId, "文件 ID") : null;
-          await admin.from("app_channels").insert({
+          if (fileId) {
+            const { data: appFile } = await admin
+              .from("app_files")
+              .select("id")
+              .eq("id", fileId)
+              .eq("app_id", appId)
+              .maybeSingle();
+            if (!appFile) throw new ApiError(403, "关联的安装包不存在或不属于该应用");
+          }
+          preparedChannels.push({
             app_id: appId,
             channel_type: chType,
             label,
@@ -660,6 +670,10 @@ export async function POST(req: NextRequest) {
             requires_entitlement_key: typeof rec.requiresEntitlementKey === "string" && rec.requiresEntitlementKey.trim() ? rec.requiresEntitlementKey.trim().slice(0, 40) : null,
             safety_status: "verified",
           });
+        }
+        await admin.from("app_channels").delete().eq("app_id", appId).neq("channel_type", "heika_hosted");
+        if (preparedChannels.length > 0) {
+          await admin.from("app_channels").insert(preparedChannels);
         }
       }
 
@@ -677,7 +691,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "add_version") {
       const appId = uuid(body.appId, "应用 ID");
-      const { data: owned } = await admin.from("apps").select("id,slug,name").eq("id", appId).eq("developer_id", dev.id).maybeSingle();
+      const { data: owned } = await admin.from("apps").select("id,slug").eq("id", appId).eq("developer_id", dev.id).maybeSingle();
       if (!owned) throw new ApiError(404, "应用不存在或无权限");
       const versionName = textField(body.versionName, "版本号", 1, 40);
       const { data: maxVer } = await admin.from("app_versions").select("version_code").eq("app_id", appId).order("version_code", { ascending: false }).limit(1).maybeSingle();
@@ -719,13 +733,21 @@ export async function POST(req: NextRequest) {
           }
         }
         if (recipients.length > 0) {
-          const summaryText = changelog ? changelog.slice(0, 80) : `点击前往查看 ${owned.name} 最新更新内容`;
+          const { data: latestRev } = await admin
+            .from("app_revisions")
+            .select("name")
+            .eq("app_id", appId)
+            .order("revision_number", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          const displayName = String(latestRev?.name || owned.slug || "应用");
+          const summaryText = changelog ? changelog.slice(0, 80) : `点击前往查看 ${displayName} 最新更新内容`;
           await admin.from("app_notifications").upsert(
             recipients.map((rid) => ({
               recipient_id: rid,
               notification_type: "system",
               entity_id: version.id,
-              title: `${owned.name} 已更新至 v${versionName}`,
+              title: `${displayName} 已更新至 v${versionName}`,
               body: summaryText,
               link_url: `/apps/${owned.slug}`,
             })),
@@ -943,6 +965,11 @@ export async function POST(req: NextRequest) {
       if (!match) throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
       const owner = match[1];
       const repo = match[2].replace(/\.git$/i, "");
+      if (!owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
+        throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
+      }
+      const encOwner = encodeURIComponent(owner);
+      const encRepo = encodeURIComponent(repo);
       const cacheKey = `${owner}/${repo}`.toLowerCase();
       const g = globalThis as typeof globalThis & { __heikaGhRepoCache?: Map<string, { exp: number; data: Record<string, unknown> }> };
       if (!g.__heikaGhRepoCache) g.__heikaGhRepoCache = new Map();
@@ -962,9 +989,9 @@ export async function POST(req: NextRequest) {
       const timer = setTimeout(() => ctrl.abort(), 9000);
       try {
         const [repoRes, relRes, readmeRes] = await Promise.all([
-          fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers, signal: ctrl.signal }),
-          fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, { headers, signal: ctrl.signal }).catch(() => null),
-          fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, { headers, signal: ctrl.signal }).catch(() => null),
+          fetch(`https://api.github.com/repos/${encOwner}/${encRepo}`, { headers, signal: ctrl.signal }),
+          fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/releases/latest`, { headers, signal: ctrl.signal }).catch(() => null),
+          fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/readme`, { headers, signal: ctrl.signal }).catch(() => null),
         ]);
         if (!repoRes.ok) {
           throw new ApiError(502, `GitHub 仓库读取失败（HTTP ${repoRes.status}）`);
@@ -1016,7 +1043,7 @@ export async function POST(req: NextRequest) {
           if (/^https?:\/\//i.test(u)) return u;
           if (u.startsWith("//")) return `https:${u}`;
           const cleaned = u.replace(/^\.\//, "").replace(/^\//, "");
-          return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${cleaned}`;
+          return `https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encodeURIComponent(branch)}/${cleaned}`;
         };
 
         // 转换 README 内的相对图片链接
@@ -1063,7 +1090,7 @@ export async function POST(req: NextRequest) {
           if (features.length >= 8) break;
         }
 
-        const htmlUrl = meta.html_url || `https://github.com/${owner}/${repo}`;
+        const htmlUrl = meta.html_url || `https://github.com/${encOwner}/${encRepo}`;
         const channels: { channelType: string; label: string; url: string }[] = [
           { channelType: "github", label: "GitHub 仓库 / Releases", url: htmlUrl },
         ];
@@ -1090,7 +1117,7 @@ export async function POST(req: NextRequest) {
           isOpenSource: Boolean(spdx || true),
           tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
           iconUrl: "",
-          coverUrl: `https://opengraph.githubassets.com/1/${owner}/${repo}`,
+          coverUrl: `https://opengraph.githubassets.com/1/${encOwner}/${encRepo}`,
           screenshots: extractedShots,
           features,
           channels: channels.slice(0, 6),
@@ -1149,10 +1176,15 @@ export async function POST(req: NextRequest) {
       if (!match) throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
       const owner = match[1];
       const repo = match[2].replace(/\.git$/i, "");
+      if (!owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
+        throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
+      }
+      const encOwner = encodeURIComponent(owner);
+      const encRepo = encodeURIComponent(repo);
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 6500);
       try {
-        const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+        const res = await fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/releases/latest`, {
           headers: { Accept: "application/vnd.github+json", "User-Agent": "HEIKA-Apps-Studio/1.0" },
           signal: ctrl.signal,
         });
@@ -1168,7 +1200,7 @@ export async function POST(req: NextRequest) {
           repo: `${owner}/${repo}`,
           versionName: String(rel.tag_name || rel.name || "1.0.0").replace(/^v/i, ""),
           changelog: String(rel.body || "").slice(0, 1500),
-          htmlUrl: rel.html_url || `https://github.com/${owner}/${repo}/releases`,
+          htmlUrl: rel.html_url || `https://github.com/${encOwner}/${encRepo}/releases`,
           assets: (rel.assets || []).slice(0, 8).map((a) => ({
             name: String(a.name || "package"),
             url: String(a.browser_download_url || ""),
@@ -1182,8 +1214,11 @@ export async function POST(req: NextRequest) {
 
     if (action === "reply_review" || action === "mark_review_resolved") {
       const appId = uuid(body.appId, "应用 ID");
-      const reviewId = String(body.reviewId || "").trim();
-      if (!reviewId) throw new ApiError(400, "缺少评价标识");
+      const reviewId = uuid(body.reviewId, "评价 ID");
+      const { data: ownedApp } = await admin.from("apps").select("id").eq("id", appId).eq("developer_id", dev.id).maybeSingle();
+      if (!ownedApp) throw new ApiError(403, "应用不存在或无权操作");
+      const { data: targetReview } = await admin.from("app_reviews").select("id").eq("id", reviewId).eq("app_id", appId).maybeSingle();
+      if (!targetReview) throw new ApiError(404, "评价不存在");
       const key = `app_review_replies:${appId}`;
       const { data: existingRow } = await admin.from("app_platform_settings").select("value").eq("key", key).maybeSingle();
       const map = { ...((existingRow?.value as Record<string, { reply?: string; resolvedInVersion?: string; updatedAt: string }> | null) || {}) };
@@ -1335,26 +1370,6 @@ export async function POST(req: NextRequest) {
       return { updated: true, appId, sourceType, originalAuthor: nextAuthor, originalUrl: nextUrl, repostCommitmentAcceptedAt: nextAcceptedAt };
     }
 
-    if (action === "recall_version") {
-      const access = await resolveDeveloperAccess(admin, user!.id);
-      if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可撤回版本");
-      const appId = uuid(body.appId, "应用 ID");
-      const versionId = uuid(body.versionId, "版本 ID");
-      const { data: appOwned } = await admin.from("apps").select("id").eq("id", appId).eq("developer_id", access.dev.id).maybeSingle();
-      if (!appOwned) throw new ApiError(403, "无权操作此应用");
-      const { error: verErr } = await admin.from("app_versions").update({ status: "recalled", is_latest: false }).eq("id", versionId).eq("app_id", appId);
-      dbError(verErr);
-      await admin.from("app_files").update({ recalled: true }).eq("app_id", appId).eq("version_id", versionId);
-      await admin.from("app_audit_events").insert({
-        actor_id: user!.id,
-        target_type: "app_version",
-        target_id: versionId,
-        action: "version_recalled_by_developer",
-        reason: "开发者主动撤回问题版本",
-      });
-      return { recalled: true, versionId };
-    }
-
     if (action === "push_update_notice") {
       const access = await resolveDeveloperAccess(admin, user!.id);
       if (!access || access.role === "viewer") throw new ApiError(403, "仅所有者或维护者可推送更新提醒");
@@ -1417,22 +1432,24 @@ export async function POST(req: NextRequest) {
           const targetUrl = String(ch.url || "").trim();
           if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
           const start = Date.now();
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 4200);
           try {
-            let res = await fetch(targetUrl, {
+            let res = await safeFetch(targetUrl, {
               method: "HEAD",
-              redirect: "follow",
               headers: { "User-Agent": "HEIKA-Channel-Health/1.0" },
-              signal: ctrl.signal,
+              timeoutMs: 4200,
+              maxBytes: 1024,
+              maxRedirects: 3,
             });
+            res.close();
             if (res.status === 405 || res.status === 403) {
-              res = await fetch(targetUrl, {
+              res = await safeFetch(targetUrl, {
                 method: "GET",
-                redirect: "follow",
                 headers: { "User-Agent": "HEIKA-Channel-Health/1.0", Range: "bytes=0-0" },
-                signal: ctrl.signal,
+                timeoutMs: 4200,
+                maxBytes: 1024,
+                maxRedirects: 3,
               });
+              res.close();
             }
             const latencyMs = Date.now() - start;
             const code = res.status;
@@ -1449,8 +1466,6 @@ export async function POST(req: NextRequest) {
             nextMap[String(ch.id)] = { status, httpCode: code, latencyMs, checkedAt };
           } catch {
             nextMap[String(ch.id)] = { status: "dead", httpCode: 0, latencyMs: Date.now() - start, checkedAt };
-          } finally {
-            clearTimeout(timer);
           }
         }),
       );

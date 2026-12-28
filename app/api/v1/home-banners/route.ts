@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context } from "@/lib/server/api";
 import { loadBannerPayload, type BannerPlatform } from "@/lib/server/home-banners";
+import { getCachedOrFetch } from "@/lib/server/ttl-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +13,24 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    const isAuthed = Boolean(req.headers.get("authorization"));
     const { db } = await context(req, false);
     const platform = (req.nextUrl.searchParams.get("platform") === "app" ? "app" : "web") as BannerPlatform;
-    const payload = await loadBannerPayload(db, adminClient(), platform);
+    const payload = isAuthed
+      ? await loadBannerPayload(db, adminClient(), platform)
+      : await getCachedOrFetch(
+          `api:home-banners:${platform}`,
+          () => loadBannerPayload(db, adminClient(), platform),
+          { ttlMs: 30_000, staleMs: 60_000 },
+        );
     return NextResponse.json(
       { data: { ...payload, platform } },
-      { headers: { "Cache-Control": req.headers.get("authorization") ? "no-cache, must-revalidate" : "public, max-age=0, s-maxage=10, stale-while-revalidate=30" } },
+      {
+        headers: {
+          "Cache-Control": isAuthed ? "private, no-store" : "public, max-age=0, s-maxage=30, stale-while-revalidate=60",
+          Vary: "Authorization",
+        },
+      },
     );
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;

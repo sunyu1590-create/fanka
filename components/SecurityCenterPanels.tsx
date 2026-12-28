@@ -107,6 +107,34 @@ export default function SecurityCenterPanels({
   const [q2, setQ2] = useState("");
   const [a2, setA2] = useState("");
 
+  // 敏感操作二次核验（Step-up Auth）弹窗
+  type StepUpMethod = "password" | "totp" | "security_questions";
+  type SecurityActionData = {
+    sessions?: SecuritySessionItem[];
+    events?: SecurityEventItem[];
+    mfa?: SecurityMfaState;
+    secret?: string;
+    otpauthUri?: string;
+    revokedCount?: number;
+  };
+  type PendingStepUp = {
+    key: string;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    danger?: boolean;
+    body: Record<string, unknown>;
+    okMsg?: string;
+    onSuccess?: (data: SecurityActionData) => void;
+  };
+  const [pendingStepUp, setPendingStepUp] = useState<PendingStepUp | null>(null);
+  const [stepUpMethod, setStepUpMethod] = useState<StepUpMethod>("password");
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [stepUpAns1, setStepUpAns1] = useState("");
+  const [stepUpAns2, setStepUpAns2] = useState("");
+  const [stepUpError, setStepUpError] = useState("");
+
   const load = useCallback(async () => {
     if (!accountId) return;
     setLoading(true);
@@ -140,9 +168,15 @@ export default function SecurityCenterPanels({
     void load();
   }, [load]);
 
-  const callAction = async (key: string, body: Record<string, unknown>, okMsg?: string) => {
+  const callAction = async (
+    key: string,
+    body: Record<string, unknown>,
+    okMsg?: string,
+    options?: { surfaceError?: (msg: string) => void },
+  ) => {
     setBusy(key);
     onError?.("");
+    options?.surfaceError?.("");
     try {
       const res = await cloudFetch("/api/v1/auth/security", {
         method: "POST",
@@ -151,14 +185,7 @@ export default function SecurityCenterPanels({
       });
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
-        data?: {
-          sessions?: SecuritySessionItem[];
-          events?: SecurityEventItem[];
-          mfa?: SecurityMfaState;
-          secret?: string;
-          otpauthUri?: string;
-          revokedCount?: number;
-        };
+        data?: SecurityActionData;
       };
       if (!res.ok) throw new Error(json.error || "操作失败，请稍后重试");
       const nextSessions = json.data?.sessions ?? sessions;
@@ -168,12 +195,73 @@ export default function SecurityCenterPanels({
       if (json.data?.mfa) setMfa(json.data.mfa);
       onSummaryChange?.({ sessionsCount: nextSessions.length, mfa: nextMfa });
       if (okMsg) onNotice?.(okMsg);
-      return json.data;
+      return json.data || {};
     } catch (e) {
-      onError?.(e instanceof Error ? e.message : "操作失败，请稍后重试");
+      const msg = e instanceof Error ? e.message : "操作失败，请稍后重试";
+      if (options?.surfaceError) {
+        options.surfaceError(msg);
+      } else {
+        onError?.(msg);
+      }
       return null;
     } finally {
       setBusy("");
+    }
+  };
+
+  const openStepUp = (req: PendingStepUp) => {
+    const defaultMethod: StepUpMethod = mfa?.totpConfigured && mfa?.methods.totp ? "totp" : "password";
+    setPendingStepUp(req);
+    setStepUpMethod(defaultMethod);
+    setStepUpPassword("");
+    setStepUpCode("");
+    setStepUpAns1("");
+    setStepUpAns2("");
+    setStepUpError("");
+  };
+
+  const closeStepUp = () => {
+    setPendingStepUp(null);
+    setStepUpPassword("");
+    setStepUpCode("");
+    setStepUpAns1("");
+    setStepUpAns2("");
+    setStepUpError("");
+  };
+
+  const submitStepUp = async () => {
+    if (!pendingStepUp) return;
+    let verifyFields: Record<string, unknown>;
+    if (stepUpMethod === "password") {
+      if (!stepUpPassword) {
+        setStepUpError("请输入当前账号密码");
+        return;
+      }
+      verifyFields = { verifyPassword: stepUpPassword };
+    } else if (stepUpMethod === "totp") {
+      const code = stepUpCode.trim();
+      if (!/^\d{6}$/.test(code)) {
+        setStepUpError("请输入当前认证器显示的 6 位数字动态码");
+        return;
+      }
+      verifyFields = { verifyCode: code };
+    } else {
+      if (!stepUpAns1.trim() || !stepUpAns2.trim()) {
+        setStepUpError("请完整填写 2 道密保问题的答案");
+        return;
+      }
+      verifyFields = { verifyAnswers: [stepUpAns1.trim(), stepUpAns2.trim()] };
+    }
+    const data = await callAction(
+      pendingStepUp.key,
+      { ...pendingStepUp.body, ...verifyFields },
+      pendingStepUp.okMsg,
+      { surfaceError: setStepUpError },
+    );
+    if (data) {
+      const onSuccess = pendingStepUp.onSuccess;
+      closeStepUp();
+      onSuccess?.(data);
     }
   };
 
@@ -209,33 +297,65 @@ export default function SecurityCenterPanels({
   };
 
   const startTotpSetup = async () => {
-    const data = await callAction("totp-setup", { action: "totp_setup" });
-    if (data?.secret && data?.otpauthUri) {
-      setTotpSetup({ secret: data.secret, otpauthUri: data.otpauthUri });
-      setTotpCode("");
+    const applySetup = (data: SecurityActionData) => {
+      if (data.secret && data.otpauthUri) {
+        setTotpSetup({ secret: data.secret, otpauthUri: data.otpauthUri });
+        setTotpCode("");
+      }
+    };
+    if (mfa?.enabled || mfa?.totpConfigured) {
+      openStepUp({
+        key: "totp-setup",
+        title: mfa.totpConfigured ? "更换身份认证器" : "绑定身份认证器",
+        description: "当前账号已开启二级验证或已绑定认证器，生成新密钥前请先完成二次核验。",
+        confirmLabel: "核验并生成密钥",
+        body: { action: "totp_setup" },
+        onSuccess: applySetup,
+      });
+      return;
     }
+    const data = await callAction("totp-setup", { action: "totp_setup" });
+    if (data) applySetup(data);
   };
 
   const confirmTotp = async () => {
-    if (!/^\d{6}$/.test(totpCode.trim())) {
+    const cleanCode = totpCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
       onError?.("请输入认证器显示的 6 位数字动态码");
       return;
     }
-    const data = await callAction("totp-confirm", { action: "totp_confirm", code: totpCode.trim() }, "认证器已绑定成功");
-    if (data?.mfa) {
-      setTotpSetup(null);
-      setTotpCode("");
+    const applyConfirm = (data: SecurityActionData) => {
+      if (data.mfa) {
+        setTotpSetup(null);
+        setTotpCode("");
+      }
+    };
+    if (mfa?.enabled || mfa?.totpConfigured) {
+      openStepUp({
+        key: "totp-confirm",
+        title: "确认绑定新认证器",
+        description: "提交新认证器动态码前，请使用现有凭据完成一次二次核验。",
+        confirmLabel: "核验并绑定",
+        body: { action: "totp_confirm", code: cleanCode },
+        okMsg: "认证器已绑定成功",
+        onSuccess: applyConfirm,
+      });
+      return;
     }
+    const data = await callAction("totp-confirm", { action: "totp_confirm", code: cleanCode }, "认证器已绑定成功");
+    if (data) applyConfirm(data);
   };
 
-  const disableTotp = async () => {
-    const ok = await confirmInApp("确定解绑当前 TOTP 认证器吗？解绑后将无法使用认证器动态码登录。", {
-      title: "解绑认证器",
-      confirmLabel: "确认解绑",
+  const disableTotp = () => {
+    openStepUp({
+      key: "totp-disable",
+      title: "解绑身份认证器",
+      description: "解绑后将无法使用认证器动态码登录。请先完成二次核验。",
+      confirmLabel: "核验并解绑",
       danger: true,
+      body: { action: "totp_disable" },
+      okMsg: "已解绑认证器",
     });
-    if (!ok) return;
-    await callAction("totp-disable", { action: "totp_disable" }, "已解绑认证器");
   };
 
   const saveSecurityQuestions = async () => {
@@ -243,34 +363,48 @@ export default function SecurityCenterPanels({
       onError?.("请完整填写 2 道密保题目与答案");
       return;
     }
-    const data = await callAction(
-      "save-qa",
-      {
-        action: "save_security_questions",
-        questions: [
-          { question: q1.trim(), answer: a1.trim() },
-          { question: q2.trim(), answer: a2.trim() },
-        ],
-      },
-      "2 道密保问题已加密保存",
-    );
-    if (data?.mfa) {
-      setA1("");
-      setA2("");
-      setQaOpen(false);
+    const payload = {
+      action: "save_security_questions",
+      questions: [
+        { question: q1.trim(), answer: a1.trim() },
+        { question: q2.trim(), answer: a2.trim() },
+      ],
+    };
+    const applySaved = (data: SecurityActionData) => {
+      if (data.mfa) {
+        setA1("");
+        setA2("");
+        setQaOpen(false);
+      }
+    };
+    if (mfa?.enabled || mfa?.securityQuestionsConfigured) {
+      openStepUp({
+        key: "save-qa",
+        title: "修改密保问题",
+        description: "更新已配置的密保问题或答案前，请先完成二次核验。",
+        confirmLabel: "核验并保存",
+        body: payload,
+        okMsg: "2 道密保问题已加密保存",
+        onSuccess: applySaved,
+      });
+      return;
     }
+    const data = await callAction("save-qa", payload, "2 道密保问题已加密保存");
+    if (data) applySaved(data);
   };
 
-  const toggleMfaBeta = async () => {
+  const toggleMfaBeta = () => {
     if (!mfa) return;
     if (mfa.enabled) {
-      const ok = await confirmInApp("确定关闭二级验证（Beta）吗？关闭后密码登录将不再要求二次验证。", {
-        title: "关闭二级验证",
-        confirmLabel: "确认关闭",
+      openStepUp({
+        key: "mfa-toggle",
+        title: "关闭二级验证（Beta）",
+        description: "关闭后密码登录将不再要求二次验证。请先完成二次核验。",
+        confirmLabel: "核验并关闭",
         danger: true,
+        body: { action: "set_mfa_beta", enabled: false },
+        okMsg: "已关闭二级验证（Beta）",
       });
-      if (!ok) return;
-      await callAction("mfa-toggle", { action: "set_mfa_beta", enabled: false }, "已关闭二级验证（Beta）");
       return;
     }
     setBetaRiskChecked(false);
@@ -298,16 +432,25 @@ export default function SecurityCenterPanels({
     }
   };
 
-  const toggleMethod = async (methodKey: "email" | "totp" | "securityQuestions") => {
+  const toggleMethod = (methodKey: "email" | "totp" | "securityQuestions") => {
     if (!mfa) return;
-    await callAction(
-      `method:${methodKey}`,
-      {
+    const labelMap = {
+      email: "邮箱验证码",
+      totp: "身份认证器",
+      securityQuestions: "密保问题",
+    };
+    const nextEnabled = !mfa.methods[methodKey];
+    openStepUp({
+      key: `method:${methodKey}`,
+      title: `${nextEnabled ? "启用" : "停用"}${labelMap[methodKey]}验证`,
+      description: "调整二级验证方式属于敏感安全操作，请先完成二次核验。",
+      confirmLabel: "核验并更新",
+      body: {
         action: "update_mfa_methods",
-        methods: { [methodKey]: !mfa.methods[methodKey] },
+        methods: { [methodKey]: nextEnabled },
       },
-      "已更新二级验证方式",
-    );
+      okMsg: "已更新二级验证方式",
+    });
   };
 
   const toggleLoginAlert = async () => {
@@ -571,14 +714,24 @@ export default function SecurityCenterPanels({
               {mfa?.totpConfigured && (
                 <div className="sec-mfa-card-foot">
                   <span className="sec-status-text is-ok">已配置</span>
-                  <button
-                    type="button"
-                    className="sec-inline-link is-danger"
-                    disabled={busy === "totp-disable"}
-                    onClick={() => void disableTotp()}
-                  >
-                    {busy === "totp-disable" ? "解绑中…" : "解绑认证器"}
-                  </button>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
+                    <button
+                      type="button"
+                      className="sec-inline-link"
+                      disabled={busy === "totp-setup"}
+                      onClick={() => void startTotpSetup()}
+                    >
+                      {busy === "totp-setup" ? "生成中…" : "更换认证器"}
+                    </button>
+                    <button
+                      type="button"
+                      className="sec-inline-link is-danger"
+                      disabled={busy === "totp-disable"}
+                      onClick={() => void disableTotp()}
+                    >
+                      {busy === "totp-disable" ? "解绑中…" : "解绑认证器"}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -708,6 +861,124 @@ export default function SecurityCenterPanels({
             </div>
           </div>
         </section>
+      )}
+
+      {pendingStepUp && (
+        <div
+          className="login-wall-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={pendingStepUp.title}
+          onClick={closeStepUp}
+        >
+          <div className="login-wall sec-beta-modal" onClick={(e) => e.stopPropagation()}>
+            <span className="login-wall-icon"><Lock size={19} /></span>
+            <h3 className="login-wall-title">{pendingStepUp.title}</h3>
+            <p className="login-wall-desc" style={{ textAlign: "left" }}>{pendingStepUp.description}</p>
+            <div className="auth-mfa-tabs" role="tablist" style={{ marginTop: 10 }}>
+              {mfa?.totpConfigured && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={stepUpMethod === "totp"}
+                  className={`auth-mfa-tab${stepUpMethod === "totp" ? " is-active" : ""}`}
+                  onClick={() => { setStepUpMethod("totp"); setStepUpError(""); }}
+                >
+                  认证器动态码
+                </button>
+              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stepUpMethod === "password"}
+                className={`auth-mfa-tab${stepUpMethod === "password" ? " is-active" : ""}`}
+                onClick={() => { setStepUpMethod("password"); setStepUpError(""); }}
+              >
+                当前密码
+              </button>
+              {mfa?.securityQuestionsConfigured && mfa.securityQuestions.length === 2 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={stepUpMethod === "security_questions"}
+                  className={`auth-mfa-tab${stepUpMethod === "security_questions" ? " is-active" : ""}`}
+                  onClick={() => { setStepUpMethod("security_questions"); setStepUpError(""); }}
+                >
+                  密保问题
+                </button>
+              )}
+            </div>
+            <form
+              className="sec-qa-form"
+              style={{ borderTop: 0, marginTop: 6 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitStepUp();
+              }}
+            >
+              {stepUpMethod === "password" && (
+                <label>
+                  <span>当前账号密码</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={stepUpPassword}
+                    onChange={(e) => setStepUpPassword(e.target.value)}
+                    placeholder="请输入当前密码"
+                    autoFocus
+                  />
+                </label>
+              )}
+              {stepUpMethod === "totp" && (
+                <label>
+                  <span>现有认证器 6 位动态码</span>
+                  <input
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={stepUpCode}
+                    onChange={(e) => setStepUpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="输入 6 位数字动态码"
+                    autoFocus
+                  />
+                </label>
+              )}
+              {stepUpMethod === "security_questions" && (
+                <>
+                  <label>
+                    <span>1. {mfa?.securityQuestions[0] || "密保问题 1"}</span>
+                    <input
+                      value={stepUpAns1}
+                      onChange={(e) => setStepUpAns1(e.target.value)}
+                      placeholder="输入答案 1"
+                      autoFocus
+                    />
+                  </label>
+                  <label>
+                    <span>2. {mfa?.securityQuestions[1] || "密保问题 2"}</span>
+                    <input
+                      value={stepUpAns2}
+                      onChange={(e) => setStepUpAns2(e.target.value)}
+                      placeholder="输入答案 2"
+                    />
+                  </label>
+                </>
+              )}
+              {stepUpError && (
+                <p className="messaging-preferences-error" style={{ margin: 0, textAlign: "left" }}>{stepUpError}</p>
+              )}
+              <div className="login-wall-actions" style={{ marginTop: 8 }}>
+                <button type="button" className="login-wall-secondary" onClick={closeStepUp}>取消</button>
+                <button
+                  type="submit"
+                  className="login-wall-primary"
+                  disabled={busy === pendingStepUp.key}
+                >
+                  {busy === pendingStepUp.key ? "核验中…" : pendingStepUp.confirmLabel}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {betaModalOpen && (

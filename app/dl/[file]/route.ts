@@ -1,8 +1,9 @@
-import { createReadStream, statSync } from "node:fs";
-import { basename } from "node:path";
+import { createReadStream } from "node:fs";
+import { lstat, realpath } from "node:fs/promises";
+import { basename, sep } from "node:path";
 import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
-import { ApiError } from "@/lib/server/api";
+import { ApiError, guardAccess } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import {
   createQuotaThrottledStream,
@@ -30,6 +31,48 @@ const APK_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.apk$/;
 const DESKTOP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(exe|msi)$/;
 /** 允许透传的静态清单文件（不受 apk 功能开关控制） */
 const MANIFEST_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(json|webmanifest)$/;
+const MANIFEST_STAT_CACHE_TTL_MS = 10_000;
+const MAX_MANIFEST_CACHE_ENTRIES = 20;
+const manifestStatCache = new Map<string, { resolvedPath: string | null; size: number | null; expiresAt: number }>();
+
+async function resolveSafeRegularFile(name: string, useManifestCache = false): Promise<{ path: string; size: number } | null> {
+  const candidate = `${ROOT}/${name}`;
+  const now = Date.now();
+  if (useManifestCache) {
+    const cached = manifestStatCache.get(candidate);
+    if (cached && now < cached.expiresAt) {
+      return cached.size === null || !cached.resolvedPath ? null : { path: cached.resolvedPath, size: cached.size };
+    }
+  }
+  const setCache = (resolvedPath: string | null, size: number | null) => {
+    if (!useManifestCache) return;
+    manifestStatCache.delete(candidate);
+    manifestStatCache.set(candidate, { resolvedPath, size, expiresAt: now + MANIFEST_STAT_CACHE_TTL_MS });
+    while (manifestStatCache.size > MAX_MANIFEST_CACHE_ENTRIES) {
+      const oldest = manifestStatCache.keys().next().value;
+      if (oldest === undefined) break;
+      manifestStatCache.delete(oldest);
+    }
+  };
+  try {
+    const info = await lstat(candidate);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      setCache(null, null);
+      return null;
+    }
+    const [rootReal, targetReal] = await Promise.all([realpath(ROOT), realpath(candidate)]);
+    const rootPrefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
+    if (!targetReal.startsWith(rootPrefix)) {
+      setCache(null, null);
+      return null;
+    }
+    setCache(targetReal, info.size);
+    return { path: targetReal, size: info.size };
+  } catch {
+    setCache(null, null);
+    return null;
+  }
+}
 
 type ParsedRange =
   | { kind: "none" }
@@ -48,7 +91,7 @@ function safeDecodeFileName(raw: string): string | null {
 }
 
 function isQuotaControlled(name: string): boolean {
-  return name.endsWith(".apk") || name.endsWith(".exe");
+  return name.endsWith(".apk") || name.endsWith(".exe") || name.endsWith(".msi");
 }
 
 function parseRangeHeader(rangeHeader: string | null, totalSize: number): ParsedRange {
@@ -133,16 +176,10 @@ function buildBlockedResponse(retryAfterSeconds: number, bodyOnly = false): Next
   );
 }
 
-function serveStaticFile(name: string, mime: string, req: NextRequest, cacheMaxAge = 0) {
-  const path = `${ROOT}/${name}`;
-  let size = 0;
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile()) return null;
-    size = stat.size;
-  } catch {
-    return null;
-  }
+async function serveStaticFile(name: string, mime: string, req: NextRequest, cacheMaxAge = 0) {
+  const fileInfo = await resolveSafeRegularFile(name, true);
+  if (!fileInfo) return null;
+  const { path, size } = fileInfo;
 
   const range = parseRangeHeader(req.headers.get("range"), size);
   if (range.kind === "unsatisfiable") {
@@ -181,7 +218,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ file
 
   // manifest.json / .webmanifest 等清单文件不受 apk 开关与下载配额控制，直接返回
   if (MANIFEST_NAME.test(name)) {
-    const res = serveStaticFile(name, name.endsWith(".webmanifest") ? "application/manifest+json" : "application/json", req, 300);
+    const res = await serveStaticFile(name, name.endsWith(".webmanifest") ? "application/manifest+json" : "application/json", req, 300);
     if (res) return res;
     return new NextResponse("文件不存在", { status: 404 });
   }
@@ -192,25 +229,43 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ file
 
   if (isApk) {
     try {
+      await guardAccess(req, "download");
       await requireFeature("apk");
     } catch (error) {
+      const status = error instanceof ApiError ? error.status : 503;
       const message = error instanceof ApiError ? error.message : "APK 下载当前已暂停";
       return new NextResponse(message, {
-        status: 503,
-        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+        status,
+        headers: {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+          ...(error instanceof ApiError && error.headers ? error.headers : {}),
+        },
       });
     }
   }
 
-  const path = `${ROOT}/${name}`;
-  let size = 0;
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile()) return new NextResponse("安装包不存在", { status: 404 });
-    size = stat.size;
-  } catch {
+  if (isDesktop) {
+    try {
+      await guardAccess(req, "download");
+      await requireFeature("download");
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 503;
+      const message = error instanceof ApiError ? error.message : "桌面安装包下载当前已暂停";
+      const headers: Record<string, string> = {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        ...(error instanceof ApiError && error.headers ? error.headers : {}),
+      };
+      return new NextResponse(message, { status, headers });
+    }
+  }
+
+  const fileInfo = await resolveSafeRegularFile(name);
+  if (!fileInfo) {
     return new NextResponse("安装包不存在", { status: 404 });
   }
+  const { path, size } = fileInfo;
 
   const applyQuota = isQuotaControlled(name);
   const ip = applyQuota ? extractDownloadClientIp(req.headers) : "";
@@ -270,21 +325,18 @@ export async function HEAD(req: NextRequest, { params }: { params: Promise<{ fil
 
   // manifest.json 等清单文件直接返回 HEAD
   if (MANIFEST_NAME.test(name)) {
-    try {
-      const stat = statSync(`${ROOT}/${name}`);
-      if (!stat.isFile()) return new NextResponse(null, { status: 404 });
-      return new NextResponse(null, {
-        status: 200,
-        headers: {
-          "content-type": name.endsWith(".webmanifest") ? "application/manifest+json" : "application/json",
-          "content-length": String(stat.size),
-          "accept-ranges": "bytes",
-          "x-content-type-options": "nosniff",
-        },
-      });
-    } catch {
-      return new NextResponse(null, { status: 404 });
-    }
+    const fileInfo = await resolveSafeRegularFile(name, true);
+    if (!fileInfo) return new NextResponse(null, { status: 404 });
+    return new NextResponse(null, {
+      status: 200,
+      headers: {
+        "content-type": name.endsWith(".webmanifest") ? "application/manifest+json" : "application/json",
+        "content-length": String(fileInfo.size),
+        "accept-ranges": "bytes",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
 
   const isApk = APK_NAME.test(name);
@@ -293,20 +345,41 @@ export async function HEAD(req: NextRequest, { params }: { params: Promise<{ fil
 
   if (isApk) {
     try {
+      await guardAccess(req, "download");
       await requireFeature("apk");
-    } catch {
-      return new NextResponse(null, { status: 503, headers: { "cache-control": "no-store" } });
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 503;
+      return new NextResponse(null, {
+        status,
+        headers: {
+          "cache-control": "no-store",
+          ...(error instanceof ApiError && error.headers ? error.headers : {}),
+        },
+      });
     }
   }
 
-  let size = 0;
-  try {
-    const stat = statSync(`${ROOT}/${name}`);
-    if (!stat.isFile()) return new NextResponse(null, { status: 404 });
-    size = stat.size;
-  } catch {
+  if (isDesktop) {
+    try {
+      await guardAccess(req, "download");
+      await requireFeature("download");
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 503;
+      return new NextResponse(null, {
+        status,
+        headers: {
+          "cache-control": "no-store",
+          ...(error instanceof ApiError && error.headers ? error.headers : {}),
+        },
+      });
+    }
+  }
+
+  const fileInfo = await resolveSafeRegularFile(name);
+  if (!fileInfo) {
     return new NextResponse(null, { status: 404 });
   }
+  const { size } = fileInfo;
 
   const headers: Record<string, string> = {
     "content-type": isDesktop ? "application/octet-stream" : "application/vnd.android.package-archive",

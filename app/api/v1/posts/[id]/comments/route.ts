@@ -7,9 +7,75 @@ import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
 type Params = { params: Promise<{ id: string }> };
 
+const REACTION_PAGE_SIZE = 1000;
+const REACTION_PAGE_SCAN_CAP = 20_000;
+
+async function loadCommentLikeCounts(
+  db: Awaited<ReturnType<typeof context>>["db"],
+  commentIds: string[],
+): Promise<Map<string, number>> {
+  const countById = new Map<string, number>();
+  if (!commentIds.length) return countById;
+  const firstPage = await db
+    .from("comment_reactions")
+    .select("comment_id", { count: "exact" })
+    .in("comment_id", commentIds)
+    .eq("kind", "like")
+    .order("comment_id", { ascending: true })
+    .order("user_id", { ascending: true })
+    .range(0, REACTION_PAGE_SIZE - 1);
+  dbError(firstPage.error);
+  const totalRows = firstPage.count ?? (firstPage.data?.length || 0);
+  if (totalRows > REACTION_PAGE_SCAN_CAP) {
+    const counts = await Promise.all(
+      commentIds.map(async (cid) => {
+        const res = await db
+          .from("comment_reactions")
+          .select("comment_id", { count: "exact", head: true })
+          .eq("comment_id", cid)
+          .eq("kind", "like");
+        dbError(res.error);
+        return [cid, res.count || 0] as const;
+      }),
+    );
+    for (const [cid, c] of counts) countById.set(cid, c);
+    return countById;
+  }
+  for (const row of (firstPage.data || []) as { comment_id: string }[]) {
+    countById.set(row.comment_id, (countById.get(row.comment_id) || 0) + 1);
+  }
+  if (totalRows > REACTION_PAGE_SIZE) {
+    const starts: number[] = [];
+    for (let offset = REACTION_PAGE_SIZE; offset < totalRows; offset += REACTION_PAGE_SIZE) {
+      starts.push(offset);
+    }
+    const pages = await Promise.all(
+      starts.map((offset) =>
+        db
+          .from("comment_reactions")
+          .select("comment_id")
+          .in("comment_id", commentIds)
+          .eq("kind", "like")
+          .order("comment_id", { ascending: true })
+          .order("user_id", { ascending: true })
+          .range(offset, offset + REACTION_PAGE_SIZE - 1),
+      ),
+    );
+    for (const page of pages) {
+      dbError(page.error);
+      for (const row of (page.data || []) as { comment_id: string }[]) {
+        countById.set(row.comment_id, (countById.get(row.comment_id) || 0) + 1);
+      }
+    }
+  }
+  return countById;
+}
+
 export async function GET(req: NextRequest, { params }: Params) {
-  return respond(async () => {
+  let isAuthed = false;
+  const response = await respond(async () => {
     const { db, user } = await context(req, false);
+    isAuthed = Boolean(user);
     if (!user) {
       enforceGuestTotal(req);
       enforceGuestRate(req, "detail");
@@ -39,21 +105,20 @@ export async function GET(req: NextRequest, { params }: Params) {
     const comments = data || [];
     const commentIds = comments.map((item) => item.id);
     const authorIds = [...new Set(comments.map((item) => item.author_id))];
-    const [profiles, reactions] = await Promise.all([
+    const [profiles, countById, ownLikesRes, authorLikesRes] = await Promise.all([
       authorIds.length ? db.from("profiles").select("id,nickname,avatar_url").in("id", authorIds) : Promise.resolve({ data: [], error: null }),
-      commentIds.length ? db.from("comment_reactions").select("comment_id,user_id,kind").in("comment_id", commentIds).eq("kind", "like") : Promise.resolve({ data: [], error: null }),
+      loadCommentLikeCounts(db, commentIds),
+      commentIds.length && user?.id
+        ? db.from("comment_reactions").select("comment_id").in("comment_id", commentIds).eq("kind", "like").eq("user_id", user.id)
+        : Promise.resolve({ data: [], error: null }),
+      commentIds.length && postAuthorId
+        ? db.from("comment_reactions").select("comment_id").in("comment_id", commentIds).eq("kind", "like").eq("user_id", postAuthorId)
+        : Promise.resolve({ data: [], error: null }),
     ]);
-    dbError(profiles.error); dbError(reactions.error);
+    dbError(profiles.error); dbError(ownLikesRes.error); dbError(authorLikesRes.error);
     const authorById = new Map((profiles.data || []).map((profile) => [profile.id, profile]));
-    const reactionRows = (reactions.data || []) as { comment_id: string; user_id: string; kind: string }[];
-    const countById = new Map<string, number>();
-    const ownLikes = new Set<string>();
-    const authorLikes = new Set<string>();
-    for (const reaction of reactionRows) {
-      countById.set(reaction.comment_id, (countById.get(reaction.comment_id) || 0) + 1);
-      if (user?.id === reaction.user_id) ownLikes.add(reaction.comment_id);
-      if (postAuthorId && postAuthorId === reaction.user_id) authorLikes.add(reaction.comment_id);
-    }
+    const ownLikes = new Set(((ownLikesRes.data || []) as { comment_id: string }[]).map((r) => r.comment_id));
+    const authorLikes = new Set(((authorLikesRes.data || []) as { comment_id: string }[]).map((r) => r.comment_id));
     let result = comments.map((comment) => ({
       ...comment,
       author: authorById.get(comment.author_id) || null,
@@ -79,6 +144,14 @@ export async function GET(req: NextRequest, { params }: Params) {
       limit,
     };
   });
+  response.headers.set("Vary", response.headers.get("Vary") ? `${response.headers.get("Vary")}, Authorization` : "Authorization");
+  if (response.ok) {
+    response.headers.set(
+      "Cache-Control",
+      isAuthed ? "private, no-store" : "public, max-age=0, s-maxage=15, stale-while-revalidate=60",
+    );
+  }
+  return response;
 }
 
 export async function POST(req: NextRequest, { params }: Params) {

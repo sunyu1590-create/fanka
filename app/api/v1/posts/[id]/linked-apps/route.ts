@@ -133,9 +133,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const admin = adminClient();
     const { post } = await requirePostOwnerOrAdmin(admin, postId, user!.id);
 
-    const rawQ = (req.nextUrl.searchParams.get("q") || "").trim().slice(0, 60);
-    const safeQ = rawQ.replace(/[%_,()]/g, "").trim();
-    const lowerQ = safeQ.toLowerCase();
+    const rawQ = (req.nextUrl.searchParams.get("q") || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 60);
+    const safeQ = rawQ.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").trim();
+    const likeQ = rawQ.replace(/[\\%_]/g, "\\$&").trim();
+    const lowerQ = rawQ.toLowerCase();
 
     const [linked, mineRes, pubRes, matchedRevsRes] = await Promise.all([
       fetchLinkedApps(admin, postId),
@@ -147,13 +148,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         .is("deleted_at", null)
         .order("updated_at", { ascending: false })
         .limit(24),
-      safeQ
+      likeQ
         ? admin
             .from("apps")
             .select("id,slug,status,owner_user_id,public_revision_id,deleted_at")
             .eq("status", "published")
             .is("deleted_at", null)
-            .ilike("slug", `%${safeQ}%`)
+            .ilike("slug", `%${likeQ}%`)
             .order("acquisition_count", { ascending: false })
             .limit(24)
         : admin

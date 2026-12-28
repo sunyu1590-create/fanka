@@ -2,11 +2,14 @@ import {NextRequest} from 'next/server';
 import {createHash} from 'node:crypto';
 import {context,jsonBody,textField,uuid,dbError,respond,ApiError} from '@/lib/server/api';
 import {detachExplorationAd} from '@/lib/server/detach-ad';
-import {removePostAttachments} from '@/lib/server/attachment-cleanup';
+import {adminClient} from '@/lib/server/admin-client';
+import {ATTACHMENT_BUCKET,readAttachments} from '@/lib/attachments';
 import {attachAuthorBadges,libraryFields,presentMany,type LibraryRow} from '@/lib/server/library';
 import {canViewerAccessContent,isMutualFollow} from '@/lib/server/content-visibility';
 type Params={params:Promise<{id:string}>};
-export async function GET(req:NextRequest,{params}:Params){return respond(async()=>{
+export async function GET(req:NextRequest,{params}:Params){
+  let cachePublic=false;
+  const response=await respond(async()=>{
   const {db,user}=await context(req,false);
   const id=uuid((await params).id);
   const fields=libraryFields.replace('profiles!posts_author_id_fkey(nickname)','profiles!posts_author_id_fkey(nickname,avatar_url)');
@@ -36,20 +39,35 @@ export async function GET(req:NextRequest,{params}:Params){return respond(async(
     });
     if(!allowed)throw new ApiError(404,'内容不存在或暂不可见');
   }
-  const [presented]=await attachAuthorBadges(db,await presentMany(db,[data as unknown as LibraryRow]));
+  cachePublic=!user&&postRow.status==='published'&&(!postRow.visibility||postRow.visibility==='public');
+  const isHelpPost=(data as unknown as {post_kind?:string}).post_kind==='help';
+  const currentHash=postRow.status==='published'
+    ? createHash('md5').update(`${postRow.title||''}\n${postRow.body||''}`).digest('hex')
+    : null;
+  const [[presented],summaryRes,rejectionRes,helpCountRes]=await Promise.all([
+    presentMany(db,[data as unknown as LibraryRow]).then((rows)=>attachAuthorBadges(db,rows)),
+    postRow.status==='published'
+      ? db.from('ai_post_summaries').select('summary,content_hash').eq('post_id',id).maybeSingle()
+      : Promise.resolve({data:null,error:null}),
+    postRow.status==='hidden'
+      ? import('@/lib/server/admin-client').then(({adminClient})=>adminClient()
+          .from('post_rejections').select('id,reason,revision_sample,issues,quality_score,created_at,resubmitted_at')
+          .eq('post_id',id).order('created_at',{ascending:false}).limit(1).maybeSingle())
+      : Promise.resolve({data:null,error:null}),
+    isHelpPost
+      ? db.rpc('help_effective_comment_count',{p_post_id:id})
+      : Promise.resolve({data:null,error:null}),
+  ]);
   let aiSummary:string|null=null;
-  if(postRow.status==='published'){
-    const currentHash=createHash('md5').update(`${postRow.title||''}\n${postRow.body||''}`).digest('hex');
-    const summary=await db.from('ai_post_summaries').select('summary,content_hash').eq('post_id',id).maybeSingle();
-    if(!summary.error&&summary.data?.content_hash===currentHash)aiSummary=summary.data.summary;
+  if(currentHash&&!summaryRes.error&&summaryRes.data?.content_hash===currentHash){
+    aiSummary=summaryRes.data.summary;
   }
   let rejection: Record<string, unknown> | null = null;
-  let helpEffectiveComments: number | null = null;
-  if (postRow.status === 'hidden') {
-    const { data: rejectionRow } = await (await import('@/lib/server/admin-client')).adminClient()
-      .from('post_rejections').select('id,reason,revision_sample,issues,quality_score,created_at,resubmitted_at')
-      .eq('post_id', id).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    if (rejectionRow) rejection = {
+  const rejectionRow = rejectionRes.data as {
+    id: unknown; reason: unknown; revision_sample: unknown; issues: unknown; quality_score: unknown; created_at: unknown; resubmitted_at: unknown;
+  } | null;
+  if (rejectionRow) {
+    rejection = {
       id: rejectionRow.id,
       reason: rejectionRow.reason,
       revisionSample: rejectionRow.revision_sample,
@@ -59,10 +77,10 @@ export async function GET(req:NextRequest,{params}:Params){return respond(async(
       resubmittedAt: rejectionRow.resubmitted_at,
     };
   }
+  let helpEffectiveComments: number | null = null;
   let helpStatus: 'none' | 'open' | 'resolved' | 'expired' = 'none';
-  if ((data as unknown as {post_kind?:string}).post_kind === 'help') {
-    const counted = await db.rpc('help_effective_comment_count', { p_post_id: id });
-    if (!counted.error) helpEffectiveComments = Number(counted.data) || 0;
+  if (isHelpPost) {
+    if (!helpCountRes.error) helpEffectiveComments = Number(helpCountRes.data) || 0;
     const effective = helpEffectiveComments ?? 0;
     const helpRow = data as unknown as {help_resolved_at?:string|null;help_delete_at?:string|null;help_expired_at?:string|null};
     const now = Date.now();
@@ -72,17 +90,39 @@ export async function GET(req:NextRequest,{params}:Params){return respond(async(
     else helpStatus = 'open';
   }
   return {...(data as unknown as Record<string,unknown>),...presented,images:presented.images,aiSummary,rejection,helpEffectiveComments,helpStatus};
-})}
+  });
+  if(response.ok){
+    response.headers.set('Cache-Control',cachePublic?'public, max-age=0, s-maxage=20, stale-while-revalidate=60':'private, no-store');
+  }
+  return response;
+}
 
 export async function PATCH(req:NextRequest,{params}:Params){return respond(async()=>{const {db,user}=await context(req);const id=uuid((await params).id),body=await jsonBody(req);const {data:existing,error:existingError}=await db.from('posts').select('status').eq('id',id).eq('author_id',user!.id).single();dbError(existingError);if(!existing)throw new ApiError(404,'内容不存在');const values:Record<string,unknown>={};if(body.title!==undefined)values.title=textField(body.title,'标题',1,80);if(body.body!==undefined)values.body=textField(body.body,'正文',1,5000);if(body.tag_id!==undefined){const tag=Number(body.tag_id);if(!Number.isInteger(tag)||tag<1)throw new ApiError(400,'分类无效');values.tag_id=tag}if(!Object.keys(values).length)throw new ApiError(400,'没有修改内容');if(existing.status!=='draft')values.status='pending_review';values.updated_at=new Date().toISOString();const {data,error}=await db.from('posts').update(values).eq('id',id).eq('author_id',user!.id).select().single();dbError(error);return data})}
 export async function DELETE(req:NextRequest,{params}:Params){return respond(async()=>{
-  const {db}=await context(req);
+  const {db,user}=await context(req);
   const id=uuid((await params).id);
-  // 广告位引用会让外键置空撞上检查约束，先解绑再删。
-  await removePostAttachments(db, id);
-  await detachExplorationAd(db, id);
-  // 作者本人可删自己的作品；管理员与内容管理员可删任意作品（权限在数据库函数内校验）。
-  const {data,error}=await db.rpc('delete_post',{p_post_id:id});
+  const admin=adminClient();
+  const {data:post,error:postError}=await admin.from('posts').select('id,author_id,resource_data').eq('id',id).maybeSingle();
+  dbError(postError);
+  if(!post)throw new ApiError(404,'内容不存在');
+  // 作者本人可删自己的作品；管理员与内容管理员可删任意作品（先验权再执行删除及清理）。
+  if(post.author_id!==user!.id){
+    const {data:profile,error:profileError}=await admin.from('profiles').select('role').eq('id',user!.id).maybeSingle();
+    dbError(profileError);
+    if(profile?.role!=='admin'&&profile?.role!=='content_manager'){
+      throw new ApiError(403,'无权删除该内容');
+    }
+  }
+  const attachments=readAttachments(post.resource_data);
+  let {data,error}=await db.rpc('delete_post',{p_post_id:id});
+  // 广告位引用会让外键置空撞上检查约束；仅在验权通过且删除撞约束时解绑并重试。
+  if(error&&(error.code==='23514'||error.code==='23503'||/exploration_ad_settings/i.test(error.message||''))){
+    await detachExplorationAd(db, id);
+    ({data,error}=await db.rpc('delete_post',{p_post_id:id}));
+  }
   dbError(error);
+  if(attachments.length){
+    await admin.storage.from(ATTACHMENT_BUCKET).remove(attachments.map((item)=>item.path));
+  }
   return data;
 })}

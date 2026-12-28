@@ -14,8 +14,8 @@ import {
   bjHourNow,
   buildSeriesProgress,
   emptyArcadeProfile,
-  isMissingArcadeTable,
   loadAndSyncArcadeProfile,
+  nextArcadeUpdatedAt,
 } from "@/lib/arcade-server";
 
 export const dynamic = "force-dynamic";
@@ -95,16 +95,22 @@ export async function PATCH(req: NextRequest) {
 
     const admin = adminClient();
     const p = synced.profile;
-    const nowIso = new Date().toISOString();
+    const expectedUpdatedAt = p.updated_at;
+    const nowIso = nextArcadeUpdatedAt(expectedUpdatedAt);
 
     if (action === "wishlist") {
       const rawId = body.itemId ? String(body.itemId) : null;
       if (rawId && !BLIND_BOX_BY_ID.has(rawId)) throw new ApiError(400, "无效的盲盒款式");
-      await admin
+      let upd = admin
         .from("arcade_profiles")
         .update({ wishlist_id: rawId, updated_at: nowIso })
         .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "更新心愿失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
       p.wishlist_id = rawId;
+      p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nowIso;
       return { profile: p, seriesProgress: buildSeriesProgress(p), notice: rawId ? "已设为心愿，抽中概率翻倍" : "已取消心愿" };
     }
 
@@ -124,12 +130,17 @@ export async function PATCH(req: NextRequest) {
             .filter((x): x is { kind: "badge" | "box"; id: string } => Boolean(x))
             .slice(0, 6)
         : p.showcase_items;
-      await admin
+      let upd = admin
         .from("arcade_profiles")
         .update({ showcase_items: items, showcase_skin: skin, updated_at: nowIso })
         .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "同步展台失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
       p.showcase_items = items;
       p.showcase_skin = skin;
+      p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nowIso;
       return { profile: p, seriesProgress: buildSeriesProgress(p), notice: "展台已同步到云端" };
     }
 
@@ -141,10 +152,15 @@ export async function PATCH(req: NextRequest) {
       if (p.owned_ids.includes(itemId)) throw new ApiError(400, "你已经拥有这一款啦");
       p.fragments -= 3;
       p.owned_ids = [...p.owned_ids, itemId];
-      await admin
+      let upd = admin
         .from("arcade_profiles")
         .update({ fragments: p.fragments, owned_ids: p.owned_ids, updated_at: nowIso })
         .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "兑换失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
+      p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nowIso;
       return { profile: p, seriesProgress: buildSeriesProgress(p), redeemed: target, notice: `已用 3 枚碎片兑换「${target.name}」` };
     }
 
@@ -156,25 +172,23 @@ export async function PATCH(req: NextRequest) {
       if (progress.claimed) throw new ApiError(400, "这套奖励已经领取过啦");
       p.claimed_series = [...p.claimed_series, seriesId];
       p.bonus_tickets += 2;
-      await admin
+      let upd = admin
         .from("arcade_profiles")
         .update({ claimed_series: p.claimed_series, bonus_tickets: p.bonus_tickets, updated_at: nowIso })
         .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "领奖失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
+      p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nowIso;
       return { profile: p, seriesProgress: buildSeriesProgress(p), notice: `端盒达成！解锁「${progress.rewardLabel}」并送 2 张扭蛋券` };
     }
 
     if (action === "sync_local") {
-      // One-time merge of earlier localStorage ownedIds into cloud profile
-      const localOwned = Array.isArray(body.ownedIds) ? body.ownedIds.map(String) : [];
-      const valid = localOwned.filter((id) => BLIND_BOX_BY_ID.has(id));
-      const merged = [...new Set([...p.owned_ids, ...valid])];
-      if (merged.length > p.owned_ids.length) {
-        p.owned_ids = merged;
-        const { error } = await admin
-          .from("arcade_profiles")
-          .update({ owned_ids: merged, updated_at: nowIso })
-          .eq("user_id", user.id);
-        if (error && !isMissingArcadeTable(error)) throw new ApiError(500, error.message);
+      // 禁止客户端任意注入 ownedIds；仅允许返回当前服务端存档。
+      const localOwned = Array.isArray(body.ownedIds) ? body.ownedIds : [];
+      if (localOwned.length > 0) {
+        throw new ApiError(403, "请通过游戏内抽取获取藏品");
       }
       return { profile: p, seriesProgress: buildSeriesProgress(p) };
     }

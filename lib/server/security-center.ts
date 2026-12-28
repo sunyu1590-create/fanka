@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
 import { adminClient } from "./admin-client";
-import { ApiError } from "./api";
+import { ApiError, config as apiConfig } from "./api";
 import { clientIp } from "./client-ip";
 
 export type SessionMode = "daily" | "persistent";
@@ -44,6 +45,7 @@ export type UserMfaConfig = {
   };
   totpSecret: string | null;
   totpPendingSecret: string | null;
+  lastTotpStep?: number | null;
   securityQuestions: SecurityQuestionEntry[];
   loginAlertEmail?: boolean;
   failedAttempts: number;
@@ -55,12 +57,14 @@ export type MfaTicketPayload = {
   ticketId: string;
   userId: string;
   email: string;
-  session: Record<string, unknown>;
+  hasPendingSession: true;
+  mode: SessionMode;
   sessionMode: SessionMode;
   clientType: ClientType;
   clientLabel: string;
   deviceLabel: string;
   ip: string;
+  createdAt: string;
   expiresAt: string;
   failedAttempts: number;
 };
@@ -75,11 +79,54 @@ export const PRESET_SECURITY_QUESTIONS = [
 ] as const;
 
 const SESSION_CACHE_TTL_MS = 15_000;
+const SESSION_CACHE_MAX_ENTRIES = 2_000;
+const MFA_MAX_FAILED_ATTEMPTS = 5;
+export const MFA_LOCK_MS = 10 * 60 * 1000;
 const sessionCacheHolder = globalThis as unknown as {
   __heikaSecSessionCache?: Map<string, { blob: UserSessionsBlob; at: number }>;
+  __heikaMfaTicketLocks?: Map<string, Promise<unknown>>;
 };
 if (!sessionCacheHolder.__heikaSecSessionCache) {
   sessionCacheHolder.__heikaSecSessionCache = new Map();
+}
+if (!sessionCacheHolder.__heikaMfaTicketLocks) {
+  sessionCacheHolder.__heikaMfaTicketLocks = new Map();
+}
+
+function setSessionCache(userId: string, blob: UserSessionsBlob, at = Date.now()) {
+  const cache = sessionCacheHolder.__heikaSecSessionCache!;
+  cache.delete(userId);
+  cache.set(userId, { blob, at });
+  if (cache.size > SESSION_CACHE_MAX_ENTRIES) {
+    for (const [key, entry] of cache) {
+      if (at - entry.at >= SESSION_CACHE_TTL_MS) cache.delete(key);
+    }
+    while (cache.size > SESSION_CACHE_MAX_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+  }
+}
+
+async function withMfaTicketLock<T>(ticketId: string, fn: () => Promise<T>): Promise<T> {
+  const locks = sessionCacheHolder.__heikaMfaTicketLocks!;
+  const prev = locks.get(ticketId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => gate);
+  locks.set(ticketId, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(ticketId) === chained) {
+      locks.delete(ticketId);
+    }
+  }
 }
 
 export function hashAccessToken(token: string): string {
@@ -114,12 +161,16 @@ export function parseClientInfo(req: NextRequest, explicitClientType?: unknown):
   const ip = clientIp(req) || "未知 IP";
   const headerClient = (req.headers.get("x-heika-client") || "").toLowerCase();
   const ua = req.headers.get("user-agent") || "";
+  const normalizedExplicit = typeof explicitClientType === "string" ? explicitClientType.trim().toLowerCase() : "";
   const isApp =
-    explicitClientType === "app" ||
-    headerClient.includes("android") ||
-    headerClient.includes("ios") ||
-    headerClient.includes("app") ||
-    /HeikaAndroid|HeikaApp|okhttp/i.test(ua);
+    normalizedExplicit === "web"
+      ? false
+      : normalizedExplicit === "app"
+        ? true
+        : headerClient.includes("android") ||
+          headerClient.includes("ios") ||
+          headerClient.includes("app") ||
+          /HeikaAndroid|HeikaApp|okhttp/i.test(ua);
 
   const clientType: ClientType = isApp ? "app" : "web";
   const clientLabel = isApp ? "应用端" : "浏览器";
@@ -189,7 +240,7 @@ async function readSessionsBlob(userId: string, useCache = true): Promise<UserSe
       sessions: Array.isArray(val.sessions) ? val.sessions : [],
       revokedAllBefore: typeof val.revokedAllBefore === "string" ? val.revokedAllBefore : null,
     };
-    cache.set(userId, { blob, at: now });
+    setSessionCache(userId, blob, now);
     return blob;
   } catch {
     return { sessions: [], revokedAllBefore: null };
@@ -198,22 +249,33 @@ async function readSessionsBlob(userId: string, useCache = true): Promise<UserSe
 
 async function writeSessionsBlob(userId: string, blob: UserSessionsBlob): Promise<void> {
   const admin = adminClient();
-  const pruned = blob.sessions
-    .filter((s) => {
-      const exp = Date.parse(s.expiresAt || "");
-      return !Number.isFinite(exp) || exp > Date.now() - 7 * 24 * 3600 * 1000;
-    })
-    .slice(0, 24);
+  const now = Date.now();
+  const minExpiresAt = now - 7 * 24 * 3600 * 1000;
+  const fresh = blob.sessions.filter((s) => {
+    const exp = Date.parse(s.expiresAt || "");
+    return !Number.isFinite(exp) || exp > minExpiresAt;
+  });
+  const pruned = fresh.slice(0, 24);
+  const evicted = fresh.slice(24);
+  let maxRevokedMs = blob.revokedAllBefore ? Date.parse(blob.revokedAllBefore) : NaN;
+  for (const s of evicted) {
+    if (s.revokedAt) {
+      const revokedMs = Date.parse(s.revokedAt);
+      if (Number.isFinite(revokedMs) && (!Number.isFinite(maxRevokedMs) || revokedMs > maxRevokedMs)) {
+        maxRevokedMs = revokedMs;
+      }
+    }
+  }
   const nextBlob: UserSessionsBlob = {
     sessions: pruned,
-    revokedAllBefore: blob.revokedAllBefore || null,
+    revokedAllBefore: Number.isFinite(maxRevokedMs) ? new Date(maxRevokedMs).toISOString() : null,
   };
   await admin.from("app_platform_settings").upsert({
     key: sessionsKey(userId),
     value: nextBlob,
     updated_at: new Date().toISOString(),
   });
-  sessionCacheHolder.__heikaSecSessionCache?.set(userId, { blob: nextBlob, at: Date.now() });
+  setSessionCache(userId, nextBlob, Date.now());
 }
 
 /** 登录成功后登记设备与 IP 会话。 */
@@ -260,7 +322,7 @@ export async function recordUserSession({
     const filtered = blob.sessions.filter((s) => s.tokenHash !== tokenHash);
     await writeSessionsBlob(userId, {
       ...blob,
-      sessions: [record, ...filtered].slice(0, 24),
+      sessions: [record, ...filtered],
     });
     await recordSecurityEvent(
       userId,
@@ -306,7 +368,7 @@ export async function verifyActiveSession(userId: string, accessToken: string): 
   if (blob.revokedAllBefore) {
     const cutoff = Date.parse(blob.revokedAllBefore);
     const iat = decodeJwtIatMs(accessToken);
-    if (Number.isFinite(cutoff) && iat !== null && iat < cutoff) {
+    if (Number.isFinite(cutoff) && iat !== null && Math.floor(iat / 1000) < Math.floor(cutoff / 1000)) {
       throw new ApiError(401, "当前设备登录已被其他设备下线，请重新登录");
     }
   }
@@ -379,6 +441,19 @@ export async function revokeOtherUserSessions(userId: string, currentToken: stri
     revokedAllBefore: nowIso,
   });
   return count;
+}
+
+/** 改密或找回账号后吊销该用户的全部历史会话并清除进程内缓存。 */
+export async function revokeAllUserSessions(userId: string): Promise<void> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const blob = await readSessionsBlob(userId, false);
+  const next = blob.sessions.map((s) => (s.revokedAt ? s : { ...s, revokedAt: nowIso }));
+  await writeSessionsBlob(userId, {
+    sessions: next,
+    revokedAllBefore: nowIso,
+  });
+  invalidateSessionCache(userId);
 }
 
 export async function renameUserSession(userId: string, sessionId: string, alias: string): Promise<boolean> {
@@ -519,18 +594,35 @@ export function generateTotpCode(secret: string, timeMs = Date.now(), stepSecond
   return String(binary % 1_000_000).padStart(6, "0");
 }
 
-export function verifyTotpCode(secret: string, code: string, timeMs = Date.now()): boolean {
+/**
+ * 校验 TOTP 动态码并返回命中的 30s 时间步长，拒绝小于等于 `lastUsedStep` 的重放码。
+ */
+export function matchTotpStep(
+  secret: string,
+  code: string,
+  timeMs = Date.now(),
+  lastUsedStep?: number | null,
+): number | null {
   const clean = code.replace(/\s+/g, "");
-  if (!/^\d{6}$/.test(clean) || !secret) return false;
+  if (!/^\d{6}$/.test(clean) || !secret) return null;
+  const baseCounter = Math.floor(timeMs / 1000 / 30);
+  let matchedStep: number | null = null;
   for (const drift of [-1, 0, 1]) {
-    const expected = generateTotpCode(secret, timeMs + drift * 30_000);
+    const step = baseCounter + drift;
+    const expected = generateTotpCode(secret, step * 30_000);
     const a = Buffer.from(clean);
     const b = Buffer.from(expected);
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-      return true;
+      matchedStep = step;
     }
   }
-  return false;
+  if (matchedStep === null) return null;
+  if (typeof lastUsedStep === "number" && matchedStep <= lastUsedStep) return null;
+  return matchedStep;
+}
+
+export function verifyTotpCode(secret: string, code: string, timeMs = Date.now()): boolean {
+  return matchTotpStep(secret, code, timeMs) !== null;
 }
 
 /* ==================== 密保问题加盐哈希（2 道题） ==================== */
@@ -567,6 +659,7 @@ export function defaultMfaConfig(): UserMfaConfig {
     },
     totpSecret: null,
     totpPendingSecret: null,
+    lastTotpStep: null,
     securityQuestions: [],
     loginAlertEmail: true,
     failedAttempts: 0,
@@ -575,38 +668,309 @@ export function defaultMfaConfig(): UserMfaConfig {
   };
 }
 
+function nextIsoTimestamp(prev?: string | null): string {
+  const now = Date.now();
+  const prevMs = prev ? Date.parse(prev) : NaN;
+  return new Date(Number.isFinite(prevMs) && prevMs >= now ? prevMs + 1 : now).toISOString();
+}
+
+function normalizeMfaConfig(raw: unknown): UserMfaConfig {
+  if (!raw || typeof raw !== "object") return defaultMfaConfig();
+  const typed = raw as Partial<UserMfaConfig>;
+  return {
+    ...defaultMfaConfig(),
+    ...typed,
+    failedAttempts: Number.isFinite(Number(typed.failedAttempts)) ? Math.max(0, Number(typed.failedAttempts)) : 0,
+    lockedUntil: typeof typed.lockedUntil === "string" ? typed.lockedUntil : null,
+    methods: {
+      email: typed.methods?.email ?? true,
+      totp: Boolean(typed.methods?.totp && typed.totpSecret),
+      securityQuestions: Boolean(typed.methods?.securityQuestions && Array.isArray(typed.securityQuestions) && typed.securityQuestions.length === 2),
+    },
+    securityQuestions: Array.isArray(typed.securityQuestions) ? typed.securityQuestions : [],
+  };
+}
+
+export async function readUserMfaConfigVersioned(userId: string): Promise<{
+  config: UserMfaConfig;
+  rowUpdatedAt: string | null;
+}> {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from("app_platform_settings")
+    .select("value, updated_at")
+    .eq("key", mfaKey(userId))
+    .maybeSingle();
+  if (error) {
+    throw new ApiError(503, "安全配置暂不可用，请稍后重试");
+  }
+  if (!data) {
+    return { config: defaultMfaConfig(), rowUpdatedAt: null };
+  }
+  return {
+    config: normalizeMfaConfig(data.value),
+    rowUpdatedAt: typeof data.updated_at === "string" ? data.updated_at : null,
+  };
+}
+
 export async function getUserMfaConfig(userId: string): Promise<UserMfaConfig> {
-  try {
-    const admin = adminClient();
-    const { data } = await admin
+  const { config } = await readUserMfaConfigVersioned(userId);
+  return config;
+}
+
+/** 乐观 CAS 写入 MFA 配置：基于 app_platform_settings.updated_at 防止并发覆盖 lastTotpStep 与锁定计数。 */
+export async function saveUserMfaConfig(
+  userId: string,
+  config: UserMfaConfig,
+  expectedUpdatedAt?: string | null,
+): Promise<string> {
+  const admin = adminClient();
+  const key = mfaKey(userId);
+  let targetVersion: string | null;
+
+  if (expectedUpdatedAt !== undefined) {
+    targetVersion = expectedUpdatedAt;
+  } else {
+    const { data, error } = await admin
       .from("app_platform_settings")
-      .select("value")
-      .eq("key", mfaKey(userId))
+      .select("value, updated_at")
+      .eq("key", key)
       .maybeSingle();
-    if (!data?.value || typeof data.value !== "object") return defaultMfaConfig();
-    const raw = data.value as Partial<UserMfaConfig>;
-    return {
-      ...defaultMfaConfig(),
-      ...raw,
-      methods: {
-        email: raw.methods?.email ?? true,
-        totp: Boolean(raw.methods?.totp && raw.totpSecret),
-        securityQuestions: Boolean(raw.methods?.securityQuestions && Array.isArray(raw.securityQuestions) && raw.securityQuestions.length === 2),
-      },
-      securityQuestions: Array.isArray(raw.securityQuestions) ? raw.securityQuestions : [],
-    };
-  } catch {
-    return defaultMfaConfig();
+    if (error) throw new ApiError(503, "安全配置暂不可用，请稍后重试");
+    const currentValue = data?.value && typeof data.value === "object" ? (data.value as Partial<UserMfaConfig>) : null;
+    if (currentValue?.updatedAt && config.updatedAt && currentValue.updatedAt !== config.updatedAt) {
+      throw new ApiError(409, "安全配置已变更，请重试");
+    }
+    targetVersion = typeof data?.updated_at === "string" ? data.updated_at : null;
+  }
+
+  const nextUpdatedAt = nextIsoTimestamp(targetVersion);
+  const nextValue: UserMfaConfig = { ...config, updatedAt: nextUpdatedAt };
+
+  if (targetVersion === null) {
+    const { data: inserted, error } = await admin
+      .from("app_platform_settings")
+      .insert({
+        key,
+        value: nextValue,
+        updated_at: nextUpdatedAt,
+      })
+      .select("key")
+      .maybeSingle();
+    if (error) {
+      if (error.code === "23505") {
+        throw new ApiError(409, "安全配置已变更，请重试");
+      }
+      throw new ApiError(503, "安全配置保存失败，请稍后重试");
+    }
+    if (!inserted) {
+      throw new ApiError(409, "安全配置已变更，请重试");
+    }
+    return nextUpdatedAt;
+  }
+
+  const { data: updated, error } = await admin
+    .from("app_platform_settings")
+    .update({
+      value: nextValue,
+      updated_at: nextUpdatedAt,
+    })
+    .eq("key", key)
+    .eq("updated_at", targetVersion)
+    .select("key")
+    .maybeSingle();
+  if (error) {
+    throw new ApiError(503, "安全配置保存失败，请稍后重试");
+  }
+  if (!updated) {
+    throw new ApiError(409, "安全配置已变更，请重试");
+  }
+  return nextUpdatedAt;
+}
+
+/** 带 CAS 重试的原子 MFA 配置变更。 */
+export async function mutateUserMfaConfig<T>(
+  userId: string,
+  updater: (
+    cfg: UserMfaConfig,
+  ) =>
+    | { next: UserMfaConfig; result: T; skipWrite?: boolean }
+    | Promise<{ next: UserMfaConfig; result: T; skipWrite?: boolean }>,
+  maxRetries = 5,
+): Promise<{ config: UserMfaConfig; result: T }> {
+  for (let attempt = 0; attempt < maxRetries; attempt += 1) {
+    const { config: current, rowUpdatedAt } = await readUserMfaConfigVersioned(userId);
+    const { next, result, skipWrite } = await updater(current);
+    if (skipWrite) {
+      return { config: current, result };
+    }
+    try {
+      const nextUpdatedAt = await saveUserMfaConfig(userId, next, rowUpdatedAt);
+      return { config: { ...next, updatedAt: nextUpdatedAt }, result };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && attempt + 1 < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, 5 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new ApiError(409, "安全配置发生并发更新，请重试");
+}
+
+/** 按用户检查二级验证（MFA / Step-up）是否处于锁定期。 */
+export function assertMfaNotLocked(cfg: UserMfaConfig): void {
+  const lockedUntilMs = cfg.lockedUntil ? Date.parse(cfg.lockedUntil) : NaN;
+  if (Number.isFinite(lockedUntilMs) && lockedUntilMs > Date.now()) {
+    const remainMs = lockedUntilMs - Date.now();
+    const remainMinutes = Math.max(1, Math.ceil(remainMs / 60_000));
+    const retryAfterSeconds = Math.max(1, Math.ceil(remainMs / 1000));
+    throw new ApiError(429, `二级验证失败次数过多，请 ${remainMinutes} 分钟后再试`, {
+      code: "mfa_locked",
+      details: { limitType: "mfa_attempt", retryAfterSeconds },
+      headers: { "Retry-After": String(retryAfterSeconds) },
+    });
   }
 }
 
-export async function saveUserMfaConfig(userId: string, config: UserMfaConfig): Promise<void> {
-  const admin = adminClient();
-  await admin.from("app_platform_settings").upsert({
-    key: mfaKey(userId),
-    value: { ...config, updatedAt: new Date().toISOString() },
-    updated_at: new Date().toISOString(),
+/** 原子累加用户 MFA 失败次数：连续失败 5 次锁定 10 分钟。 */
+export async function recordMfaFailure(userId: string): Promise<{ failedAttempts: number; lockedUntil: string | null }> {
+  const { result } = await mutateUserMfaConfig(userId, (cfg) => {
+    const now = Date.now();
+    const prevLockedMs = cfg.lockedUntil ? Date.parse(cfg.lockedUntil) : NaN;
+    const lockActive = Number.isFinite(prevLockedMs) && prevLockedMs > now;
+    const lockExpired = Number.isFinite(prevLockedMs) && prevLockedMs <= now;
+    const baseAttempts = lockExpired ? 0 : (Number(cfg.failedAttempts) || 0);
+    const nextAttempts = baseAttempts + 1;
+    const lockedUntil =
+      nextAttempts >= MFA_MAX_FAILED_ATTEMPTS
+        ? new Date(now + MFA_LOCK_MS).toISOString()
+        : lockActive
+          ? cfg.lockedUntil
+          : null;
+    return {
+      next: { ...cfg, failedAttempts: nextAttempts, lockedUntil },
+      result: { failedAttempts: nextAttempts, lockedUntil, justLocked: nextAttempts >= MFA_MAX_FAILED_ATTEMPTS },
+    };
   });
+  if (result.justLocked) {
+    const retryAfterSeconds = Math.round(MFA_LOCK_MS / 1000);
+    throw new ApiError(429, `二级验证失败次数过多，请 ${Math.round(MFA_LOCK_MS / 60_000)} 分钟后再试`, {
+      code: "mfa_locked",
+      details: { limitType: "mfa_attempt", retryAfterSeconds },
+      headers: { "Retry-After": String(retryAfterSeconds) },
+    });
+  }
+  return { failedAttempts: result.failedAttempts, lockedUntil: result.lockedUntil };
+}
+
+/** 仅在 MFA / Step-up 核验成功后清零失败计数与锁定状态。 */
+export async function clearMfaFailures(userId: string): Promise<void> {
+  await mutateUserMfaConfig(userId, (cfg) => {
+    if (!cfg.failedAttempts && !cfg.lockedUntil) {
+      return { next: cfg, result: undefined, skipWrite: true };
+    }
+    return {
+      next: { ...cfg, failedAttempts: 0, lockedUntil: null },
+      result: undefined,
+    };
+  });
+}
+
+export type StepUpResult = { usedTotpStep?: number };
+
+/**
+ * 敏感安全操作二次核验（Step-up Auth）：
+ * 执行按用户 MFA 锁定检查，接受 TOTP 动态码（防重放）、2 道密保答案或当前账号密码。
+ */
+export async function requireStepUpVerification({
+  cfg,
+  userId,
+  userEmail,
+  body,
+  actionLabel,
+}: {
+  cfg: UserMfaConfig;
+  userId: string;
+  userEmail?: string | null;
+  body: Record<string, unknown>;
+  actionLabel: string;
+}): Promise<StepUpResult> {
+  assertMfaNotLocked(cfg);
+
+  const verifyCode = String(body.verifyCode || body.totpCode || "").trim();
+  const verifyAnswers = Array.isArray(body.verifyAnswers)
+    ? body.verifyAnswers.map((x) => String(x || ""))
+    : null;
+  const rawPassword =
+    typeof body.verifyPassword === "string"
+      ? body.verifyPassword
+      : typeof body.currentPassword === "string"
+        ? body.currentPassword
+        : typeof body.password === "string"
+          ? body.password
+          : "";
+
+  if (verifyCode) {
+    if (!cfg.totpSecret) {
+      throw new ApiError(400, "当前账号未绑定认证器，请改用密保答案或当前密码核验");
+    }
+    const matchedStep = matchTotpStep(cfg.totpSecret, verifyCode, Date.now(), cfg.lastTotpStep);
+    if (matchedStep === null) {
+      await recordMfaFailure(userId);
+      throw new ApiError(403, `认证器动态码不正确或已使用，无法${actionLabel}`);
+    }
+    return { usedTotpStep: matchedStep };
+  }
+
+  if (verifyAnswers) {
+    if (cfg.securityQuestions.length !== 2) {
+      throw new ApiError(400, "当前账号未设置密保问题，请改用认证器动态码或当前密码核验");
+    }
+    if (verifyAnswers.length !== 2 || verifyAnswers.some((a) => !a.trim())) {
+      throw new ApiError(400, "请完整填写 2 道密保问题的答案");
+    }
+    const ok = cfg.securityQuestions.every((q, i) => verifySecurityAnswer(verifyAnswers[i] || "", q));
+    if (!ok) {
+      await recordMfaFailure(userId);
+      throw new ApiError(403, `密保答案不正确，无法${actionLabel}`);
+    }
+    return {};
+  }
+
+  if (rawPassword) {
+    if (!userEmail) {
+      throw new ApiError(400, "当前账号无法通过密码核验，请使用认证器或密保答案");
+    }
+    const { url, key } = apiConfig();
+    const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await anon.auth.signInWithPassword({ email: userEmail, password: rawPassword });
+    if (error || !data.user || data.user.id !== userId) {
+      await recordMfaFailure(userId);
+      throw new ApiError(403, `当前密码不正确，无法${actionLabel}`);
+    }
+    return {};
+  }
+
+  const hints: string[] = [];
+  if (cfg.totpSecret) hints.push("认证器动态码");
+  if (cfg.securityQuestions.length === 2) hints.push("2 道密保答案");
+  if (userEmail) hints.push("当前密码");
+  const hintText = hints.length ? hints.join("、") : "身份核验";
+  throw new ApiError(403, `为保障账号安全，请先提供${hintText}完成二次核验后再${actionLabel}`);
+}
+
+/** 在 CAS 回调中应用 Step-up 成功结果：校验 TOTP 步长未并发重放并清零失败计数。 */
+export function applyStepUpSuccess(cfg: UserMfaConfig, stepUp: StepUpResult): UserMfaConfig {
+  if (stepUp.usedTotpStep !== undefined && typeof cfg.lastTotpStep === "number" && stepUp.usedTotpStep <= cfg.lastTotpStep) {
+    throw new ApiError(403, "认证器动态码已被使用，请等待刷新后重试");
+  }
+  return {
+    ...cfg,
+    ...(stepUp.usedTotpStep !== undefined ? { lastTotpStep: stepUp.usedTotpStep } : {}),
+    failedAttempts: 0,
+    lockedUntil: null,
+  };
 }
 
 export function sanitizeMfaForClient(cfg: UserMfaConfig) {
@@ -639,38 +1003,39 @@ export function maskEmailAddress(email: string): string {
 export async function createMfaTicket({
   userId,
   email,
-  session,
   sessionMode,
   req,
   explicitClientType,
 }: {
   userId: string;
   email: string;
-  session: Record<string, unknown>;
   sessionMode: SessionMode;
   req: NextRequest;
   explicitClientType?: unknown;
 }): Promise<MfaTicketPayload> {
   const info = parseClientInfo(req, explicitClientType);
   const ticketId = crypto.randomBytes(24).toString("hex");
+  const nowMs = Date.now();
   const payload: MfaTicketPayload = {
     ticketId,
     userId,
     email,
-    session,
+    hasPendingSession: true,
+    mode: sessionMode,
     sessionMode,
     clientType: info.clientType,
     clientLabel: info.clientLabel,
     deviceLabel: info.deviceLabel,
     ip: info.ip,
-    expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    createdAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(nowMs + 5 * 60 * 1000).toISOString(),
     failedAttempts: 0,
   };
   const admin = adminClient();
   await admin.from("app_platform_settings").upsert({
     key: ticketKey(ticketId),
     value: payload,
-    updated_at: new Date().toISOString(),
+    updated_at: payload.createdAt,
   });
   return payload;
 }
@@ -685,7 +1050,7 @@ export async function readMfaTicket(ticketId: string): Promise<MfaTicketPayload 
     .maybeSingle();
   if (!data?.value || typeof data.value !== "object") return null;
   const payload = data.value as MfaTicketPayload;
-  if (Date.parse(payload.expiresAt) <= Date.now()) {
+  if (Date.parse(payload.expiresAt) <= Date.now() || (payload.failedAttempts || 0) >= MFA_MAX_FAILED_ATTEMPTS) {
     await deleteMfaTicket(ticketId);
     return null;
   }
@@ -701,16 +1066,65 @@ export async function deleteMfaTicket(ticketId: string): Promise<void> {
   }
 }
 
-export async function incrementMfaTicketFailure(ticket: MfaTicketPayload): Promise<void> {
-  const next = ticket.failedAttempts + 1;
-  if (next >= 5) {
-    await deleteMfaTicket(ticket.ticketId);
-    throw new ApiError(429, "二级验证失败次数过多，请重新输入账号密码登录");
+/** 原子核销 MFA 票据：使用 Postgres DELETE ... RETURNING 保证并发下仅一个请求成功。 */
+export async function consumeMfaTicket(ticketId: string): Promise<MfaTicketPayload | null> {
+  if (!ticketId || ticketId.length < 16) return null;
+  return withMfaTicketLock(ticketId, async () => {
+    const admin = adminClient();
+    const { data, error } = await admin
+      .from("app_platform_settings")
+      .delete()
+      .eq("key", ticketKey(ticketId))
+      .select("value")
+      .maybeSingle();
+    if (error || !data?.value || typeof data.value !== "object") return null;
+    const payload = data.value as MfaTicketPayload;
+    if (Date.parse(payload.expiresAt) <= Date.now()) return null;
+    if ((payload.failedAttempts || 0) >= MFA_MAX_FAILED_ATTEMPTS) return null;
+    return payload;
+  });
+}
+
+/** 序列化并乐观锁累加 MFA 失败次数，达 5 次立即销毁并抛 429。 */
+export async function incrementMfaTicketFailure(ticketOrId: MfaTicketPayload | string): Promise<void> {
+  const ticketId = typeof ticketOrId === "string" ? ticketOrId : ticketOrId.ticketId;
+  if (!ticketId || ticketId.length < 16) {
+    throw new ApiError(401, "二级验证已过期，请重新输入账号密码登录");
   }
-  const admin = adminClient();
-  await admin.from("app_platform_settings").upsert({
-    key: ticketKey(ticket.ticketId),
-    value: { ...ticket, failedAttempts: next },
-    updated_at: new Date().toISOString(),
+  await withMfaTicketLock(ticketId, async () => {
+    const admin = adminClient();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data } = await admin
+        .from("app_platform_settings")
+        .select("value, updated_at")
+        .eq("key", ticketKey(ticketId))
+        .maybeSingle();
+      if (!data?.value || typeof data.value !== "object") {
+        throw new ApiError(429, "二级验证失败次数过多或已过期，请重新输入账号密码登录");
+      }
+      const current = data.value as MfaTicketPayload;
+      if (Date.parse(current.expiresAt) <= Date.now()) {
+        await deleteMfaTicket(ticketId);
+        throw new ApiError(401, "二级验证已过期，请重新输入账号密码登录");
+      }
+      const next = (current.failedAttempts || 0) + 1;
+      if (next >= MFA_MAX_FAILED_ATTEMPTS) {
+        await deleteMfaTicket(ticketId);
+        throw new ApiError(429, "二级验证失败次数过多，请重新输入账号密码登录");
+      }
+      const nextUpdatedAt = new Date().toISOString();
+      const { data: updated } = await admin
+        .from("app_platform_settings")
+        .update({
+          value: { ...current, failedAttempts: next },
+          updated_at: nextUpdatedAt,
+        })
+        .eq("key", ticketKey(ticketId))
+        .eq("updated_at", data.updated_at)
+        .select("key")
+        .maybeSingle();
+      if (updated) return;
+    }
+    throw new ApiError(429, "二级验证请求过于频繁，请稍后重试");
   });
 }

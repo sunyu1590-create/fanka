@@ -5,6 +5,7 @@ import { completeAiChat } from "@/lib/server/ai-provider";
 import { POST_IMAGE_BUCKET } from "@/lib/media-path";
 import { renderAndUploadAppInfoCard } from "@/lib/server/apps-card-composer";
 import { upsertMediaAsset, sha256Hex } from "@/lib/server/media-assets";
+import { safeFetch } from "@/lib/server/safe-fetch";
 
 export type GithubChannelDraft = {
   channelType: string;
@@ -59,15 +60,29 @@ const ALLOWED_IMG_MIMES: Record<string, string> = {
   "image/gif": "gif",
 };
 
+const SAFE_GH_PART_RE = /^[A-Za-z0-9_.-]+$/;
+
+function isSafeGithubPart(part: string): boolean {
+  return Boolean(part && part !== "." && part !== ".." && SAFE_GH_PART_RE.test(part));
+}
+
 export function parseGithubRepoUrl(raw: string): { owner: string; repo: string } | null {
   const m = String(raw || "")
     .trim()
     .match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
   if (!m) return null;
-  return { owner: m[1], repo: m[2].replace(/\.git$/i, "") };
+  const owner = m[1];
+  const repo = m[2].replace(/\.git$/i, "");
+  if (!isSafeGithubPart(owner) || !isSafeGithubPart(repo)) return null;
+  return { owner, repo };
 }
 
 export async function fetchGithubRepoData(owner: string, repo: string): Promise<GithubRepoImportData> {
+  if (!isSafeGithubPart(owner) || !isSafeGithubPart(repo)) {
+    throw new ApiError(400, "GitHub 仓库名称无效");
+  }
+  const encOwner = encodeURIComponent(owner);
+  const encRepo = encodeURIComponent(repo);
   const cacheKey = `${owner}/${repo}`.toLowerCase();
   const g = globalThis as typeof globalThis & {
     __heikaGhRepoCache?: Map<string, { exp: number; data: GithubRepoImportData }>;
@@ -89,9 +104,9 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
   const timer = setTimeout(() => ctrl.abort(), 9500);
   try {
     const [repoRes, relRes, readmeRes] = await Promise.all([
-      fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers, signal: ctrl.signal }),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, { headers, signal: ctrl.signal }).catch(() => null),
-      fetch(`https://api.github.com/repos/${owner}/${repo}/readme`, { headers, signal: ctrl.signal }).catch(() => null),
+      fetch(`https://api.github.com/repos/${encOwner}/${encRepo}`, { headers, signal: ctrl.signal }),
+      fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/releases/latest`, { headers, signal: ctrl.signal }).catch(() => null),
+      fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/readme`, { headers, signal: ctrl.signal }).catch(() => null),
     ]);
     if (!repoRes.ok) {
       if (repoRes.status === 403 || repoRes.status === 429) {
@@ -134,7 +149,7 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       }));
     } else {
       // 无正式 Release 时依次回退至最新 Tag 或最近推送日期（rolling-YYYY.MM.DD）
-      const tagRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/tags?per_page=1`, {
+      const tagRes = await fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/tags?per_page=1`, {
         headers,
         signal: ctrl.signal,
       }).catch(() => null);
@@ -169,7 +184,7 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       if (/^https?:\/\//i.test(u)) return u;
       if (u.startsWith("//")) return `https:${u}`;
       const cleaned = u.replace(/^\.\//, "").replace(/^\//, "");
-      return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${cleaned}`;
+      return `https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encodeURIComponent(branch)}/${cleaned}`;
     };
 
     if (readmeMd) {
@@ -208,7 +223,7 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       if (features.length >= 8) break;
     }
 
-    const htmlUrl = meta.html_url || `https://github.com/${owner}/${repo}`;
+    const htmlUrl = meta.html_url || `https://github.com/${encOwner}/${encRepo}`;
     const channels: GithubChannelDraft[] = [
       { channelType: "github", label: "GitHub 仓库 / Releases", url: htmlUrl },
     ];
@@ -237,7 +252,7 @@ export async function fetchGithubRepoData(owner: string, repo: string): Promise<
       isOpenSource: Boolean(spdx),
       tags: Array.isArray(meta.topics) ? meta.topics.slice(0, 8) : [],
       iconUrl: "",
-      coverUrl: extractedShots[0] || `https://opengraph.githubassets.com/1/${owner}/${repo}`,
+      coverUrl: extractedShots[0] || `https://opengraph.githubassets.com/1/${encOwner}/${encRepo}`,
       screenshots: extractedShots,
       features,
       channels: channels.slice(0, 6),
@@ -312,20 +327,29 @@ export async function mirrorExternalImage(
   if (url.startsWith("/api/v1/media?")) return url;
   if (!/^https?:\/\//i.test(url)) return null;
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 14000);
-    const res = await fetch(url, {
-      redirect: "follow",
+    const res = await safeFetch(url, {
+      method: "GET",
+      timeoutMs: 14000,
+      maxBytes: 16 * 1024 * 1024,
+      maxRedirects: 3,
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; HEIKA-Apps-Mirror/1.1; +https://heika.cloud)",
         Accept: "image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8",
       },
-      signal: ctrl.signal,
-    }).finally(() => clearTimeout(timer));
-    if (!res.ok) return null;
+    });
+    if (res.status < 200 || res.status >= 300) {
+      res.close();
+      return null;
+    }
     const rawMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    const rawBuf = Buffer.from(await res.arrayBuffer());
+    if (rawMime === "image/svg+xml" || rawMime === "text/xml" || rawMime === "application/xml" || rawMime.includes("svg")) {
+      res.close();
+      return null;
+    }
+    const rawBuf = await res.readBytes();
     if (!rawBuf.length || rawBuf.length > 16 * 1024 * 1024) return null;
+    const headPreview = rawBuf.subarray(0, 512).toString("utf8").trimStart().toLowerCase();
+    if (headPreview.includes("<svg") || headPreview.startsWith("<?xml")) return null;
 
     let finalBuf: Buffer = rawBuf;
     let finalMime = rawMime;
@@ -336,8 +360,8 @@ export async function mirrorExternalImage(
       if (sniffed) {
         finalMime = sniffed.mime;
         ext = sniffed.ext;
-      } else if (rawMime === "image/avif" || rawMime === "image/svg+xml" || rawBuf.subarray(0, 200).toString("utf8").includes("<svg")) {
-        finalBuf = await sharp(rawBuf)
+      } else if (rawMime === "image/avif") {
+        finalBuf = await sharp(rawBuf, { limitInputPixels: 40_000_000 })
           .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
           .webp({ quality: 86 })
           .toBuffer();
@@ -350,7 +374,7 @@ export async function mirrorExternalImage(
 
     // 大于 4MB 的 GitHub 原图自动压成轻量 WebP，避免被体积阈值静默丢弃
     if (finalBuf.length > 4 * 1024 * 1024) {
-      finalBuf = await sharp(finalBuf)
+      finalBuf = await sharp(finalBuf, { limitInputPixels: 40_000_000 })
         .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
         .webp({ quality: 84 })
         .toBuffer();
@@ -362,7 +386,7 @@ export async function mirrorExternalImage(
     let width: number | null = null;
     let height: number | null = null;
     try {
-      const meta = await sharp(finalBuf).metadata();
+      const meta = await sharp(finalBuf, { limitInputPixels: 40_000_000 }).metadata();
       width = meta.width ?? null;
       height = meta.height ?? null;
     } catch {

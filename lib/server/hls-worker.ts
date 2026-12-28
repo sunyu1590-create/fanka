@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { adminClient } from "@/lib/server/admin-client";
-import { isFfmpegAvailable, transcodeFileToHls } from "@/lib/server/video-compression";
+import { hasValidVideoContainerMagic, isFfmpegAvailable, transcodeFileToHls } from "@/lib/server/video-compression";
 
 export const HLS_BUCKET = "post-hls";
 const STALE_PROCESSING_MS = 10 * 60 * 1000;
@@ -95,6 +95,9 @@ export async function processNextHlsJob(): Promise<{ processed: boolean; mediaId
       throw new Error(dlErr?.message || "download failed");
     }
     const sourceBytes = Buffer.from(await blob.arrayBuffer());
+    if (!hasValidVideoContainerMagic(sourceBytes.subarray(0, 64), ext)) {
+      throw new Error(`invalid ${ext} container magic bytes`);
+    }
     await writeFile(inPath, sourceBytes);
 
     const result = await transcodeFileToHls(inPath, outDir);

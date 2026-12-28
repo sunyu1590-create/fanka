@@ -1,2 +1,22 @@
+import './chat2.css';
+import './settings.css';
+import './composer.css';
+import './public-profile.css';
+import './community-access.css';
+import './profile.css';
+import './decor.css';
+import './drafts.css';
+import './series.css';
+import './home-banners.css';
+import './phase2.css';
+import './ads.css';
+import './auth-v2.css';
+import './apps-v3.css';
+import './profile-v2.css';
+import './captcha.css';
+import './guest.css';
+import './membership-support.css';
+import './benefits.css';
+import './growth.css';
 import Community from '@/components/Community';
 export default function Page(){return <Community/>}

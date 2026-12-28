@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/app/series-cover.css";
 import SeriesCoverEditor from "@/components/SeriesCoverEditor";
 
 export const metadata: Metadata = {

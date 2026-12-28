@@ -45,8 +45,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,9 +115,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -707,24 +714,59 @@ fun VideoFeedScreen(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (drawerEntry != null) Color(0xFF0B0D10) else Color(0xFF06080B)),
+            .background(Color(0xFF06080B)),
     ) {
-        val isCompactHeight = isLandscape || maxHeight < 500.dp
-        val drawerSheetHeight = (maxHeight * 0.60f).coerceIn(320.dp, 460.dp)
+        val rootDensity = LocalDensity.current
+        val imeBottomDp = with(rootDensity) { WindowInsets.ime.getBottom(this).toDp() }
+        val statusBarTopDp = with(rootDensity) { WindowInsets.statusBars.getTop(this).toDp() }
+        val isImeOpen = imeBottomDp > 0.dp
+        val configScreenHeight = LocalConfiguration.current.screenHeightDp.dp
+        var cachedFullHeight by remember { mutableStateOf(0.dp) }
+        if (!isImeOpen && maxHeight > 0.dp) {
+            cachedFullHeight = maxHeight
+        }
+        val stableMaxHeight = when {
+            cachedFullHeight > 0.dp -> cachedFullHeight
+            isImeOpen && configScreenHeight > maxHeight -> configScreenHeight
+            else -> maxHeight
+        }
+        val isCompactHeight = isLandscape || stableMaxHeight < 500.dp
+        val drawerSheetHeight = (stableMaxHeight * 0.60f).coerceIn(320.dp, 460.dp)
+        val availableAboveIme = (stableMaxHeight - imeBottomDp).coerceAtLeast(240.dp)
+        val effectiveDrawerContentHeight = if (isLandscape) {
+            320.dp
+        } else if (isImeOpen) {
+            // 键盘弹出时保留上方清晰视频预览，评论抽屉严丝合缝贴在键盘上沿，杜绝黑洞与错位
+            (availableAboveIme - statusBarTopDp - 56.dp - 138.dp).coerceIn(190.dp, (drawerSheetHeight - 20.dp).coerceAtLeast(280.dp))
+        } else {
+            (drawerSheetHeight - 20.dp).coerceAtLeast(280.dp)
+        }
         val stageTargetHeight = if (drawerEntry != null && !isLandscape) {
-            (maxHeight - drawerSheetHeight).coerceAtLeast(maxHeight * 0.36f)
-        } else maxHeight
+            if (isImeOpen) {
+                (availableAboveIme - effectiveDrawerContentHeight - 22.dp)
+                    .coerceAtLeast(statusBarTopDp + 168.dp)
+                    .coerceAtMost((stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f))
+            } else {
+                (stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f)
+            }
+        } else stableMaxHeight
+        val stageTopPadTarget = if (drawerEntry != null && !isLandscape) 56.dp else 0.dp
         val animatedStageHeight by animateDpAsState(
             targetValue = stageTargetHeight,
-            animationSpec = tween(durationMillis = 280, easing = HeikaMotion.iosSheet),
+            animationSpec = tween(durationMillis = if (isImeOpen) 180 else 280, easing = HeikaMotion.iosSheet),
             label = "vf_stage_height",
         )
+        val animatedStageTopPad by animateDpAsState(
+            targetValue = stageTopPadTarget,
+            animationSpec = tween(durationMillis = 280, easing = HeikaMotion.iosSheet),
+            label = "vf_stage_top_pad",
+        )
+        val screenMaxHeight = stableMaxHeight
 
+        // 氛围模糊背景始终全屏铺底采样，打开评论区时绝不裁切背景造成割裂
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(animatedStageHeight)
+                .fillMaxSize()
                 .clipToBounds()
                 .hazeSource(videoHazeState),
         ) {
@@ -941,7 +983,21 @@ fun VideoFeedScreen(
                             streamAd = if (streamAds.isNotEmpty() && page > 0 && page % 4 == 3) streamAds[(page / 4) % streamAds.size] else null,
                             onOpenAd = onOpenAd,
                         )
-                    } else if (isPlayerBoundToThisEntry) {
+                    } else {
+                        // 打开评论区时仅缩小并上移视频媒体本身，背景采样保持全屏连续通透
+                        val videoStageModifier = if (animatedStageHeight < screenMaxHeight - 1.dp) {
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(animatedStageHeight)
+                                .statusBarsPadding()
+                                .padding(top = animatedStageTopPad)
+                                .clipToBounds()
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+                        Box(modifier = videoStageModifier) {
+                        if (isPlayerBoundToThisEntry) {
                         androidx.compose.runtime.key(targetUrl) {
                         AndroidView(
                             factory = { ctx ->
@@ -1149,6 +1205,69 @@ fun VideoFeedScreen(
                             )
                         }
                     }
+                    }
+
+                    // 极细自定义底部进度条：始终固定锚在屏幕底部安全区上方，打开评论绝不上移
+                    AnimatedVisibility(
+                        visible = !entry.isArticle && isActive && !cleanMode && !isHolding2x && drawerEntry == null && (!isFullscreen || fsControlsVisible),
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(140)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = if (isFullscreen || isLandscape) 22.dp else 14.dp, vertical = if (isCompactHeight) 4.dp else 6.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (scrubbing && controller.durationMs > 0L) {
+                                val sec = (scrubMs / 1000L).toInt()
+                                val tot = (controller.durationMs / 1000L).toInt()
+                                Box(
+                                    modifier = Modifier
+                                        .padding(bottom = 6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xE6101318))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        "${sec / 60}:${"%02d".format(sec % 60)} / ${tot / 60}:${"%02d".format(tot % 60)}",
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
+                            if (controller.isBuffering || controller.durationMs <= 0L) {
+                                HeikaMediaProgressBar(
+                                    progress = if (controller.isBuffering) null else progress,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    height = 2.5.dp,
+                                )
+                            } else {
+                                val shownFrac = if (scrubbing) (scrubMs.toFloat() / controller.durationMs.toFloat()).coerceIn(0f, 1f) else progress
+                                VideoSlimProgressBar(
+                                    progress = shownFrac,
+                                    scrubbing = scrubbing,
+                                    onScrubStart = { frac ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        scrubbing = true
+                                        fsControlsVisible = true
+                                        scrubMs = (frac * controller.durationMs).toLong()
+                                    },
+                                    onScrubChange = { frac ->
+                                        scrubMs = (frac * controller.durationMs).toLong()
+                                    },
+                                    onScrubEnd = {
+                                        controller.seekTo(scrubMs)
+                                        scrubbing = false
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    }
 
                     // 右侧竖排操作栏：横屏自动切换纤细靠边栏；长按 2× / 清屏 / 全屏 / 打开面板 时自动隐藏
                     AnimatedVisibility(
@@ -1158,11 +1277,11 @@ fun VideoFeedScreen(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .navigationBarsPadding()
-                            .padding(end = if (isLandscape) 10.dp else 12.dp, bottom = if (isLandscape) 34.dp else if (isCompactHeight) 28.dp else 56.dp),
+                            .padding(end = if (isLandscape) 10.dp else 12.dp, bottom = if (isLandscape) 24.dp else if (isCompactHeight) 18.dp else 22.dp),
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 17.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp),
                             modifier = Modifier.clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -1372,17 +1491,25 @@ fun VideoFeedScreen(
                                 )
                             }
                             if (entry.topics.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    entry.topics.take(3).forEach { topic ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    entry.topics.take(2).forEach { topic ->
                                         Text(
                                             "#$topic",
                                             style = TextStyle(shadow = railTextShadow),
                                             color = Color.White.copy(alpha = 0.88f),
                                             fontSize = 12.sp,
-                                            modifier = Modifier.clickable {
-                                                pauseIfNotFloating()
-                                                onOpenTopic(topic)
-                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .clickable {
+                                                    pauseIfNotFloating()
+                                                    onOpenTopic(topic)
+                                                },
                                         )
                                     }
                                 }
@@ -1439,66 +1566,6 @@ fun VideoFeedScreen(
                         }
                     }
 
-                    // 极细自定义底部进度条：仅视频条目显示
-                    AnimatedVisibility(
-                        visible = !entry.isArticle && isActive && !cleanMode && !isHolding2x && (!isFullscreen || fsControlsVisible),
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(180)),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(horizontal = if (isFullscreen || isLandscape) 22.dp else 14.dp, vertical = if (isCompactHeight) 4.dp else 6.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            if (scrubbing && controller.durationMs > 0L) {
-                                val sec = (scrubMs / 1000L).toInt()
-                                val tot = (controller.durationMs / 1000L).toInt()
-                                Box(
-                                    modifier = Modifier
-                                        .padding(bottom = 6.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xE6101318))
-                                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
-                                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        "${sec / 60}:${"%02d".format(sec % 60)} / ${tot / 60}:${"%02d".format(tot % 60)}",
-                                        color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                }
-                            }
-                            if (controller.isBuffering || controller.durationMs <= 0L) {
-                                HeikaMediaProgressBar(
-                                    progress = if (controller.isBuffering) null else progress,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                    height = 2.5.dp,
-                                )
-                            } else {
-                                val shownFrac = if (scrubbing) (scrubMs.toFloat() / controller.durationMs.toFloat()).coerceIn(0f, 1f) else progress
-                                VideoSlimProgressBar(
-                                    progress = shownFrac,
-                                    scrubbing = scrubbing,
-                                    onScrubStart = { frac ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        scrubbing = true
-                                        fsControlsVisible = true
-                                        scrubMs = (frac * controller.durationMs).toLong()
-                                    },
-                                    onScrubChange = { frac ->
-                                        scrubMs = (frac * controller.durationMs).toLong()
-                                    },
-                                    onScrubEnd = {
-                                        controller.seekTo(scrubMs)
-                                        scrubbing = false
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1930,12 +1997,13 @@ fun VideoFeedScreen(
                     hazeState = videoHazeState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .imePadding()
+                        .then(if (isImeOpen) Modifier else Modifier.navigationBarsPadding())
+                        .padding(horizontal = 10.dp, vertical = if (isImeOpen) 6.dp else 10.dp)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                     tier = LiquidGlassTier.Menu,
                     shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (isImeOpen) 8.dp else 10.dp),
                     glassColor = Color(0xFF14171D),
                     tintAlpha = 0.88f,
                     blurRadius = 32.dp,
@@ -1945,7 +2013,7 @@ fun VideoFeedScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (isLandscape) 320.dp else (drawerSheetHeight - 20.dp).coerceAtLeast(280.dp)),
+                            .height(effectiveDrawerContentHeight),
                     ) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
                             Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.22f)))
@@ -2720,92 +2788,451 @@ fun VideoFeedScreen(
             }
         }
 
-        // 图文全屏沉浸阅读画布（隐藏顶栏与右侧互动栏，支持横屏双栏及点击图片全屏缩放）
+        // 图文全屏沉浸阅读覆盖层（1:1 对标网页端 vf-reader-overlay：极简顶栏、作者头行、居中单栏排版、底部互动栏）
         articleFullscreenEntry?.let { fsEntry ->
             val fsGallery = remember(fsEntry.id, fsEntry.images, fsEntry.posterUrl) {
                 fsEntry.images.ifEmpty { listOfNotNull(fsEntry.posterUrl) }
             }
             val fsRelTime = remember(fsEntry.createdAt) { formatFeedRelativeTime(fsEntry.createdAt) }
-            val fsCleanedBody = remember(fsEntry.body) {
+            val fsParagraphs = remember(fsEntry.body) {
                 fsEntry.body
                     .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
                     .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
                     .replace(Regex("[#>*_`~]+"), "")
-                    .trim()
+                    .split(Regex("\\r?\\n+"))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
             }
-            Box(
+            val fsLiked = fsEntry.id in likedIds
+            val fsSaved = fsEntry.id in savedIds
+            val fsLikeCount = (fsEntry.likeCount + (likeDeltas[fsEntry.id] ?: 0)).coerceAtLeast(0)
+            val fsCommentCount = (fsEntry.commentCount + (commentDeltas[fsEntry.id] ?: 0)).coerceAtLeast(0)
+            val fsSaveCount = (fsEntry.bookmarkCount + (saveDeltas[fsEntry.id] ?: 0)).coerceAtLeast(0)
+            val fsPrimaryApp = fsEntry.linkedApps.firstOrNull() ?: if (!fsEntry.linkedAppSlug.isNullOrBlank() && !fsEntry.linkedAppName.isNullOrBlank()) {
+                VideoLinkedAppUi(slug = fsEntry.linkedAppSlug, name = fsEntry.linkedAppName)
+            } else null
+
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(45f)
-                    .background(Color(0xFF06080B))
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                    .background(Color(0xFF0B0D12)),
             ) {
-                if (isLandscape && fsGallery.isNotEmpty()) {
+                // 对标网页端 .vf-reader-head：极简毛玻璃顶栏（左侧图文阅读，右侧小窗/详情/关闭）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xE00B0D12))
+                        .statusBarsPadding(),
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val fsPager = rememberPagerState(pageCount = { fsGallery.size })
-                        Box(
-                            modifier = Modifier
-                                .weight(1.05f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF141820)),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            HorizontalPager(state = fsPager, modifier = Modifier.fillMaxSize()) { imgIdx ->
-                                AsyncImage(
-                                    model = fsGallery[imgIdx],
-                                    imageLoader = LocalHeikaImageLoader.current,
-                                    contentDescription = fsEntry.title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clickable { articlePreviewGallery = fsGallery to imgIdx },
-                                )
-                            }
+                            Icon(
+                                HeikaIcons.Album,
+                                contentDescription = null,
+                                tint = Color(0xFFDCE1EA),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                "图文阅读",
+                                color = Color(0xFFF2F4F7).copy(alpha = 0.88f),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .verticalScroll(rememberScrollState())
-                                .padding(top = 34.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                    .clickable {
+                                        val target = fsEntry
+                                        articleFullscreenEntry = null
+                                        if (!target.bgmUrl.isNullOrBlank()) {
+                                            controller.prepareAndPlay(
+                                                FloatingVideoItem(
+                                                    url = target.bgmUrl,
+                                                    title = target.title.ifBlank { "图文配乐" },
+                                                    posterUrl = target.posterUrl ?: target.images.firstOrNull(),
+                                                ),
+                                                autoPlay = true,
+                                            )
+                                            controller.enterFloating()
+                                            runCatching { bgmPlayer.pause() }
+                                            onBack()
+                                        } else {
+                                            miniArticleEntry = target
+                                            HeikaNoticeBus.show("已收起为继续阅读卡片", HeikaNoticeKind.INFO)
+                                        }
+                                    }
+                                    .padding(horizontal = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("@${fsEntry.authorName}", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                if (fsRelTime.isNotBlank()) {
-                                    Text("· $fsRelTime", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
-                                }
+                                Icon(HeikaIcons.Play, contentDescription = null, tint = Color(0xFFF2F4F7), modifier = Modifier.size(11.dp))
+                                Text("小窗", color = Color(0xFFF2F4F7), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
-                            if (fsEntry.title.isNotBlank()) {
-                                Text(fsEntry.title, color = Color.White, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .clickable {
+                                        val target = fsEntry
+                                        articleFullscreenEntry = null
+                                        pauseIfNotFloating()
+                                        onOpenArticle(target)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(HeikaIcons.OpenExternal, contentDescription = "打开完整详情页", tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
                             }
-                            if (fsCleanedBody.isNotBlank()) {
-                                Text(fsCleanedBody, color = Color.White.copy(alpha = 0.90f), fontSize = 15.5.sp, lineHeight = 26.sp)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .clickable { articleFullscreenEntry = null },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(HeikaIcons.Close, contentDescription = "关闭全屏阅读", tint = Color(0xFFF2F4F7), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 18.dp, end = 18.dp, top = 48.dp, bottom = 36.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (fsGallery.isNotEmpty()) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 0.6.dp)
+                }
+
+                // 阅读正文区（居中舒展单栏 / 横屏双栏）
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                ) {
+                    val readerBodyContent: @Composable () -> Unit = {
+                        // 作者头行（对标 .vf-reader-author-row）
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                    .clickable {
+                                        articleFullscreenEntry = null
+                                        pauseIfNotFloating()
+                                        onOpenAuthor(fsEntry.authorId)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!fsEntry.authorAvatar.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = fsEntry.authorAvatar,
+                                        imageLoader = LocalHeikaImageLoader.current,
+                                        contentDescription = fsEntry.authorName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Text(
+                                        fsEntry.authorName.take(1).ifBlank { "H" },
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "@${fsEntry.authorName}",
+                                    color = Color(0xFFF2F4F7),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                val subMeta = buildString {
+                                    if (fsRelTime.isNotBlank()) append(fsRelTime)
+                                    if (fsEntry.topics.isNotEmpty()) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append(fsEntry.topics.first())
+                                    }
+                                }
+                                if (subMeta.isNotBlank()) {
+                                    Text(subMeta, color = Color(0xFFF2F4F7).copy(alpha = 0.56f), fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        if (fsEntry.title.isNotBlank()) {
+                            Text(
+                                fsEntry.title,
+                                color = Color(0xFFF2F4F7),
+                                fontSize = 23.sp,
+                                lineHeight = 31.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        if (!isLandscape && fsGallery.isNotEmpty()) {
                             val fsPager = rememberPagerState(pageCount = { fsGallery.size })
+                            val imgShape = RoundedCornerShape(14.dp)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(280.dp)
+                                    .heightIn(min = 180.dp, max = 340.dp)
+                                    .aspectRatio(1.38f)
+                                    .clip(imgShape)
+                                    .background(Color(0xFF141820))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.10f), imgShape),
+                            ) {
+                                HorizontalPager(state = fsPager, modifier = Modifier.fillMaxSize()) { imgIdx ->
+                                    val imgUrl = fsGallery[imgIdx]
+                                    val blurReq = remember(imgUrl, fsEntry.id, imgIdx, context) {
+                                        heikaBlurBackdropRequest(context, imgUrl, "fs-art-${fsEntry.id}-$imgIdx", "fs-art-blur")
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clickable { articlePreviewGallery = fsGallery to imgIdx },
+                                    ) {
+                                        AsyncImage(
+                                            model = blurReq,
+                                            imageLoader = LocalHeikaImageLoader.current,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
+                                        AsyncImage(
+                                            model = imgUrl,
+                                            imageLoader = LocalHeikaImageLoader.current,
+                                            contentDescription = fsEntry.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                if (fsGallery.size > 1) {
+                                    Text(
+                                        "${fsPager.currentPage + 1} / ${fsGallery.size}",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.56f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (fsParagraphs.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                fsParagraphs.forEach { para ->
+                                    Text(
+                                        para,
+                                        color = Color(0xFFF2F4F7).copy(alpha = 0.90f),
+                                        fontSize = 16.sp,
+                                        lineHeight = 28.sp,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                "暂无正文内容",
+                                color = Color(0xFFF2F4F7).copy(alpha = 0.50f),
+                                fontSize = 14.5.sp,
+                            )
+                        }
+
+                        if (fsEntry.topics.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                fsEntry.topics.forEach { topic ->
+                                    Text(
+                                        "#$topic",
+                                        color = Color(0xFFD4AF37).copy(alpha = 0.92f),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.clickable {
+                                            articleFullscreenEntry = null
+                                            pauseIfNotFloating()
+                                            onOpenTopic(topic)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        if ((!fsEntry.seriesId.isNullOrBlank() && !fsEntry.seriesTitle.isNullOrBlank()) || fsPrimaryApp != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (!fsEntry.seriesId.isNullOrBlank() && !fsEntry.seriesTitle.isNullOrBlank()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                            .clickable {
+                                                articleFullscreenEntry = null
+                                                pauseIfNotFloating()
+                                                onOpenSeries(fsEntry.seriesId)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(HeikaIcons.Album, contentDescription = null, tint = Color(0xFFF2F4F7), modifier = Modifier.size(12.dp))
+                                        Text("合集 · ${fsEntry.seriesTitle}", color = Color(0xFFF2F4F7), fontSize = 12.sp)
+                                    }
+                                }
+                                if (fsPrimaryApp != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                            .clickable {
+                                                articleFullscreenEntry = null
+                                                pauseIfNotFloating()
+                                                onOpenLinkedApp(fsPrimaryApp.slug)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Text("应用 · ${fsPrimaryApp.name}", color = Color(0xFFF2F4F7), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        // 对标网页端 .vf-reader-footer-bar：底部互动条
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.09f), thickness = 0.6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (fsLiked) Color(0x28FF3B5C) else Color.White.copy(alpha = 0.06f))
+                                    .border(0.6.dp, if (fsLiked) Color(0x66FF3B5C) else Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .clickable {
+                                        performConfirmHaptic()
+                                        onLike(fsEntry)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    if (fsLiked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
+                                    contentDescription = "点赞",
+                                    tint = if (fsLiked) Color(0xFFFF3B5C) else Color(0xFFF2F4F7),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text("$fsLikeCount", color = Color(0xFFF2F4F7), fontSize = 12.5.sp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .clickable {
+                                        val target = fsEntry
+                                        articleFullscreenEntry = null
+                                        drawerEntry = target
+                                        onOpenComments(target)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(HeikaIcons.ChatBubbleOutline, contentDescription = "评论", tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
+                                Text("$fsCommentCount", color = Color(0xFFF2F4F7), fontSize = 12.5.sp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (fsSaved) Color(0x28E6C678) else Color.White.copy(alpha = 0.06f))
+                                    .border(0.6.dp, if (fsSaved) Color(0x66E6C678) else Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .clickable {
+                                        performTickHaptic()
+                                        onBookmark(fsEntry)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    if (fsSaved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
+                                    contentDescription = "收藏",
+                                    tint = if (fsSaved) Color(0xFFE6C678) else Color(0xFFF2F4F7),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text("$fsSaveCount", color = Color(0xFFF2F4F7), fontSize = 12.5.sp)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0x1AC8A86B))
+                                    .border(0.6.dp, Color(0x55C8A86B), CircleShape)
+                                    .clickable {
+                                        val target = fsEntry
+                                        articleFullscreenEntry = null
+                                        pauseIfNotFloating()
+                                        onOpenArticle(target)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("完整详情", color = Color(0xFFE6D1A3), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Icon(HeikaIcons.OpenExternal, contentDescription = null, tint = Color(0xFFE6D1A3), modifier = Modifier.size(12.dp))
+                            }
+                        }
+                    }
+
+                    if (isLandscape && fsGallery.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val fsPager = rememberPagerState(pageCount = { fsGallery.size })
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.05f)
+                                    .fillMaxHeight()
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color(0xFF141820)),
                             ) {
@@ -2821,38 +3248,28 @@ fun VideoFeedScreen(
                                     )
                                 }
                             }
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("@${fsEntry.authorName}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            if (fsRelTime.isNotBlank()) {
-                                Text("· $fsRelTime", color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                readerBodyContent()
                             }
                         }
-                        if (fsEntry.title.isNotBlank()) {
-                            Text(fsEntry.title, color = Color.White, fontSize = 21.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (fsCleanedBody.isNotBlank()) {
-                            Text(fsCleanedBody, color = Color.White.copy(alpha = 0.90f), fontSize = 16.sp, lineHeight = 27.sp)
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 20.dp, vertical = 22.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            readerBodyContent()
                         }
                     }
-                }
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 10.dp, end = 14.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xC214171D))
-                        .border(0.7.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
-                        .clickable { articleFullscreenEntry = null }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(HeikaIcons.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    Text("退出全屏", color = Color.White, fontSize = 12.sp)
                 }
             }
         }
@@ -3523,13 +3940,17 @@ private fun ArticleFeedCard(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                entry.topics.take(4).forEach { topic ->
+                entry.topics.take(2).forEach { topic ->
                     Text(
                         "#$topic",
                         color = Color(0xFFD4AF37).copy(alpha = 0.92f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { onOpenTopic(topic) },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 108.dp)
+                            .clickable { onOpenTopic(topic) },
                     )
                 }
                 if (!entry.bgmUrl.isNullOrBlank()) {
@@ -3569,32 +3990,6 @@ private fun ArticleFeedCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "全屏",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable(onClick = onEnterFullscreen)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-                Text(
-                    "小窗",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .clickable(onClick = onEnterMiniWindow)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
@@ -3703,7 +4098,6 @@ private fun ArticleFeedCard(
                     .clickable(onClick = onOpenDetail)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
-            Spacer(Modifier.height(28.dp))
         }
     }
 
@@ -3767,10 +4161,26 @@ private fun ArticleFeedCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val fadePx = 14.dp.toPx().coerceAtMost(size.height * 0.25f)
+                            if (fadePx > 0f) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        1f to Color.Black,
+                                        startY = 0f,
+                                        endY = fadePx,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
                         .nestedScroll(seamlessPagerHandoff)
                         .verticalScroll(scrollState),
                 ) {
-                    articleBodyBlock(Modifier.fillMaxWidth().padding(start = 14.dp, end = 78.dp, bottom = 28.dp))
+                    articleBodyBlock(Modifier.fillMaxWidth().padding(start = 14.dp, end = 78.dp, top = 6.dp, bottom = 10.dp))
                 }
             }
         }

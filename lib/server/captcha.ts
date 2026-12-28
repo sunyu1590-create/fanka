@@ -196,21 +196,54 @@ export async function createCaptchaChallenge(purpose: string, ip?: string | null
 }
 
 /**
- * 轨迹是否像真人拖动。
+ * 轨迹是否像真人拖动（强制时间戳单调不减，且终点 x 与提交坐标合理对齐）。
+ * 自动兼容像素坐标系（Web CaptchaSlider: 0..canvasWidth）与归一化坐标系（0..1）。
  */
-export function isPlausibleTrace(trace: CaptchaTracePoint[]) {
+export function isPlausibleTrace(
+  trace: CaptchaTracePoint[],
+  submittedX?: number,
+  canvasWidth = 320,
+) {
   if (!Array.isArray(trace) || trace.length < CAPTCHA_MIN_TRACE_POINTS) return false;
   const first = trace[0];
   const last = trace[trace.length - 1];
-  const duration = Number(last?.t ?? 0) - Number(first?.t ?? 0);
-  if (!Number.isFinite(duration) || duration < CAPTCHA_MIN_TRACE_MS) return false;
-  let maxJump = 0;
-  for (let index = 1; index < trace.length; index += 1) {
-    const jump = Math.abs(Number(trace[index].x ?? 0) - Number(trace[index - 1].x ?? 0));
-    if (jump > maxJump) maxJump = jump;
+  const firstT = Number(first?.t);
+  const lastT = Number(last?.t);
+  const firstX = Number(first?.x);
+  const lastX = Number(last?.x);
+  if (!Number.isFinite(firstT) || !Number.isFinite(lastT) || !Number.isFinite(firstX) || !Number.isFinite(lastX)) {
+    return false;
   }
-  const total = Math.abs(Number(last?.x ?? 0) - Number(first?.x ?? 0));
-  if (total > 0.02 && maxJump / total > 0.6) return false;
+  const duration = lastT - firstT;
+  if (!Number.isFinite(duration) || duration < CAPTCHA_MIN_TRACE_MS) return false;
+
+  let maxJump = 0;
+  let maxTraceX = Math.abs(firstX);
+  for (let index = 1; index < trace.length; index += 1) {
+    const prevT = Number(trace[index - 1]?.t);
+    const currT = Number(trace[index]?.t);
+    const prevX = Number(trace[index - 1]?.x);
+    const currX = Number(trace[index]?.x);
+    if (!Number.isFinite(prevT) || !Number.isFinite(currT) || !Number.isFinite(prevX) || !Number.isFinite(currX)) {
+      return false;
+    }
+    if (currT < prevT) return false;
+    const jump = Math.abs(currX - prevX);
+    if (jump > maxJump) maxJump = jump;
+    const absX = Math.abs(currX);
+    if (absX > maxTraceX) maxTraceX = absX;
+  }
+
+  const isPixelScale = maxTraceX > 1.5;
+  const safeWidth = Math.max(1, canvasWidth);
+  if (typeof submittedX === "number" && Number.isFinite(submittedX)) {
+    const normalizedLastX = isPixelScale ? lastX / safeWidth : lastX;
+    if (Math.abs(normalizedLastX - submittedX) > 0.12) return false;
+  }
+
+  const total = Math.abs(lastX - firstX);
+  const minTotal = isPixelScale ? 0.02 * safeWidth : 0.02;
+  if (total > minTotal && maxJump / total > 0.6) return false;
   return true;
 }
 
@@ -223,7 +256,7 @@ export async function verifyCaptchaChallenge(
   const db = adminClient();
   const { data: challenge, error } = await db
     .from("captcha_challenges")
-    .select("id, answer_x, attempts, solved, expires_at, ticket_expires_at")
+    .select("id, answer_x, attempts, solved, expires_at, ticket_expires_at, payload")
     .eq("id", challengeId)
     .maybeSingle();
   if (error) throw new ApiError(503, "人机验证服务暂不可用，请稍后重试");
@@ -233,14 +266,29 @@ export async function verifyCaptchaChallenge(
   if ((challenge.attempts || 0) >= CAPTCHA_MAX_ATTEMPTS) throw new ApiError(429, "失败次数过多，请刷新验证");
 
   const normalized = Number(x);
+  const canvasWidth = Number((challenge.payload as { width?: number } | null)?.width) || 320;
   const distance = Math.abs(normalized - Number(challenge.answer_x));
-  const plausible = isPlausibleTrace(trace);
+  const plausible = isPlausibleTrace(trace, normalized, canvasWidth);
   if (!Number.isFinite(normalized) || distance > CAPTCHA_TOLERANCE || !plausible) {
-    await db
-      .from("captcha_challenges")
-      .update({ attempts: (challenge.attempts || 0) + 1 })
-      .eq("id", challengeId)
-      .eq("solved", false);
+    const rpcRes = await db.rpc("increment_captcha_attempt", { p_id: challenge.id, p_max: CAPTCHA_MAX_ATTEMPTS });
+    if (rpcRes.error) {
+      const currentAttempts = Number(challenge.attempts || 0);
+      await db
+        .from("captcha_challenges")
+        .update({ attempts: currentAttempts + 1 })
+        .eq("id", challengeId)
+        .eq("attempts", currentAttempts)
+        .lt("attempts", CAPTCHA_MAX_ATTEMPTS)
+        .eq("solved", false);
+      if (currentAttempts + 1 >= CAPTCHA_MAX_ATTEMPTS) {
+        throw new ApiError(429, "失败次数过多，请刷新验证");
+      }
+    } else if (
+      rpcRes.data === false
+      || (typeof rpcRes.data === "number" && (rpcRes.data < 0 || rpcRes.data >= CAPTCHA_MAX_ATTEMPTS))
+    ) {
+      throw new ApiError(429, "失败次数过多，请刷新验证");
+    }
     throw new ApiError(400, plausible ? "没有对准缺口，请重试" : "操作太快或不像真人滑动，请重试");
   }
 

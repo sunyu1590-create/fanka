@@ -7,7 +7,14 @@ import { clientIp } from "@/lib/server/client-ip";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { consumeEmailCode, isValidEmail, normalizeEmail, restoreEmailCode } from "@/lib/server/email-codes";
 import { issueSessionForEmail } from "@/lib/server/issue-session";
-import { recordUserSession } from "@/lib/server/security-center";
+import {
+  createMfaTicket,
+  getUserMfaConfig,
+  maskEmailAddress,
+  parseClientInfo,
+  recordUserSession,
+  type SessionMode,
+} from "@/lib/server/security-center";
 import { normalizePhone } from "@/lib/server/phone";
 import { claimSignupSlot, createAccount, releaseSignupSlot, signupLimitMessage, validateInviteCode } from "@/lib/server/signup";
 
@@ -19,9 +26,9 @@ import { claimSignupSlot, createAccount, releaseSignupSlot, signupLimitMessage, 
 export async function POST(req: NextRequest) {
   return respond(async () => {
     await guardAccess(req, "auth");
-    assertLoginNotLocked(req);
     const body = await jsonBody(req);
     const email = normalizeEmail(body.email);
+    assertLoginNotLocked(req, email || undefined);
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
     const code = String(body.code ?? "").trim();
     if (!/^\d{6}$/.test(code)) throw new ApiError(400, "请输入 6 位数字验证码");
@@ -60,13 +67,13 @@ export async function POST(req: NextRequest) {
         });
         uid = created.uid;
         const session = await issueSessionForEmail(email);
-        clearLoginFailures(req);
+        clearLoginFailures(req, email);
         const rec = session.access_token
           ? await recordUserSession({ userId: uid, accessToken: session.access_token, req, sessionMode: body.sessionMode, explicitClientType: body.clientType })
           : null;
         return { created: true, invitation: created.invitation, ...session, sessionMode: rec?.sessionMode ?? "daily", sessionExpiresAt: rec?.expiresAt ?? null };
       } catch (error) {
-        if (!codeId) recordLoginFailure(req);
+        if (!codeId) recordLoginFailure(req, email);
         await releaseSignupSlot(slot);
         if (codeId) await restoreEmailCode(codeId);
         throw error;
@@ -76,10 +83,51 @@ export async function POST(req: NextRequest) {
     try {
       await consumeEmailCode({ email, purpose: "login", code });
     } catch (error) {
-      recordLoginFailure(req);
+      recordLoginFailure(req, email);
       throw error;
     }
-    clearLoginFailures(req);
+    clearLoginFailures(req, email);
+    const mfa = await getUserMfaConfig(uid);
+    if (mfa.enabled) {
+      const hasTotp = Boolean(mfa.methods.totp && mfa.totpSecret);
+      const hasQuestions = Boolean(mfa.methods.securityQuestions && mfa.securityQuestions.length === 2);
+      const hasNonEmailFactor = hasTotp || hasQuestions;
+      const emailMfaDisabled = !mfa.methods.email;
+      if (emailMfaDisabled && !hasNonEmailFactor) {
+        throw new ApiError(403, "当前账号已开启二级验证但未配置可用验证方式，请使用密码登录或联系支持");
+      }
+      if (hasNonEmailFactor || emailMfaDisabled) {
+        const clientInfo = parseClientInfo(req, body.clientType);
+        const sessionMode: SessionMode =
+          body.sessionMode === "persistent"
+            ? "persistent"
+            : body.sessionMode === "daily"
+              ? "daily"
+              : clientInfo.clientType === "app"
+                ? "persistent"
+                : "daily";
+        const ticket = await createMfaTicket({
+          userId: uid,
+          email,
+          sessionMode,
+          req,
+          explicitClientType: body.clientType,
+        });
+        return {
+          mfaRequired: true,
+          mfaTicket: ticket.ticketId,
+          beta: true,
+          emailMasked: maskEmailAddress(email),
+          methods: {
+            email: mfa.methods.email,
+            totp: hasTotp,
+            securityQuestions: hasQuestions,
+          },
+          questions: hasQuestions ? mfa.securityQuestions.map((q) => q.question) : [],
+          sessionMode,
+        };
+      }
+    }
     const session = await issueSessionForEmail(email);
     const rec = session.access_token
       ? await recordUserSession({ userId: uid, accessToken: session.access_token, req, sessionMode: body.sessionMode, explicitClientType: body.clientType })

@@ -91,7 +91,7 @@ export default function YearReviewClient() {
       {posterUrl && (
         <SpringTile index={1}>
           <div style={{ marginTop: 14, textAlign: "center" }}>
-            <img src={posterUrl} alt="年度九宫格海报" style={{ width: "100%", maxWidth: 420, borderRadius: 20 }} />
+            <img src={posterUrl} alt="年度九宫格海报" decoding="async" style={{ width: "100%", maxWidth: 420, borderRadius: 20 }} />
           </div>
         </SpringTile>
       )}

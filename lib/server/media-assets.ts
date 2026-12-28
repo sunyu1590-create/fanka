@@ -58,21 +58,25 @@ export async function verifyStoredMedia(
       byFolder.set(folder, [...(byFolder.get(folder) || []), name]);
     }
     for (const [folder, names] of byFolder) {
-      const { data, error } = await db.storage.from(bucket).list(folder, { limit: 1000 });
-      if (error) {
-        for (const name of names) missing.push(folder ? `${folder}/${name}` : name);
-        continue;
-      }
-      const found = new Map((data || []).map((item) => [item.name, item]));
-      for (const name of names) {
-        const full = folder ? `${folder}/${name}` : name;
-        const item = found.get(name);
-        if (!item) {
-          missing.push(full);
-          continue;
+      for (let i = 0; i < names.length; i += 8) {
+        const chunk = names.slice(i, i + 8);
+        const results = await Promise.all(
+          chunk.map(async (name) => {
+            const full = folder ? `${folder}/${name}` : name;
+            const { data, error } = await db.storage.from(bucket).list(folder, { limit: 100, search: name });
+            if (error) return { full, item: null as { name: string; metadata?: unknown } | null };
+            const item = (data || []).find((entry) => entry.name === name) || null;
+            return { full, item };
+          }),
+        );
+        for (const { full, item } of results) {
+          if (!item) {
+            missing.push(full);
+            continue;
+          }
+          const size = Number((item.metadata as { size?: number } | null)?.size ?? 0);
+          details.set(full, { size });
         }
-        const size = Number((item.metadata as { size?: number } | null)?.size ?? 0);
-        details.set(full, { size });
       }
     }
   }

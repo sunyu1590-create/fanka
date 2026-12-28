@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { goBack } from "@/lib/nav-history";
 import {
   ArrowLeft,
@@ -38,7 +39,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import SharePanel from "@/components/SharePanel";
+const SharePanel = dynamic(() => import("@/components/SharePanel"), { ssr: false });
 import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import { adClickUrl, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
 import { openMediaViewer } from "@/lib/media-viewer";
@@ -383,7 +384,13 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
   );
 });
 
-export default function VideoFeedClient({ initialItems }: { initialItems: VideoFeedItem[] }) {
+export default function VideoFeedClient({
+  initialItems,
+  initialStartId = "",
+}: {
+  initialItems: VideoFeedItem[];
+  initialStartId?: string;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const startId = searchParams.get("start") || "";
@@ -400,13 +407,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [allowNextPreload, setAllowNextPreload] = useState(true);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [volDragging, setVolDragging] = useState(false);
-  const [volume, setVolume] = useState(() => {
-    if (typeof window === "undefined") return 0.85;
-    try {
-      const saved = Number(window.localStorage.getItem("heika-video-vol"));
-      return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.85;
-    } catch { return 0.85; }
-  });
+  const [volume, setVolume] = useState(0.85);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [speed2xId, setSpeed2xId] = useState<string | null>(null);
   const [expandedBodyMap, setExpandedBodyMap] = useState<Record<string, boolean>>({});
@@ -421,6 +422,37 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const articleCarouselRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const articleScrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const articleScrollRefCallbacks = useRef<Record<string, (el: HTMLDivElement | null) => void>>({});
+  const getArticleScrollRef = useCallback((id: string) => {
+    if (!articleScrollRefCallbacks.current[id]) {
+      articleScrollRefCallbacks.current[id] = (el: HTMLDivElement | null) => {
+        if (el) articleScrollRefs.current[id] = el;
+        else delete articleScrollRefs.current[id];
+      };
+    }
+    return articleScrollRefCallbacks.current[id];
+  }, []);
+  const updateArticleScrollFade = useCallback((el: HTMLDivElement | null): boolean | null => {
+    if (!el) return null;
+    const hasTop = el.scrollTop > 6;
+    const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+    el.classList.toggle("has-top", hasTop);
+    el.classList.toggle("has-more", hasMore);
+    return hasMore;
+  }, []);
+  const likedMapRef = useRef<Record<string, boolean>>({});
+  const savedMapRef = useRef<Record<string, boolean>>({});
+  const usedInitialItemsRef = useRef(false);
+  const adhocTimersRef = useRef<Set<number>>(new Set());
+  const scheduleAdhocTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      adhocTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    adhocTimersRef.current.add(id);
+    return id;
+  }, []);
   const articleTouchYRef = useRef<number | null>(null);
   const articleTapRef = useRef<{ id: string; time: number } | null>(null);
   const articleEnterRef = useRef<{
@@ -461,6 +493,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setEndPromptMap((prev) => (prev[itemId] ? prev : { ...prev, [itemId]: true }));
     }, delay);
   }, [streamPrefs.pacePredict, predictedPace]);
+  const scheduleEndPromptRef = useRef(scheduleEndPrompt);
+  scheduleEndPromptRef.current = scheduleEndPrompt;
 
   useEffect(() => {
     if (endPromptTimerRef.current !== null) {
@@ -500,6 +534,18 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           }
         }, 2200);
       }
+      const scrollEl = articleScrollRefs.current[cur.id];
+      if (scrollEl) {
+        const hasMore = updateArticleScrollFade(scrollEl);
+        if (hasMore === false && streamPrefs.pacePredict && endPromptTimerRef.current === null) {
+          if (articleEnterRef.current && !articleEnterRef.current.hitBottomAt) {
+            articleEnterRef.current.hitBottomAt = Date.now();
+          }
+          if (!likedMapRef.current[cur.id] && !savedMapRef.current[cur.id]) {
+            scheduleEndPromptRef.current(cur.id);
+          }
+        }
+      }
     } else {
       articleEnterRef.current = null;
     }
@@ -509,7 +555,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         endPromptTimerRef.current = null;
       }
     };
-  }, [activeIndex, items, streamPrefs.pacePredict]);
+  }, [activeIndex, items, streamPrefs.pacePredict, updateArticleScrollFade]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -523,6 +569,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   const [likedMap, setLikedMap] = useState<Record<string, boolean>>({});
   const [likeDeltaMap, setLikeDeltaMap] = useState<Record<string, number>>({});
   const [savedMap, setSavedMap] = useState<Record<string, boolean>>({});
+  likedMapRef.current = likedMap;
+  savedMapRef.current = savedMap;
   const [saveDeltaMap, setSaveDeltaMap] = useState<Record<string, number>>({});
   const [followMap, setFollowMap] = useState<Record<string, boolean>>({});
   const [justFollowedMap, setJustFollowedMap] = useState<Record<string, boolean>>({});
@@ -626,6 +674,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       if (SPEED_OPTIONS.includes(savedSpeed as (typeof SPEED_OPTIONS)[number])) setPlaybackSpeed(savedSpeed);
       if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
       if (window.localStorage.getItem("heika-video-muted") === "1") setMuted(true);
+      const rawVol = window.localStorage.getItem("heika-video-vol");
+      if (rawVol !== null && rawVol !== "") {
+        const savedVol = Number(rawVol);
+        if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) setVolume(savedVol);
+      }
     } catch { /* ignore */ }
     setVolumeNormalize(readVolumeNormalizePref());
     setAllowNextPreload(shouldPreloadNextAuto());
@@ -771,6 +824,17 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
   useEffect(() => {
     if (!streamPrefsReady) return;
+    if (
+      !usedInitialItemsRef.current &&
+      initialItems.length > 0 &&
+      (initialStartId || "") === startId &&
+      streamPrefs.mode === "video"
+    ) {
+      usedInitialItemsRef.current = true;
+      setLoading(false);
+      return;
+    }
+    usedInitialItemsRef.current = true;
     let alive = true;
     const params = new URLSearchParams();
     if (startId) params.set("startId", startId);
@@ -797,7 +861,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     return () => {
       alive = false;
     };
-  }, [startId, streamPrefsReady, streamPrefs.mode, streamPrefs.videoRatio, hydrateFromFeed]);
+  }, [startId, streamPrefsReady, streamPrefs.mode, streamPrefs.videoRatio, hydrateFromFeed, initialItems.length, initialStartId]);
 
   const handleScroll = useCallback(() => {
     const el = scrollerRef.current;
@@ -888,30 +952,58 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, volumeNormalize, showToast, miniArticle?.id]);
 
   // 任意用户手势后恢复 AudioContext，并把被自动播放策略临时静音的当前视频还原为用户真实 muted/volume 状态
+  const gestureStateRef = useRef({
+    items,
+    activeIndex,
+    muted,
+    volume,
+    tempMutedId,
+    pausedMap,
+    volumeNormalize,
+  });
+  gestureStateRef.current = {
+    items,
+    activeIndex,
+    muted,
+    volume,
+    tempMutedId,
+    pausedMap,
+    volumeNormalize,
+  };
+
   useEffect(() => {
     const onUserGesture = (e: Event) => {
       resumeAudioNormalizeContext();
       const target = e.target as HTMLElement | null;
       if (target?.closest?.(".vf-desktop-vol-wrap, .vf-mobile-vol-btn")) return;
-      const curItem = items[activeIndex];
+      const {
+        items: curItems,
+        activeIndex: curIdx,
+        muted: curMuted,
+        volume: curVol,
+        tempMutedId: curTempMutedId,
+        pausedMap: curPausedMap,
+        volumeNormalize: curNormalize,
+      } = gestureStateRef.current;
+      const curItem = curItems[curIdx];
       if (!curItem) return;
       const videoEl = videoRefs.current[curItem.id];
       const audioEl = audioRefs.current[curItem.id];
-      if (videoEl) applyAudioNormalize(videoEl, volumeNormalize);
-      if (audioEl) applyAudioNormalize(audioEl, volumeNormalize);
-      if (muted) return;
-      if (!autoplayBlockedRef.current[curItem.id] && tempMutedId !== curItem.id) return;
+      if (videoEl) applyAudioNormalize(videoEl, curNormalize);
+      if (audioEl) applyAudioNormalize(audioEl, curNormalize);
+      if (curMuted) return;
+      if (!autoplayBlockedRef.current[curItem.id] && curTempMutedId !== curItem.id) return;
       delete autoplayBlockedRef.current[curItem.id];
       setTempMutedId((cur) => (cur === curItem.id ? null : cur));
-      const targetVol = volume > 0 ? volume : 0.85;
-      if (videoEl && curItem.itemKind !== "article" && !pausedMap[curItem.id]) {
+      const targetVol = curVol > 0 ? curVol : 0.85;
+      if (videoEl && curItem.itemKind !== "article" && !curPausedMap[curItem.id]) {
         videoEl.muted = false;
         videoEl.volume = targetVol;
         void videoEl.play().catch(() => {});
       }
-      if (audioEl && curItem.itemKind === "article" && curItem.bgmUrl && !pausedMap[curItem.id]) {
+      if (audioEl && curItem.itemKind === "article" && curItem.bgmUrl && !curPausedMap[curItem.id]) {
         audioEl.muted = false;
-        audioEl.volume = volume > 0 ? volume : 0.7;
+        audioEl.volume = curVol > 0 ? curVol : 0.7;
         void audioEl.play().catch(() => {});
       }
     };
@@ -925,7 +1017,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       window.removeEventListener("keydown", onUserGesture);
       window.removeEventListener("wheel", onUserGesture);
     };
-  }, [items, activeIndex, muted, volume, tempMutedId, pausedMap, volumeNormalize]);
+  }, []);
 
   const scrollToIndex = useCallback((targetIdx: number) => {
     const el = scrollerRef.current;
@@ -936,11 +1028,22 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
   }, [items.length]);
 
   useEffect(() => {
+    const timers = adhocTimersRef.current;
     return () => {
       if (drawerCloseTimerRef.current !== null) {
         window.clearTimeout(drawerCloseTimerRef.current);
         drawerCloseTimerRef.current = null;
       }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (singleTapTimerRef.current !== null) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
     };
   }, []);
 
@@ -982,7 +1085,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     setMiniArticle(item);
     setMiniBgmPlaying(shouldPlay);
     if (item.bgmUrl) {
-      window.setTimeout(() => {
+      scheduleAdhocTimer(() => {
         const miniAudio = miniBgmAudioRef.current;
         if (!miniAudio) return;
         try {
@@ -999,7 +1102,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       }, 40);
     }
     showToast("已收起至右下角小窗");
-  }, [muted, pausedMap, showToast, volume, volumeNormalize]);
+  }, [muted, pausedMap, scheduleAdhocTimer, showToast, volume, volumeNormalize]);
 
   const restoreMiniArticle = useCallback(() => {
     if (!miniArticle) return;
@@ -1015,7 +1118,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
     setFullscreenArticle(target);
     if (target.bgmUrl && wasPlaying) {
       setPausedMap((prev) => ({ ...prev, [target.id]: false }));
-      window.setTimeout(() => {
+      scheduleAdhocTimer(() => {
         const slideAudio = audioRefs.current[target.id];
         if (!slideAudio) return;
         try {
@@ -1026,7 +1129,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
         void slideAudio.play().catch(() => {});
       }, 60);
     }
-  }, [items, miniArticle, muted, scrollToIndex, volume]);
+  }, [items, miniArticle, muted, scheduleAdhocTimer, scrollToIndex, volume]);
 
   const closeMiniArticle = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -1184,7 +1287,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setFollowMap((p) => ({ ...p, [aid]: confirmed }));
       if (confirmed) {
         setJustFollowedMap((p) => ({ ...p, [aid]: true }));
-        window.setTimeout(() => {
+        scheduleAdhocTimer(() => {
           setJustFollowedMap((p) => {
             if (!p[aid]) return p;
             const next = { ...p };
@@ -1198,11 +1301,11 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setFollowMap((p) => ({ ...p, [aid]: prev }));
       showToast(err instanceof Error ? err.message : "操作失败");
     } finally {
-      window.setTimeout(() => {
+      scheduleAdhocTimer(() => {
         delete followBusyRef.current[aid];
       }, 360);
     }
-  }, [followMap, showToast, viewerId]);
+  }, [followMap, scheduleAdhocTimer, showToast, viewerId]);
 
   const openDrawer = useCallback(async (item: VideoFeedItem) => {
     if (drawerCloseTimerRef.current !== null) {
@@ -1254,14 +1357,14 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       setExpandedReplyIds((p) => ({ ...p, [found.parent_id as string]: true }));
     }
     setHighlightedCommentId(found.id);
-    window.setTimeout(() => {
+    scheduleAdhocTimer(() => {
       const el = document.getElementById(`vf-comment-${found.id}`);
       el?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 80);
-    window.setTimeout(() => {
+    scheduleAdhocTimer(() => {
       setHighlightedCommentId((cur) => (cur === found.id ? null : cur));
     }, 1800);
-  }, [targetCommentId, drawerItem, commentsLoading, comments, showToast]);
+  }, [targetCommentId, drawerItem, commentsLoading, comments, scheduleAdhocTimer, showToast]);
 
   const buildCommentLink = useCallback((item: VideoFeedItem, commentId: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "https://heika.cloud";
@@ -1516,7 +1619,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
       : `https://heika.cloud/videos?start=${encodeURIComponent(shareItem.clientId ?? shareItem.id)}`;
     return {
       title: shareItem.title || "黑卡视频",
-      blurb: shareItem.body.slice(0, 80),
+      blurb: (shareItem.body || "").slice(0, 80),
       tag: "视频",
       url: shareUrl,
       text: shareItem.title || "来看看这条黑卡视频",
@@ -1677,8 +1780,8 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
   const activeItem = items[activeIndex];
   const isActiveArticle = activeItem?.itemKind === "article";
-  const activeArticleHasBgm = Boolean(isActiveArticle && activeItem?.bgmUrl);
-  const showAudioControl = !isActiveArticle || activeArticleHasBgm;
+  // 音量键在视频与图文页均常驻（图文支持背景音乐与提前切换全局静音偏好，同时避免顶栏控件跳变）
+  const showAudioControl = true;
   const isActiveEffectivelyMuted = muted || Boolean(activeItem && tempMutedId === activeItem.id);
   const resolvedPortalTarget = isFullscreen && rootRef.current ? rootRef.current : portalTarget;
 
@@ -1872,6 +1975,13 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           onScroll={handleScroll}
         >
           {items.map((item, idx) => {
+            if (Math.abs(idx - activeIndex) > 2) {
+              return (
+                <section key={item.id} className="vf-slide" aria-label={item.title || "视频"}>
+                  <div aria-hidden="true" />
+                </section>
+              );
+            }
             const shouldMountVideo = Math.abs(idx - activeIndex) <= 1;
             const isPaused = Boolean(pausedMap[item.id]);
             const liked = Boolean(likedMap[item.id]);
@@ -1880,7 +1990,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             const following = Boolean(item.authorId && followMap[item.authorId]);
             const firstLink = extractFirstLink(item.body);
             const bodyExpanded = Boolean(expandedBodyMap[item.id]);
-            const hasLongBody = item.body && item.body.trim() !== item.title.trim();
+            const hasLongBody = Boolean(item.body && item.body.trim() !== (item.title || "").trim());
             const articleHref = `/p/${encodeURIComponent(String(item.clientId ?? item.id))}?view=article`;
             const likeShown = Math.max(0, item.likeCount + (likeDeltaMap[item.id] || 0));
             const saveShown = Math.max(0, item.bookmarkCount + (saveDeltaMap[item.id] || 0));
@@ -1891,7 +2001,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             return (
               <section key={item.id} className={`vf-slide${idx === activeIndex ? " is-active" : ""}`} aria-label={item.title || "视频"}>
                 {item.posterUrl && (
-                  <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" />
+                  <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" loading="lazy" decoding="async" />
                 )}
 
                 {/* 剧场容器：桌面端将舞台/图文卡片与右侧操作栏锚定为整体，移动端 display: contents 零影响 */}
@@ -1902,20 +2012,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : [])).filter(Boolean),
                   ));
                   const imgIdx = Math.min(Math.max(0, articleImgIdxMap[item.id] || 0), Math.max(0, imgs.length - 1));
-                  const articleExcerpt = plainArticleExcerpt(item.body, 130);
-                  const syncFade = (el: HTMLDivElement | null) => {
-                    if (!el) return;
-                    const hasTop = el.scrollTop > 6;
-                    const hasMore = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
-                    el.classList.toggle("has-top", hasTop);
-                    el.classList.toggle("has-more", hasMore);
-                    if (!hasMore && idx === activeIndex && streamPrefs.pacePredict) {
-                      if (articleEnterRef.current?.id === item.id && !articleEnterRef.current.hitBottomAt) {
-                        articleEnterRef.current.hitBottomAt = Date.now();
-                      }
-                      if (!liked && !saved) scheduleEndPrompt(item.id);
-                    }
-                  };
+                  const paragraphs = articleParagraphs(item.body);
                   const handleArticleDoubleTap = (e: React.MouseEvent) => {
                     e.stopPropagation();
                     const target = e.target as HTMLElement | null;
@@ -1964,7 +2061,14 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                                   setFullscreenArticle(item);
                                 }}
                               >
-                                <img src={imgUrl} alt={`${item.title} ${i + 1}`} className="vf-article-img" loading="lazy" decoding="async" />
+                                <img
+                                  src={imgUrl}
+                                  alt={`${item.title} ${i + 1}`}
+                                  className="vf-article-img"
+                                  loading={idx === activeIndex && i === 0 ? "eager" : "lazy"}
+                                  fetchPriority={idx === activeIndex && i === 0 ? "high" : undefined}
+                                  decoding="async"
+                                />
                               </button>
                             ))}
                           </div>
@@ -2078,9 +2182,17 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
 
                         <div className="vf-article-scroll-wrap">
                           <div
-                            ref={syncFade}
+                            ref={getArticleScrollRef(item.id)}
                             className="vf-article-scroll"
-                            onScroll={(e) => syncFade(e.currentTarget)}
+                            onScroll={(e) => {
+                              const hasMore = updateArticleScrollFade(e.currentTarget);
+                              if (hasMore === false && idx === activeIndex && streamPrefs.pacePredict) {
+                                if (articleEnterRef.current?.id === item.id && !articleEnterRef.current.hitBottomAt) {
+                                  articleEnterRef.current.hitBottomAt = Date.now();
+                                }
+                                if (!liked && !saved) scheduleEndPrompt(item.id);
+                              }
+                            }}
                             onTouchStart={(e) => {
                               const el = e.currentTarget;
                               articleTouchYRef.current = e.touches[0]?.clientY ?? null;
@@ -2116,13 +2228,15 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                               }
                             }}
                           >
-                            <p className="vf-article-excerpt">
-                              {articleExcerpt || "点击下方阅读全文 ↗"}
-                            </p>
+                            {paragraphs.length > 0 ? paragraphs.map((para, pIdx) => (
+                              <p key={pIdx} className="vf-article-para">{para}</p>
+                            )) : (
+                              <p className="vf-article-para">{plainArticleExcerpt(item.body, 400) || "点击下方查看完整图文内容"}</p>
+                            )}
 
-                            {item.topics.length > 0 && (
+                            {(item.topics || []).length > 0 && (
                               <div className="vf-topics vf-article-topics">
-                                {item.topics.slice(0, 3).map((t) => (
+                                {(item.topics || []).slice(0, 2).map((t) => (
                                   <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
                                 ))}
                               </div>
@@ -2140,7 +2254,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                                 {primaryApp ? (
                                   <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
                                     {primaryApp.iconUrl && (
-                                      <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                                      <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" loading="lazy" decoding="async" />
                                     )}
                                     <span>应用 · {primaryApp.name}</span>
                                     <ChevronRight size={14} />
@@ -2313,12 +2427,26 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   {shouldMountVideo ? (
                     <>
                       {item.posterUrl && (
-                        <img src={item.posterUrl} alt="" className="vf-video vf-poster-under" aria-hidden="true" />
+                        <img
+                          src={item.posterUrl}
+                          alt=""
+                          className="vf-video vf-poster-under"
+                          aria-hidden="true"
+                          loading={idx === activeIndex ? "eager" : "lazy"}
+                          fetchPriority={idx === activeIndex ? "high" : undefined}
+                          decoding="async"
+                        />
                       )}
                       <HlsVideoPlayer
                         item={item}
                         active={idx === activeIndex}
-                        preloadMode={idx === activeIndex || (idx === activeIndex + 1 && allowNextPreload) ? "auto" : "metadata"}
+                        preloadMode={
+                          idx === activeIndex
+                            ? "auto"
+                            : idx === activeIndex + 1
+                              ? (allowNextPreload ? "metadata" : "none")
+                              : "metadata"
+                        }
                         muted={muted || tempMutedId === item.id}
                         loop={!autoplayNext}
                         fitMode={fitMode}
@@ -2343,7 +2471,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       />
                     </>
                   ) : item.posterUrl ? (
-                    <img src={item.posterUrl} alt={item.title} className="vf-video" />
+                    <img src={item.posterUrl} alt={item.title} className="vf-video" loading="lazy" decoding="async" />
                   ) : null}
 
                   {heartPulseKey?.id === item.id && (
@@ -2374,7 +2502,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     {item.category && (
                       <span className="vf-tag-chip">{item.category}</span>
                     )}
-                    {item.topics.slice(0, 2).map((t) => (
+                    {(item.topics || []).slice(0, 2).map((t) => (
                       <Link key={t} href={`/topic/${encodeURIComponent(t)}`} className="vf-topic-chip">#{t}</Link>
                     ))}
                   </div>
@@ -2409,7 +2537,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     {primaryApp ? (
                       <Link href={`/apps/${encodeURIComponent(primaryApp.slug)}`} className="vf-attach-bar">
                         {primaryApp.iconUrl && (
-                          <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" />
+                          <img src={primaryApp.iconUrl} alt="" className="vf-attach-icon" loading="lazy" decoding="async" />
                         )}
                         <span>应用 · {primaryApp.name}</span>
                         <ChevronRight size={14} />
@@ -2441,9 +2569,9 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   <div className="vf-avatar-slot">
                     <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-avatar-wrap" aria-label={item.authorName}>
                       {item.authorAvatar ? (
-                        <img src={item.authorAvatar} alt={item.authorName} />
+                        <img src={item.authorAvatar} alt={item.authorName} loading="lazy" decoding="async" />
                       ) : (
-                        <span>{item.authorName.slice(0, 1)}</span>
+                        <span>{(item.authorName || "黑").slice(0, 1)}</span>
                       )}
                     </Link>
                     {!isSelf && item.authorId && (
@@ -2498,7 +2626,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
             <section className="vf-slide vf-ad-slide" aria-label="推广内容">
               <div className="vf-ad-card">
                 <span className="vf-ad-tag">推广</span>
-                {streamAd.image && <img src={streamAd.image} alt="" className="vf-ad-cover" />}
+                {streamAd.image && <img src={streamAd.image} alt="" className="vf-ad-cover" loading="lazy" decoding="async" />}
                 <h3>{streamAd.title}</h3>
                 {streamAd.body && <p>{streamAd.body}</p>}
                 {streamAd.landingUrl && (
@@ -2526,7 +2654,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <Check size={22} strokeWidth={2.4} />
               </span>
               <h3>当前已刷完</h3>
-              <p>已看完本轮 {items.length} 条视频</p>
+              <p>已看完本轮 {items.length} 条{streamPrefs.mode === "video" ? "视频" : streamPrefs.mode === "article" ? "图文" : "内容"}</p>
               <div className="vf-end-actions">
                 <button type="button" className="vf-end-btn is-primary" onClick={replayFromTop}>
                   <RotateCcw size={14} />
@@ -2569,7 +2697,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                       onClick={closeDrawer}
                     >
                       <span className="vf-resource-icon">
-                        {app.iconUrl ? <img src={app.iconUrl} alt="" /> : app.name.slice(0, 1)}
+                        {app.iconUrl ? <img src={app.iconUrl} alt="" loading="lazy" decoding="async" /> : app.name.slice(0, 1)}
                       </span>
                       <span className="vf-resource-info">
                         <small>{drawerItem.authorName} 发布资源</small>
@@ -2640,7 +2768,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                         onClick={() => { if (openCommentMenuId) setOpenCommentMenuId(null); }}
                       >
                         <span className="vf-comment-avatar" aria-hidden="true">
-                          {avatar ? <img src={avatar} alt="" /> : name.slice(0, 1)}
+                          {avatar ? <img src={avatar} alt="" loading="lazy" decoding="async" /> : name.slice(0, 1)}
                         </span>
                         <div className="vf-comment-content">
                           <div className="vf-comment-meta">
@@ -2687,7 +2815,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                                     className={`vf-comment-reply-row${highlightedCommentId === r.id ? " is-highlighted" : ""}`}
                                   >
                                     <span className="vf-comment-avatar is-sm" aria-hidden="true">
-                                      {rAvatar ? <img src={rAvatar} alt="" /> : rName.slice(0, 1)}
+                                      {rAvatar ? <img src={rAvatar} alt="" loading="lazy" decoding="async" /> : rName.slice(0, 1)}
                                     </span>
                                     <div className="vf-comment-content">
                                       <div className="vf-comment-meta">
@@ -2815,7 +2943,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     onClick={() => void quickSendCommentToContact(contact)}
                   >
                     <span className="vf-contact-avatar">
-                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" /> : contact.nickname.slice(0, 1)}
+                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" loading="lazy" decoding="async" /> : contact.nickname.slice(0, 1)}
                     </span>
                     <small>{contact.nickname}</small>
                   </button>
@@ -2884,7 +3012,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     onClick={() => void quickSendToContact(contact)}
                   >
                     <span className="vf-contact-avatar">
-                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" /> : contact.nickname.slice(0, 1)}
+                      {contact.avatar_url ? <img src={contact.avatar_url} alt="" loading="lazy" decoding="async" /> : contact.nickname.slice(0, 1)}
                     </span>
                     <small>{contact.nickname}</small>
                   </button>
@@ -3286,9 +3414,9 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                 <div className="vf-reader-author-row">
                   <Link href={`/u/${encodeURIComponent(fullscreenArticle.authorId)}`} className="vf-reader-author-avatar">
                     {fullscreenArticle.authorAvatar ? (
-                      <img src={fullscreenArticle.authorAvatar} alt="" />
+                      <img src={fullscreenArticle.authorAvatar} alt="" loading="lazy" decoding="async" />
                     ) : (
-                      <span>{fullscreenArticle.authorName.slice(0, 1)}</span>
+                      <span>{(fullscreenArticle.authorName || "黑").slice(0, 1)}</span>
                     )}
                   </Link>
                   <div className="vf-reader-author-meta">
@@ -3341,9 +3469,9 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                   )}
                 </div>
 
-                {fullscreenArticle.topics.length > 0 && (
+                {(fullscreenArticle.topics || []).length > 0 && (
                   <div className="vf-reader-topics">
-                    {fullscreenArticle.topics.map((t) => (
+                    {(fullscreenArticle.topics || []).map((t) => (
                       <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
                     ))}
                   </div>
@@ -3359,7 +3487,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
                     )}
                     {readerApps.map((app) => (
                       <Link key={app.slug} href={`/apps/${encodeURIComponent(app.slug)}`} className="vf-reader-extra-chip">
-                        {app.iconUrl && <img src={app.iconUrl} alt="" className="vf-attach-icon" />}
+                        {app.iconUrl && <img src={app.iconUrl} alt="" className="vf-attach-icon" loading="lazy" decoding="async" />}
                         <span>应用 · {app.name}</span>
                         <ChevronRight size={13} />
                       </Link>
@@ -3437,7 +3565,7 @@ export default function VideoFeedClient({ initialItems }: { initialItems: VideoF
           >
             <span className="vf-mini-thumb" aria-hidden="true">
               {miniArticle.posterUrl || miniArticle.images?.[0] ? (
-                <img src={miniArticle.posterUrl || miniArticle.images?.[0]} alt="" />
+                <img src={miniArticle.posterUrl || miniArticle.images?.[0]} alt="" loading="lazy" decoding="async" />
               ) : (
                 <BookOpen size={16} />
               )}

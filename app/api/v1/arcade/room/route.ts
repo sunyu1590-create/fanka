@@ -7,6 +7,7 @@ import {
   isMissingArcadeTable,
   loadAndSyncArcadeProfile,
   makeExchangeCode,
+  nextArcadeUpdatedAt,
   pushInboxItem,
   type RoomPlacedItem,
 } from "@/lib/arcade-server";
@@ -178,11 +179,33 @@ export async function POST(req: NextRequest) {
         if (isMissingArcadeTable(hugErr)) throw new ApiError(503, "抱抱功能初始化中");
         throw new ApiError(400, "今天已经给这位朋友贴过抱抱啦");
       }
-      const nextHugs = Number(target.showcase_hugs || 0) + 1;
-      await admin
-        .from("arcade_profiles")
-        .update({ showcase_hugs: nextHugs })
-        .eq("user_id", target.user_id);
+      let nextHugs = Number(target.showcase_hugs || 0);
+      let hugUpdated = false;
+      let expectedHugs = nextHugs;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        nextHugs = expectedHugs + 1;
+        const { data: updatedHug, error: hugUpdErr } = await admin
+          .from("arcade_profiles")
+          .update({ showcase_hugs: nextHugs })
+          .eq("user_id", target.user_id)
+          .eq("showcase_hugs", expectedHugs)
+          .select("showcase_hugs")
+          .maybeSingle();
+        if (!hugUpdErr && updatedHug) {
+          nextHugs = Number(updatedHug.showcase_hugs);
+          hugUpdated = true;
+          break;
+        }
+        const { data: freshTarget } = await admin
+          .from("arcade_profiles")
+          .select("showcase_hugs")
+          .eq("user_id", target.user_id)
+          .maybeSingle();
+        expectedHugs = Number(freshTarget?.showcase_hugs ?? expectedHugs);
+      }
+      if (!hugUpdated) {
+        nextHugs = expectedHugs;
+      }
       await pushInboxItem({
         userId: String(target.user_id),
         kind: "showcase_hug",
@@ -262,10 +285,16 @@ export async function POST(req: NextRequest) {
       ? [...layout, { uid: "__pet__", kind: "pet", id: "pet", x: petPos.x, y: petPos.y, scale: 1 }]
       : layout;
 
-    await admin
+    const expectedUpdatedAt = synced.profile.updated_at;
+    const nowIso = nextArcadeUpdatedAt(expectedUpdatedAt);
+    let upd = admin
       .from("arcade_profiles")
-      .update({ room_layout: stored, room_skin: validSkin, updated_at: new Date().toISOString() })
+      .update({ room_layout: stored, room_skin: validSkin, updated_at: nowIso })
       .eq("user_id", user.id);
+    if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+    const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+    if (updErr) throw new ApiError(500, "保存小屋失败，请重试");
+    if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
     return { roomLayout: layout, petPos, roomSkin: validSkin, comfort: computeRoomComfort(layout), notice: "盲盒小屋已保存到云端" };
   });
 }

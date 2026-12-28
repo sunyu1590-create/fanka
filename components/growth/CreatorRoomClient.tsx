@@ -132,25 +132,25 @@ export default function CreatorRoomClient() {
           <SpringTile index={1}>
             <section className="cr-kpi-grid" aria-label="创作回响指标">
               <Link href={topHref} className="cr-kpi-tile is-gold is-interactive">
-                <img src={UI_3D_ICON.eyes} alt="" className="kpi-3d-icon" />
+                <img src={UI_3D_ICON.eyes} alt="" className="kpi-3d-icon" loading="lazy" decoding="async" />
                 <small>被翻开</small>
                 <strong><NumberTicker value={data?.periodViews ?? 0} /></strong>
                 <span>累计 {data?.totalViews ?? 0} ›</span>
               </Link>
               <Link href={topHref} className="cr-kpi-tile is-interactive">
-                <img src={UI_3D_ICON.heart} alt="" className="kpi-3d-icon" />
+                <img src={UI_3D_ICON.heart} alt="" className="kpi-3d-icon" loading="lazy" decoding="async" />
                 <small>获点赞</small>
                 <strong><NumberTicker value={data?.periodLikes ?? 0} /></strong>
                 <span>近 {days} 天 ›</span>
               </Link>
               <Link href={topHref} className="cr-kpi-tile is-interactive">
-                <img src={UI_3D_ICON.bookmark} alt="" className="kpi-3d-icon" />
+                <img src={UI_3D_ICON.bookmark} alt="" className="kpi-3d-icon" loading="lazy" decoding="async" />
                 <small>被收藏</small>
                 <strong><NumberTicker value={data?.periodSaves ?? 0} /></strong>
                 <span>近 {days} 天 ›</span>
               </Link>
               <Link href="/explore/poster?mode=creator&theme=amber" className="cr-kpi-tile is-coral is-interactive">
-                <img src={UI_3D_ICON.party} alt="" className="kpi-3d-icon" />
+                <img src={UI_3D_ICON.party} alt="" className="kpi-3d-icon" loading="lazy" decoding="async" />
                 <small>新关注</small>
                 <strong><NumberTicker prefix="+" value={data?.periodFollowers ?? 0} /></strong>
                 <span>总关注 {data?.totalFollowers ?? 0} ›</span>
@@ -166,7 +166,7 @@ export default function CreatorRoomClient() {
                   <span>近 {days} 天最受欢迎作品</span>
                 </div>
                 <Link href={`/?post=${data.topPost.clientId}`} className="cr-spotlight-card">
-                  {data.topPost.image && <img src={data.topPost.image} alt="" />}
+                  {data.topPost.image && <img src={data.topPost.image} alt="" loading="lazy" decoding="async" />}
                   <div className="cr-spotlight-copy">
                     <strong>{data.topPost.title}</strong>
                     <small>

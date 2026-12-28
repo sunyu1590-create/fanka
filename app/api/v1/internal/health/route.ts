@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     const anonymous = new NextRequest(req.url, { headers: new Headers() });
     const { db } = await context(anonymous, false);
     const started = Date.now();
-    const { error } = await db.from("posts").select("id", { count: "exact", head: true }).limit(1);
+    const { error } = await db.from("posts").select("id").limit(1);
     checks.database = error ? { ok: false, detail: error.message } : { ok: true, latency_ms: Date.now() - started };
     if (error) healthy = false;
     const storageStarted = Date.now();

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ArrowUpRight, CheckCircle2, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { WeeklyChallengeItem } from "@/lib/growth";
@@ -9,7 +10,7 @@ import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst } from "./HoloCollectible";
-import RecapPosterModal from "./RecapPosterModal";
+const RecapPosterModal = dynamic(() => import("./RecapPosterModal"), { ssr: false });
 import SubPageShell from "./SubPageShell";
 
 type GoalsResponse = {
@@ -187,15 +188,17 @@ export default function GoalsRoomClient() {
         </Link>
       </section>
 
-      <RecapPosterModal
-        open={posterOpen}
-        initialMode="recap"
-        initialPeriod="week"
-        initialTheme="cream"
-        signedIn={Boolean(data?.signedIn)}
-        onClose={() => setPosterOpen(false)}
-        onNotice={showNotice}
-      />
+      {posterOpen && (
+        <RecapPosterModal
+          open={posterOpen}
+          initialMode="recap"
+          initialPeriod="week"
+          initialTheme="cream"
+          signedIn={Boolean(data?.signedIn)}
+          onClose={() => setPosterOpen(false)}
+          onNotice={showNotice}
+        />
+      )}
       <ExploreNotice message={notice} />
     </SubPageShell>
   );

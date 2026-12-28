@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
-import { ApiError, config, jsonBody, respond } from "@/lib/server/api";
+import { ApiError, config, guardAccess, jsonBody, respond } from "@/lib/server/api";
 import { tryNormalizePhone } from "@/lib/server/phone";
 import { assertLoginNotLocked, clearLoginFailures, recordLoginFailure } from "@/lib/server/guest-rate";
 import {
@@ -20,15 +20,17 @@ import {
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    assertLoginNotLocked(req);
+    await guardAccess(req, "auth");
     const body = await jsonBody(req);
     const identifier = typeof body.identifier === "string" ? body.identifier.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
+    const phone = tryNormalizePhone(identifier);
+    const lockId = phone || identifier.toLowerCase();
+    assertLoginNotLocked(req, lockId || undefined);
     if (!identifier) throw new ApiError(400, "请输入邮箱或手机号");
     if (!password) throw new ApiError(400, "请输入密码");
 
     let email: string | null = null;
-    const phone = tryNormalizePhone(identifier);
     if (phone) {
       const db = adminClient();
       const row = await db.from("account_phones").select("user_id").eq("phone", phone).maybeSingle();
@@ -43,16 +45,22 @@ export async function POST(req: NextRequest) {
     } else {
       throw new ApiError(400, "请输入正确的邮箱或手机号");
     }
-    if (!email) throw new ApiError(401, "账号或密码不正确");
+    if (!email) {
+      recordLoginFailure(req, lockId || undefined);
+      throw new ApiError(401, "账号或密码不正确");
+    }
+    if (email !== lockId) {
+      assertLoginNotLocked(req, email);
+    }
 
     const { url, key } = config();
     const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await anon.auth.signInWithPassword({ email, password });
     if (error || !data.session) {
-      recordLoginFailure(req);
+      recordLoginFailure(req, email);
       throw new ApiError(401, "账号或密码不正确");
     }
-    clearLoginFailures(req);
+    clearLoginFailures(req, email);
 
     const clientInfo = parseClientInfo(req, body.clientType);
     const sessionMode: SessionMode =
@@ -72,7 +80,6 @@ export async function POST(req: NextRequest) {
         const ticket = await createMfaTicket({
           userId,
           email,
-          session: data.session as unknown as Record<string, unknown>,
           sessionMode,
           req,
           explicitClientType: body.clientType,

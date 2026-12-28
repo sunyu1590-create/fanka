@@ -10,7 +10,7 @@ type CacheEntry<T> = {
   createdAt: number;
 };
 
-const MAX_ENTRIES = 400;
+const MAX_ENTRIES = 600;
 const store = new Map<string, CacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
 
@@ -30,7 +30,11 @@ export function recordApiLatency(ms: number) {
   }
 }
 
-function evictIfNeeded() {
+function evictIfNeeded(key?: string) {
+  if (key !== undefined && store.has(key)) {
+    store.delete(key);
+    return;
+  }
   if (store.size < MAX_ENTRIES) return;
   const oldestKey = store.keys().next().value;
   if (oldestKey !== undefined) {
@@ -62,7 +66,7 @@ export async function getCachedOrFetch<T>(
     if (!inflight.has(key)) {
       const bg = fetcher()
         .then((val) => {
-          evictIfNeeded();
+          evictIfNeeded(key);
           const t = Date.now();
           store.set(key, { value: val, createdAt: t, expiresAt: t + ttlMs, staleUntil: t + ttlMs + staleMs });
           return val;
@@ -84,7 +88,7 @@ export async function getCachedOrFetch<T>(
   const promise = fetcher()
     .then((val) => {
       recordApiLatency(Date.now() - start);
-      evictIfNeeded();
+      evictIfNeeded(key);
       const t = Date.now();
       store.set(key, { value: val, createdAt: t, expiresAt: t + ttlMs, staleUntil: t + ttlMs + staleMs });
       return val;
@@ -106,6 +110,25 @@ export function invalidateCachePrefix(prefix: string) {
 export function clearTtlCache() {
   store.clear();
   inflight.clear();
+}
+
+/**
+ * Build a deterministic cache key fragment from URLSearchParams:
+ * optional whitelist filtering, trimmed non-empty values, sorted keys/values.
+ */
+export function canonicalQueryKey(searchParams: URLSearchParams, allowed?: string[]): string {
+  const allowSet = allowed ? new Set(allowed) : null;
+  const pairs: Array<[string, string]> = [];
+  for (const [k, rawVal] of searchParams.entries()) {
+    if (allowSet && !allowSet.has(k)) continue;
+    const v = rawVal.trim();
+    if (!v) continue;
+    pairs.push([k, v]);
+  }
+  pairs.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+  const out = new URLSearchParams();
+  for (const [k, v] of pairs) out.append(k, v);
+  return out.toString();
 }
 
 export function getCacheStats() {

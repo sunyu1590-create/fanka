@@ -31,7 +31,7 @@ import kotlin.math.ceil
  * 轻量版全屏开屏视图（零第三方依赖）：
  * - 图片模式：ImageView CENTER_CROP 秒开；
  * - 视频模式：TextureView + 系统 MediaPlayer（静音不抢音频焦点、封面垫底防黑屏、等比居中裁切）；
- * - 复刻原生版上滑 + 微缩 + 动态圆角 + 淡出退场动画。
+ * - 同步原生版方案 A：呼吸放大（1.00 → 1.05）+ 平滑淡出溶解（350ms）退场动画。
  */
 @SuppressLint("ViewConstructor")
 internal class LiteSplashOverlay(
@@ -39,12 +39,13 @@ internal class LiteSplashOverlay(
     private val splash: LiteReadySplash,
     initialTopInsetPx: Int,
     private val onNavigateTarget: (String) -> Unit,
+    private val onExitStart: () -> Unit = {},
     private val onFinished: () -> Unit,
 ) : FrameLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val liftInterpolator = PathInterpolator(0.32f, 0f, 0.18f, 1f)
+    private val dissolveInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
     private var topInsetPx: Int = initialTopInsetPx
     private var remainingMs: Long = splash.durationMs
@@ -425,24 +426,21 @@ internal class LiteSplashOverlay(
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.removeCallbacks(posterFallbackRunnable)
         animate().cancel()
+        onExitStart()
 
         val startAlpha = alpha.coerceIn(0f, 1f)
-        val viewHeight = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val maxCornerPx = 26f * density
-        clipToOutline = true
+        clipToOutline = false
+        cornerRadiusPx = 0f
 
         exitAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 360L
-            interpolator = liftInterpolator
+            duration = 350L
+            interpolator = dissolveInterpolator
             addUpdateListener { anim ->
                 val p = anim.animatedValue as Float
-                translationY = -viewHeight * 1.04f * p
-                scaleX = 1f - 0.03f * p
-                scaleY = 1f - 0.02f * p
-                cornerRadiusPx = maxCornerPx * (p * 2.2f).coerceIn(0f, 1f)
-                invalidateOutline()
-                val tailAlpha = 1f - ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                alpha = startAlpha * tailAlpha
+                val zoom = 1f + 0.05f * p
+                scaleX = zoom
+                scaleY = zoom
+                alpha = startAlpha * (1f - p)
                 if (p >= 1f) {
                     finishImmediately()
                 }

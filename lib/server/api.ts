@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { clientIp } from "./client-ip";
@@ -29,11 +30,24 @@ export function config() {
   return { url, key };
 }
 
+const SUPABASE_AUTH_OPTIONS = { persistSession: false, autoRefreshToken: false } as const;
+const anonHolder = globalThis as unknown as {
+  __heikaAnonClient?: { cacheKey: string; client: SupabaseClient };
+};
+
 export function client(token?: string): SupabaseClient {
   const { url, key } = config();
+  if (!token) {
+    const cacheKey = `${url}\0${key}`;
+    const cached = anonHolder.__heikaAnonClient;
+    if (cached && cached.cacheKey === cacheKey) return cached.client;
+    const created = createClient(url, key, { auth: SUPABASE_AUTH_OPTIONS });
+    anonHolder.__heikaAnonClient = { cacheKey, client: created };
+    return created;
+  }
   return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    auth: SUPABASE_AUTH_OPTIONS,
+    global: { headers: { Authorization: `Bearer ${token}` } },
   });
 }
 
@@ -47,14 +61,19 @@ const authHolder = globalThis as unknown as { __heikaAuthCache?: Map<string, Aut
 if (!authHolder.__heikaAuthCache) authHolder.__heikaAuthCache = new Map();
 const AUTH_CACHE_TTL = 30_000;
 
+function tokenCacheKey(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 async function resolveUser(db: SupabaseClient, token: string): Promise<User> {
   const cache = authHolder.__heikaAuthCache!;
+  const cacheKey = tokenCacheKey(token);
   const now = Date.now();
-  const hit = cache.get(token);
+  const hit = cache.get(cacheKey);
   if (hit && now - hit.at < AUTH_CACHE_TTL) return hit.user;
   const { data, error } = await db.auth.getUser(token);
   if (error || !data.user) throw new ApiError(401, "登录状态已失效");
-  cache.set(token, { user: data.user, at: now });
+  cache.set(cacheKey, { user: data.user, at: now });
   if (cache.size > 2000) {
     for (const [key, entry] of cache) if (now - entry.at >= AUTH_CACHE_TTL) cache.delete(key);
     if (cache.size > 2000) cache.clear();
@@ -216,8 +235,41 @@ export function dbError(error: { message: string; code?: string } | null) {
       headers: { "Retry-After": String(retryAfterSeconds) },
     });
   }
-  const status = error.code === "23505" ? 409 : error.code === "42501" ? 403 : 400;
-  throw new ApiError(status, msg);
+  console.error("[dbError]", { code: error.code, message: msg });
+  switch (error.code) {
+    case "23505":
+      throw new ApiError(409, "记录已存在，请勿重复提交");
+    case "23503":
+      throw new ApiError(400, "关联的数据不存在或已被删除");
+    case "23502":
+      throw new ApiError(400, "缺少必填字段");
+    case "23514":
+      throw new ApiError(400, "数据不符合要求");
+    case "22P02":
+      throw new ApiError(400, "参数格式无效");
+    case "22001":
+      throw new ApiError(400, "输入内容过长");
+    case "22003":
+      throw new ApiError(400, "数值超出允许范围");
+    case "42501":
+      throw new ApiError(403, "没有操作权限");
+    case "40001":
+      throw new ApiError(409, "操作冲突，请稍后重试");
+    case "57014":
+      throw new ApiError(504, "查询超时，请稍后重试");
+    case "PGRST116":
+      throw new ApiError(404, "未找到对应记录");
+    case "PGRST301":
+    case "PGRST302":
+      throw new ApiError(401, "登录状态已失效");
+    case "PGRST204":
+    case "PGRST205":
+    case "42P01":
+    case "42703":
+      throw new ApiError(500, "数据服务暂时不可用，请稍后重试");
+    default:
+      throw new ApiError(400, "数据操作失败，请检查输入后重试");
+  }
 }
 
 // 图片统一由站点域名分发：Caddy 把 /storage/* 反向代理到 Supabase Storage，
@@ -227,25 +279,47 @@ function storageOrigin() {
   return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
 }
 export function publicStorageUrl(url: string) {
-  if (/^https?:\/\/(?:www\.)?moonclean\.shop(?=\/|$)/i.test(url)) {
+  if (!url || (url.charCodeAt(0) !== 104 && url.charCodeAt(0) !== 72)) return url;
+  if (url.toLowerCase().includes("moonclean.shop") && /^https?:\/\/(?:www\.)?moonclean\.shop(?=\/|$)/i.test(url)) {
     return url.replace(/^https?:\/\/(?:www\.)?moonclean\.shop/i, PUBLIC_BASE);
   }
+  if (!url.includes("/storage/v1/object/")) return url;
   const from = storageOrigin();
   if (!from || !url.startsWith(`${from}/storage/v1/object/`)) return url;
   return `${PUBLIC_BASE}${url.slice(from.length)}`;
 }
-function rewriteStorage(value: unknown): unknown {
+export function rewriteStorage(value: unknown): unknown {
   if (typeof value === "string") return publicStorageUrl(value);
-  if (Array.isArray(value)) return value.map(rewriteStorage);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = rewriteStorage(item);
-    return out;
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = rewriteStorage(item);
+      if (next !== item) {
+        if (!out) out = value.slice();
+        out[i] = next;
+      }
+    }
+    return out ?? value;
   }
-  return value;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  const record = value as Record<string, unknown>;
+  let out: Record<string, unknown> | null = null;
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+    const item = record[key];
+    const next = rewriteStorage(item);
+    if (next !== item) {
+      if (!out) out = { ...record };
+      out[key] = next;
+    }
+  }
+  return out ?? value;
 }
 
-function errorResponse(error: unknown) {
+export function errorResponse(error: unknown) {
   if (!(error instanceof ApiError)) console.error("[api]", error);
   if (error instanceof ApiError) {
     const body: Record<string, unknown> = { error: error.message };
@@ -266,12 +340,33 @@ export function respond(fn: () => Promise<unknown>) {
  * 公开读接口缓存：匿名请求走进程内 SWR 缓存并带 s-maxage，登录态请求保持实时直出。
  * 缓存的是业务数据而不是 Response，避免响应体被复用后无法重复读取。
  */
+export function mergeVaryHeader(existing: string | null, ...values: string[]): string {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const source of [existing || "", ...values]) {
+    for (const part of source.split(",")) {
+      const trimmed = part.trim();
+      const lower = trimmed.toLowerCase();
+      if (trimmed && !seen.has(lower)) {
+        seen.add(lower);
+        out.push(trimmed);
+      }
+    }
+  }
+  return out.join(", ");
+}
+
 export async function respondCached(
   req: NextRequest,
   fn: () => Promise<unknown>,
   options: { key: string; ttlMs?: number; staleMs?: number; swr?: number },
 ) {
-  if (req.headers.get("authorization")) return respond(fn);
+  if (req.headers.get("authorization")) {
+    const res = await respond(fn);
+    res.headers.set("Cache-Control", "private, no-store");
+    res.headers.set("Vary", mergeVaryHeader(res.headers.get("Vary"), "Authorization"));
+    return res;
+  }
   const ttlMs = options.ttlMs ?? 15_000;
   const staleMs = options.staleMs ?? 60_000;
   const swr = options.swr ?? Math.round(staleMs / 1000);
@@ -279,9 +374,16 @@ export async function respondCached(
     const data = await getCachedOrFetch(options.key, fn, { ttlMs, staleMs });
     return NextResponse.json(
       { data: rewriteStorage(data) },
-      { headers: { "Cache-Control": `public, max-age=0, s-maxage=${Math.max(1, Math.round(ttlMs / 1000))}, stale-while-revalidate=${swr}` } },
+      {
+        headers: {
+          "Cache-Control": `public, max-age=0, s-maxage=${Math.max(1, Math.round(ttlMs / 1000))}, stale-while-revalidate=${swr}`,
+          Vary: "Authorization",
+        },
+      },
     );
   } catch (error) {
-    return errorResponse(error);
+    const res = errorResponse(error);
+    res.headers.set("Vary", mergeVaryHeader(res.headers.get("Vary"), "Authorization"));
+    return res;
   }
 }

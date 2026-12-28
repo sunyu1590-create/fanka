@@ -86,6 +86,8 @@ export default function CreatorFeedbackCard({
         className="growth-creator-card-bg"
         src="/images/explore/explore-creator-card.webp"
         alt=""
+        loading="lazy"
+        decoding="async"
         aria-hidden="true"
         onError={(e) => {
           if (!e.currentTarget.dataset.fallback) {

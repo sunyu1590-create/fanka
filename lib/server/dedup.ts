@@ -8,6 +8,7 @@ interface SessionEntry {
   ts: number;
 }
 
+const MAX_SESSIONS = 2000;
 const sessions = new Map<string, SessionEntry>();
 
 /** 清理过期会话，防止内存泄漏 */
@@ -15,6 +16,11 @@ function evictExpired(ttlMs: number) {
   const now = Date.now();
   for (const [key, entry] of sessions) {
     if (now - entry.ts > ttlMs) sessions.delete(key);
+  }
+  while (sessions.size > MAX_SESSIONS) {
+    const oldest = sessions.keys().next().value;
+    if (oldest === undefined) break;
+    sessions.delete(oldest);
   }
 }
 
@@ -33,7 +39,19 @@ export function recordSeen(sessionKey: string, ids: string[], maxSize = 200) {
   if (!sessionKey || !ids.length) return;
   let entry = sessions.get(sessionKey);
   if (!entry) {
+    if (sessions.size >= MAX_SESSIONS) {
+      evictExpired(60 * 60_000);
+      while (sessions.size >= MAX_SESSIONS) {
+        const oldest = sessions.keys().next().value;
+        if (oldest === undefined) break;
+        sessions.delete(oldest);
+      }
+    }
     entry = { ids: new Set(), ts: Date.now() };
+    sessions.set(sessionKey, entry);
+  } else {
+    // 刷新 LRU 位置，淘汰时移除最久未活跃会话。
+    sessions.delete(sessionKey);
     sessions.set(sessionKey, entry);
   }
   for (const id of ids) {

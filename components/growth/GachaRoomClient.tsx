@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "motion/react";
 import { Gift, Heart, HelpCircle, History, Home, Maximize2, RotateCcw, Sparkles, Ticket, Volume2, VolumeX, X } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
@@ -20,7 +21,7 @@ import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
-import ImmersiveStageModal from "./ImmersiveStageModal";
+const ImmersiveStageModal = dynamic(() => import("./ImmersiveStageModal"), { ssr: false });
 import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
 import { registerExploreBackHandler } from "./explore-nav";
 import SafeStickerImg from "./SafeStickerImg";
@@ -181,26 +182,6 @@ export default function GachaRoomClient() {
 
     if (isAuth && json.data.profile) {
       const p = json.data.profile as ArcadeProfile;
-      // One-time merge of older localStorage items
-      try {
-        const local = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "{}");
-        if (Array.isArray(local.ownedIds) && local.ownedIds.some((id: string) => !p.owned_ids.includes(id))) {
-          const mRes = await cloudFetch("/api/v1/arcade/profile", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "sync_local", ownedIds: local.ownedIds }),
-          });
-          const mJson = await mRes.json().catch(() => null);
-          if (mJson?.data?.profile) {
-            setProfile(mJson.data.profile as ArcadeProfile);
-            setSeriesProgress((mJson.data.seriesProgress || []) as SeriesProgress[]);
-            syncLocalMirror((mJson.data.profile as ArcadeProfile).owned_ids);
-            return;
-          }
-        }
-      } catch {
-        /* ignore */
-      }
       setProfile(p);
       syncLocalMirror(p.owned_ids);
       if (json.data.earnedToday > 0) {
@@ -598,7 +579,7 @@ export default function GachaRoomClient() {
             exit={{ opacity: 0, scale: 0.96, y: -6 }}
             transition={{ type: "spring", stiffness: 390, damping: 28 }}
           >
-            <img src={V4_SCENE_ARTWORK.gachaStage} alt="" aria-hidden="true" className="gacha-stage-bg" />
+            <img src={V4_SCENE_ARTWORK.gachaStage} alt="" aria-hidden="true" className="gacha-stage-bg" loading="lazy" decoding="async" />
             <div className="gacha-stage-scrim" aria-hidden="true" />
             <div className="gacha-stage-inner">
               <div className="gacha-toy-burst-anchor">
@@ -659,7 +640,7 @@ export default function GachaRoomClient() {
                 <div className="gacha-ten-strip">
                   {results.map((r, idx) => (
                     <button key={`${r.item.id}-${idx}`} type="button" onClick={() => setFocusItem(r.item)}>
-                      <img src={r.item.image} alt={r.item.name} />
+                      <img src={r.item.image} alt={r.item.name} loading="lazy" decoding="async" />
                     </button>
                   ))}
                 </div>
@@ -1038,45 +1019,47 @@ export default function GachaRoomClient() {
         })()}
       </AnimatePresence>
 
-      <ImmersiveStageModal
-        open={Boolean(inspectItem && inspectFull)}
-        onClose={() => setInspectFull(false)}
-        hint="拖动倾斜 · 快甩或双击翻转黑卡卡背 · 双指缩放"
-        backMeta={
-          inspectItem
-            ? {
-                serial: profile.owned_meta?.[inspectItem.id]
-                  ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}`
-                  : "LIMITED",
-                title: inspectItem.name,
-                rarity: RARITY_META[inspectItem.rarity].label,
-                series: BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列",
-                issuedAt: profile.owned_meta?.[inspectItem.id]?.foundAt || undefined,
-              }
-            : undefined
-        }
-      >
-        {inspectItem && (
-          <div className="gacha-collectible-card is-immersive" style={{ ["--toy-hue" as string]: inspectItem.hue }}>
-            <div className="gcc-head">
-              <span className="gacha-rarity-pill" style={{ background: RARITY_META[inspectItem.rarity].bg, color: RARITY_META[inspectItem.rarity].color }}>
-                {RARITY_META[inspectItem.rarity].label}
-              </span>
-              <small>{profile.owned_meta?.[inspectItem.id] ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}` : "典藏"}</small>
+      {inspectItem && inspectFull && (
+        <ImmersiveStageModal
+          open={true}
+          onClose={() => setInspectFull(false)}
+          hint="拖动倾斜 · 快甩或双击翻转黑卡卡背 · 双指缩放"
+          backMeta={
+            inspectItem
+              ? {
+                  serial: profile.owned_meta?.[inspectItem.id]
+                    ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}`
+                    : "LIMITED",
+                  title: inspectItem.name,
+                  rarity: RARITY_META[inspectItem.rarity].label,
+                  series: BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列",
+                  issuedAt: profile.owned_meta?.[inspectItem.id]?.foundAt || undefined,
+                }
+              : undefined
+          }
+        >
+          {inspectItem && (
+            <div className="gacha-collectible-card is-immersive" style={{ ["--toy-hue" as string]: inspectItem.hue }}>
+              <div className="gcc-head">
+                <span className="gacha-rarity-pill" style={{ background: RARITY_META[inspectItem.rarity].bg, color: RARITY_META[inspectItem.rarity].color }}>
+                  {RARITY_META[inspectItem.rarity].label}
+                </span>
+                <small>{profile.owned_meta?.[inspectItem.id] ? `#${String(profile.owned_meta[inspectItem.id].serial).padStart(4, "0")}` : "典藏"}</small>
+              </div>
+              <div className="gcc-stage">
+                <span className="gacha-contour-glow" style={{ background: inspectItem.hue || "#d8bc82" }} aria-hidden="true" />
+                <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
+              </div>
+              <h3>{inspectItem.name}</h3>
+              <p className="gcc-line">“{inspectItem.line}”</p>
+              <div className="gcc-meta">
+                <span>{BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列"}</span>
+                {profile.owned_meta?.[inspectItem.id] && <span>相遇于 {profile.owned_meta[inspectItem.id].foundAt}</span>}
+              </div>
             </div>
-            <div className="gcc-stage">
-              <span className="gacha-contour-glow" style={{ background: inspectItem.hue || "#d8bc82" }} aria-hidden="true" />
-              <SafeStickerImg src={inspectItem.image} alt={inspectItem.name} className="gcc-img" />
-            </div>
-            <h3>{inspectItem.name}</h3>
-            <p className="gcc-line">“{inspectItem.line}”</p>
-            <div className="gcc-meta">
-              <span>{BLIND_BOX_SERIES.find((s) => s.id === inspectItem.seriesId)?.name || "探索系列"}</span>
-              {profile.owned_meta?.[inspectItem.id] && <span>相遇于 {profile.owned_meta[inspectItem.id].foundAt}</span>}
-            </div>
-          </div>
-        )}
-      </ImmersiveStageModal>
+          )}
+        </ImmersiveStageModal>
+      )}
 
       {/* Grand Multi-Stage Draw Animation Overlay (charging -> rarity beam -> 10-pull cascade) */}
       <AnimatePresence>
@@ -1157,7 +1140,7 @@ export default function GachaRoomClient() {
                         setDrawPhase("idle");
                       }}
                     >
-                      <img src={r.item.image} alt={r.item.name} />
+                      <img src={r.item.image} alt={r.item.name} loading="lazy" decoding="async" />
                       <strong>{r.item.name}</strong>
                       <small>{RARITY_META[r.item.rarity].label}{r.isNew ? " · 新" : ""}</small>
                     </motion.button>

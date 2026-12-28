@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { createClient } from "@supabase/supabase-js";
 import TopicsHubClient from "@/components/topics/TopicsHubClient";
 import { loadTopicsList } from "@/lib/server/topics";
+import { getCachedOrFetch } from "@/lib/server/ttl-cache";
 import type { TopicSummary } from "@/lib/topics";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,11 @@ export default async function TopicsPage() {
   try {
     const db = publicClient();
     if (db) {
-      initialTopics = await loadTopicsList(db, { sort: "hot" });
+      initialTopics = await getCachedOrFetch(
+        "ssr:topics:hot",
+        () => loadTopicsList(db, { sort: "hot" }),
+        { ttlMs: 30_000, staleMs: 60_000 },
+      );
     }
   } catch {
     initialTopics = [];

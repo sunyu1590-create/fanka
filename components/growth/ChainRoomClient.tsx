@@ -340,7 +340,7 @@ export default function ChainRoomClient() {
 
                 {seedImg && (
                   <div className="chain-polaroid">
-                    <img src={seedImg} alt="" loading="lazy" />
+                    <img src={seedImg} alt="" loading="lazy" decoding="async" />
                     <small>{item.owner?.nickname || "探索者"} 发起</small>
                   </div>
                 )}

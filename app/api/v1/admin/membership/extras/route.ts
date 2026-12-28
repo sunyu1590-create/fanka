@@ -20,10 +20,12 @@ async function resolveTargetUser(admin: ReturnType<typeof adminClient>, query: s
     if (!data) throw new ApiError(404, "未找到该用户 ID");
     return data;
   }
+  const safeQ = q.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "");
+  if (!safeQ) throw new ApiError(400, "请输入有效的用户 ID、昵称或邮箱");
   const { data } = await admin
     .from("profiles")
     .select("id,nickname,email,membership_tier,membership_until")
-    .or(`nickname.ilike.%${q.replace(/[%_,]/g, "")}%,email.ilike.%${q.replace(/[%_,]/g, "")}%`)
+    .or(`nickname.ilike.%${safeQ}%,email.ilike.%${safeQ}%`)
     .limit(2);
   if (!data?.length) throw new ApiError(404, "未找到匹配的用户，请检查昵称、邮箱或改用完整 UUID");
   if (data.length > 1) throw new ApiError(409, `匹配到多位用户（例如 ${data[0].nickname || data[0].email}），请输入更精确的邮箱或完整用户 ID`);
@@ -384,13 +386,34 @@ export async function POST(req: NextRequest) {
 
     if (action === "notice.save") {
       const id = String(body.id || "");
+      const rawSourceUrl = String(body.sourceUrl || body.source_url || "").trim();
+      let sourceUrl: string | null = null;
+      if (rawSourceUrl) {
+        if (/[\u0000-\u001f\u007f\s\\]/.test(rawSourceUrl)) {
+          throw new ApiError(400, "原文链接格式无效");
+        }
+        let parsedSourceUrl: URL;
+        try {
+          parsedSourceUrl = new URL(rawSourceUrl);
+        } catch {
+          throw new ApiError(400, "原文链接格式无效");
+        }
+        if (
+          (parsedSourceUrl.protocol !== "http:" && parsedSourceUrl.protocol !== "https:") ||
+          parsedSourceUrl.username ||
+          parsedSourceUrl.password
+        ) {
+          throw new ApiError(400, "原文链接仅支持不含账号凭证的 http/https 地址");
+        }
+        sourceUrl = parsedSourceUrl.toString();
+      }
       const payload = {
         title: String(body.title || "").trim(),
         summary: String(body.summary || "").trim(),
         content: String(body.content || "").trim() || null,
         category: String(body.category || "ai"),
         source_label: String(body.sourceLabel || body.source_label || "").trim() || null,
-        source_url: String(body.sourceUrl || body.source_url || "").trim() || null,
+        source_url: sourceUrl,
         member_only: body.memberOnly !== false && body.member_only !== false,
         min_tier: ["free", "plus", "pro"].includes(String(body.minTier || body.min_tier)) ? String(body.minTier || body.min_tier) : "pro",
         active: body.active !== false,

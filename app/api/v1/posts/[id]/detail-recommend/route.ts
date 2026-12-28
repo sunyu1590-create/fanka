@@ -56,79 +56,76 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const results: Record<ModuleKey, PostCard[]> = {
       sameSeries: [], sameTag: [], sameAuthor: [], hotInTag: [], exploreTag: [], simUsers: [], editorPick: [],
     };
+    const cardCols = "id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score";
+    const [sameSeriesRes, sameTagRes, sameAuthorRes, hotInTagRes, exploreTagRes, simUsersRes, editorPickRes] = await Promise.all([
+      // 模块 1：同系列
+      slots.sameSeries > 0 && post.series_id
+        ? db.from("posts").select(cardCols)
+            .eq("series_id", post.series_id).eq("status", "published").neq("id", id)
+            .order("created_at", { ascending: false }).limit(slots.sameSeries)
+        : Promise.resolve({ data: null }),
+      // 模块 2：同标签（排除同系列）
+      slots.sameTag > 0 && post.tag_id
+        ? db.from("posts").select(cardCols)
+            .eq("tag_id", post.tag_id).eq("status", "published").neq("id", id)
+            .order("hot_score", { ascending: false }).limit(slots.sameTag)
+        : Promise.resolve({ data: null }),
+      // 模块 3：同作者
+      slots.sameAuthor > 0 && post.author_id
+        ? db.from("posts").select(cardCols)
+            .eq("author_id", post.author_id).eq("status", "published").neq("id", id)
+            .order("created_at", { ascending: false }).limit(slots.sameAuthor)
+        : Promise.resolve({ data: null }),
+      // 模块 4：同标签热门（跨作者）
+      slots.hotInTag > 0 && post.tag_id
+        ? db.from("posts").select(cardCols)
+            .eq("tag_id", post.tag_id).eq("status", "published")
+            .neq("id", id).neq("author_id", post.author_id || "__none__")
+            .order("hot_score", { ascending: false }).limit(slots.hotInTag)
+        : Promise.resolve({ data: null }),
+      // 模块 5：标签探索（非当前标签）
+      slots.exploreTag > 0
+        ? db.from("posts").select(cardCols)
+            .eq("status", "published").neq("id", id)
+            .neq("author_id", post.author_id || "__none__")
+            .order("hot_score", { ascending: false }).limit(slots.exploreTag * 2)
+        : Promise.resolve({ data: null }),
+      // 模块 6：相似用户
+      slots.simUsers > 0 && user?.id && post.tag_id
+        ? db.from("posts").select(cardCols)
+            .eq("status", "published").neq("id", id)
+            .neq("author_id", post.author_id || "__none__")
+            .neq("tag_id", post.tag_id).order("hot_score", { ascending: false }).limit(slots.simUsers)
+        : Promise.resolve({ data: null }),
+      // 模块 7：编辑精选
+      slots.editorPick > 0
+        ? db.from("posts").select(cardCols)
+            .eq("status", "published").neq("id", id)
+            .order("hot_score", { ascending: false }).limit(slots.editorPick)
+        : Promise.resolve({ data: null }),
+    ]);
 
-    // 模块 1：同系列
-    if (slots.sameSeries > 0 && post.series_id) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("series_id", post.series_id).eq("status", "published").neq("id", id)
-        .order("created_at", { ascending: false }).limit(slots.sameSeries);
-      const items = (data || []) as PostCard[];
-      results.sameSeries = items.map((p) => ({ ...p, reason: "同系列作品" }));
+    if (sameSeriesRes.data) {
+      results.sameSeries = (sameSeriesRes.data as PostCard[]).map((p) => ({ ...p, reason: "同系列作品" }));
     }
-
-    // 模块 2：同标签（排除同系列）
-    if (slots.sameTag > 0 && post.tag_id) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("tag_id", post.tag_id).eq("status", "published").neq("id", id)
-        .order("hot_score", { ascending: false }).limit(slots.sameTag);
-      const items = (data || []) as PostCard[];
-      results.sameTag = items.map((p) => ({ ...p, reason: "同主题热门" }));
+    if (sameTagRes.data) {
+      results.sameTag = (sameTagRes.data as PostCard[]).map((p) => ({ ...p, reason: "同主题热门" }));
     }
-
-    // 模块 3：同作者
-    if (slots.sameAuthor > 0 && post.author_id) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("author_id", post.author_id).eq("status", "published").neq("id", id)
-        .order("created_at", { ascending: false }).limit(slots.sameAuthor);
-      const items = (data || []) as PostCard[];
-      results.sameAuthor = items.map((p) => ({ ...p, reason: "同作者作品" }));
+    if (sameAuthorRes.data) {
+      results.sameAuthor = (sameAuthorRes.data as PostCard[]).map((p) => ({ ...p, reason: "同作者作品" }));
     }
-
-    // 模块 4：同标签热门（跨作者）
-    if (slots.hotInTag > 0 && post.tag_id) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("tag_id", post.tag_id).eq("status", "published")
-        .neq("id", id).neq("author_id", post.author_id || "__none__")
-        .order("hot_score", { ascending: false }).limit(slots.hotInTag);
-      const items = (data || []) as PostCard[];
-      results.hotInTag = items.map((p) => ({ ...p, reason: "此标签下的热门" }));
+    if (hotInTagRes.data) {
+      results.hotInTag = (hotInTagRes.data as PostCard[]).map((p) => ({ ...p, reason: "此标签下的热门" }));
     }
-
-    // 模块 5：标签探索（非当前标签）
-    if (slots.exploreTag > 0) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("status", "published").neq("id", id)
-        .neq("author_id", post.author_id || "__none__")
-        .order("hot_score", { ascending: false }).limit(slots.exploreTag * 2);
-      const items = (data || []) as PostCard[];
-      const others = items.filter((p) => p.tag_id !== post.tag_id).slice(0, slots.exploreTag);
+    if (exploreTagRes.data) {
+      const others = (exploreTagRes.data as PostCard[]).filter((p) => p.tag_id !== post.tag_id).slice(0, slots.exploreTag);
       results.exploreTag = others.map((p) => ({ ...p, reason: "探索发现" }));
     }
-
-    // 模块 6：相似用户
-    if (slots.simUsers > 0 && user?.id && post.tag_id) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("status", "published").neq("id", id)
-        .neq("author_id", post.author_id || "__none__")
-        .neq("tag_id", post.tag_id).order("hot_score", { ascending: false }).limit(slots.simUsers);
-      const items = (data || []) as PostCard[];
-      results.simUsers = items.map((p) => ({ ...p, reason: "同好也在看" }));
+    if (simUsersRes.data) {
+      results.simUsers = (simUsersRes.data as PostCard[]).map((p) => ({ ...p, reason: "同好也在看" }));
     }
-
-    // 模块 7：编辑精选
-    if (slots.editorPick > 0) {
-      const { data } = await db.from("posts")
-        .select("id,title,excerpt,cover,channel,kind,tag_id,author_id,created_at,hot_score")
-        .eq("status", "published").neq("id", id)
-        .order("hot_score", { ascending: false }).limit(slots.editorPick);
-      const items = (data || []) as PostCard[];
-      results.editorPick = items.map((p) => ({ ...p, reason: "编辑精选" }));
+    if (editorPickRes.data) {
+      results.editorPick = (editorPickRes.data as PostCard[]).map((p) => ({ ...p, reason: "编辑精选" }));
     }
 
     // 记录已推荐

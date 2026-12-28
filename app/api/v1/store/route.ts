@@ -32,6 +32,18 @@ function optionalText(value: unknown, max: number) {
   return text || null;
 }
 
+function validateHttpUrl(raw: string, fieldName: string) {
+  try {
+    const url = new URL(raw);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+      throw new Error("invalid");
+    }
+    return url.toString();
+  } catch {
+    throw new ApiError(400, `${fieldName}须为有效的 HTTP/HTTPS 地址`);
+  }
+}
+
 function storageObjectPath(value: unknown, bucket: string, ownerId: string) {
   if (typeof value !== "string" || !value) return null;
   let path = value;
@@ -566,7 +578,19 @@ export async function POST(req: NextRequest) {
       const id = uuid(body.id, "充值单");
       const externalTxnId = textField(body.externalTxnId, "外部交易号", 3, 80);
       const proofPath = optionalText(body.proofPath, 300);
-      if (proofPath && !proofPath.startsWith(`${me}/`)) throw new ApiError(400, "凭证路径无效");
+      if (proofPath) {
+        const parts = proofPath.split("/");
+        const validProofName = /^proof-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-[^/\\]+)?$/i;
+        if (
+          parts.length !== 2 ||
+          parts[0] !== me ||
+          proofPath.includes("\\") ||
+          parts.some((part) => !part || part === "." || part === ".." || part.includes("..")) ||
+          !validProofName.test(parts[1])
+        ) {
+          throw new ApiError(400, "凭证路径无效");
+        }
+      }
       const { data: row } = await db.from("store_recharge_orders").select("id,user_id,status,expires_at").eq("id", id).maybeSingle();
       if (!row || row.user_id !== me) throw new ApiError(404, "充值单不存在");
       if (!["pending_payment", "need_more"].includes(String(row.status))) throw new ApiError(400, "该充值单已提交或已结束");
@@ -617,6 +641,17 @@ export async function POST(req: NextRequest) {
     if (action === "creator_apply") {
       const displayName = textField(body.displayName, "创作者名称", 2, 24);
       const bio = optionalText(body.bio, 200);
+      const { data: existingCreator } = await db
+        .from("store_creators")
+        .select("status")
+        .eq("user_id", me)
+        .maybeSingle();
+      if (existingCreator?.status === "suspended" || existingCreator?.status === "banned") {
+        throw new ApiError(403, "当前创作者账号状态异常，暂无法重新申请");
+      }
+      if (existingCreator?.status === "approved") {
+        throw new ApiError(409, "你已通过创作者入驻审核");
+      }
       const { error } = await db.from("store_creators").upsert({ user_id: me, display_name: displayName, bio, status: "pending" }, { onConflict: "user_id" });
       dbError(error);
       return { status: "pending" };
@@ -633,7 +668,8 @@ export async function POST(req: NextRequest) {
         : { data: null };
       if (id) {
         if (!existing || (existing.creator_id !== me && !staff)) throw new ApiError(403, "无权编辑该商品");
-        if (existing.version !== Number(body.version || existing.version)) throw new ApiError(409, "商品已被修改，请刷新后重试");
+        const version = intField(body.version, "版本号", 1, 1_000_000_000);
+        if (existing.version !== version) throw new ApiError(409, "商品已被修改，请刷新后重试");
       }
       const title = textField(body.title, "商品标题", 2, 60);
       const summary = optionalText(body.summary, 200);
@@ -641,22 +677,17 @@ export async function POST(req: NextRequest) {
       const coverInput = Object.prototype.hasOwnProperty.call(body, "coverUrl")
         ? optionalText(body.coverUrl, 1200)
         : (typeof existing?.cover_url === "string" ? existing.cover_url : null);
+      const assetOwnerId = existing ? String(existing.creator_id) : me;
       let coverUrl: string | null = null;
       if (coverInput) {
-        const coverPath = storageObjectPath(coverInput, "store-products", me);
+        const coverPath = storageObjectPath(coverInput, "store-products", assetOwnerId);
         if (coverPath) {
-          if (!coverPath.startsWith(`${me}/cover-`)) throw new ApiError(400, "封面路径无效");
+          if (!coverPath.startsWith(`${assetOwnerId}/cover-`)) throw new ApiError(400, "封面路径无效");
           const { data: signed, error: coverError } = await db.storage.from("store-products").createSignedUrl(coverPath, 60);
           if (coverError || !signed?.signedUrl) throw new ApiError(400, "封面文件不存在或已失效，请重新上传");
           coverUrl = `store-products/${coverPath}`;
         } else {
-          try {
-            const url = new URL(coverInput);
-            if (!(url.protocol === "https:" || url.protocol === "http:") || url.username || url.password) throw new Error("invalid");
-            coverUrl = url.toString();
-          } catch {
-            throw new ApiError(400, "封面地址无效，请上传封面或提供 HTTP(S) 图片地址");
-          }
+          coverUrl = validateHttpUrl(coverInput, "封面地址");
         }
       }
       const kind = ["digital", "tool", "membership", "free", "third_party"].includes(String(body.kind)) ? String(body.kind) : "digital";
@@ -666,8 +697,8 @@ export async function POST(req: NextRequest) {
       const fileInput = Array.isArray(body.files) ? body.files : Array.isArray(existing?.files) ? existing.files : [];
       const files = fileInput.slice(0, 30).map((raw) => {
         const file = raw as { name?: unknown; size?: unknown; mime?: unknown; path?: unknown };
-        const path = storageObjectPath(file.path, "store-products", me);
-        if (!path || path.startsWith(`${me}/cover-`) || path.startsWith(`${me}/media-`)) throw new ApiError(400, "资源文件路径无效");
+        const path = storageObjectPath(file.path, "store-products", assetOwnerId);
+        if (!path || path.startsWith(`${assetOwnerId}/cover-`) || path.startsWith(`${assetOwnerId}/media-`)) throw new ApiError(400, "资源文件路径无效");
         return {
           name: String(file.name || "资源文件").slice(0, 120),
           size: Number(file.size || 0),
@@ -686,8 +717,8 @@ export async function POST(req: NextRequest) {
       const galleryInput = Array.isArray(body.gallery) ? body.gallery.slice(0, 10) : Array.isArray(currentMetadata.gallery) ? currentMetadata.gallery.slice(0, 10) : [];
       const gallery = galleryInput.map((raw) => {
         const item = raw as { path?: unknown; name?: unknown; type?: unknown };
-        const path = storageObjectPath(item.path, "store-products", me) || "";
-        if (!path.startsWith(`${me}/media-`)) throw new ApiError(400, "展示媒体路径无效");
+        const path = storageObjectPath(item.path, "store-products", assetOwnerId) || "";
+        if (!path.startsWith(`${assetOwnerId}/media-`)) throw new ApiError(400, "展示媒体路径无效");
         const type = item.type === "video" ? "video" : item.type === "image" ? "image" : "";
         if (!type) throw new ApiError(400, "展示媒体类型无效");
         return { path, type, name: String(item.name || "商品展示").slice(0, 120) };
@@ -712,12 +743,20 @@ export async function POST(req: NextRequest) {
       if (variants.length > 0 && variants.every((item) => !item.active)) throw new ApiError(400, "至少保留一个可购买规格");
       const metadata = { ...currentMetadata, gallery, variants };
       const preview = body.preview && typeof body.preview === "object" ? body.preview as Record<string, unknown> : {};
+      const previewImages = Array.isArray(preview.images)
+        ? preview.images
+            .slice(0, 6)
+            .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+            .map((x) => validateHttpUrl(x.trim(), "预览图地址"))
+        : [];
+      const rawExternalUrl = deliveryType === "external" ? optionalText(body.externalUrl, 1200) : null;
+      const externalUrl = rawExternalUrl ? validateHttpUrl(rawExternalUrl, "外部链接") : null;
       const payload = {
-        creator_id: me, category_id: categoryId, title, summary, description, content: optionalText(body.content, 20000), kind, price_points: pricePoints,
-        delivery_type: deliveryType, files, preview: { text: optionalText(preview.text, 4000), images: Array.isArray(preview.images) ? preview.images.slice(0, 6).filter((x) => typeof x === "string") : [] },
+        creator_id: existing ? existing.creator_id : me, category_id: categoryId, title, summary, description, content: optionalText(body.content, 20000), kind, price_points: pricePoints,
+        delivery_type: deliveryType, files, preview: { text: optionalText(preview.text, 4000), images: previewImages },
         license: optionalText(body.license, 2000), after_sales: optionalText(body.afterSales, 1000),
         update_notes: optionalText(body.updateNotes, 1000), cover_url: coverUrl,
-        external_url: deliveryType === "external" ? optionalText(body.externalUrl, 1200) : null,
+        external_url: externalUrl,
         metadata,
         stock: body.stock === null || body.stock === "" || body.stock === undefined ? null : intField(body.stock, "库存", 0, 1_000_000),
         purchase_limit: body.purchaseLimit ? intField(body.purchaseLimit, "限购", 1, 99) : 1,

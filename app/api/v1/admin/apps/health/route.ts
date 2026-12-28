@@ -1,55 +1,25 @@
 import { NextRequest } from "next/server";
-import dns from "node:dns/promises";
-import net from "node:net";
 import { ApiError, jsonBody, respond } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
 import { parseGithubRepoUrl } from "@/lib/server/apps-repost-ai";
+import { safeFetch, SafeFetchError } from "@/lib/server/safe-fetch";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function isPrivateIp(ip: string): boolean {
-  const normalized = ip.trim().toLowerCase();
-  if (!normalized) return true;
-  if (normalized.startsWith("::ffff:")) return isPrivateIp(normalized.slice(7));
-  const family = net.isIP(normalized);
-  if (family === 4) {
-    const parts = normalized.split(".").map(Number);
-    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (family === 6) {
-    if (normalized === "::" || normalized === "::1") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-    if (normalized.startsWith("fe80") || normalized.startsWith("ff")) return true;
-    return false;
-  }
-  return true;
-}
+const SAFE_GH_PART_RE = /^[A-Za-z0-9_.-]+$/;
+const BLOCKED_FETCH_CODES = new Set([
+  "invalid_url",
+  "invalid_protocol",
+  "credentials_forbidden",
+  "blocked_host",
+  "blocked_ip",
+]);
 
-async function isSafePublicUrl(rawUrl: string): Promise<boolean> {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
-    const host = parsed.hostname.toLowerCase();
-    if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".")) {
-      return false;
-    }
-    if (net.isIP(host)) return !isPrivateIp(host);
-    const records = await dns.lookup(host, { all: true });
-    return records.length > 0 && records.every((r) => !isPrivateIp(r.address));
-  } catch {
-    return false;
-  }
+function isSafeGithubSlugPart(part: string): boolean {
+  return Boolean(part && part !== "." && part !== ".." && SAFE_GH_PART_RE.test(part));
 }
 
 type ReleaseCheckRow = {
@@ -260,18 +230,34 @@ export async function POST(req: NextRequest) {
       const items = await mapWithConcurrency(ghApps, 5, async ({ app, parsed }): Promise<ReleaseCheckRow> => {
         const repoSlug = `${parsed.owner}/${parsed.repo}`;
         const currentVer = normalizeVer(versionMap.get(app.id) || "");
-        const fallbackUrl = `https://github.com/${repoSlug}/releases`;
-        const repoUrl = `https://github.com/${repoSlug}`;
         const name = nameMap.get(app.id) || app.slug;
+        if (!isSafeGithubSlugPart(parsed.owner) || !isSafeGithubSlugPart(parsed.repo)) {
+          return {
+            appId: app.id,
+            slug: app.slug,
+            name,
+            repo: repoSlug,
+            currentVersion: currentVer || "—",
+            latestVersion: null,
+            hasUpdate: false,
+            htmlUrl: "https://github.com",
+            releasedAt: null,
+            status: "error",
+            error: "仓库名称非法",
+          };
+        }
+        const encSlug = `${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
+        const fallbackUrl = `https://github.com/${encSlug}/releases`;
+        const repoUrl = `https://github.com/${encSlug}`;
         try {
-          const res = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
+          const res = await fetch(`https://api.github.com/repos/${encSlug}/releases/latest`, {
             headers,
             signal: AbortSignal.timeout(5500),
             cache: "no-store",
           });
           if (res.status === 404) {
             // 无正式 Release 时依次回退检查最新 Tag 与最新 Commit 日期（适配滚动更新仓库）
-            const tagRes = await fetch(`https://api.github.com/repos/${repoSlug}/tags?per_page=1`, {
+            const tagRes = await fetch(`https://api.github.com/repos/${encSlug}/tags?per_page=1`, {
               headers,
               signal: AbortSignal.timeout(4500),
               cache: "no-store",
@@ -289,14 +275,14 @@ export async function POST(req: NextRequest) {
                   currentVersion: currentVer || "—",
                   latestVersion: tagVer,
                   hasUpdate,
-                  htmlUrl: `https://github.com/${repoSlug}/tags`,
+                  htmlUrl: `https://github.com/${encSlug}/tags`,
                   releasedAt: null,
                   checkMode: "tag",
                   status: hasUpdate ? "update" : "up_to_date",
                 };
               }
             }
-            const commitRes = await fetch(`https://api.github.com/repos/${repoSlug}/commits?per_page=1`, {
+            const commitRes = await fetch(`https://api.github.com/repos/${encSlug}/commits?per_page=1`, {
               headers,
               signal: AbortSignal.timeout(4500),
               cache: "no-store",
@@ -412,12 +398,16 @@ export async function POST(req: NextRequest) {
       const results = await mapWithConcurrency(apps || [], 4, async (app) => {
         const parsed = parseGithubRepoUrl(String(app.original_url || "")) || channelRepoByApp.get(String(app.id))?.parsed;
         if (!parsed) return { appId: String(app.id), slug: String(app.slug), ok: false, error: "未绑定 GitHub 仓库" };
+        if (!isSafeGithubSlugPart(parsed.owner) || !isSafeGithubSlugPart(parsed.repo)) {
+          return { appId: String(app.id), slug: String(app.slug), ok: false, error: "仓库名称非法" };
+        }
         const repoSlug = `${parsed.owner}/${parsed.repo}`;
+        const encSlug = `${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
         let versionName = "";
         let changelog = "";
-        let releaseUrl = `https://github.com/${repoSlug}/releases`;
+        let releaseUrl = `https://github.com/${encSlug}/releases`;
         try {
-          const res = await fetch(`https://api.github.com/repos/${repoSlug}/releases/latest`, {
+          const res = await fetch(`https://api.github.com/repos/${encSlug}/releases/latest`, {
             headers,
             signal: AbortSignal.timeout(6000),
             cache: "no-store",
@@ -428,7 +418,7 @@ export async function POST(req: NextRequest) {
             changelog = String(rel.body || "").trim().slice(0, 1800) || `同步自 GitHub 上游发布 ${versionName}`;
             if (rel.html_url) releaseUrl = rel.html_url;
           } else if (res.status === 404) {
-            const tagRes = await fetch(`https://api.github.com/repos/${repoSlug}/tags?per_page=1`, {
+            const tagRes = await fetch(`https://api.github.com/repos/${encSlug}/tags?per_page=1`, {
               headers,
               signal: AbortSignal.timeout(4500),
               cache: "no-store",
@@ -437,10 +427,10 @@ export async function POST(req: NextRequest) {
               const tags = (await tagRes.json()) as { name?: string }[];
               versionName = normalizeVer(tags?.[0]?.name || "");
               changelog = `同步自 GitHub 标签 ${versionName}`;
-              releaseUrl = `https://github.com/${repoSlug}/tags`;
+              releaseUrl = `https://github.com/${encSlug}/tags`;
             }
             if (!versionName) {
-              const commitRes = await fetch(`https://api.github.com/repos/${repoSlug}/commits?per_page=1`, {
+              const commitRes = await fetch(`https://api.github.com/repos/${encSlug}/commits?per_page=1`, {
                 headers,
                 signal: AbortSignal.timeout(4500),
                 cache: "no-store",
@@ -527,36 +517,27 @@ export async function POST(req: NextRequest) {
         const url = String(ch.url);
         const appName = nameMap.get(ch.app_id) || "未命名应用";
         try {
-          if (!(await isSafePublicUrl(url))) {
-            return {
-              channelId: ch.id,
-              appId: ch.app_id,
-              appName,
-              label: String(ch.label || ch.channel_type),
-              channelType: String(ch.channel_type),
-              url,
-              status: "broken",
-              httpStatus: null,
-              latencyMs: Date.now() - started,
-            };
-          }
-          let res = await fetch(url, {
+          let res = await safeFetch(url, {
             method: "HEAD",
-            redirect: "manual",
+            maxRedirects: 0,
+            timeoutMs: 5000,
+            maxBytes: 64 * 1024,
             headers: { "User-Agent": "HEIKA-Apps-LinkCheck/1.0" },
-            signal: AbortSignal.timeout(5000),
           });
+          res.close();
           if (res.status === 405 || res.status === 403 || res.status === 501) {
-            res = await fetch(url, {
+            res = await safeFetch(url, {
               method: "GET",
-              redirect: "manual",
+              maxRedirects: 0,
+              timeoutMs: 5000,
+              maxBytes: 64 * 1024,
               headers: {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
                 Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 Range: "bytes=0-0",
               },
-              signal: AbortSignal.timeout(5000),
             });
+            res.close();
           }
           const latencyMs = Date.now() - started;
           const status: LinkHealthRow["status"] =
@@ -578,7 +559,8 @@ export async function POST(req: NextRequest) {
             httpStatus: res.status,
             latencyMs,
           };
-        } catch {
+        } catch (err) {
+          const isBlocked = err instanceof SafeFetchError && BLOCKED_FETCH_CODES.has(err.code);
           return {
             channelId: ch.id,
             appId: ch.app_id,
@@ -586,7 +568,7 @@ export async function POST(req: NextRequest) {
             label: String(ch.label || ch.channel_type),
             channelType: String(ch.channel_type),
             url,
-            status: "timeout",
+            status: isBlocked ? "broken" : "timeout",
             httpStatus: null,
             latencyMs: Date.now() - started,
           };

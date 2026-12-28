@@ -304,11 +304,11 @@ fun InAppBrowserScreen(
         }
     }
 
-    val barBg = if (dark) Color(0xFF0E1014) else Color(0xFFF6F4EF)
-    val barInk = if (dark) Color(0xFFF6F4EF) else Color(0xFF16181C)
-    val subInk = if (dark) Color.White.copy(alpha = 0.56f) else Color(0xFF16181C).copy(alpha = 0.55f)
-    val capsuleBg = if (dark) Color(0xFF1A1E26).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.84f)
-    val capsuleBorder = if (dark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.11f)
+    val barBg = if (dark) Color(0xFF0C0F14) else Color(0xFFF8F7F4)
+    val barInk = if (dark) Color(0xFFF2F4F7) else Color(0xFF16181C)
+    val subInk = if (dark) Color.White.copy(alpha = 0.50f) else Color(0xFF16181C).copy(alpha = 0.52f)
+    val capsuleBg = if (dark) Color(0xFF171B22).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.88f)
+    val capsuleBorder = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f)
     val smoothProgress by animateFloatAsState(
         targetValue = (progress / 100f).coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 180, easing = LinearEasing),
@@ -326,7 +326,7 @@ fun InAppBrowserScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = 52.dp)
+                .padding(top = 50.dp)
                 .alpha(webAlpha),
             factory = { ctx ->
                 HeikaWebViewPool.acquire(ctx, dark).apply {
@@ -472,7 +472,7 @@ fun InAppBrowserScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(top = 52.dp),
+                .padding(top = 50.dp),
         ) {
             BrowserLoadingSkeleton(
                 dark = dark,
@@ -494,7 +494,7 @@ fun InAppBrowserScreen(
                     .fillMaxSize()
                     .background(barBg)
                     .statusBarsPadding()
-                    .padding(top = 52.dp, start = 24.dp, end = 24.dp),
+                    .padding(top = 50.dp, start = 24.dp, end = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -548,7 +548,7 @@ fun InAppBrowserScreen(
             }
         }
 
-        // 4. 永久固定的顶部标题栏（展示标题 + TLS 协议 · 域名 · 延迟，点击副标题查看安全详情）
+        // 4. 永久固定的精致顶部标题栏（克制标题 + 完整安全锁 · 域名为主 · TLS 与延迟弱化展示）
         Column(
             Modifier
                 .align(Alignment.TopCenter)
@@ -559,16 +559,17 @@ fun InAppBrowserScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(start = 14.dp, end = 104.dp),
+                    .height(50.dp)
+                    .padding(start = 15.dp, end = 100.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = pageTitle.ifBlank { hostLabel.ifBlank { "网页" } },
                         color = barInk,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = (-0.1).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -576,28 +577,44 @@ fun InAppBrowserScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { securityDialogOpen = true }
-                            .padding(end = 4.dp, top = 1.dp, bottom = 1.dp),
+                            .padding(end = 6.dp, top = 1.dp, bottom = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = if (isHttps) HeikaIcons.Locked else HeikaIcons.Warning,
                             contentDescription = if (isHttps) "加密连接详情" else "非加密连接详情",
-                            tint = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
-                            modifier = Modifier.size(11.dp),
+                            tint = if (isHttps) Color(0xFF34D399).copy(alpha = 0.90f) else Color(0xFFF59E0B),
+                            modifier = Modifier.size(10.5.dp),
                         )
+                        if (hostLabel.isNotBlank()) {
+                            Text(
+                                text = hostLabel,
+                                color = if (isHttps) barInk.copy(alpha = 0.72f) else Color(0xFFF59E0B),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        val secondarySecurity = buildString {
+                            if (hostLabel.isNotBlank()) append(" · ")
+                            append(activeProtocolLabel)
+                            if (latencyLabelMs != null) append(" · ").append(latencyLabelMs).append("ms")
+                        }
                         Text(
-                            text = securitySubtitle,
-                            color = if (isHttps) subInk else Color(0xFFF59E0B),
-                            fontSize = 10.5.sp,
+                            text = secondarySecurity,
+                            color = if (isHttps) subInk.copy(alpha = 0.80f) else Color(0xFFF59E0B).copy(alpha = 0.82f),
+                            fontSize = 9.5.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }
             }
             if (progress in 1..99) {
-                Box(Modifier.fillMaxWidth().height(2.dp).background(Color.Transparent)) {
+                Box(Modifier.fillMaxWidth().height(1.5.dp).background(Color.Transparent)) {
                     Box(
                         Modifier
                             .fillMaxWidth(smoothProgress)
@@ -605,53 +622,53 @@ fun InAppBrowserScreen(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        barInk.copy(alpha = 0.45f),
-                                        barInk.copy(alpha = 0.92f),
+                                        barInk.copy(alpha = 0.35f),
+                                        barInk.copy(alpha = 0.86f),
                                     ),
                                 ),
                             ),
                     )
                 }
             } else {
-                HorizontalDivider(color = capsuleBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
+                HorizontalDivider(color = capsuleBorder.copy(alpha = 0.45f), thickness = 0.5.dp)
             }
         }
 
-        // 5. 常驻右上角微信式悬浮胶囊 [ ••• | ✕ ]（即便顶栏自动收起也随时可点）
+        // 5. 常驻右上角微信式悬浮胶囊 [ ••• | ✕ ]（统一磨砂质感与细腻描边）
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 10.dp, end = 12.dp)
-                .height(32.dp)
+                .height(30.dp)
                 .clip(CircleShape)
                 .background(capsuleBg)
-                .border(0.75.dp, capsuleBorder, CircleShape),
+                .border(0.6.dp, capsuleBorder, CircleShape),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .width(40.dp)
-                    .height(32.dp)
+                    .width(38.dp)
+                    .height(30.dp)
                     .clickable { moreOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.More, contentDescription = "更多操作", tint = barInk, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.More, contentDescription = "更多操作", tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
             }
             Box(
                 modifier = Modifier
-                    .width(0.75.dp)
-                    .height(16.dp)
+                    .width(0.6.dp)
+                    .height(14.dp)
                     .background(capsuleBorder),
             )
             Box(
                 modifier = Modifier
-                    .width(40.dp)
-                    .height(32.dp)
+                    .width(38.dp)
+                    .height(30.dp)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.Close, contentDescription = "关闭网页", tint = barInk, modifier = Modifier.size(16.dp))
+                Icon(HeikaIcons.Close, contentDescription = "关闭网页", tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(14.5.dp))
             }
         }
 

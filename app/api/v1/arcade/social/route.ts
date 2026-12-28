@@ -182,16 +182,21 @@ export async function POST(req: NextRequest) {
       }
       const picked = avail[0];
       const nowIso = new Date().toISOString();
-      await admin
+      const { data: claimed, error: claimErr } = await admin
         .from("arcade_compliments")
         .update({ picked_by: user.id, picked_at: nowIso })
-        .eq("id", picked.id);
+        .eq("id", picked.id)
+        .is("picked_by", null)
+        .select("id,content,mood_sticker,picked_at")
+        .maybeSingle();
+      if (claimErr) throw new ApiError(500, "拆信失败，请重试");
+      if (!claimed) throw new ApiError(409, "慢了一步，这封夸夸刚被别人拆走了，再试试吧");
       return {
         compliment: {
-          id: String(picked.id),
-          content: String(picked.content),
-          moodSticker: String(picked.mood_sticker || "mood-cheer"),
-          pickedAt: nowIso,
+          id: String(claimed.id),
+          content: String(claimed.content),
+          moodSticker: String(claimed.mood_sticker || "mood-cheer"),
+          pickedAt: String(claimed.picked_at || nowIso),
         },
         notice: "拆开一封陌生人的夸夸信！",
       };

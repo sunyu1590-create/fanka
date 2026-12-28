@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import { randomUUID } from "node:crypto";
 import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 
@@ -15,8 +14,8 @@ type Action = "status" | "start" | "submit" | "apply";
 /**
  * 学生减免（AI 见面活动）。
  *
- * 流程：答 21 题（题目与选项随机打乱）→ 80% 及以上通过（每账号共 3 次机会）
- * → 填写学校 / 学号 / 姓名 → 自动发放 3 个月 Pro 会员（可与现有会员叠加）。
+ * 流程：答 21 题（题目随机打乱，选项保持标准顺序以匹配服务端判分）→ 80% 及以上通过（每账号共 3 次机会）
+ * → 填写学校 / 学号 / 姓名 → 提交审核，管理员审核通过后发放权益。
  */
 export async function POST(req: NextRequest) {
   return respond(async () => {
@@ -49,7 +48,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "start") {
       const { data: verification } = await db.from("student_verifications").select("id").eq("user_id", user!.id).maybeSingle();
-      if (verification) throw new ApiError(409, "你已经领取过学生会员，无法重复参加");
+      if (verification) throw new ApiError(409, "你已经提交过学生认证申请，无法重复参加");
       const { count } = await db
         .from("student_quiz_attempts")
         .select("id", { count: "exact", head: true })
@@ -59,35 +58,34 @@ export async function POST(req: NextRequest) {
       const admin = adminClient();
       const { data: questions, error } = await admin
         .from("student_quiz_questions")
-        .select("id,question,options,category,difficulty,answer_index")
+        .select("id,question,options,category,difficulty")
         .eq("active", true)
+        .order("id", { ascending: true })
         .limit(QUIZ_SIZE);
       dbError(error);
       if (!questions?.length) throw new ApiError(503, "题库暂时不可用，请稍后重试");
 
-      // 题目顺序与每个题的选项顺序都随机打乱。
-      const shuffled = shuffle(questions).map((row) => {
-        const options = Array.isArray(row.options) ? (row.options as string[]) : [];
-        const pairs = options.map((text, index) => ({ text, index }));
-        const ordered = shuffle(pairs);
-        return {
-          id: row.id,
-          question: row.question,
-          category: row.category,
-          options: ordered.map((item) => item.text),
-          // 正确答案在打乱后的新下标（仅服务端保留，不下发）
-          _answer: ordered.findIndex((item) => item.index === Number((row as { answer_index?: number }).answer_index)),
-        };
-      });
+      // 仅打乱题目顺序，选项保持原始顺序以确保与 submit 判分下标一致。
+      const shuffled = shuffle(questions).map((row) => ({
+        id: row.id,
+        question: row.question,
+        category: row.category,
+        options: Array.isArray(row.options) ? (row.options as string[]) : [],
+      }));
       return {
         attemptNo: (count || 0) + 1,
         total: shuffled.length,
-        // 下发题目时剔除答案字段
-        questions: shuffled.map(({ _answer, ...rest }) => rest),
+        questions: shuffled,
       };
     }
 
     if (action === "submit") {
+      const { data: existingVerification } = await db
+        .from("student_verifications")
+        .select("id")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+      if (existingVerification) throw new ApiError(409, "你已经提交过学生认证申请，无法重复答题");
       const answers = (body.answers || {}) as Record<string, number>;
       const { data: attempts } = await db
         .from("student_quiz_attempts")
@@ -103,6 +101,7 @@ export async function POST(req: NextRequest) {
         .from("student_quiz_questions")
         .select("id,answer_index")
         .eq("active", true)
+        .order("id", { ascending: true })
         .limit(QUIZ_SIZE);
       dbError(error);
       if (!questions?.length) throw new ApiError(503, "题库暂时不可用，请稍后重试");
@@ -116,7 +115,7 @@ export async function POST(req: NextRequest) {
       }
       const total = questions?.length || 0;
       const passed = total > 0 && score / total >= PASS_RATE;
-      const { error: insertError } = await db.from("student_quiz_attempts").insert({
+      const { error: insertError } = await admin.from("student_quiz_attempts").insert({
         user_id: user!.id,
         attempt_no: attemptNo,
         score,
@@ -155,56 +154,44 @@ export async function POST(req: NextRequest) {
       if (!passedAttempt) throw new ApiError(400, "请先通过答题测试再提交信息");
 
       const { data: existing } = await db.from("student_verifications").select("id").eq("user_id", user!.id).maybeSingle();
-      if (existing) throw new ApiError(409, "你已经领取过学生会员");
+      if (existing) throw new ApiError(409, "你已经提交过学生认证申请");
 
-      const from = new Date();
-      const until = new Date(from.getTime() + PRO_DAYS * 24 * 3600 * 1000);
-      const { data: verification, error } = await db
+      const { count: attemptsUsedCount } = await db
+        .from("student_quiz_attempts")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user!.id);
+
+      const admin = adminClient();
+      const { data: verification, error } = await admin
         .from("student_verifications")
         .insert({
           user_id: user!.id,
           school,
           student_no: studentNo,
           real_name: realName,
-          attempts_used: MAX_ATTEMPTS,
+          attempts_used: Number(attemptsUsedCount || 1),
           passed_attempt_id: passedAttempt.id,
-          status: "approved",
+          status: "pending",
           pro_days: PRO_DAYS,
-          membership_from: from.toISOString(),
-          membership_until: until.toISOString(),
-          granted_at: from.toISOString(),
-          note: "自动发放",
+          membership_from: null,
+          membership_until: null,
+          granted_at: null,
+          note: "待管理员审核",
         })
-        .select("id,membership_from,membership_until")
+        .select("id,status,pro_days,created_at")
         .single();
       dbError(error);
 
-      // 自动发放：与现有会员叠加（顺延到期时间），并补一张可叠加的 30 天会员券。
-      await grantProMembership(user!.id, from, until);
-      await db.from("member_coupons").insert({
-        user_id: user!.id,
-        title: "学生见面礼 · Pro 会员 30 天",
-        description: "AI 见面活动专属优惠，可与其它优惠叠加使用。",
-        discount_percent: 100,
-        scope: "pro",
-        source: "student",
-        stackable: true,
-        starts_at: from.toISOString(),
-        expires_at: new Date(from.getTime() + 30 * 24 * 3600 * 1000).toISOString(),
-      });
-
-      return { verification, proDays: PRO_DAYS };
+      return {
+        verification,
+        status: "pending",
+        proDays: PRO_DAYS,
+        message: "已提交学生认证申请，管理员审核通过后发放权益",
+      };
     }
 
     throw new ApiError(400, "操作无效");
   });
-}
-
-/** 发放 Pro 会员：已有 Pro 则顺延到期时间（可与现有会员叠加）。 */
-async function grantProMembership(userId: string, from: Date, until: Date) {
-  const days = Math.max(1, Math.round((until.getTime() - from.getTime()) / 86400000));
-  const { grantProDays } = await import("@/lib/server/welfare");
-  await grantProDays(userId, days);
 }
 
 function shuffle<T>(items: T[]): T[] {

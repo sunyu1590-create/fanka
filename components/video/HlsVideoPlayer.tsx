@@ -7,7 +7,7 @@ import { applyAudioNormalize } from "./audioNormalize";
 export type HlsVideoPlayerProps = {
   item: VideoFeedItem;
   active: boolean;
-  preloadMode: "auto" | "metadata";
+  preloadMode: "auto" | "metadata" | "none";
   muted: boolean;
   loop: boolean;
   fitMode: "contain" | "cover";
@@ -90,8 +90,8 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          maxBufferLength: activeRef.current ? 15 : 6,
-          maxMaxBufferLength: 30,
+          maxBufferLength: activeRef.current ? 10 : 4,
+          maxMaxBufferLength: 20,
           startLevel: -1,
         });
         hlsInstance = hls;

@@ -177,7 +177,7 @@ export async function resolveMemberBenefits(
       const existingBase = grants.find((g) => g.period === period && g.source === "membership");
       if (!existingBase) {
         const expiresAt = nextBjMonthStartIso();
-        const { data: inserted } = await admin
+        const { data: inserted, error: insertError } = await admin
           .from("member_ai_credit_grants")
           .insert({
             user_id: userId,
@@ -191,6 +191,17 @@ export async function resolveMemberBenefits(
           .maybeSingle();
         if (inserted) {
           grants.push(inserted as (typeof grants)[number]);
+        } else if (insertError?.code === "23505") {
+          const { data: raced } = await admin
+            .from("member_ai_credit_grants")
+            .select("id,period,amount,used,source,expires_at")
+            .eq("user_id", userId)
+            .eq("period", period)
+            .eq("source", "membership")
+            .maybeSingle();
+          if (raced) {
+            grants.push(raced as (typeof grants)[number]);
+          }
         }
       } else {
         const syncedAmount = Math.max(Number(existingBase.used || 0), tierBaseLimit);
@@ -354,13 +365,27 @@ export async function refundMemberAiCredits(userId: string, amount = 1): Promise
   for (const g of grants || []) {
     if (left <= 0) break;
     if (g.expires_at && new Date(g.expires_at).getTime() <= nowMs) continue;
-    const used = Number(g.used || 0);
-    if (used <= 0) continue;
-    const dec = Math.min(used, left);
-    await admin
-      .from("member_ai_credit_grants")
-      .update({ used: used - dec })
-      .eq("id", g.id);
-    left -= dec;
+    let currentUsed = Number(g.used || 0);
+    for (let attempt = 0; attempt < 5 && left > 0 && currentUsed > 0; attempt += 1) {
+      const dec = Math.min(currentUsed, left);
+      const { data: updated } = await admin
+        .from("member_ai_credit_grants")
+        .update({ used: currentUsed - dec })
+        .eq("id", g.id)
+        .eq("used", currentUsed)
+        .gte("used", dec)
+        .select("id")
+        .maybeSingle();
+      if (updated) {
+        left -= dec;
+        break;
+      }
+      const { data: fresh } = await admin
+        .from("member_ai_credit_grants")
+        .select("used")
+        .eq("id", g.id)
+        .maybeSingle();
+      currentUsed = Number(fresh?.used || 0);
+    }
   }
 }

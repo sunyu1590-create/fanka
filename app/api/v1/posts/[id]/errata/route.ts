@@ -1,18 +1,54 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { canViewerAccessContent, isMutualFollow } from "@/lib/server/content-visibility";
+import { isStaffRole } from "@/lib/server/require-permission";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_KINDS = new Set(["outdated", "broken_link", "typo", "supplement"]);
 
+async function assertCanAccessPost(
+  db: Awaited<ReturnType<typeof context>>["db"],
+  admin: ReturnType<typeof adminClient>,
+  post: { author_id: string | null; status: string; visibility?: string | null; visible_to_user_ids?: string[] | null },
+  userId: string | null,
+) {
+  let isStaff = false;
+  if (userId) {
+    const { data: profile } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+    isStaff = isStaffRole(profile?.role);
+  }
+  if (post.status !== "published") {
+    if (!(userId && (post.author_id === userId || isStaff))) throw new ApiError(404, "帖子不存在");
+    return;
+  }
+  if (post.visibility && post.visibility !== "public") {
+    const isMutual = userId && post.author_id ? await isMutualFollow(db, userId, post.author_id) : false;
+    const allowed = canViewerAccessContent({
+      visibility: post.visibility,
+      visibleToUserIds: post.visible_to_user_ids,
+      authorId: post.author_id,
+      viewerId: userId,
+      isAdmin: isStaff,
+      isMutual,
+    });
+    if (!allowed) throw new ApiError(404, "帖子不存在或暂不可见");
+  }
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return respond(async () => {
-    const { user } = await context(req, false);
+    const { db, user } = await context(req, false);
     const postId = uuid((await params).id, "帖子 ID");
     const admin = adminClient();
-    const { data: post } = await admin.from("posts").select("id,author_id").eq("id", postId).maybeSingle();
+    const { data: post } = await admin
+      .from("posts")
+      .select("id,author_id,status,visibility,visible_to_user_ids")
+      .eq("id", postId)
+      .maybeSingle();
     if (!post) throw new ApiError(404, "帖子不存在");
+    await assertCanAccessPost(db, admin, post, user?.id ?? null);
     const isAuthor = Boolean(user && post.author_id === user.id);
 
     const { data, error } = await admin
@@ -34,7 +70,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return respond(async () => {
-    const { user } = await context(req);
+    const { db, user } = await context(req);
     const postId = uuid((await params).id, "帖子 ID");
     const body = await jsonBody(req);
     const kind = String(body.kind || "supplement").trim();
@@ -42,8 +78,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const note = textField(body.note, "说明内容", 3, 500);
 
     const admin = adminClient();
-    const { data: post } = await admin.from("posts").select("id,author_id,title").eq("id", postId).maybeSingle();
+    const { data: post } = await admin
+      .from("posts")
+      .select("id,author_id,title,status,visibility,visible_to_user_ids")
+      .eq("id", postId)
+      .maybeSingle();
     if (!post) throw new ApiError(404, "帖子不存在");
+    await assertCanAccessPost(db, admin, post, user!.id);
 
     const { data, error } = await admin
       .from("post_errata")

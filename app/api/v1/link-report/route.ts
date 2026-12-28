@@ -1,11 +1,41 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, jsonBody, respond, textField } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { clientIp } from "@/lib/server/client-ip";
 
 export const dynamic = "force-dynamic";
 
+const LINK_REPORT_LIMIT = 10;
+const LINK_REPORT_WINDOW_MS = 60_000;
+const rateHolder = globalThis as unknown as { __heikaLinkReportRate?: Map<string, { at: number; count: number }> };
+if (!rateHolder.__heikaLinkReportRate) rateHolder.__heikaLinkReportRate = new Map();
+
+function enforceLinkReportRate(req: NextRequest) {
+  const ip = clientIp(req) || "unknown";
+  const map = rateHolder.__heikaLinkReportRate!;
+  const now = Date.now();
+  let entry = map.get(ip);
+  if (!entry || now - entry.at >= LINK_REPORT_WINDOW_MS) {
+    entry = { at: now, count: 0 };
+    map.set(ip, entry);
+    if (map.size > 5000) {
+      for (const [k, v] of map) if (now - v.at >= LINK_REPORT_WINDOW_MS) map.delete(k);
+      if (map.size > 5000) map.clear();
+    }
+  }
+  entry.count += 1;
+  if (entry.count > LINK_REPORT_LIMIT) {
+    throw new ApiError(429, "举报提交过于频繁，请稍后再试", {
+      code: "rate_limit_exceeded",
+      details: { limitType: "link_report", retryAfterSeconds: 60 },
+      headers: { "Retry-After": "60" },
+    });
+  }
+}
+
 export async function POST(req: NextRequest) {
   return respond(async () => {
+    enforceLinkReportRate(req);
     const { user } = await context(req);
     const body = await jsonBody(req);
     const rawUrl = textField(body.url, "链接地址", 4, 1000);

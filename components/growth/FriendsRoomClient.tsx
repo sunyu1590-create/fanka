@@ -207,7 +207,7 @@ export default function FriendsRoomClient() {
           <HoloCollectible maxTilt={10} foilIntensity={0.42} className="fri-card-holo">
             <div className="fri-card-back is-pink">
               <div className="fri-card-art">
-                <img src={SUBPAGE_ARTWORK.friendsBackPink} alt="" aria-hidden="true" />
+                <img src={SUBPAGE_ARTWORK.friendsBackPink} alt="" aria-hidden="true" decoding="async" />
               </div>
               <div className="fri-card-overlay">
                 <span className="fri-role-pill">A · 发起人</span>
@@ -222,7 +222,7 @@ export default function FriendsRoomClient() {
           <HoloCollectible maxTilt={10} foilIntensity={0.42} className="fri-card-holo">
             <div className="fri-card-back is-indigo">
               <div className="fri-card-art">
-                <img src={SUBPAGE_ARTWORK.friendsBackIndigo} alt="" aria-hidden="true" />
+                <img src={SUBPAGE_ARTWORK.friendsBackIndigo} alt="" aria-hidden="true" decoding="async" />
               </div>
               <div className="fri-card-overlay">
                 <span className="fri-role-pill">B · 探索伙伴</span>
@@ -292,7 +292,7 @@ export default function FriendsRoomClient() {
               return (
                 <HoloCollectible key={item.user_id} maxTilt={11} foilIntensity={0.48}>
                   <article className={`fri-revealed-card tone-${idx === 0 ? "pink" : "indigo"}`}>
-                    {img && <img src={img} alt="" className="fri-revealed-cover" />}
+                    {img && <img src={img} alt="" className="fri-revealed-cover" loading="lazy" decoding="async" />}
                     <div className="fri-revealed-copy">
                       <span className="fri-revealed-who">
                         {item.profile?.nickname || "探索者"} · 推荐给你
@@ -357,7 +357,7 @@ export default function FriendsRoomClient() {
                       onClick={() => setSelection(post.cloudId || "")}
                     >
                       <div className="fri-pick-thumb">
-                        {thumb ? <img src={thumb} alt="" loading="lazy" /> : <span>#{post.tag}</span>}
+                        {thumb ? <img src={thumb} alt="" loading="lazy" decoding="async" /> : <span>#{post.tag}</span>}
                         {active && (
                           <i className="fri-pick-check">
                             <Check size={14} />

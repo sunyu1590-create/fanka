@@ -458,7 +458,8 @@
     var html = "";
     var done = 0;
     steps.forEach(function (s, index) {
-      var status = s.status || "pending";
+      var rawStatus = s.status || "pending";
+      var status = rawStatus === "done" || rawStatus === "running" || rawStatus === "failed" ? rawStatus : "pending";
       if (status === "done") done += 1;
       html += '<li class="is-' + status + '">' +
         '<span class="idx">' + pad(index + 1) + "</span>" +

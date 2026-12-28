@@ -173,7 +173,30 @@ export async function consumeEmailCode({
   if (Number(row.attempts) >= MAX_ATTEMPTS) throw new ApiError(429, "验证码尝试次数过多，请重新获取");
 
   if (!constantTimeEqual(String(row.code_hash || ""), hashCode(email, purpose, code))) {
-    await db.from("email_verification_codes").update({ attempts: Number(row.attempts) + 1 }).eq("id", row.id);
+    const rpcRes = await db.rpc("increment_email_code_attempt", { p_id: row.id, p_max: MAX_ATTEMPTS });
+    if (rpcRes.error) {
+      // 本地开发缺少 RPC 迁移时的安全条件更新回退
+      const currentAttempts = Number(row.attempts) || 0;
+      const { data: fallback } = await db
+        .from("email_verification_codes")
+        .update({ attempts: currentAttempts + 1 })
+        .eq("id", row.id)
+        .eq("attempts", currentAttempts)
+        .lt("attempts", MAX_ATTEMPTS)
+        .is("consumed_at", null)
+        .select("attempts")
+        .maybeSingle();
+      if (!fallback || currentAttempts + 1 >= MAX_ATTEMPTS) {
+        if (currentAttempts + 1 >= MAX_ATTEMPTS) {
+          throw new ApiError(429, "验证码尝试次数过多，请重新获取");
+        }
+      }
+    } else if (
+      rpcRes.data === false
+      || (typeof rpcRes.data === "number" && (rpcRes.data < 0 || rpcRes.data >= MAX_ATTEMPTS))
+    ) {
+      throw new ApiError(429, "验证码尝试次数过多，请重新获取");
+    }
     throw new ApiError(400, "验证码不正确，请检查后重试");
   }
 

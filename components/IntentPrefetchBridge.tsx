@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   getAdaptivePredictionThreshold,
@@ -11,20 +11,34 @@ import {
 const HOVER_DELAY_MS = 120;
 const TTL_MS = 60_000;
 const MAX_SEEN = 160;
-const MAX_VIEWPORT_PREFETCH_PER_PAGE = 8;
-const MAX_CONCURRENT_IDLE_PREFETCH = 3;
+const MAX_VIEWPORT_PREFETCH_PER_PAGE = 4;
+const MAX_CONCURRENT_IDLE_PREFETCH = 2;
 
 const BLOCKED_PREFIXES = ["/api/", "/admin", "/auth/", "/dl/"];
 
 type NetworkConnection = {
   saveData?: boolean;
   effectiveType?: string;
+  rtt?: number;
+  addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
 };
+
+function getNetworkConnection(): NetworkConnection | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (navigator as Navigator & { connection?: NetworkConnection }).connection;
+}
 
 function isConstrainedNetwork(): boolean {
   if (typeof navigator === "undefined") return true;
-  const conn = (navigator as Navigator & { connection?: NetworkConnection }).connection;
-  return Boolean(conn?.saveData || conn?.effectiveType === "slow-2g" || conn?.effectiveType === "2g");
+  const conn = getNetworkConnection();
+  return Boolean(
+    conn?.saveData ||
+      conn?.effectiveType === "slow-2g" ||
+      conn?.effectiveType === "2g" ||
+      conn?.effectiveType === "3g" ||
+      (typeof conn?.rtt === "number" && conn.rtt > 500),
+  );
 }
 
 function scheduleIdle(fn: () => void, timeout = 2000): () => void {
@@ -60,12 +74,11 @@ function isEligibleHref(anchor: HTMLAnchorElement): string | null {
 }
 
 /**
- * 统一四层自适应预加载引擎（替换原单一桌面悬停预加载，避免重复/冲突预取）：
+ * 统一三层自适应预加载引擎（移除与 Quicklink IO / Next `<Link>` 叠加的 Speculation Rules）：
  * 1. Hover / Touch 意图预加载：桌面端悬停 ≥120ms、移动端 pointerdown 即刻预热路由与首图解码；
- * 2. Quicklink 视口空闲预加载：IntersectionObserver + requestIdleCallback + 并发限流（每页最多 8 条）；
- * 3. Speculation Rules API：支持该特性的浏览器注入 moderate 级同源预取规则；
- * 4. 马尔可夫路由预测（Guess.js 思路）：按用户历史跳转概率在空闲期预取 Top-N 下一页；
- * 全链路尊重 saveData 与 2G/slow-2g 弱网保护，跳过 /api/、/admin、/auth/、/dl/。
+ * 2. Quicklink 视口空闲预加载：IntersectionObserver + requestIdleCallback + 并发限流（每页最多 4 条，并发 2）；
+ * 3. 马尔可夫路由预测（Guess.js 思路）：按用户历史跳转概率在空闲期预取 Top-N 下一页；
+ * 全链路尊重 saveData、3G/2G/slow-2g 及高 RTT (>500ms) 弱网保护，并监听网络变更动态启停，跳过 /api/、/admin、/auth/、/dl/。
  */
 export default function IntentPrefetchBridge() {
   const router = useRouter();
@@ -73,8 +86,10 @@ export default function IntentPrefetchBridge() {
   const seenRef = useRef<Map<string, number>>(new Map());
   const timerRef = useRef<number | null>(null);
   const prevPathRef = useRef<string | null>(null);
+  const [netConstrained, setNetConstrained] = useState(false);
 
   const prefetchRoute = (route: string, anchor?: HTMLAnchorElement | null) => {
+    if (isConstrainedNetwork()) return false;
     const now = Date.now();
     const last = seenRef.current.get(route) || 0;
     if (now - last < TTL_MS) return false;
@@ -96,46 +111,21 @@ export default function IntentPrefetchBridge() {
     return true;
   };
 
-  // Layer 3: Speculation Rules API（浏览器原生投机预取，仅注入一次，自动避开敏感路径）
+  // 监听网络状态变更（Wi-Fi 切弱网时动态停用，恢复后重新启用）
   useEffect(() => {
-    if (typeof document === "undefined" || isConstrainedNetwork()) return;
-    const supports =
-      typeof HTMLScriptElement !== "undefined" &&
-      typeof HTMLScriptElement.supports === "function" &&
-      HTMLScriptElement.supports("speculationrules");
-    if (!supports) return;
-
-    const existing = document.querySelector('script[data-heika-speculation="1"]');
-    if (existing) return;
-
-    const script = document.createElement("script");
-    script.type = "speculationrules";
-    script.dataset.heikaSpeculation = "1";
-    script.textContent = JSON.stringify({
-      prefetch: [
-        {
-          source: "document",
-          where: {
-            and: [
-              { href_matches: "/*" },
-              { not: { href_matches: "/api/*" } },
-              { not: { href_matches: "/admin*" } },
-              { not: { href_matches: "/auth/*" } },
-              { not: { href_matches: "/dl/*" } },
-              { not: { selector_matches: "[download], [target='_blank']" } },
-            ],
-          },
-          eagerness: "moderate",
-        },
-      ],
-    });
-    document.head.appendChild(script);
+    const conn = getNetworkConnection();
+    const syncNetworkState = () => {
+      const next = isConstrainedNetwork();
+      setNetConstrained((prev) => (prev === next ? prev : next));
+    };
+    syncNetworkState();
+    conn?.addEventListener?.("change", syncNetworkState);
     return () => {
-      script.remove();
+      conn?.removeEventListener?.("change", syncNetworkState);
     };
   }, []);
 
-  // Layer 4: 马尔可夫路由转移记录与空闲预测预取
+  // Layer 3: 马尔可夫路由转移记录与空闲预测预取
   useEffect(() => {
     if (typeof window === "undefined" || !pathname) return;
     const prev = prevPathRef.current;
@@ -144,6 +134,7 @@ export default function IntentPrefetchBridge() {
     }
     prevPathRef.current = pathname;
 
+    if (netConstrained || isConstrainedNetwork()) return;
     const policy = getAdaptivePredictionThreshold();
     if (!policy.enabled) return;
 
@@ -157,11 +148,11 @@ export default function IntentPrefetchBridge() {
         prefetchRoute(item.route);
       }
     }, 1800);
-  }, [pathname, router]);
+  }, [pathname, router, netConstrained]);
 
   // Layer 1 & Layer 2: 悬停/触控意图 + Quicklink 视口空闲预取
   useEffect(() => {
-    if (typeof window === "undefined" || isConstrainedNetwork()) return;
+    if (typeof window === "undefined" || netConstrained || isConstrainedNetwork()) return;
 
     const clearPending = () => {
       if (timerRef.current !== null) {
@@ -171,7 +162,7 @@ export default function IntentPrefetchBridge() {
     };
 
     const onPointerOver = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
+      if (event.pointerType === "touch" || isConstrainedNetwork()) return;
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
@@ -180,7 +171,7 @@ export default function IntentPrefetchBridge() {
 
       clearPending();
       timerRef.current = window.setTimeout(() => {
-        prefetchRoute(route, anchor);
+        if (!isConstrainedNetwork()) prefetchRoute(route, anchor);
       }, HOVER_DELAY_MS);
     };
 
@@ -191,7 +182,7 @@ export default function IntentPrefetchBridge() {
 
     // 移动端按下瞬间提前预热（比 click 提前 ~80-150ms）
     const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+      if ((event.pointerType !== "touch" && event.pointerType !== "pen") || isConstrainedNetwork()) return;
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
@@ -208,11 +199,13 @@ export default function IntentPrefetchBridge() {
     let viewportPrefetchedCount = 0;
     const idleQueue: string[] = [];
     let cancelIdleFlush: (() => void) | null = null;
+    let io: IntersectionObserver | null = null;
 
     const flushIdleQueue = () => {
       cancelIdleFlush = null;
       if (isConstrainedNetwork()) {
         idleQueue.length = 0;
+        io?.disconnect();
         return;
       }
       let batch = 0;
@@ -233,11 +226,17 @@ export default function IntentPrefetchBridge() {
       }
     };
 
-    let io: IntersectionObserver | null = null;
     const cancelInitialScan = scheduleIdle(() => {
       if (typeof IntersectionObserver === "undefined" || isConstrainedNetwork()) return;
       io = new IntersectionObserver(
         (entries) => {
+          if (isConstrainedNetwork()) {
+            idleQueue.length = 0;
+            cancelIdleFlush?.();
+            cancelIdleFlush = null;
+            io?.disconnect();
+            return;
+          }
           for (const entry of entries) {
             if (!entry.isIntersecting) continue;
             const anchor = entry.target as HTMLAnchorElement;
@@ -268,7 +267,20 @@ export default function IntentPrefetchBridge() {
       }
     }, 1500);
 
+    const conn = getNetworkConnection();
+    const onConnectionChange = () => {
+      if (!isConstrainedNetwork()) return;
+      clearPending();
+      cancelInitialScan();
+      cancelIdleFlush?.();
+      cancelIdleFlush = null;
+      idleQueue.length = 0;
+      io?.disconnect();
+    };
+    conn?.addEventListener?.("change", onConnectionChange);
+
     return () => {
+      conn?.removeEventListener?.("change", onConnectionChange);
       clearPending();
       cancelInitialScan();
       cancelIdleFlush?.();
@@ -277,7 +289,7 @@ export default function IntentPrefetchBridge() {
       document.removeEventListener("pointerout", onPointerOut);
       document.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [pathname, router]);
+  }, [pathname, router, netConstrained]);
 
   return null;
 }

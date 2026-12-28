@@ -30,12 +30,24 @@ heika.cloud {
 		format json
 	}
 
-	# 安全加固（F-07）：禁止公网直接访问内部任务、监控与定时清理接口（仅 Docker 内网 app:3000 可达）。
+	# 安全加固（F-07）：禁止公网直接访问内部任务、监控、定时清理与批量发布接口（仅 Docker 内网 app:3000 可达）。
+	handle /api/v1/internal {
+		respond "Forbidden" 403
+	}
+
 	handle /api/v1/internal/* {
 		respond "Forbidden" 403
 	}
 
+	handle /api/v1/cron {
+		respond "Forbidden" 403
+	}
+
 	handle /api/v1/cron/* {
+		respond "Forbidden" 403
+	}
+
+	handle /api/v1/apps/batch-publish* {
 		respond "Forbidden" 403
 	}
 
@@ -48,6 +60,8 @@ heika.cloud {
 		reverse_proxy app:3000 {
 			flush_interval -1
 			transport http {
+				keepalive 30s
+				keepalive_idle_conns 32
 				read_timeout 10m
 				write_timeout 10m
 			}
@@ -58,25 +72,88 @@ heika.cloud {
 	# 反代必须剥掉 /xxx/v1 前缀：PostgREST 只认 /{table}，GoTrue 只认 /token、/user，
 	# storage-api 只认 /object/...。
 	# 安全加固（F-05）：存储出口附加沙箱 CSP，阻止用户上传的 HTML/SVG 在主域同源执行脚本。
-	# 大视频直传：放开读写超时至 360s 并关闭缓冲（flush_interval -1）。
+	# 大视频直传：放开读写超时至 180s 并关闭缓冲（flush_interval -1）。
 	handle_path /storage/v1/* {
 		request_body {
 			max_size 210MB
 		}
-		reverse_proxy storage:5000 {
-			flush_interval -1
-			transport http {
-				read_timeout 180s
-				write_timeout 180s
-				response_header_timeout 120s
+		handle /object/public/* {
+			reverse_proxy storage:5000 {
+				flush_interval -1
+				transport http {
+					keepalive 30s
+					keepalive_idle_conns 32
+					read_timeout 180s
+					write_timeout 180s
+					response_header_timeout 120s
+				}
+				header_down Cache-Control "private, no-store"
+				header_down X-Content-Type-Options "nosniff"
+				header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+				@ok status 200 206
+				handle_response @ok {
+					header >Cache-Control "public, max-age=86400"
+					header >X-Content-Type-Options "nosniff"
+					header >Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+					copy_response
+				}
 			}
-			header_down Cache-Control "public, max-age=86400"
-			header_down X-Content-Type-Options "nosniff"
-			header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+		}
+		handle /object/sign/* {
+			reverse_proxy storage:5000 {
+				flush_interval -1
+				transport http {
+					keepalive 30s
+					keepalive_idle_conns 32
+					read_timeout 180s
+					write_timeout 180s
+					response_header_timeout 120s
+				}
+				header_down Cache-Control "private, no-store"
+				header_down X-Content-Type-Options "nosniff"
+				header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+				@ok status 200 206
+				handle_response @ok {
+					header >Cache-Control "private, max-age=300"
+					header >X-Content-Type-Options "nosniff"
+					header >Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+					copy_response
+				}
+			}
+		}
+		handle /object/authenticated/* {
+			reverse_proxy storage:5000 {
+				flush_interval -1
+				transport http {
+					keepalive 30s
+					keepalive_idle_conns 32
+					read_timeout 180s
+					write_timeout 180s
+					response_header_timeout 120s
+				}
+				header_down Cache-Control "private, no-store"
+				header_down X-Content-Type-Options "nosniff"
+				header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+			}
+		}
+		handle {
+			reverse_proxy storage:5000 {
+				flush_interval -1
+				transport http {
+					keepalive 30s
+					keepalive_idle_conns 32
+					read_timeout 180s
+					write_timeout 180s
+					response_header_timeout 120s
+				}
+				header_down Cache-Control "private, no-store"
+				header_down X-Content-Type-Options "nosniff"
+				header_down Content-Security-Policy "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'"
+			}
 		}
 	}
 
-	# 兼容旧版客户端 /api/v1/media 同步上传：放开 360s 超时避免 60s 报 502。
+	# 兼容旧版客户端 /api/v1/media 同步上传：放开 180s 超时避免 60s 报 502。
 	handle /api/v1/media {
 		request_body {
 			max_size 210MB
@@ -84,6 +161,8 @@ heika.cloud {
 		reverse_proxy app:3000 {
 			flush_interval -1
 			transport http {
+				keepalive 30s
+				keepalive_idle_conns 32
 				read_timeout 180s
 				write_timeout 180s
 				response_header_timeout 120s
@@ -92,11 +171,25 @@ heika.cloud {
 	}
 
 	handle_path /auth/v1/* {
-		reverse_proxy auth:9999
+		reverse_proxy auth:9999 {
+			transport http {
+				keepalive 30s
+				keepalive_idle_conns 32
+			}
+		}
 	}
 
 	handle_path /rest/v1/* {
-		reverse_proxy rest:3000
+		@openapi path /
+		handle @openapi {
+			respond "Forbidden" 403
+		}
+		reverse_proxy rest:3000 {
+			transport http {
+				keepalive 30s
+				keepalive_idle_conns 32
+			}
+		}
 	}
 
 	# 实时通道：Supabase Realtime 是 multi-tenant 路由，靠 Host 头识别租户，
@@ -108,13 +201,20 @@ heika.cloud {
 		}
 	}
 
-	reverse_proxy app:3000 {
-		# HTML 文档禁止浏览器/WebView 长期命中旧 304/s-maxage 缓存，防止发版后新旧资源混用黑屏；
-		# 带哈希的 /_next/static/* 与 /icons/* 保持长缓存不变。
-		@html header Content-Type text/html*
-		handle_response @html {
-			header >Cache-Control "no-cache, must-revalidate"
-			copy_response
+	handle {
+		header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		reverse_proxy app:3000 {
+			transport http {
+				keepalive 30s
+				keepalive_idle_conns 32
+			}
+			# HTML 文档禁止浏览器/WebView 长期命中旧 304/s-maxage 缓存，防止发版后新旧资源混用黑屏；
+			# 带哈希的 /_next/static/* 与 /icons/* 保持长缓存不变。
+			@html header Content-Type text/html*
+			handle_response @html {
+				header >Cache-Control "no-cache, must-revalidate"
+				copy_response
+			}
 		}
 	}
 }

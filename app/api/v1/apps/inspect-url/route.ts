@@ -1,119 +1,88 @@
 import { NextRequest } from "next/server";
-import dns from "node:dns/promises";
-import net from "node:net";
 import { ApiError, context, respond } from "@/lib/server/api";
+import { clientIp } from "@/lib/server/client-ip";
+import { assertSafeHttpUrl, safeFetch, SafeFetchError } from "@/lib/server/safe-fetch";
 
 export const runtime = "nodejs";
 
 const FETCH_TIMEOUT_MS = 6000;
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
+const INSPECT_RATE_LIMIT = 15;
+const INSPECT_RATE_WINDOW_MS = 60_000;
 
-function isPrivateIp(ip: string): boolean {
-  const normalized = ip.trim().toLowerCase();
-  if (!normalized) return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isPrivateIp(normalized.slice(7));
-  }
-  const family = net.isIP(normalized);
-  if (family === 4) {
-    const parts = normalized.split(".").map((p) => Number(p));
-    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
-    return false;
-  }
-  if (family === 6) {
-    if (normalized === "::" || normalized === "::1") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-    if (normalized.startsWith("fe80") || normalized.startsWith("ff")) return true;
-    return false;
-  }
-  return true;
+const inspectRateHolder = globalThis as unknown as {
+  __heikaInspectUrlRate?: Map<string, number[]>;
+};
+if (!inspectRateHolder.__heikaInspectUrlRate) {
+  inspectRateHolder.__heikaInspectUrlRate = new Map();
 }
 
-async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    throw new ApiError(400, "请输入有效的网页或 GitHub 链接");
+function checkInspectRateLimit(key: string) {
+  const bucket = inspectRateHolder.__heikaInspectUrlRate!;
+  const now = Date.now();
+  const prev = (bucket.get(key) || []).filter((ts) => now - ts < INSPECT_RATE_WINDOW_MS);
+  if (prev.length >= INSPECT_RATE_LIMIT) {
+    bucket.set(key, prev);
+    throw new ApiError(429, "链接识别请求过于频繁，请 1 分钟后再试", {
+      code: "rate_limit_exceeded",
+      headers: { "Retry-After": "60" },
+    });
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new ApiError(400, "仅支持 http / https 链接");
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    !host ||
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "metadata.google.internal"
-  ) {
-    throw new ApiError(400, "不支持识别内网或本地地址");
-  }
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw new ApiError(400, "不支持识别内网或本地地址");
-    return parsed;
-  }
-  try {
-    const records = await dns.lookup(host, { all: true });
-    if (!records.length || records.some((r) => isPrivateIp(r.address))) {
-      throw new ApiError(400, "目标地址无法解析或指向内网地址");
+  prev.push(now);
+  bucket.set(key, prev);
+  if (bucket.size > 5000) {
+    for (const [k, list] of bucket) {
+      const alive = list.filter((ts) => now - ts < INSPECT_RATE_WINDOW_MS);
+      if (alive.length) bucket.set(k, alive);
+      else bucket.delete(k);
     }
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(400, "目标域名解析失败，请检查链接是否正确");
   }
-  return parsed;
+}
+
+function mapSafeFetchError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  if (err instanceof SafeFetchError) {
+    if (err.code === "too_many_redirects") return new ApiError(400, "目标链接重定向过多");
+    if (err.code === "too_large") return new ApiError(400, "目标页面体积超出限制");
+    if (err.code === "dns_failed") return new ApiError(400, "目标域名解析失败，请检查链接是否正确");
+    if (err.code === "timeout") return new ApiError(502, "目标站点响应超时");
+    if (err.code === "network_error") return new ApiError(502, "无法连接到目标站点");
+    return new ApiError(400, err.message || "不支持识别内网或无效地址");
+  }
+  return new ApiError(400, "目标地址校验失败");
+}
+
+function assertSafePublicUrlSync(rawUrl: string): URL {
+  try {
+    return assertSafeHttpUrl(rawUrl);
+  } catch (err) {
+    throw mapSafeFetchError(err);
+  }
 }
 
 async function fetchPublicText(startUrl: string, maxBytes: number): Promise<{ finalUrl: string; contentType: string; text: string }> {
-  let current = startUrl;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const safeUrl = await assertSafePublicUrl(current);
-    const res = await fetch(safeUrl.toString(), {
+  try {
+    const res = await safeFetch(startUrl, {
       method: "GET",
-      redirect: "manual",
       headers: {
         "User-Agent": "HEIKA-AppInspector/1.0 (+https://heika.cloud)",
         Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5",
       },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      timeoutMs: FETCH_TIMEOUT_MS,
+      maxBytes,
+      maxRedirects: MAX_REDIRECTS,
     });
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc || hop === MAX_REDIRECTS) throw new ApiError(400, "目标链接重定向过多");
-      current = new URL(loc, safeUrl).toString();
-      continue;
-    }
-    if (!res.ok) {
+    if (res.status < 200 || res.status >= 300) {
+      res.close();
       throw new ApiError(502, `目标站点返回 HTTP ${res.status}`);
     }
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
-    const reader = res.body?.getReader();
-    if (!reader) return { finalUrl: safeUrl.toString(), contentType, text: "" };
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (total < maxBytes) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (value) {
-        const remain = maxBytes - total;
-        chunks.push(value.byteLength > remain ? value.subarray(0, remain) : value);
-        total += Math.min(value.byteLength, remain);
-      }
-    }
-    await reader.cancel().catch(() => undefined);
-    const text = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
-    return { finalUrl: safeUrl.toString(), contentType, text };
+    const text = await res.text();
+    return { finalUrl: res.url, contentType, text };
+  } catch (err) {
+    throw mapSafeFetchError(err);
   }
-  throw new ApiError(400, "无法读取目标链接");
 }
 
 function decodeHtmlEntities(value: string): string {
@@ -171,27 +140,35 @@ function extractIcons(html: string, baseUrl: string): string[] {
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
-    await context(req, true);
+    const { user } = await context(req, true);
+    const ip = clientIp(req) || "unknown";
+    checkInspectRateLimit(`${user!.id}:${ip}`);
     const body = (await req.json().catch(() => ({}))) as { url?: unknown };
     const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
     if (!rawUrl) throw new ApiError(400, "请粘贴网站或 GitHub 链接");
 
-    const parsed = await assertSafePublicUrl(rawUrl);
+    const parsed = assertSafePublicUrlSync(rawUrl);
 
     // GitHub 仓库快速结构化提取（无需消耗 AI 配额）
     const ghMatch =
       parsed.hostname.toLowerCase() === "github.com"
         ? parsed.pathname.match(/^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\/|$)/)
         : null;
-    if (ghMatch) {
-      const owner = ghMatch[1];
-      const repo = ghMatch[2].replace(/\.git$/i, "");
-      const repoRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+    const ghOwner = ghMatch?.[1] || "";
+    const ghRepo = (ghMatch?.[2] || "").replace(/\.git$/i, "");
+    if (ghMatch && ghOwner !== "." && ghOwner !== ".." && ghRepo !== "." && ghRepo !== "..") {
+      const owner = ghOwner;
+      const repo = ghRepo;
+      const repoRes = await safeFetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
         headers: { "User-Agent": "HEIKA-AppInspector/1.0", Accept: "application/vnd.github+json" },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        timeoutMs: FETCH_TIMEOUT_MS,
+        maxBytes: 1024 * 1024,
+        maxRedirects: 2,
+      }).catch((err) => {
+        throw mapSafeFetchError(err);
       });
-      if (repoRes.ok) {
-        const info = (await repoRes.json()) as {
+      if (repoRes.status >= 200 && repoRes.status < 300) {
+        const info = JSON.parse(await repoRes.text()) as {
           name?: string;
           description?: string | null;
           homepage?: string | null;
@@ -201,13 +178,17 @@ export async function POST(req: NextRequest) {
           owner?: { avatar_url?: string | null } | null;
         };
         let versionName = "";
-        const relRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`, {
+        const relRes = await safeFetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`, {
           headers: { "User-Agent": "HEIKA-AppInspector/1.0", Accept: "application/vnd.github+json" },
-          signal: AbortSignal.timeout(4000),
+          timeoutMs: 4000,
+          maxBytes: 1024 * 1024,
+          maxRedirects: 2,
         }).catch(() => null);
-        if (relRes?.ok) {
-          const rel = (await relRes.json()) as { tag_name?: string };
+        if (relRes && relRes.status >= 200 && relRes.status < 300) {
+          const rel = JSON.parse(await relRes.text()) as { tag_name?: string };
           if (rel.tag_name) versionName = rel.tag_name.replace(/^v/i, "").slice(0, 32);
+        } else {
+          relRes?.close();
         }
         const spdx = info.license?.spdx_id && info.license.spdx_id !== "NOASSERTION" ? info.license.spdx_id : "";
         const iconCandidates = info.owner?.avatar_url ? [info.owner.avatar_url] : [];
@@ -243,6 +224,7 @@ export async function POST(req: NextRequest) {
           channels,
         };
       }
+      repoRes.close();
     }
 
     // 通用网站元信息提取

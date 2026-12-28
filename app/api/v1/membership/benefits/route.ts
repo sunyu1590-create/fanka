@@ -194,6 +194,16 @@ export async function POST(req: NextRequest) {
     if (action === "series.collaborator.remove") {
       const seriesId = String(body.seriesId || "");
       const targetUser = String(body.userId || "");
+      if (!seriesId || !targetUser) throw new ApiError(400, "缺少合集或用户");
+      const { data: series } = await admin
+        .from("post_series")
+        .select("id,creator_id")
+        .eq("id", seriesId)
+        .maybeSingle();
+      if (!series) throw new ApiError(404, "合集不存在");
+      if (series.creator_id !== user!.id && targetUser !== user!.id) {
+        throw new ApiError(403, "仅合集作者或协作者本人可移除协作关系");
+      }
       const { error } = await admin.from("post_series_collaborators").delete().eq("series_id", seriesId).eq("user_id", targetUser);
       dbError(error);
       return { ok: true };
@@ -237,6 +247,12 @@ export async function POST(req: NextRequest) {
 
     if (action === "priority_dm.toggle") {
       const next = body.value !== false;
+      if (next) {
+        const priorityDm = benefits.benefits.find((item) => item.key === "priority_dm");
+        if (!benefits.isUnlimited && !priorityDm?.included) {
+          throw new ApiError(403, "优先私信是会员专属权益");
+        }
+      }
       const { error } = await admin.from("profiles").update({ priority_dm_enabled: next }).eq("id", user!.id);
       dbError(error);
       return { ok: true, priorityDmEnabled: next };

@@ -4,6 +4,8 @@ import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
 import { resolveUserEntitlements } from "@/lib/server/entitlements";
+import { canViewerAccessContent, isMutualFollow } from "@/lib/server/content-visibility";
+import { isStaffRole } from "@/lib/server/require-permission";
 import {
   ATTACHMENT_BUCKET,
   ATTACHMENT_MIME,
@@ -59,25 +61,65 @@ function safeDisplayName(name: string) {
 }
 
 async function canRead(db: AdminDb, path: string, userId: string) {
-  const { data: dmRows } = await db
-    .from("dm_messages")
-    .select("id,conversation_id,sender_id,recalled,metadata")
-    .filter("metadata->file->>path", "eq", path)
-    .limit(5);
-  const usable = (dmRows ?? []).filter((row) => row.recalled !== true);
-  if (usable.length) {
-    const roomIds = [...new Set(usable.map((row) => row.conversation_id))];
-    const { data: rooms } = await db.from("dm_conversations")
-      .select("id,user_a,user_b").in("id", roomIds);
-    if ((rooms ?? []).some((room) => room.user_a === userId || room.user_b === userId)) return true;
+  if (userId) {
+    const { data: dmRows } = await db
+      .from("dm_messages")
+      .select("id,conversation_id,sender_id,recalled,metadata")
+      .filter("metadata->file->>path", "eq", path)
+      .limit(5);
+    const usable = (dmRows ?? []).filter((row) => row.recalled !== true);
+    if (usable.length) {
+      const roomIds = [...new Set(usable.map((row) => row.conversation_id))];
+      const { data: rooms } = await db.from("dm_conversations")
+        .select("id,user_a,user_b").in("id", roomIds);
+      if ((rooms ?? []).some((room) => room.user_a === userId || room.user_b === userId)) return true;
+    }
   }
 
   const { data } = await db
     .from("posts")
-    .select("id,status,author_id")
+    .select("id,status,author_id,visibility,visible_to_user_ids")
     .filter("resource_data->attachments", "cs", JSON.stringify([{ path }]));
   const rows = data ?? [];
-  return rows.some((row) => row.author_id === userId || row.status === "published");
+  if (!rows.length) return false;
+  let isStaff = false;
+  if (userId) {
+    const { data: profile } = await db.from("profiles").select("role").eq("id", userId).maybeSingle();
+    isStaff = isStaffRole(profile?.role);
+  }
+  const authorIds = [...new Set(rows.map((row) => row.author_id).filter((id): id is string => Boolean(id)))];
+  const { data: authorProfiles } = authorIds.length
+    ? await db.from("profiles").select("id,notes_private").in("id", authorIds)
+    : { data: [] };
+  const notesPrivateMap = new Map((authorProfiles ?? []).map((p) => [String(p.id), p.notes_private === true]));
+  const mutualCache = new Map<string, boolean>();
+  for (const row of rows) {
+    if (userId && (row.author_id === userId || isStaff)) return true;
+    if (row.author_id && notesPrivateMap.get(row.author_id) === true) continue;
+    if (row.status !== "published") continue;
+    if (!row.visibility || row.visibility === "public") return true;
+    if (!userId) continue;
+    let isMutual = false;
+    if (row.visibility === "mutual" && row.author_id) {
+      if (mutualCache.has(row.author_id)) {
+        isMutual = mutualCache.get(row.author_id)!;
+      } else {
+        isMutual = await isMutualFollow(db, userId, row.author_id);
+        mutualCache.set(row.author_id, isMutual);
+      }
+    }
+    if (canViewerAccessContent({
+      visibility: row.visibility,
+      visibleToUserIds: row.visible_to_user_ids,
+      authorId: row.author_id,
+      viewerId: userId,
+      isAdmin: isStaff,
+      isMutual,
+    })) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** 今日剩余名额。 */

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
 import { browserDb } from "@/lib/browser-db";
@@ -20,7 +21,7 @@ import ChoiceSelect, { ChoiceMultiSelect } from "../ChoiceSelect";
 import { MarkdownContent } from "../MarkdownContent";
 import { AppImage } from "./AppImage";
 import { AppGallery, isDirectVideoUrl } from "./AppGallery";
-import AiPromptChartModal from "./AiPromptChartModal";
+const AiPromptChartModal = dynamic(() => import("./AiPromptChartModal"), { ssr: false });
 import RepostPledgeCard from "./RepostPledgeCard";
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
@@ -1985,7 +1986,7 @@ export default function AppsPublishClient() {
                             title={cand}
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={cand} alt="候选图标" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 5 }} />
+                            <img src={cand} alt="候选图标" loading="lazy" decoding="async" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: 5 }} />
                           </button>
                         ))}
                       </div>
@@ -3178,17 +3179,19 @@ export default function AppsPublishClient() {
         </footer>
       )}
 
-      <AiPromptChartModal
-        open={aiPromptOpen}
-        onClose={() => setAiPromptOpen(false)}
-        appName={appName}
-        tagline={appTagline}
-        description={appDesc}
-        category={categoryName}
-        features={cleanFeatures}
-        versionName={versionName}
-        changelog={versionChangelog}
-      />
+      {aiPromptOpen && (
+        <AiPromptChartModal
+          open={aiPromptOpen}
+          onClose={() => setAiPromptOpen(false)}
+          appName={appName}
+          tagline={appTagline}
+          description={appDesc}
+          category={categoryName}
+          features={cleanFeatures}
+          versionName={versionName}
+          changelog={versionChangelog}
+        />
+      )}
     </div>
   );
 }

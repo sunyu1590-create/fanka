@@ -72,6 +72,7 @@ export default function CardCover({
     initialRatio
   );
   const [layoutReady, setLayoutReady] = useState(false);
+  const [videoNearViewport, setVideoNearViewport] = useState(priority);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const source = feedImageSource(image || undefined, true);
@@ -82,6 +83,7 @@ export default function CardCover({
       : `${source}${source.includes("?") ? "&" : "?"}retry=${retryAttempt}`
     : undefined;
   const textOnly = !source && !video;
+  const videoOnly = !source && Boolean(video);
   const hasVisual = !!source || !!video;
 
   useEffect(() => {
@@ -90,6 +92,31 @@ export default function CardCover({
     setRetryAttempt(0);
     setLayoutReady(false);
   }, [image, thumbnail, video, imageWidth, imageHeight, initialRatio]);
+
+  useEffect(() => {
+    setVideoNearViewport(priority);
+  }, [source, video, priority]);
+
+  useEffect(() => {
+    if (!videoOnly || priority || videoNearViewport) return;
+    const el = containerRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVideoNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVideoNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [videoOnly, priority, videoNearViewport]);
 
   // 图片加载完成后获取真实宽高比
 
@@ -174,11 +201,19 @@ export default function CardCover({
               />
             )}
             {!source && video && (
-              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
-                const { videoWidth, videoHeight } = event.currentTarget;
-                if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
-                setLayoutReady(true);
-              }} />
+              videoNearViewport ? (
+                <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
+                  const { videoWidth, videoHeight } = event.currentTarget;
+                  if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+                  setLayoutReady(true);
+                }} />
+              ) : (
+                <span
+                  className="unified-cover-video-placeholder"
+                  aria-hidden="true"
+                  style={{ display: "block", width: "100%", height: "100%", background: "#141518" }}
+                />
+              )
             )}
             {imgFailed && source && (
               <span className="unified-cover-error" style={{ background: "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06), transparent 68%)" }}>
@@ -214,11 +249,19 @@ export default function CardCover({
               />
             )}
             {!source && video && (
-              <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
-                const { videoWidth, videoHeight } = event.currentTarget;
-                if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
-                setLayoutReady(true);
-              }} />
+              videoNearViewport ? (
+                <video src={video} muted playsInline preload="metadata" aria-label="视频作品封面" onLoadedMetadata={(event) => {
+                  const { videoWidth, videoHeight } = event.currentTarget;
+                  if (videoWidth > 0 && videoHeight > 0) setNaturalRatio(videoWidth / videoHeight);
+                  setLayoutReady(true);
+                }} />
+              ) : (
+                <span
+                  className="unified-cover-video-placeholder"
+                  aria-hidden="true"
+                  style={{ display: "block", width: "100%", height: "100%", background: "#141518" }}
+                />
+              )
             )}
             {imgFailed && source && (
               <span className="unified-cover-error" style={{ background: "radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06), transparent 68%)" }}>

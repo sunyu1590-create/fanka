@@ -2,6 +2,39 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { libraryFields, present, type LibraryRow } from "@/lib/server/library";
 import { adminClient } from "@/lib/server/admin-client";
+import { canViewerAccessContent, isMutualFollow } from "@/lib/server/content-visibility";
+import { isStaffRole } from "@/lib/server/require-permission";
+
+async function canReadJoinedPost(
+  db: Awaited<ReturnType<typeof context>>["db"],
+  post: LibraryRow,
+  viewerId: string,
+  isStaff: boolean,
+  mutualCache: Map<string, boolean>,
+): Promise<boolean> {
+  if (post.status !== "published") {
+    return Boolean(post.author_id === viewerId || isStaff);
+  }
+  if (!post.visibility || post.visibility === "public") return true;
+  if (post.author_id === viewerId || isStaff) return true;
+  let isMutual = false;
+  if (post.visibility === "mutual" && post.author_id) {
+    if (mutualCache.has(post.author_id)) {
+      isMutual = mutualCache.get(post.author_id)!;
+    } else {
+      isMutual = await isMutualFollow(db, viewerId, post.author_id);
+      mutualCache.set(post.author_id, isMutual);
+    }
+  }
+  return canViewerAccessContent({
+    visibility: post.visibility,
+    visibleToUserIds: post.visible_to_user_ids,
+    authorId: post.author_id,
+    viewerId,
+    isAdmin: isStaff,
+    isMutual,
+  });
+}
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -22,14 +55,35 @@ export async function GET(req: NextRequest) {
     dbError(sharedBookmarks.error);
     const bookmarkRows = [...(bookmarks.data || []), ...(sharedBookmarks.data || [])];
     const uniqueBookmarks = [...new Map(bookmarkRows.map((item) => [`${item.user_id}:${item.collection_id || "none"}:${item.post_id}`, item])).values()];
+    const { data: viewerProfile } = await admin.from("profiles").select("role").eq("id", user!.id).maybeSingle();
+    const isStaff = isStaffRole(viewerProfile?.role);
+    const authorIds = [...new Set(
+      uniqueBookmarks
+        .map((item) => (item.posts as unknown as LibraryRow | null)?.author_id)
+        .filter((id): id is string => Boolean(id)),
+    )];
+    const { data: authorProfiles } = authorIds.length
+      ? await admin.from("profiles").select("id,notes_private").in("id", authorIds)
+      : { data: [] };
+    const notesPrivateMap = new Map((authorProfiles ?? []).map((p) => [String(p.id), p.notes_private === true]));
+    const mutualCache = new Map<string, boolean>();
+    const visibleBookmarks: Array<{ userId: unknown; postId: unknown; collectionId: unknown; post: ReturnType<typeof present> }> = [];
+    for (const item of uniqueBookmarks) {
+      const post = item.posts as unknown as LibraryRow | null;
+      if (!post) continue;
+      if (!isStaff && post.author_id && post.author_id !== user!.id && notesPrivateMap.get(post.author_id) === true) continue;
+      if (await canReadJoinedPost(db, post, user!.id, isStaff, mutualCache)) {
+        visibleBookmarks.push({
+          userId: item.user_id,
+          postId: item.post_id,
+          collectionId: item.collection_id,
+          post: present(post),
+        });
+      }
+    }
     return {
       collections: [...(owned.data || []).map((item) => ({ ...item, role: "owner" })), ...(shared.data || []).map((item) => ({ ...item, role: "collaborator" }))],
-      bookmarks: uniqueBookmarks.map((item) => ({
-        userId: item.user_id,
-        postId: item.post_id,
-        collectionId: item.collection_id,
-        post: item.posts ? present(item.posts as unknown as LibraryRow) : null,
-      })),
+      bookmarks: visibleBookmarks,
     };
   });
 }

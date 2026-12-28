@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ArrowUpRight, RotateCcw, Sparkles } from "lucide-react";
 import { cloudFetch } from "@/lib/cloud";
 import type { DailyOracle } from "@/lib/growth";
@@ -9,7 +10,7 @@ import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
-import RecapPosterModal from "./RecapPosterModal";
+const RecapPosterModal = dynamic(() => import("./RecapPosterModal"), { ssr: false });
 import SubPageShell from "./SubPageShell";
 
 type OracleHistoryEntry = { dateKey: string; oracle: DailyOracle };
@@ -118,6 +119,8 @@ export default function OracleRoomClient() {
               <img
                 src={SUBPAGE_ARTWORK.oracleOpen}
                 alt=""
+                loading="lazy"
+                decoding="async"
                 aria-hidden="true"
                 className="ora-revealed-bg"
               />
@@ -198,15 +201,17 @@ export default function OracleRoomClient() {
         </section>
       )}
 
-      <RecapPosterModal
-        open={posterOpen}
-        initialMode="oracle"
-        initialTheme={activeOracle?.suggestedTheme || "risograph"}
-        oracle={activeOracle}
-        signedIn={Boolean(data?.signedIn)}
-        onClose={() => setPosterOpen(false)}
-        onNotice={showNotice}
-      />
+      {posterOpen && (
+        <RecapPosterModal
+          open={posterOpen}
+          initialMode="oracle"
+          initialTheme={activeOracle?.suggestedTheme || "risograph"}
+          oracle={activeOracle}
+          signedIn={Boolean(data?.signedIn)}
+          onClose={() => setPosterOpen(false)}
+          onNotice={showNotice}
+        />
+      )}
       <ExploreNotice message={notice} />
     </SubPageShell>
   );

@@ -1,7 +1,112 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
+import { clientIp } from "@/lib/server/client-ip";
 import { matchFaq, matchFaqMultiTurn, BUILTIN_SUPPORT_FAQS, FAQ_CATEGORIES, FAQ_CATEGORY_LABELS, FAQ_GROUPS, type FaqRow } from "@/lib/support-faq";
+
+const SUPPORT_RATE_WINDOW_MS = 60_000;
+const supportRateHolder = globalThis as unknown as { __heikaSupportRate?: Map<string, { at: number; count: number }> };
+if (!supportRateHolder.__heikaSupportRate) supportRateHolder.__heikaSupportRate = new Map();
+
+function enforceSupportRate(req: NextRequest, bucket: string, limit: number) {
+  const ip = clientIp(req) || "unknown";
+  const key = `${bucket}:${ip}`;
+  const map = supportRateHolder.__heikaSupportRate!;
+  const now = Date.now();
+  let entry = map.get(key);
+  if (!entry || now - entry.at >= SUPPORT_RATE_WINDOW_MS) {
+    entry = { at: now, count: 0 };
+    map.set(key, entry);
+    if (map.size > 5000) {
+      for (const [k, v] of map) if (now - v.at >= SUPPORT_RATE_WINDOW_MS) map.delete(k);
+      if (map.size > 5000) map.clear();
+    }
+  }
+  entry.count += 1;
+  if (entry.count > limit) {
+    throw new ApiError(429, "操作过于频繁，请稍后再试", {
+      code: "rate_limit_exceeded",
+      details: { limitType: `support_${bucket}`, retryAfterSeconds: 60 },
+      headers: { "Retry-After": "60" },
+    });
+  }
+}
+
+function isSafeAttachmentUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500 || /[\u0000-\u001f\u007f\s\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeAttachments(raw: unknown): unknown[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new ApiError(400, "附件格式无效");
+  const out: unknown[] = [];
+  for (const item of raw.slice(0, 5)) {
+    if (typeof item === "string") {
+      if (!isSafeAttachmentUrl(item)) throw new ApiError(400, "附件链接无效");
+      out.push(item.trim());
+    } else if (item && typeof item === "object" && !Array.isArray(item)) {
+      const rec = item as Record<string, unknown>;
+      const clean: Record<string, unknown> = {};
+      if (typeof rec.url === "string") {
+        if (!isSafeAttachmentUrl(rec.url)) throw new ApiError(400, "附件链接无效");
+        clean.url = rec.url.trim();
+      }
+      if (typeof rec.path === "string") {
+        const rawPath = rec.path.trim();
+        let decodedOnce = rawPath;
+        let decodedTwice = rawPath;
+        try {
+          decodedOnce = decodeURIComponent(rawPath);
+          decodedTwice = decodeURIComponent(decodedOnce);
+        } catch {
+          throw new ApiError(400, "附件路径无效");
+        }
+        if (
+          !rawPath ||
+          rawPath.length > 500 ||
+          rawPath.startsWith("/") ||
+          decodedOnce.startsWith("/") ||
+          decodedTwice.startsWith("/") ||
+          /[\u0000-\u001f\u007f\\]/.test(rawPath) ||
+          /[\u0000-\u001f\u007f\\]/.test(decodedOnce) ||
+          /[\u0000-\u001f\u007f\\]/.test(decodedTwice) ||
+          rawPath.includes("..") ||
+          decodedOnce.includes("..") ||
+          decodedTwice.includes("..")
+        ) {
+          throw new ApiError(400, "附件路径无效");
+        }
+        clean.path = rawPath;
+      }
+      if (!clean.url && !clean.path) throw new ApiError(400, "附件缺少有效地址");
+      if (typeof rec.name === "string") clean.name = rec.name.trim().slice(0, 160);
+      if (typeof rec.mime === "string") clean.mime = rec.mime.trim().slice(0, 100);
+      if (rec.size !== undefined) {
+        const size = Number(rec.size);
+        if (!Number.isFinite(size) || size < 0 || size > 100 * 1024 * 1024) throw new ApiError(400, "附件大小无效");
+        clean.size = Math.floor(size);
+      }
+      out.push(clean);
+    } else {
+      throw new ApiError(400, "附件格式无效");
+    }
+  }
+  return out;
+}
+
+function sanitizeFaqHits(raw: unknown): number {
+  const num = Number(raw ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(1000, Math.max(0, Math.floor(num)));
+}
 
 function mergeBuiltinFaqs(remote: FaqRow[] | null | undefined): FaqRow[] {
   const list = Array.isArray(remote) ? remote : [];
@@ -29,14 +134,15 @@ export const dynamic = "force-dynamic";
 type ChatTurn = { role: "user" | "assistant"; content: string };
 
 export async function GET(req: NextRequest) {
-  return respond(async () => {
+  const mode = req.nextUrl.searchParams.get("mode") || "faqs";
+  const res = await respond(async () => {
     const { db, user } = await context(req, false);
-    const mode = req.nextUrl.searchParams.get("mode") || "faqs";
     const query = (req.nextUrl.searchParams.get("q") || "").trim();
 
     if (mode === "faqs") {
       let request = db.from("support_faqs").select("id,category,question,answer,keywords,hits,sort_order").eq("active", true);
-      if (query) request = request.or(`question.ilike.%${query}%,answer.ilike.%${query}%`);
+      const safeQ = query.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 80);
+      if (safeQ) request = request.or(`question.ilike.%${safeQ}%,answer.ilike.%${safeQ}%`);
       const { data, error } = await request.order("sort_order").limit(200);
       dbError(error);
       return {
@@ -47,10 +153,11 @@ export async function GET(req: NextRequest) {
     }
 
     if (mode === "ask") {
+      enforceSupportRate(req, "ask", 20);
       if (!query) throw new ApiError(400, "请输入你想了解的问题");
       const admin = adminClient();
-      const { data } = await admin.from("support_faqs").select("id,question,answer,keywords,category").eq("active", true).limit(300);
-      const matched = matchFaq(query, mergeBuiltinFaqs(data as FaqRow[] | null));
+      const { data } = await admin.from("support_faqs").select("id,question,answer,keywords,category,hits").eq("active", true).limit(300);
+      const matched = matchFaq(query.slice(0, 500), mergeBuiltinFaqs(data as FaqRow[] | null));
       // 命中统计：用于反向优化产品与 FAQ
       if (matched.length && !matched[0].row.id.startsWith("builtin-")) {
         await admin.from("support_faqs").update({ hits: (matched[0].row.hits || 0) + 1 }).eq("id", matched[0].row.id);
@@ -103,12 +210,18 @@ export async function GET(req: NextRequest) {
 
     throw new ApiError(400, "模式无效");
   });
+  if (mode === "tickets" || mode === "messages") {
+    res.headers.set("Cache-Control", "private, no-store");
+    res.headers.set("Vary", "Authorization");
+  }
+  return res;
 }
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
     const body = await jsonBody(req);
     const action = String(body.action || "create");
+    enforceSupportRate(req, action === "chat" ? "chat" : "mutate", action === "create" || action === "chat.handoff" ? 10 : 15);
 
     // 多轮 AI 客服：游客也能问，但游客只走数据库检索式答复（不消耗模型额度）。
     if (action === "chat") {
@@ -124,8 +237,9 @@ export async function POST(req: NextRequest) {
       const content = String(body.content || "").trim();
       if (subject.length < 4) throw new ApiError(400, "请简要描述你的问题（至少 4 个字）");
       if (content.length < 10) throw new ApiError(400, "请把情况说明写清楚（至少 10 个字）");
-      const category = String(body.category || "general");
-      const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 5) : [];
+      const category = String(body.category || "general").trim().slice(0, 40) || "general";
+      const attachments = sanitizeAttachments(body.attachments);
+      const faqHits = sanitizeFaqHits(body.faqHits);
       const { data: ticket, error } = await db
         .from("support_tickets")
         .insert({
@@ -133,7 +247,7 @@ export async function POST(req: NextRequest) {
           category,
           subject: subject.slice(0, 120),
           attachments,
-          faq_hits: Number(body.faqHits || 0),
+          faq_hits: faqHits,
           status: "open",
         })
         .select("id,subject,status,created_at")
@@ -208,7 +322,7 @@ export async function POST(req: NextRequest) {
       const text = `${subject} ${content}`.trim();
       if (!text) throw new ApiError(400, "请先描述问题");
       const admin = adminClient();
-      const { data: faqs } = await admin.from("support_faqs").select("id,question,answer,category").eq("active", true).limit(200);
+      const { data: faqs } = await admin.from("support_faqs").select("id,question,answer,keywords,category,hits").eq("active", true).limit(200);
       const matched = matchFaqMultiTurn(text, [], faqs || [], 4);
       const category = inferTicketCategory(text);
       return {
@@ -235,7 +349,7 @@ export async function POST(req: NextRequest) {
       const title = (subject || lines.split("\n")[0] || "AI 客服转人工").slice(0, 100);
       const { data: ticket, error } = await db
         .from("support_tickets")
-        .insert({ user_id: user!.id, category: "general", subject: title, faq_hits: Number(body.faqHits || 0), status: "open", priority: 3 })
+        .insert({ user_id: user!.id, category: "general", subject: title, faq_hits: sanitizeFaqHits(body.faqHits), status: "open", priority: 3 })
         .select("id,subject,status,created_at")
         .single();
       dbError(error);
@@ -266,7 +380,7 @@ async function chat(
   body: Record<string, unknown>,
   source: AiSource = "web",
 ) {
-  const turns = Array.isArray(body.messages) ? body.messages : [];
+  const turns = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
   const history: ChatTurn[] = [];
   for (const entry of turns) {
     if (!entry || typeof entry !== "object") continue;

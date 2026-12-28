@@ -3,7 +3,7 @@ import { context, ApiError, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { bjDateString } from "@/lib/growth";
 import { drawWeightedBlindBox, getWeekendFeaturedSeries, type BlindBoxItem } from "@/lib/arcade-catalog";
-import { buildSeriesProgress, loadAndSyncArcadeProfile, pushInboxItem } from "@/lib/arcade-server";
+import { buildSeriesProgress, loadAndSyncArcadeProfile, nextArcadeUpdatedAt, pushInboxItem } from "@/lib/arcade-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -97,7 +97,9 @@ export async function POST(req: NextRequest) {
     p.pull_history = history.slice(0, 50);
 
     const admin = adminClient();
-    await admin
+    const expectedUpdatedAt = p.updated_at;
+    const nextIso = nextArcadeUpdatedAt(expectedUpdatedAt);
+    let upd = admin
       .from("arcade_profiles")
       .update({
         owned_ids: p.owned_ids,
@@ -110,9 +112,14 @@ export async function POST(req: NextRequest) {
         owned_meta: p.owned_meta,
         pity_counter: p.pity_counter,
         pull_history: p.pull_history,
-        updated_at: new Date().toISOString(),
+        updated_at: nextIso,
       })
       .eq("user_id", user.id);
+    if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+    const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+    if (updErr) throw new ApiError(500, "抽奖保存失败，请重试");
+    if (!updatedRow) throw new ApiError(409, "操作过于频繁，请重试");
+    p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nextIso;
 
     const hiddenHit = results.find((r) => r.item.rarity === "hidden");
     if (hiddenHit) {

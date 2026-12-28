@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, Eye, EyeOff, FileText, KeyRound, Loader2, Lock, Mail, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, ShieldCheck, Smartphone, Smile, User as UserIcon, Users, X } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
@@ -8,8 +9,9 @@ import { authRedirectUrl } from "@/lib/auth-redirect";
 import { promptInApp } from "@/lib/in-app-dialog";
 import { clearInboxSummary, readInboxSummary } from "@/lib/inbox-summary";
 import AnimatedNotice from "./AnimatedNotice";
-import RecoveryCodesPage from "./RecoveryCodesPage";
-import InvitationWelcomePage, { type InvitationWelcome } from "./InvitationWelcomePage";
+const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { ssr: false });
+const InvitationWelcomePage = dynamic(() => import("./InvitationWelcomePage"), { ssr: false });
+import type { InvitationWelcome } from "./InvitationWelcomePage";
 import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage } from "@/lib/image-compression";
 import { DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes, type DmFileKind } from "@/lib/dm-files";
@@ -18,11 +20,18 @@ import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
 import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
 import MessageRiskNotice from "./MessageRiskNotice";
-import ChatComposerTools, { sizeText, type PickerItem } from "./ChatComposerTools";
+const ChatComposerTools = dynamic(() => import("./ChatComposerTools"), { ssr: false });
+import type { PickerItem } from "./ChatComposerTools";
 import DmShareCard, { type ShareCardData } from "./DmShareCard";
-import { ChatSettingsPanel, ChatSearchPanel, ChatMediaPanel, ChatRequestsPanel, ChatPrivacyPanel, MessageActionSheet, ConversationActionSheet } from "./ChatPanels";
+const ChatSettingsPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatSettingsPanel), { ssr: false });
+const ChatSearchPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatSearchPanel), { ssr: false });
+const ChatMediaPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatMediaPanel), { ssr: false });
+const ChatRequestsPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatRequestsPanel), { ssr: false });
+const ChatPrivacyPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatPrivacyPanel), { ssr: false });
+const MessageActionSheet = dynamic(() => import("./ChatPanels").then((m) => m.MessageActionSheet), { ssr: false });
+const ConversationActionSheet = dynamic(() => import("./ChatPanels").then((m) => m.ConversationActionSheet), { ssr: false });
 import { useChatBackground, isLightHexColor } from "@/lib/readingBackground";
-import CaptchaSlider from "./CaptchaSlider";
+const CaptchaSlider = dynamic(() => import("./CaptchaSlider"), { ssr: false });
 type Profile = { id: string; nickname: string; bio: string; avatar_url?: string | null; badges?: ProfileBadge[] };
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
@@ -259,6 +268,7 @@ export default function Messages({
     [agreedTerms, setAgreedTerms] = useState(false),
     [signupTicket, setSignupTicket] = useState(""),
     [captchaOpen, setCaptchaOpen] = useState(false),
+    [captchaPurpose, setCaptchaPurpose] = useState<"signup" | "login" | "reset">("signup"),
     [phoneOpen, setPhoneOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -773,18 +783,11 @@ export default function Messages({
           setAuthMessage("账号已创建，欢迎来到黑卡。");
         }
       } else if (authView === "forgot") {
+        if (!email.trim()) throw new Error("请先填写邮箱。");
         if (resendSeconds > 0) throw new Error(`请等待 ${resendSeconds} 秒后再发送验证码。`);
-        const response = await fetch("/api/v1/auth/otp/request", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim(), purpose: "reset" }),
-        });
-        const result = (await response.json().catch(() => ({}))) as { error?: string };
-        if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
-        localStorage.setItem(`heika-password-reset:${email.trim().toLowerCase()}`, String(Date.now() + 60000));
-        setResendSeconds(60);
-        setAuthPurpose("recovery");
-        setAuthView("verify-otp"); setAuthMessage("如果该邮箱已注册，验证码已发送，请查收（5 分钟内有效）。");
+        setCaptchaPurpose("reset");
+        setCaptchaOpen(true);
+        return;
       } else if (authView === "verify-otp") {
         if (!/^\d{6}$/.test(otp.trim())) throw new Error("请输入 6 位数字验证码。");
         setAuthView("reset"); setAuthMessage("邮箱验证码已填写，请设置新密码。");
@@ -811,15 +814,11 @@ export default function Messages({
         setAuthMessage("密码已更新，请使用新密码登录。");
       } else if (authView === "otp-login") {
         if (!otpSent && !otp.trim()) {
-          const response = await fetch("/api/v1/auth/otp/request", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: email.trim(), purpose: "login" }),
-          });
-          const result = (await response.json().catch(() => ({}))) as { error?: string };
-          if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
-          setOtpSent(true); setCodeSeconds(60);
-          setAuthMessage("验证码已发送，请查收邮箱（5 分钟内有效）。新邮箱验证后会自动创建账号。");
+          if (!email.trim()) throw new Error("请先填写邮箱。");
+          if (codeSeconds > 0) throw new Error(`请等待 ${codeSeconds} 秒后再发送验证码。`);
+          setCaptchaPurpose("login");
+          setCaptchaOpen(true);
+          return;
         } else {
           if (!/^\d{6}$/.test(otp.trim())) throw new Error("请输入 6 位数字验证码。");
           const response = await fetch("/api/v1/auth/otp/login", {
@@ -827,9 +826,41 @@ export default function Messages({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email: email.trim(), code: otp.trim() }),
           });
-          const result = (await response.json().catch(() => ({}))) as { error?: string; data?: { created?: boolean; access_token?: string; refresh_token?: string; sessionMode?: string; sessionExpiresAt?: string | null; invitation?: InvitationWelcome | null } };
+          const result = (await response.json().catch(() => ({}))) as {
+            error?: string;
+            data?: {
+              created?: boolean;
+              mfaRequired?: boolean;
+              mfaTicket?: string;
+              emailMasked?: string;
+              methods?: { email: boolean; totp: boolean; securityQuestions: boolean };
+              questions?: string[];
+              access_token?: string;
+              refresh_token?: string;
+              sessionMode?: string;
+              sessionExpiresAt?: string | null;
+              invitation?: InvitationWelcome | null;
+            };
+          };
           if (!response.ok) throw new Error(result.error || "验证码登录失败，请稍后重试");
           const data = result.data;
+          if (data?.mfaRequired && data.mfaTicket && data.methods) {
+            const defaultMethod = data.methods.totp ? "totp" : data.methods.email ? "email" : "security_questions";
+            setMfaChallenge({
+              mfaTicket: data.mfaTicket,
+              emailMasked: data.emailMasked || "",
+              methods: data.methods,
+              questions: data.questions || [],
+              sessionMode: data.sessionMode === "persistent" ? "persistent" : data.sessionMode === "daily" ? "daily" : webSessionMode,
+            });
+            setMfaMethod(defaultMethod);
+            setMfaCode("");
+            setMfaAns1("");
+            setMfaAns2("");
+            setMfaEmailSent(false);
+            setAuthMessage("已开启二级验证（Beta），请完成第二步验证。");
+            return;
+          }
           if (!data?.access_token || !data?.refresh_token) throw new Error("登录失败，请稍后重试。");
           const { error: sessionError } = await db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
           if (sessionError) throw sessionError;
@@ -985,27 +1016,15 @@ export default function Messages({
       setError(e instanceof Error ? e.message : "二级验证失败");
     } finally { setBusy(false); }
   };
-    const resendConfirmation = async () => {
+  const resendConfirmation = () => {
     if (!db || !email.trim()) return;
     if (authPurpose === "recovery" && resendSeconds > 0) return;
-    setBusy(true); setError(""); setAuthMessage("");
-    try {
-      const response = await fetch("/api/v1/auth/otp/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), purpose: authPurpose === "signup" ? "signup" : "reset" }),
-      });
-      const result = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) throw new Error(result.error || "邮件发送失败，请稍后重试");
-      if (authPurpose === "recovery") {
-        localStorage.setItem(`heika-password-reset:${email.trim().toLowerCase()}`, String(Date.now() + 60000));
-        setResendSeconds(60);
-      } else setCodeSeconds(60);
-      setAuthMessage(authPurpose === "signup" ? "验证码已重新发送，请查收邮箱。" : "如果该邮箱已注册，验证码已重新发送。");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "邮件发送失败，请稍后重试。"); }
-    finally { setBusy(false); }
+    if (authPurpose === "signup" && codeSeconds > 0) return;
+    setError("");
+    setCaptchaPurpose(authPurpose === "signup" ? "signup" : "reset");
+    setCaptchaOpen(true);
   };
-  const sendEmailCode = async (purpose: "signup" | "login", captchaTicket?: string) => {
+  const sendEmailCode = async (purpose: "signup" | "login" | "reset", captchaTicket?: string) => {
     if (!email.trim()) { setError("请先填写邮箱。"); return; }
     if (busy) return;
     setBusy(true); setError(""); setAuthMessage("");
@@ -1017,10 +1036,26 @@ export default function Messages({
       });
       const result = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(result.error || "验证码发送失败，请稍后重试");
-      setCodeSeconds(60);
-      if (purpose === "login") setOtpSent(true);
-      if (purpose === "signup") setSignupStep("code");
-      setAuthMessage(purpose === "signup" ? "验证码已发送到邮箱，5 分钟内有效。" : "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动创建账号。");
+      if (purpose === "reset") {
+        localStorage.setItem(`heika-password-reset:${email.trim().toLowerCase()}`, String(Date.now() + 60000));
+        setResendSeconds(60);
+        setAuthPurpose("recovery");
+        if (authView === "forgot") {
+          setAuthView("verify-otp");
+          setAuthMessage("如果该邮箱已注册，验证码已发送，请查收（5 分钟内有效）。");
+        } else {
+          setAuthMessage("如果该邮箱已注册，验证码已重新发送。");
+        }
+      } else {
+        setCodeSeconds(60);
+        if (purpose === "login") {
+          setOtpSent(true);
+          setAuthMessage("验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动创建账号。");
+        } else {
+          if (authView !== "confirm") setSignupStep("code");
+          setAuthMessage(authView === "confirm" ? "验证码已重新发送，请查收邮箱。" : "验证码已发送到邮箱，5 分钟内有效。");
+        }
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "验证码发送失败，请稍后重试"); }
     finally { setBusy(false); }
   };
@@ -1031,11 +1066,11 @@ export default function Messages({
       setOtpSent(false);
       setOtp("");
       setCodeSeconds(0);
+      setCaptchaOpen(false);
     }
     if (next === "signup") {
       setSignupStep("email");
       setSignupTicket("");
-      setCaptchaOpen(false);
       setPhoneOpen(false);
     }
     if (signupOnly && next === "login") return;
@@ -1701,7 +1736,7 @@ export default function Messages({
                   <span className="auth-field-label">邮箱验证码</span>
                   <div className="auth-input-row">
                     <input className="auth-input" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} placeholder="6 位数字" autoFocus />
-                    <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => { setCaptchaOpen(true); }}>{codeSeconds > 0 ? `${codeSeconds} 秒` : "重新发送"}</button>
+                    <button type="button" className="auth-inline-action" disabled={busy || codeSeconds > 0} onClick={() => { setError(""); setCaptchaPurpose("signup"); setCaptchaOpen(true); }}>{codeSeconds > 0 ? `${codeSeconds} 秒` : "重新发送"}</button>
                   </div>
                   <p className="auth-field-hint">验证码已发送至 <strong>{email}</strong>，5 分钟内有效。</p>
                 </div>
@@ -1731,7 +1766,12 @@ export default function Messages({
                     type="button"
                     className="auth-inline-action"
                     disabled={busy || codeSeconds > 0 || !email.trim()}
-                    onClick={() => void sendEmailCode("login")}
+                    onClick={() => {
+                      if (!email.trim()) { setError("请先填写邮箱。"); return; }
+                      setError("");
+                      setCaptchaPurpose("login");
+                      setCaptchaOpen(true);
+                    }}
                   >
                     {busy ? "发送中…" : codeSeconds > 0 ? `${codeSeconds}s 后重发` : otpSent ? "重新获取" : "获取验证码"}
                   </button>
@@ -1862,7 +1902,7 @@ export default function Messages({
                 onClick={() => {
                   // 注册第 1 步同样要求先同意协议。
                   if (!agreedTerms) { setError("请先阅读并同意《用户协议》与《隐私政策》"); return; }
-                  setError(""); setCaptchaOpen(true);
+                  setError(""); setCaptchaPurpose("signup"); setCaptchaOpen(true);
                 }}
               >
                 {busy ? "请稍候" : "发送验证码"}
@@ -2010,11 +2050,11 @@ export default function Messages({
           <div className="captcha-backdrop" role="dialog" aria-modal="true" aria-label="人机验证">
             <div className="captcha-backdrop-inner">
               <CaptchaSlider
-                purpose="signup"
+                purpose={captchaPurpose}
                 onCancel={() => setCaptchaOpen(false)}
                 onVerified={(ticket) => {
                   setCaptchaOpen(false);
-                  void sendEmailCode("signup", ticket);
+                  void sendEmailCode(captchaPurpose, ticket);
                 }}
               />
             </div>
@@ -2140,7 +2180,7 @@ export default function Messages({
           onClick={() => setProfile(p)}
         >
           <span className="conversation-row-head">
-            <span className="conversation-avatar">{(p.nickname || "探").slice(0, 1)}{p.avatar_url && <img src={p.avatar_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.dataset.failed = "true"; }} />}</span>
+            <span className="conversation-avatar">{(p.nickname || "探").slice(0, 1)}{p.avatar_url && <img src={p.avatar_url} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.dataset.failed = "true"; }} />}</span>
             <span className="conversation-row-copy"><strong>{p.nickname || "探索者"}<ProfileBadgeMarks badges={p.badges || []} compact/></strong><small>{p.bio || "查看主页并开始交流"}</small></span>
             <span className="conversation-row-meta"><small>用户</small></span>
           </span>
@@ -2161,7 +2201,7 @@ export default function Messages({
             <div className="conversation-item" key={r.id}>
               <button className="conversation-row" onClick={() => { updateActiveConversation(r); setMessages([]); void load(r); }}>
                 <span className="conversation-row-head">
-                  <span className="conversation-avatar">{(names[id]?.nickname || "探").slice(0, 1)}{names[id]?.avatar_url && <img src={names[id].avatar_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.dataset.failed = "true"; }} />}</span>
+                  <span className="conversation-avatar">{(names[id]?.nickname || "探").slice(0, 1)}{names[id]?.avatar_url && <img src={names[id].avatar_url} alt="" loading="lazy" decoding="async" onError={(event) => { event.currentTarget.dataset.failed = "true"; }} />}</span>
                   <span className="conversation-row-copy"><strong>{names[id]?.nickname || "探索者"}{pinnedRooms.includes(r.id) && <Pin size={11} aria-label="已置顶"/>}<ProfileBadgeMarks badges={names[id]?.badges || []} compact/></strong><small>{preview[r.id]?.body || "开启一段新的交流"}</small></span>
                   <span className="conversation-row-meta"><time>{preview[r.id] ? new Date(preview[r.id].created_at).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }) : ""}</time>{unread[r.id] ? <i className="conversation-unread">{unread[r.id] > 99 ? "99+" : unread[r.id]}</i> : null}</span>
                 </span>
@@ -2387,6 +2427,8 @@ export default function Messages({
                         <img
                           src={avatarUrl}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           onError={(event) => { event.currentTarget.dataset.failed = "true"; }}
                         />
                       )}
@@ -2447,7 +2489,7 @@ export default function Messages({
                           <div className={`chat-upload-card kind-${uploadTask.kind} status-${uploadTask.status}`}>
                             {uploadTask.kind === "image" && uploadTask.previewUrl ? (
                               <div className="chat-upload-preview">
-                                <img src={uploadTask.previewUrl} alt="正在发送的图片" />
+                                <img src={uploadTask.previewUrl} alt="正在发送的图片" decoding="async" />
                                 <span className="chat-upload-preview-mask" />
                               </div>
                             ) : (
@@ -2487,7 +2529,10 @@ export default function Messages({
                           if (!share) return null;
                           return <DmShareCard card={share} onOpen={(url) => {
                             if (onOpenResource && share.resourceId) { onOpenResource(share.resourceType || "post", share.resourceId, url); return; }
-                            window.open(url, "_blank", "noopener,noreferrer");
+                            const trimmed = url.trim();
+                            if (!/[\u0000-\u001f\u007f\\]/.test(trimmed) && (/^https?:\/\//i.test(trimmed) || (trimmed.startsWith("/") && !trimmed.startsWith("//")))) {
+                              window.open(trimmed, "_blank", "noopener,noreferrer");
+                            }
                           }} />;
                         })()}
                         {(() => {
@@ -2542,6 +2587,7 @@ export default function Messages({
                               src={media[m.id]}
                               alt="聊天图片"
                               loading="lazy"
+                              decoding="async"
                               data-heika-viewer="true"
                               data-heika-viewer-group="chat"
                               onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
@@ -2646,7 +2692,7 @@ export default function Messages({
             </button>
             {linkPreview && (
               <div className="chat-link-preview">
-                {linkPreview.cover ? <img src={linkPreview.cover} alt="" /> : <span className="chat-link-preview-icon"><FileText size={16} /></span>}
+                {linkPreview.cover ? <img src={linkPreview.cover} alt="" loading="lazy" decoding="async" /> : <span className="chat-link-preview-icon"><FileText size={16} /></span>}
                 <span>
                   <strong>{linkPreview.title}</strong>
                   <small>发送时将转为站内分享卡片</small>
@@ -2702,7 +2748,7 @@ export default function Messages({
               </div>
             )}
           </form>
-          {active && (
+          {active && toolsOpen && (
             <ChatComposerTools
               open={toolsOpen}
               disabled={busy}
@@ -2930,6 +2976,7 @@ function ChatLinkCard({ url, label, onOpen }: { url: string; label?: string; onO
           src={meta.image}
           alt=""
           loading="lazy"
+          decoding="async"
           onError={(event) => { event.currentTarget.style.display = "none"; }}
         />
       )}

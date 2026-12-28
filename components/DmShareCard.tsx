@@ -37,6 +37,23 @@ const TYPE_LABEL: Record<string, string> = {
   developer: "开发者",
 };
 
+function safeNavUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+function safeImageSrc(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+  if (trimmed.startsWith("blob:")) return trimmed;
+  return safeNavUrl(trimmed);
+}
+
 /** 只在值真实存在且不是字符串脏值时返回文本，避免界面出现 null / undefined。 */
 function text(value: unknown, max = 160): string {
   if (typeof value !== "string") return "";
@@ -88,7 +105,8 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
   const title = rawTitle || "内容不可访问";
   const unavailable = !rawTitle || !card.resourceId || live?.state === "invalid";
   const typeLabel = TYPE_LABEL[card.resourceType ?? "post"] ?? "分享";
-  const showCover = Boolean(snapshot.cover && !unavailable && !coverFailed);
+  const coverSrc = safeImageSrc(snapshot.cover);
+  const showCover = Boolean(coverSrc && !unavailable && !coverFailed);
   const summary = text(snapshot.summary);
   const author = text(snapshot.author, 40);
   const badge = text(snapshot.badge, 20);
@@ -106,9 +124,10 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
     : [...new Set([author, countLine, ...metaParts, "黑卡 HEIKA"].filter(Boolean))].join(" · ");
 
   const open = () => {
-    if (unavailable || !card.url) return;
-    if (onOpen) onOpen(card.url);
-    else window.location.href = card.url;
+    const safeUrl = safeNavUrl(card.url);
+    if (unavailable || !safeUrl) return;
+    if (onOpen) onOpen(safeUrl);
+    else window.location.href = safeUrl;
   };
 
   return (
@@ -120,7 +139,7 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}
       aria-label={unavailable ? "内容不可访问" : `打开${typeLabel}：${title}`}
     >
-      {showCover && <img src={snapshot.cover!} alt="" loading="lazy" onError={() => setCoverFailed(true)} />}
+      {showCover && coverSrc && <img src={coverSrc} alt="" loading="lazy" onError={() => setCoverFailed(true)} />}
       <span className="share-card-copy">
         <strong>{unavailable && card.resourceType === "product" ? "商品已下架或不可访问" : title}</strong>
         {summary && <span>{summary}</span>}

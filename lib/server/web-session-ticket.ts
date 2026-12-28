@@ -3,6 +3,7 @@ import { ApiError } from "./api";
 
 const TTL_SECONDS = 60;
 const MIN_SECRET_LENGTH = 32;
+const MAX_USED_NONCES = 5_000;
 const usedNonces = new Map<string, number>();
 
 /**
@@ -30,6 +31,11 @@ function sign(payload: string) {
 function prune(now: number) {
   for (const [nonce, expires] of usedNonces) {
     if (expires < now) usedNonces.delete(nonce);
+  }
+  while (usedNonces.size >= MAX_USED_NONCES) {
+    const oldest = usedNonces.keys().next().value;
+    if (oldest === undefined) break;
+    usedNonces.delete(oldest);
   }
 }
 

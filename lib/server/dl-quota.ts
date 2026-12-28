@@ -1,6 +1,8 @@
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { NextRequest } from "next/server";
+import { clientIp } from "@/lib/server/client-ip";
 
 /**
  * 安装包下载（.apk / .exe）按 IP + 自然日（UTC+8 / Asia/Shanghai）分层限速与配额模块。
@@ -21,6 +23,8 @@ const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SAVE_DEBOUNCE_MS = 1500;
 const DEFAULT_QUOTA_FILE = "/tmp/heika-dl-quota.json";
+const MAX_IP_ENTRIES = 10_000;
+const EVICT_TARGET_ENTRIES = 9_000;
 
 export type DownloadTier = "full" | "throttled" | "blocked";
 
@@ -51,6 +55,7 @@ interface QuotaState {
   filePath: string;
   day: string;
   ips: Record<string, number>;
+  ipCount: number;
   saveTimer: ReturnType<typeof setTimeout> | null;
   saving: boolean;
   dirtyWhileSaving: boolean;
@@ -98,22 +103,11 @@ function sanitizeIp(raw: string | null | undefined): string {
 
 /**
  * 安全提取客户端真实 IP：
- * 优先 cf-connecting-ip -> x-real-ip -> x-forwarded-for 首段 -> "unknown"。
+ * 统一复用 `clientIp(req)`（取反向代理追加的 X-Forwarded-For 末段，不信任客户端伪造头）。
  */
 export function extractDownloadClientIp(headers: Headers): string {
-  const cf = sanitizeIp(headers.get("cf-connecting-ip"));
-  if (cf) return cf;
-
-  const realIp = sanitizeIp(headers.get("x-real-ip"));
-  if (realIp) return realIp;
-
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = sanitizeIp(forwarded.split(",")[0]);
-    if (first) return first;
-  }
-
-  return "unknown";
+  const ip = clientIp({ headers } as NextRequest);
+  return sanitizeIp(ip) || "unknown";
 }
 
 export function formatQuotaLimitHeader(): string {
@@ -123,6 +117,28 @@ export function formatQuotaLimitHeader(): string {
 const GLOBAL_KEY = "__heikaDlQuotaState__";
 const globalStore = globalThis as typeof globalThis & { [GLOBAL_KEY]?: QuotaState };
 
+function enforceIpCap(state: QuotaState, protectedKey?: string): void {
+  if (state.ipCount <= MAX_IP_ENTRIES) return;
+  const entries = Object.entries(state.ips);
+  state.ipCount = entries.length;
+  if (state.ipCount <= MAX_IP_ENTRIES) return;
+  // 优先驱逐用量最小且未触发限速的条目，防止攻击者用小流量随机 IP 挤掉已限速/封禁的大流量 IP。
+  entries.sort((a, b) => {
+    const tierA = a[1] >= FREE_BYTES ? 1 : 0;
+    const tierB = b[1] >= FREE_BYTES ? 1 : 0;
+    if (tierA !== tierB) return tierA - tierB;
+    return a[1] - b[1];
+  });
+  let remaining = state.ipCount;
+  for (const [key] of entries) {
+    if (remaining <= EVICT_TARGET_ENTRIES) break;
+    if (key === protectedKey) continue;
+    delete state.ips[key];
+    remaining -= 1;
+  }
+  state.ipCount = remaining;
+}
+
 function getState(): QuotaState {
   const filePath = getQuotaFilePath();
   if (!globalStore[GLOBAL_KEY] || globalStore[GLOBAL_KEY]!.filePath !== filePath) {
@@ -131,6 +147,7 @@ function getState(): QuotaState {
       filePath,
       day: getShanghaiDay(),
       ips: Object.create(null) as Record<string, number>,
+      ipCount: 0,
       saveTimer: null,
       saving: false,
       dirtyWhileSaving: false,
@@ -148,6 +165,7 @@ function loadSnapshotSync(state: QuotaState): void {
   const today = getShanghaiDay();
   state.day = today;
   state.ips = Object.create(null) as Record<string, number>;
+  state.ipCount = 0;
   try {
     if (!existsSync(state.filePath)) return;
     const raw = readFileSync(state.filePath, "utf8");
@@ -159,9 +177,11 @@ function loadSnapshotSync(state: QuotaState): void {
     for (const [ip, value] of Object.entries(parsed.ips)) {
       const safeKey = sanitizeIp(ip);
       if (safeKey && typeof value === "number" && Number.isFinite(value) && value > 0) {
+        if (state.ips[safeKey] === undefined) state.ipCount += 1;
         state.ips[safeKey] = Math.floor(value);
       }
     }
+    enforceIpCap(state);
   } catch {
     // 损坏或无权限读取时平滑降级为空表，不阻塞下载。
   }
@@ -172,6 +192,7 @@ function ensureCurrentDay(state: QuotaState, nowMs: number): string {
   if (state.day !== today) {
     state.day = today;
     state.ips = Object.create(null) as Record<string, number>;
+    state.ipCount = 0;
     scheduleSave(state);
   }
   return today;
@@ -272,6 +293,12 @@ export function recordBytes(ip: string, bytes: number, nowMs = Date.now()): Quot
   const day = ensureCurrentDay(state, nowMs);
   const key = sanitizeIp(ip) || "unknown";
   if (typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0) {
+    if (state.ips[key] === undefined) {
+      state.ipCount += 1;
+      if (state.ipCount > MAX_IP_ENTRIES) {
+        enforceIpCap(state, key);
+      }
+    }
     state.ips[key] = (state.ips[key] || 0) + Math.floor(bytes);
     scheduleSave(state);
   }

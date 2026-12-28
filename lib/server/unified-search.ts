@@ -154,9 +154,11 @@ export type UnifiedSearchPayload = SearchPayload & {
 
 let cachedSnapshot: UnifiedSnapshot | null = null;
 let inflightSnapshot: Promise<UnifiedSnapshot> | null = null;
-const SNAPSHOT_TTL_MS = 45_000;
+let snapshotGeneration = 0;
+const SNAPSHOT_TTL_MS = 180_000;
 
 export function invalidateUnifiedSearchIndex() {
+  snapshotGeneration += 1;
   cachedSnapshot = null;
 }
 
@@ -464,9 +466,10 @@ export async function getUnifiedSearchSnapshot(): Promise<UnifiedSnapshot> {
     return cachedSnapshot;
   }
   if (!inflightSnapshot) {
+    const gen = snapshotGeneration;
     inflightSnapshot = buildSnapshot()
       .then((snap) => {
-        cachedSnapshot = snap;
+        if (gen === snapshotGeneration) cachedSnapshot = snap;
         return snap;
       })
       .finally(() => {

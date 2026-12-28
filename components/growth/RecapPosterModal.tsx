@@ -450,6 +450,7 @@ export default function RecapPosterModal({
               src={posterUrl}
               alt={`黑卡${currentTheme.name}海报`}
               className="growth-poster-img"
+              decoding="async"
             />
           ) : null}
         </div>

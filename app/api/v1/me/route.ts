@@ -8,6 +8,24 @@ type Attribute = (typeof attributes)[number];
 type AttributeValue = { attribute: Attribute; value: string; is_public: boolean };
 const mbtiTypes = new Set(["INTJ", "INTP", "ENTJ", "ENTP", "INFJ", "INFP", "ENFJ", "ENFP", "ISTJ", "ISFJ", "ESTJ", "ESFJ", "ISTP", "ISFP", "ESTP", "ESFP"]);
 
+function validateAvatarUrl(raw: string): string {
+  if (raw.startsWith("/")) {
+    if (raw.startsWith("//") || raw.startsWith("/\\") || /[\u0000-\u001f\s\\]/.test(raw)) {
+      throw new ApiError(400, "头像地址无效");
+    }
+    return raw;
+  }
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+      throw new Error("invalid");
+    }
+    return parsed.toString();
+  } catch {
+    throw new ApiError(400, "头像地址须为有效的 HTTP/HTTPS 地址或站内路径");
+  }
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
@@ -15,7 +33,7 @@ export async function GET(req: NextRequest) {
       db.rpc("get_my_membership_status"),
       db.from("profiles").select("id,nickname,bio,timezone,avatar_url,cover_url,cover_meta,cover_version,cover_updated_at,show_bookmarks,role,membership_tier").eq("id", user!.id).single(),
       db.from("user_interests").select("tag_id").eq("user_id", user!.id),
-      db.from("bookmarks").select("post_id,created_at").eq("user_id", user!.id),
+      db.from("bookmarks").select("post_id,created_at").eq("user_id", user!.id).order("created_at", { ascending: false }).limit(500),
       db.from("profile_attributes").select("attribute,value,is_public").eq("user_id", user!.id),
       resolveUserEntitlements(db, user!.id),
     ]);
@@ -31,7 +49,7 @@ export async function PATCH(req: NextRequest) {
     const values: Record<string, string | boolean | null> = {};
     if (body.nickname !== undefined) values.nickname = textField(body.nickname, "昵称", 1, 24);
     if (body.bio !== undefined) values.bio = textField(body.bio, "简介", 0, 80);
-    if (body.avatar_url !== undefined) values.avatar_url = body.avatar_url === null ? null : textField(body.avatar_url, "头像地址", 1, 2048);
+    if (body.avatar_url !== undefined) values.avatar_url = body.avatar_url === null ? null : validateAvatarUrl(textField(body.avatar_url, "头像地址", 1, 2048));
     if (body.show_bookmarks !== undefined) {
       if (typeof body.show_bookmarks !== "boolean") throw new ApiError(400, "收藏公开设置无效");
       values.show_bookmarks = body.show_bookmarks;

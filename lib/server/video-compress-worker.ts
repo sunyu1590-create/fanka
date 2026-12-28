@@ -1,5 +1,5 @@
 import { adminClient } from "@/lib/server/admin-client";
-import { compressUploadedVideo, isFfmpegAvailable, MAX_COMPRESSED_VIDEO_BYTES } from "@/lib/server/video-compression";
+import { compressUploadedVideo, hasValidVideoContainerMagic, isFfmpegAvailable, MAX_COMPRESSED_VIDEO_BYTES } from "@/lib/server/video-compression";
 import { sha256Hex } from "@/lib/server/media-assets";
 
 const STALE_PROCESSING_MS = 10 * 60 * 1000;
@@ -71,17 +71,25 @@ export async function processNextVideoCompressJob(): Promise<{
 
     const rawBytes = Buffer.from(await blob.arrayBuffer());
     const inputExt: "mp4" | "webm" = /\.webm$/i.test(row.storage_path) || row.mime_type === "video/webm" ? "webm" : "mp4";
+    if (!hasValidVideoContainerMagic(rawBytes.subarray(0, 64), inputExt)) {
+      throw new Error(`invalid ${inputExt} container magic bytes`);
+    }
     const optimized = await compressUploadedVideo(rawBytes, inputExt);
 
-    if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
-      throw new Error(`compressed size ${(optimized.finalBytes / 1048576).toFixed(1)} MB exceeds 40 MB limit`);
+    const extMismatch = optimized.ext !== inputExt;
+    const finalBuffer = extMismatch ? rawBytes : optimized.buffer;
+    const finalBytes = finalBuffer.byteLength;
+    const finalMimeType = extMismatch ? (inputExt === "webm" ? "video/webm" : "video/mp4") : optimized.mimeType;
+
+    if (finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
+      throw new Error(`compressed size ${(finalBytes / 1048576).toFixed(1)} MB exceeds 40 MB limit`);
     }
 
-    const finalChecksum = sha256Hex(optimized.buffer);
-    const shouldOverwrite = optimized.compressed || optimized.buffer.byteLength !== rawBytes.byteLength;
+    const finalChecksum = sha256Hex(finalBuffer);
+    const shouldOverwrite = !extMismatch && (optimized.compressed || optimized.buffer.byteLength !== rawBytes.byteLength);
     if (shouldOverwrite) {
       const { error: upErr } = await admin.storage.from("post-videos").upload(row.storage_path, optimized.buffer, {
-        contentType: inputExt === "webm" ? (row.mime_type || "video/webm") : "video/mp4",
+        contentType: optimized.mimeType,
         upsert: true,
         cacheControl: "31536000",
       });
@@ -107,7 +115,8 @@ export async function processNextVideoCompressJob(): Promise<{
         retina_thumbnail_path: posterStoragePath,
         width: optimized.width,
         height: optimized.height,
-        byte_size: optimized.finalBytes,
+        byte_size: finalBytes,
+        mime_type: finalMimeType,
         checksum_sha256: finalChecksum,
         video_compress_status: "ready",
         video_compress_error: null,
@@ -132,7 +141,7 @@ export async function processNextVideoCompressJob(): Promise<{
     await admin
       .from("upload_tasks")
       .update({
-        file_size: optimized.finalBytes,
+        file_size: finalBytes,
         checksum_sha256: finalChecksum,
         status: "ready",
         progress: 100,
@@ -142,7 +151,7 @@ export async function processNextVideoCompressJob(): Promise<{
       .eq("user_id", row.user_id)
       .eq("media_upload_id", row.upload_id);
 
-    return { processed: true, assetId: row.id, status: "ready", finalBytes: optimized.finalBytes };
+    return { processed: true, assetId: row.id, status: "ready", finalBytes };
   } catch (err) {
     const message = (err instanceof Error ? err.message : String(err)).slice(0, 240);
     console.warn("[video-compress-worker] failed for", row.id, message);

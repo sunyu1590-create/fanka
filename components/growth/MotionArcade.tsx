@@ -327,6 +327,7 @@ export function CrossFadeImage({
           key={`prev-${prevSrc}`}
           src={prevSrc}
           alt=""
+          decoding="async"
           aria-hidden="true"
           className={`ea-xfade-img is-prev ${imgClassName}`}
           draggable={false}

@@ -207,7 +207,7 @@ export async function resolveTopicRecord(db: SupabaseClient, rawKey: string): Pr
   const exact = await db
     .from("interest_tags")
     .select("id,name,channel,is_custom,created_by,active")
-    .ilike("name", cleaned)
+    .ilike("name", cleaned.replace(/[\\%_]/g, "\\$&"))
     .eq("active", true)
     .is("merged_into_id", null)
     .maybeSingle();

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   Copy,
@@ -36,7 +37,7 @@ import {
 } from "@/lib/poster-themes";
 import ExploreNotice from "./ExploreNotice";
 import { HoloCollectible } from "./HoloCollectible";
-import ImmersiveStageModal from "./ImmersiveStageModal";
+const ImmersiveStageModal = dynamic(() => import("./ImmersiveStageModal"), { ssr: false });
 import { CrossFadeImage, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
 import SubPageShell from "./SubPageShell";
 
@@ -612,7 +613,7 @@ export default function PosterStudioPage() {
                     className={`ps-badge-chip${selectedBadgeKey === b.key ? " is-active" : ""}${!b.unlocked ? " is-locked" : ""}`}
                     onClick={() => setSelectedBadgeKey(b.key)}
                   >
-                    <img src={`/images/explore/badges/badge-${b.key.replace(/_/g, "-")}.webp`} alt="" />
+                    <img src={`/images/explore/badges/badge-${b.key.replace(/_/g, "-")}.webp`} alt="" loading="lazy" decoding="async" />
                     <span>{b.title}</span>
                   </button>
                 ))}
@@ -722,7 +723,7 @@ export default function PosterStudioPage() {
                         );
                       }}
                     >
-                      <img src={opt.image} alt={opt.label} />
+                      <img src={opt.image} alt={opt.label} loading="lazy" decoding="async" />
                       <span>{opt.label}</span>
                     </button>
                   );
@@ -745,7 +746,7 @@ export default function PosterStudioPage() {
                   }}
                 >
                   {s.id !== "none" ? (
-                    <img src={STICKER_ARTWORK[s.id]} alt="" />
+                    <img src={STICKER_ARTWORK[s.id]} alt="" loading="lazy" decoding="async" />
                   ) : (
                     <Sparkles size={16} />
                   )}
@@ -765,7 +766,7 @@ export default function PosterStudioPage() {
                       className={`ps-badge-chip${cornerStickerUrl === b.image ? " is-active" : ""}`}
                       onClick={() => setCornerStickerUrl(b.image)}
                     >
-                      <img src={b.image} alt={b.name} />
+                      <img src={b.image} alt={b.name} loading="lazy" decoding="async" />
                       <span>{b.name}</span>
                     </button>
                   ))}
@@ -776,7 +777,7 @@ export default function PosterStudioPage() {
                     className={`ps-badge-chip${cornerStickerUrl === d.image ? " is-active" : ""}`}
                     onClick={() => setCornerStickerUrl(d.image)}
                   >
-                    <img src={d.image} alt={d.label} />
+                    <img src={d.image} alt={d.label} loading="lazy" decoding="async" />
                     <span>{d.label}</span>
                   </button>
                 ))}
@@ -785,14 +786,16 @@ export default function PosterStudioPage() {
           </section>
         </SpringTile>
       </div>
-      <ImmersiveStageModal
-        open={immersiveOpen && Boolean(posterUrl)}
-        onClose={() => setImmersiveOpen(false)}
-        onSave={downloadPoster}
-        hint="轻晃手机或拖动看 3D 流光倾角 · 轻点画面隐藏按钮方便截图"
-      >
-        {posterUrl && <img src={posterUrl} alt="黑卡全屏海报" className="im-poster-img" />}
-      </ImmersiveStageModal>
+      {immersiveOpen && Boolean(posterUrl) && (
+        <ImmersiveStageModal
+          open={true}
+          onClose={() => setImmersiveOpen(false)}
+          onSave={downloadPoster}
+          hint="轻晃手机或拖动看 3D 流光倾角 · 轻点画面隐藏按钮方便截图"
+        >
+          {posterUrl && <img src={posterUrl} alt="黑卡全屏海报" className="im-poster-img" decoding="async" />}
+        </ImmersiveStageModal>
+      )}
       <ExploreNotice message={notice} />
     </SubPageShell>
   );

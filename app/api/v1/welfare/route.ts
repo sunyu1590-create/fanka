@@ -122,7 +122,7 @@ async function buildWelfareSnapshot(userId: string | null) {
     admin.from("welfare_claims").select("claim_type,period_key,reward_coins,reward_pro_days,created_at").eq("user_id", userId),
     admin.from("student_verifications").select("status,pro_days,membership_until").eq("user_id", userId).maybeSingle(),
     admin.from("student_quiz_attempts").select("id").eq("user_id", userId),
-    admin.from("member_flip_boosts").select("id").eq("user_id", userId).eq("used_date", today).maybeSingle(),
+    admin.from("member_flip_boosts").select("used").eq("user_id", userId).eq("local_date", today).maybeSingle(),
     resolveMemberBenefits(admin, userId),
     admin
       .from("user_invite_referrals")
@@ -234,7 +234,7 @@ async function buildWelfareSnapshot(userId: string | null) {
 
   const newbieClaimed = claims.some((c) => c.claim_type === "newbie_pro");
   const studentAttempts = (studentAttemptsRes.data || []).length;
-  const flipBoostUsedToday = Boolean(boostRes.data?.id);
+  const flipBoostUsedToday = Boolean((boostRes.data as { used?: boolean } | null)?.used);
   const flipBoostAvailable = activeTier === "pro" && !flipBoostUsedToday;
   const aiQuota = aiUsageRes.aiCredits.total;
   const aiUsed = aiUsageRes.aiCredits.used;

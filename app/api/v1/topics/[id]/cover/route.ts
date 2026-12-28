@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import sharp from "sharp";
 import { adminClient } from "@/lib/server/admin-client";
-import { ApiError, context, jsonBody, respond } from "@/lib/server/api";
+import { ApiError, context, jsonBody, publicStorageUrl, respond, uuid } from "@/lib/server/api";
 import { canEditTopicCover, resolveTopicRecord } from "@/lib/server/topics";
 import { TOPIC_COVER_PRESETS } from "@/lib/topics";
 
@@ -10,10 +10,32 @@ export const dynamic = "force-dynamic";
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const SHARP_PIXEL_LIMIT = 40_000_000;
+
+function matchesImageMagic(buf: Buffer, mime: string): boolean {
+  if (mime === "image/jpeg") {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === "image/png") {
+    return (
+      buf.length >= 8 &&
+      buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+      buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+    );
+  }
+  if (mime === "image/webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  return false;
+}
 
 async function extractAccentHex(buffer: Buffer): Promise<string | null> {
   try {
-    const stats = await sharp(buffer).resize(24, 24, { fit: "cover" }).stats();
+    const stats = await sharp(buffer, { limitInputPixels: SHARP_PIXEL_LIMIT }).resize(24, 24, { fit: "cover" }).stats();
     const [r, g, b] = stats.channels.map((c) => Math.max(0, Math.min(255, Math.round(c.mean))));
     return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
   } catch {
@@ -104,26 +126,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) throw new ApiError(400, "图片大小需在 8MB 以内");
 
       const inputBuf = Buffer.from(await file.arrayBuffer());
-      const [webpBuf, accent] = await Promise.all([
-        sharp(inputBuf)
-          .rotate()
-          .resize(1280, 720, { fit: "cover", position: "attention" })
-          .webp({ quality: 82 })
-          .toBuffer(),
-        extractAccentHex(inputBuf),
-      ]);
+      if (!matchesImageMagic(inputBuf, file.type)) {
+        throw new ApiError(400, "图片内容与格式不符，请重新选择 JPG / PNG / WebP 图片");
+      }
+      const webpBuf = await sharp(inputBuf, { limitInputPixels: SHARP_PIXEL_LIMIT })
+        .rotate()
+        .resize(1280, 720, { fit: "cover", position: "attention" })
+        .webp({ quality: 82 })
+        .toBuffer();
+      const accent = await extractAccentHex(inputBuf);
 
       const storagePath = `topics/${topicId}-${Date.now()}.webp`;
       const upload = await admin.storage
         .from("series-covers")
         .upload(storagePath, webpBuf, { contentType: "image/webp", upsert: false, cacheControl: "3600" });
-      if (upload.error) throw new ApiError(500, `封面上传失败：${upload.error.message}`);
+      if (upload.error) {
+        console.error("[topics/cover] upload failed:", upload.error.message);
+        throw new ApiError(500, "封面上传失败，请稍后重试");
+      }
 
       const { data: pub } = admin.storage.from("series-covers").getPublicUrl(storagePath);
       const descriptionRaw = form.get("description");
       const updatePayload: Record<string, unknown> = {
         topic_id: topicId,
-        cover_url: pub.publicUrl,
+        cover_url: publicStorageUrl(pub.publicUrl),
         storage_path: storagePath,
         accent: accent || "#8E96A4",
         template_id: null,
@@ -139,7 +165,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .upsert(updatePayload, { onConflict: "topic_id" })
         .select("topic_id,cover_url,accent,template_id,description")
         .single();
-      if (saveError) throw new ApiError(500, `封面保存失败：${saveError.message}`);
+      if (saveError) {
+        console.error("[topics/cover] save failed:", saveError.message);
+        throw new ApiError(500, "封面保存失败，请稍后重试");
+      }
       return {
         coverUrl: saved.cover_url,
         accent: saved.accent,
@@ -154,26 +183,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       typeof body.description === "string" ? body.description.trim().slice(0, 120) || null : undefined;
 
     if (mode === "post") {
-      const postId = typeof body.postId === "string" ? body.postId.trim() : "";
-      const coverUrlInput = typeof body.coverUrl === "string" ? body.coverUrl.trim() : "";
-      let resolvedUrl = coverUrlInput;
-      if (postId) {
-        const { data: post } = await db
-          .from("posts")
-          .select("image_url,post_media(storage_path,sort_order)")
-          .eq("id", postId)
-          .eq("status", "published")
-          .maybeSingle();
-        if (post) {
-          const media = ((post as { post_media?: { storage_path: string; sort_order: number }[] }).post_media || [])
-            .filter((m) => !/\.(?:mp4|webm)$/i.test(m.storage_path))
-            .sort((a, b) => a.sort_order - b.sort_order)[0];
-          resolvedUrl =
-            (post as { image_url?: string | null }).image_url ||
-            (media ? `/api/v1/media?path=${encodeURIComponent(media.storage_path)}&redirect=1` : resolvedUrl);
-        }
-      }
-      if (!resolvedUrl || (!resolvedUrl.startsWith("/") && !/^https?:\/\//i.test(resolvedUrl))) {
+      const postId = uuid(body.postId, "作品编号");
+      const { data: post } = await db
+        .from("posts")
+        .select("image_url,post_media(storage_path,sort_order)")
+        .eq("id", postId)
+        .eq("status", "published")
+        .eq("visibility", "public")
+        .maybeSingle();
+      if (!post) throw new ApiError(404, "所选作品不存在或未公开发布");
+      const media = ((post as { post_media?: { storage_path: string; sort_order: number }[] }).post_media || [])
+        .filter((m) => !/\.(?:mp4|webm)$/i.test(m.storage_path))
+        .sort((a, b) => a.sort_order - b.sort_order)[0];
+      const resolvedUrl =
+        (post as { image_url?: string | null }).image_url ||
+        (media ? `/api/v1/media?path=${encodeURIComponent(media.storage_path)}&redirect=1` : "");
+      if (!resolvedUrl || resolvedUrl.startsWith("//") || (!resolvedUrl.startsWith("/") && !/^https?:\/\//i.test(resolvedUrl))) {
         throw new ApiError(400, "所选作品没有可用封面图");
       }
       const accent =
@@ -195,7 +220,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .upsert(upsertRow, { onConflict: "topic_id" })
         .select("cover_url,accent,template_id,description")
         .single();
-      if (error) throw new ApiError(500, error.message);
+      if (error) {
+        console.error("[topics/cover] post cover save failed:", error.message);
+        throw new ApiError(500, "封面保存失败，请稍后重试");
+      }
       return {
         coverUrl: saved.cover_url,
         accent: saved.accent,
@@ -216,7 +244,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .upsert(upsertRow, { onConflict: "topic_id" })
         .select("cover_url,accent,template_id,description")
         .single();
-      if (error) throw new ApiError(500, error.message);
+      if (error) {
+        console.error("[topics/cover] meta save failed:", error.message);
+        throw new ApiError(500, "话题信息保存失败，请稍后重试");
+      }
       return {
         coverUrl: saved.cover_url,
         accent: saved.accent,
@@ -249,7 +280,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .upsert(upsertRow, { onConflict: "topic_id" })
       .select("cover_url,accent,template_id,description")
       .single();
-    if (error) throw new ApiError(500, error.message);
+    if (error) {
+      console.error("[topics/cover] preset save failed:", error.message);
+      throw new ApiError(500, "封面保存失败，请稍后重试");
+    }
     return {
       coverUrl: saved.cover_url,
       accent: saved.accent,

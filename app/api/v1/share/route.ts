@@ -63,7 +63,7 @@ async function contactsFor(db: ReturnType<typeof adminClient>, me: string, term:
     const { data } = await db
       .from("profiles")
       .select("id,nickname,avatar_url,role")
-      .ilike("nickname", `%${term.replace(/[%_]/g, "\\$&")}%`)
+      .ilike("nickname", `%${term.replace(/[\\%_]/g, "\\$&")}%`)
       .neq("id", me)
       .limit(12);
     profileRows = (data ?? []) as typeof profileRows;
@@ -128,7 +128,7 @@ async function resourcesFor(
   limit: number,
 ): Promise<{ items: Array<PickerRow & { type: "post" | "ai_resource" | "series"; author: string | null }>; has_more: boolean; next_page: number | null }> {
   const from = (page - 1) * limit;
-  const like = term ? `%${term.replace(/[%_]/g, "\\$&")}%` : "";
+  const like = term ? `%${term.replace(/[\\%_]/g, "\\$&")}%` : "";
   const rows: PickerRow[] = [];
 
   const postSelect = "id,title,body_excerpt,image_url,content_type,channel,author_id,updated_at";
@@ -272,7 +272,7 @@ export async function GET(req: NextRequest) {
       const { data } = await db.from("developers").select("id").eq("slug", parsed.target.slug).maybeSingle();
       resourceId = (data as { id?: string } | null)?.id ?? null;
     } else if (parsed.target.kind === "topic") {
-      const { data } = await db.from("interest_tags").select("id").ilike("name", parsed.target.name).eq("active", true).maybeSingle();
+      const { data } = await db.from("interest_tags").select("id").ilike("name", parsed.target.name.replace(/[\\%_]/g, "\\$&")).eq("active", true).maybeSingle();
       resourceId = data ? String((data as { id: number }).id) : null;
     }
     if (!resourceId) return { ok: false, reason: "not_found" };
@@ -376,7 +376,8 @@ export async function POST(req: NextRequest) {
           meta: { share: cardForSend, note, caption_fallback: !note },
         });
         if (error) {
-          results.push({ peerId, conversationId, ok: false, error: error.message });
+          console.error("[share dm_send_v2]", error);
+          results.push({ peerId, conversationId, ok: false, error: "发送失败，请稍后重试" });
           continue;
         }
         const messageId = (message as { id?: string } | null)?.id ?? nonce;
@@ -396,7 +397,8 @@ export async function POST(req: NextRequest) {
         }
         results.push({ peerId, conversationId, ok: true, messageId });
       } catch (error) {
-        results.push({ peerId, conversationId: null, ok: false, error: error instanceof Error ? error.message : "发送失败" });
+        if (!(error instanceof ApiError)) console.error("[share send]", error);
+        results.push({ peerId, conversationId: null, ok: false, error: error instanceof ApiError ? error.message : "发送失败" });
       }
     }
 

@@ -19,10 +19,10 @@ export async function POST(req: NextRequest) {
     if (!isValidEmail(email)) throw new ApiError(400, "邮箱格式不正确");
     if (purpose === "signup") await requireFeature("register");
     const ticket = String(body.captchaTicket || "").trim();
-    // 注册场景强制校验一次性人机验证票据；登录/重置场景若携带票据或启用严格开关亦强制校验。
+    // 所有用途（注册 / 登录 / 找回密码）均强制校验一次性人机验证票据。
     if (purpose === "signup") {
       await consumeCaptchaTicket(ticket, "signup");
-    } else if (ticket || process.env.HEIKA_REQUIRE_OTP_CAPTCHA === "true") {
+    } else {
       await consumeCaptchaTicket(ticket, purpose);
     }
     return requestEmailCode({ email, purpose: purpose as Purpose, ip: clientIp(req) });

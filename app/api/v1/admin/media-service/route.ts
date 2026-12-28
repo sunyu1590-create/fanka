@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
       const to = req.nextUrl.searchParams.get("to");
       if (user) query = query.eq("user_id", user);
       if (status && status !== "all") query = query.eq("status", status);
-      if (taskKey) query = query.ilike("task_key", `%${taskKey}%`);
+      if (taskKey) query = query.ilike("task_key", `%${taskKey.replace(/[\\%_]/g, "\\$&")}%`);
       if (clientType) query = query.eq("client_type", clientType);
       if (errorType) query = query.eq("error_code", errorType);
       if (from) query = query.gte("created_at", new Date(from).toISOString());

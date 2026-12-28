@@ -11,7 +11,7 @@ import {
   getTodayTrivia,
   getWeekendFeaturedSeries,
 } from "@/lib/arcade-catalog";
-import { buildSeriesProgress, loadAndSyncArcadeProfile, pushInboxItem } from "@/lib/arcade-server";
+import { buildSeriesProgress, loadAndSyncArcadeProfile, nextArcadeUpdatedAt, pushInboxItem } from "@/lib/arcade-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -73,7 +73,20 @@ export async function POST(req: NextRequest) {
 
     const admin = adminClient();
     const p = synced.profile;
-    const nowIso = new Date().toISOString();
+    const expectedUpdatedAt = p.updated_at;
+    const nowIso = nextArcadeUpdatedAt(expectedUpdatedAt);
+
+    const persistProfile = async (patch: Record<string, unknown>) => {
+      let upd = admin
+        .from("arcade_profiles")
+        .update({ ...patch, updated_at: nowIso })
+        .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "保存失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
+      p.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nowIso;
+    };
 
     if (action === "chest") {
       if (p.daily_chest_date === today) throw new ApiError(400, "今天的幸运宝箱已经开过啦，明天再来");
@@ -98,15 +111,11 @@ export async function POST(req: NextRequest) {
         amount = 2;
         rewardTitle = "好运大礼：扭蛋券 ×2";
       }
-      await admin
-        .from("arcade_profiles")
-        .update({
-          daily_chest_date: today,
-          bonus_tickets: p.bonus_tickets,
-          fragments: p.fragments,
-          updated_at: nowIso,
-        })
-        .eq("user_id", user.id);
+      await persistProfile({
+        daily_chest_date: today,
+        bonus_tickets: p.bonus_tickets,
+        fragments: p.fragments,
+      });
       return { rewardKind, amount, rewardTitle, bonusTickets: p.bonus_tickets, fragments: p.fragments, notice: `开出「${rewardTitle}」！` };
     }
 
@@ -116,15 +125,11 @@ export async function POST(req: NextRequest) {
       p.lucky_bonus_date = today;
       if (lucky.rewardLabel.includes("券")) p.bonus_tickets += 1;
       else p.fragments += 1;
-      await admin
-        .from("arcade_profiles")
-        .update({
-          lucky_bonus_date: today,
-          bonus_tickets: p.bonus_tickets,
-          fragments: p.fragments,
-          updated_at: nowIso,
-        })
-        .eq("user_id", user.id);
+      await persistProfile({
+        lucky_bonus_date: today,
+        bonus_tickets: p.bonus_tickets,
+        fragments: p.fragments,
+      });
       return { notice: `已沾上今日「${lucky.colorName}」好运，${lucky.rewardLabel}`, bonusTickets: p.bonus_tickets, fragments: p.fragments };
     }
 
@@ -136,15 +141,11 @@ export async function POST(req: NextRequest) {
       p.trivia_date = today;
       if (correct) p.bonus_tickets += 1;
       else p.fragments += 1;
-      await admin
-        .from("arcade_profiles")
-        .update({
-          trivia_date: today,
-          bonus_tickets: p.bonus_tickets,
-          fragments: p.fragments,
-          updated_at: nowIso,
-        })
-        .eq("user_id", user.id);
+      await persistProfile({
+        trivia_date: today,
+        bonus_tickets: p.bonus_tickets,
+        fragments: p.fragments,
+      });
       return {
         correct,
         answer: trivia.answer,
@@ -165,6 +166,13 @@ export async function POST(req: NextRequest) {
       if (ms) {
         if (ms.reward === "ticket") p.bonus_tickets += ms.amount;
         else p.fragments += ms.amount;
+      }
+      await persistProfile({
+        checkin_dates: nextDates,
+        bonus_tickets: p.bonus_tickets,
+        fragments: p.fragments,
+      });
+      if (ms) {
         await pushInboxItem({
           userId: user.id,
           kind: "checkin_milestone",
@@ -174,15 +182,6 @@ export async function POST(req: NextRequest) {
           href: "/explore/book",
         });
       }
-      await admin
-        .from("arcade_profiles")
-        .update({
-          checkin_dates: nextDates,
-          bonus_tickets: p.bonus_tickets,
-          fragments: p.fragments,
-          updated_at: nowIso,
-        })
-        .eq("user_id", user.id);
       return {
         checkinDates: nextDates,
         bonusTickets: p.bonus_tickets,
@@ -195,16 +194,19 @@ export async function POST(req: NextRequest) {
       if (p.fragments < 2) throw new ApiError(400, "糖果碎片不足 2 枚");
       p.fragments -= 2;
       p.makeup_cards = (p.makeup_cards || 0) + 1;
-      await admin
-        .from("arcade_profiles")
-        .update({ fragments: p.fragments, makeup_cards: p.makeup_cards, updated_at: nowIso })
-        .eq("user_id", user.id);
+      await persistProfile({ fragments: p.fragments, makeup_cards: p.makeup_cards });
       return { fragments: p.fragments, makeupCards: p.makeup_cards, notice: "已兑换 1 张补签卡" };
     }
 
     if (action === "makeup") {
       const targetDate = String(body.date || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) throw new ApiError(400, "日期格式不正确");
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(targetDate);
+      if (!match) throw new ApiError(400, "日期格式不正确");
+      const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== targetDate) {
+        throw new ApiError(400, "日期无效");
+      }
+      if (targetDate >= today) throw new ApiError(400, "只能补签今天之前的日期");
       if ((p.makeup_cards || 0) < 1) throw new ApiError(400, "补签卡不足，可用 2 枚碎片兑换");
       const dates = new Set(p.checkin_dates || []);
       if (dates.has(targetDate)) throw new ApiError(400, "这一天已经打过卡啦");
@@ -212,10 +214,7 @@ export async function POST(req: NextRequest) {
       const nextDates = [...dates].sort().slice(-60);
       p.makeup_cards -= 1;
       p.checkin_dates = nextDates;
-      await admin
-        .from("arcade_profiles")
-        .update({ checkin_dates: nextDates, makeup_cards: p.makeup_cards, updated_at: nowIso })
-        .eq("user_id", user.id);
+      await persistProfile({ checkin_dates: nextDates, makeup_cards: p.makeup_cards });
       return { checkinDates: nextDates, makeupCards: p.makeup_cards, notice: `已补签 ${targetDate}` };
     }
 
@@ -262,15 +261,11 @@ export async function POST(req: NextRequest) {
       p.owned_ids = [...ownedSet];
       p.duplicate_counts = dups;
 
-      await admin
-        .from("arcade_profiles")
-        .update({
-          owned_ids: p.owned_ids,
-          duplicate_counts: p.duplicate_counts,
-          owned_meta: p.owned_meta,
-          updated_at: nowIso,
-        })
-        .eq("user_id", user.id);
+      await persistProfile({
+        owned_ids: p.owned_ids,
+        duplicate_counts: p.duplicate_counts,
+        owned_meta: p.owned_meta,
+      });
 
       const consumedNames = consumed.map((id) => BLIND_BOX_BY_ID.get(id)?.name || id);
       return {

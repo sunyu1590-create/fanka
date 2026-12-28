@@ -58,11 +58,21 @@ const dateLabel = (value?: string) => {
   return `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getDate()).padStart(2, '0')}`;
 };
 
+const MANIFEST_CACHE_TTL_MS = 15_000;
+let manifestCache: { value: Manifest | null; expiresAt: number } | null = null;
+
 async function loadManifest(): Promise<Manifest | null> {
+  const now = Date.now();
+  if (manifestCache && now < manifestCache.expiresAt) {
+    return manifestCache.value;
+  }
   try {
     const raw = await readFile('/srv/dl/manifest.json', 'utf8');
-    return JSON.parse(raw) as Manifest;
+    const parsed = JSON.parse(raw) as Manifest;
+    manifestCache = { value: parsed, expiresAt: now + MANIFEST_CACHE_TTL_MS };
+    return parsed;
   } catch {
+    manifestCache = { value: null, expiresAt: now + 5_000 };
     return null;
   }
 }

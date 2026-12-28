@@ -13,32 +13,10 @@ import './tokens.css';
 import './style.css';
 import './design-system.css';
 import './skeletons.css';
-import './chat2.css';
 import './motion.css';
-import './settings.css';
-import './composer.css';
 import './trust.css';
-import './public-profile.css';
-import './community-access.css';
-import './profile.css';
-import './decor.css';
-import './drafts.css';
-import './series.css';
-import './home-banners.css';
-import './series-cover.css';
 import './reader.css';
 import './lite.css';
-import './phase2.css';
-import './ads.css';
-import './auth-v2.css';
-import './apps-v3.css';
-import './profile-v2.css';
-import './captcha.css';
-import './guest.css';
-import './membership-support.css';
-import './benefits.css';
-import './growth.css';
-import './explore-atelier.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',

@@ -339,10 +339,43 @@ export default function MasonryFeed<T>({
 
   const [viewportWindow, setViewportWindow] = useState<{ top: number; bottom: number } | null>(null);
   const virtualizeEnabled = ready && items.length > 24;
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const intersectionObserverRef = useRef<IntersectionObserver | null>(null);
+  const mountedNodesRef = useRef(new Map<string, HTMLElement>());
+  const itemRefCallbacks = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
+  const measureCardsRef = useRef(measureCards);
+  measureCardsRef.current = measureCards;
+
+  const getItemRef = useCallback((key: string) => {
+    let cb = itemRefCallbacks.current.get(key);
+    if (!cb) {
+      cb = (node: HTMLDivElement | null) => {
+        const previous = mountedNodesRef.current.get(key);
+        if (previous === node) return;
+        if (previous) {
+          resizeObserverRef.current?.unobserve(previous);
+          intersectionObserverRef.current?.unobserve(previous);
+          mountedNodesRef.current.delete(key);
+          visibleElements.current.delete(key);
+        }
+        if (node) {
+          mountedNodesRef.current.set(key, node);
+          resizeObserverRef.current?.observe(node);
+          intersectionObserverRef.current?.observe(node);
+        }
+      };
+      itemRefCallbacks.current.set(key, cb);
+    }
+    return cb;
+  }, []);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || !ready) return;
+    const activeKeys = new Set(JSON.parse(keySignature) as string[]);
+    for (const key of itemRefCallbacks.current.keys()) {
+      if (!activeKeys.has(key)) itemRefCallbacks.current.delete(key);
+    }
     const observedElements = visibleElements.current;
     const pending = new Set<HTMLElement>();
     const schedule = (elements: HTMLElement[]) => {
@@ -351,7 +384,7 @@ export default function MasonryFeed<T>({
       frame.current = requestAnimationFrame(() => {
         const changed = [...pending];
         pending.clear();
-        measureCards(changed);
+        measureCardsRef.current(changed);
       });
     };
     const observer = new ResizeObserver((entries) => {
@@ -368,17 +401,21 @@ export default function MasonryFeed<T>({
           }
         }, { rootMargin: "120px 0px" })
       : null;
-    container.querySelectorAll<HTMLElement>("[data-masonry-key]").forEach((element) => {
+    resizeObserverRef.current = observer;
+    intersectionObserverRef.current = intersection;
+    mountedNodesRef.current.forEach((element) => {
       observer.observe(element);
       intersection?.observe(element);
     });
     return () => {
       observer.disconnect();
       intersection?.disconnect();
+      if (resizeObserverRef.current === observer) resizeObserverRef.current = null;
+      if (intersectionObserverRef.current === intersection) intersectionObserverRef.current = null;
       observedElements.clear();
       cancelAnimationFrame(frame.current);
     };
-  }, [keySignature, measureCards, ready, viewportWindow]);
+  }, [keySignature, ready]);
 
   // 视口窗口虚拟化（Windowed Virtualization）：超过 24 张卡片时仅挂载可视区 ±1200px 缓冲带内的 DOM 节点，
   // 大幅降低长信息流内存占用与布局重排开销，同时保留已测高度与滚动锚点恢复。
@@ -452,6 +489,7 @@ export default function MasonryFeed<T>({
         ? { position: "relative", width: "100%" }
         : { left: 0, top: 0, width: position.width, transform: `translate3d(${position.left}px, ${position.top}px, 0)` };
       return <div
+        ref={getItemRef(key)}
         className="heika-masonry-item"
         data-masonry-key={key}
         role="listitem"

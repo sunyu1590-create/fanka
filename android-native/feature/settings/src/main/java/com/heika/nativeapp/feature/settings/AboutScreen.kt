@@ -45,6 +45,107 @@ import com.heika.nativeapp.ui.HeikaRadii
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(264, "2026.12.27", listOf(
+        "修复视频流打开评论时进度条随视频上移的问题，进度条现固定锚于屏幕底部安全区上方",
+        "修复弹出键盘后视频被压成小块与评论抽屉错位遮挡的问题，键盘弹出时抽屉严丝合缝贴合键盘上沿",
+        "优化右侧头像/点赞竖栏下移间距，移除图文底部多余空白并新增正文顶部 14dp 柔和渐变羽化防切字",
+        "全量补齐构建 222 至 264 历史版本更新日志",
+    )),
+    NativeRelease(263, "2026.12.27", listOf(
+        "视频流图文移除正文上方裸露的全屏/小窗按钮（收归更多面板），图文全屏阅读界面 1:1 对标网页端",
+        "修复打开评论区时氛围背景采样断层的问题：背景保持全屏连续，仅缩小上移视频画面",
+        "视频流与图文标签精简为最多 2 个且单行截断，修复内置浏览器安全锁图标并优化顶栏信息层级与「关于开发者」双名片布局",
+    )),
+    NativeRelease(262, "2026.12.27", listOf(
+        "开屏动画升级为方案 A「呼吸放大 + 溶解退场」，过渡丝滑零模糊开销",
+        "首页卡片与图文封面改用静态预模糊底图消除滑动掉帧；悬浮小窗升级 GPU 平移零顿挫拖拽",
+        "内置浏览器顶栏常驻并新增 TLS 协议与延迟检测弹窗、站内好友分享；修复自定义聊天背景可读性与全局装扮生效范围，信息流新增发布时间与应用来源承诺",
+    )),
+    NativeRelease(261, "2026.12.27", listOf(
+        "恢复视频流与图文流的上一版排版（保留自动旋转横屏适配）；首页翻卡新增「标题 + 两行正文摘要」",
+        "重构「消息请求」页面视觉层级并进入后自动隐藏底栏；精简「发布内容」重复玻璃按钮并收紧细描边质感",
+    )),
+    NativeRelease(260, "2026.12.27", listOf(
+        "修复设置页检查更新误跳外部浏览器的问题，统一拉起内置下载器并展示进度条",
+        "新增独立全屏「开源致谢与许可」页面；修复新人实景导览第 5 步误跳网页端并优化动效",
+        "适配系统自动旋转横屏播放与图文左图右文分栏；修复视频编辑显示为不可删图片问题；新增探索乐园静态资源预缓存、修复已订阅话题占位符并加深私聊分割线",
+    )),
+    NativeRelease(259, "2026.12.27", listOf(
+        "长视频播放进度改为视频流期间临时记忆，滑超 10 个作品或退出后自动清除",
+        "「设置 → 播放与音频」新增「进入视频流默认静音」选项；开屏广告升级多图/多视频缓存轮播",
+        "私聊敏感风险提醒改为按会话持久化快照，关闭后仅在对方发送新敏感词时重新累积并提醒",
+    )),
+    NativeRelease(258, "2026.12.27", listOf(
+        "新增「音量自动均衡」（LoudnessEnhancer），统一视频流、小窗、图文 BGM 与详情页响度",
+        "升级 200MB 有界 LRU 视频分片磁盘缓存（兼容 HLS 与 MP4 拖动秒开）及骨架屏极速模式降级",
+    )),
+    NativeRelease(257, "2026.12.27", listOf(
+        "新增统一 HeikaDownloadManager 下载引擎，修复站内网页与内置浏览器下载被拦截问题",
+        "设置页「偏好」新增「下载管理」：空间概览、仅 Wi-Fi 下载、实时进度、安装 APK、分享与清理",
+    )),
+    NativeRelease(256, "2026.12.26", listOf(
+        "统一预热 WebView 池承载站内网页，对齐探索中心与福利中心路由及 v2 JS Bridge",
+    )),
+    NativeRelease(255, "2026.12.25", listOf(
+        "升级预热沉浸式浏览器、懒加载正文块、外链安全确认页、轻提示清理与共享转场标签隔离",
+    )),
+    NativeRelease(254, "2026.12.25", listOf(
+        "优化个人页控件与弹层挂载、故事背景及两段式手势预测，图文模式严格过滤视频",
+    )),
+    NativeRelease(253, "2026.12.25", listOf(
+        "个人页与筛选按钮改为统一浮窗样式，翻卡应用穿插节奏调整为每 3 张 1 遇并修复已翻状态与图标路由",
+    )),
+    NativeRelease(252, "2026.12.25", listOf(
+        "同步应用中心动态推荐、iOS 故事卡片、统一分享通知、翻卡幸运加成、微信式胶囊浏览器及落后 4 版强制更新",
+    )),
+    NativeRelease(251, "2026.12.25", listOf(
+        "对齐图文流顶栏与封面比例、网页端标准液态玻璃个人页及无缝模糊翻卡预览",
+    )),
+    NativeRelease(250, "2026.12.25", listOf(
+        "同步 v2.91.x 模糊翻卡、应用卡片、视频图文混刷、BGM 上传、极细线作品管理与通知路由",
+    )),
+    NativeRelease(249, "2026.12.25", listOf(
+        "启用 R8 FullMode，全面优化冷启动速度、液态玻璃渲染与分页加载性能",
+    )),
+    NativeRelease(248, "2026.12.25", listOf(
+        "详情页视频接入统一播放控件并支持查看高清原图；重构分组搜索卡片与封面取色合集方块，修复「已订阅话题」黑屏",
+    )),
+    NativeRelease(247, "2026.12.25", listOf(
+        "同步网页端后台 Pro 视觉、统一搜索与话题界面，并修复带空格话题 404 问题",
+    )),
+    NativeRelease(246, "2026.12.25", listOf(
+        "上线统一 Orama 智能搜索引擎（拼音/模糊/联想补全）、40dp 液态玻璃搜索顶栏与双列热搜榜",
+    )),
+    NativeRelease(245, "2026.12.25", listOf(
+        "优化 AI/合集/更多菜单与私聊沉浸感、点赞通知 24h 去重、全局顶部渐进模糊护盾与详情页多图滑动修复",
+    )),
+    NativeRelease(244, "2026.12.24", listOf(
+        "新增自定义图片/视频开屏页（本地零等待预加载）、应用中心 SWR 离线秒开缓存、MP4 动图截图及全屏查看器升级",
+    )),
+    NativeRelease(236, "2026.12.24", listOf(
+        "实现 iOS 景深推进转场与共享元素动画分层并存，分类筛选条随内容流畅滚动",
+    )),
+    NativeRelease(235, "2026.12.24", listOf(
+        "统一多端页面转场与图片双指捏合缩放，打通全局应用搜索与分段目录查询",
+    )),
+    NativeRelease(234, "2026.12.24", listOf(
+        "应用中心蜂巢视图升级为三区流体引擎并修复顶部吸顶磨砂栏",
+    )),
+    NativeRelease(233, "2026.12.24", listOf(
+        "新增蜂巢流体视图、列表视觉对齐与无限自动加载，优化 iOS 推进/返回手势",
+    )),
+    NativeRelease(232, "2026.12.24", listOf(
+        "上线液态玻璃弹窗、可拖拽多选栏、懒加载开发者列表与三档信息流展示",
+    )),
+    NativeRelease(231, "2026.12.24", listOf(
+        "应用中心接入 Orama 检索引擎、双层分面筛选与四大场景精选布局",
+    )),
+    NativeRelease(223, "2026.12.23", listOf(
+        "新增原生 7 步实景聚光灯新人欢迎导览并同步新版安全中心",
+    )),
+    NativeRelease(222, "2026.12.23", listOf(
+        "统一全端未登录访客访问限额，紧凑化安全中心并重构密码/邮箱验证码同级切换登录页",
+    )),
     NativeRelease(221, "2026.12.23", listOf(
         "调整设置中心层级：将「隐私与权限」从「其他」移入「账号与安全」下的「安全与权限」分组，并将内层重复项更名为「登录状态与账号切换」，同步更新设置搜索分组索引",
         "同步网页端与管理后台 v2.90.5：AI 模型用量全端分类统计、纯净扁平 iOS 开关、顶栏 Nexus/实时胶囊对齐，以及网络提示配置与商城经营总览 UI 重构",
@@ -697,7 +798,7 @@ private val nativeReleases = listOf(
 fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
     val version = installedVersion(context)
-    var storyExpanded by remember { mutableStateOf(false) }
+    var storyExpanded by remember { mutableStateOf(true) }
     var historyExpanded by remember { mutableStateOf(false) }
     var licensesOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -739,22 +840,71 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                 }
             }
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.group)).background(MaterialTheme.colorScheme.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(HeikaRadii.group))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Text("关于开发者", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("SunYu（孙宇）", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("个人开发者", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                    DeveloperMiniCard(
+                        monogram = "S",
+                        name = "SunYu（孙宇）",
+                        role = "个人开发者",
+                        description = "负责产品整体架构、前后端研发与多端体验打磨，关注每一次打开与滑动的流畅度。",
+                    )
+                    DeveloperMiniCard(
+                        monogram = "W",
+                        name = "WangXiangYu（王祥余）",
+                        role = "创意开发者",
+                        description = "负责创意策划、视觉方向与社区灵感，让黑卡在理性与克制之外保有一份好奇心与想象力。",
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), thickness = 0.6.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "黑卡始于一个很简单的念头：在信息越来越喧闹的时代，刷内容不该只是被算法推着走，能不能让「发现好内容」这件事，重新变得像拆一封信、翻一张未知的卡片一样有趣？",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                        )
+                        Text(
+                            "于是我们从第一张黑卡开始，一点一点把翻卡、阅读、视频、应用中心、话题广场和探索乐园搭了起来。这里没有多余的干扰，只有克制的黑金视觉、顺滑的交互，和一群愿意认真记录、分享与交流的人。",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            lineHeight = 22.sp,
+                        )
+                        AnimatedVisibility(
+                            storyExpanded,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    "从最初的一个小项目，到如今同时覆盖网页端、桌面端和安卓客户端的完整社区，每一次版本的迭代、每一个细微的动效与排版打磨，背后都是我们对「好用、耐看、有温度」的坚持。",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    lineHeight = 22.sp,
+                                )
+                                Text(
+                                    "黑卡仍在成长，感谢每一个愿意留下来、给出反馈、与我们一起把它变得更好的人。未来的路还很长，我们会继续保持克制，认真对待每一次更新，让每一次翻开都值得期待。",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    lineHeight = 22.sp,
+                                )
+                            }
+                        }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("WangXiangYu（王祥余）", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("创意开发者", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
-                    }
-                    Text("黑卡始于一个简单的想法：能不能让发现内容这件事，变得更有趣一些？", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
-                    Text("从翻开第一张卡片，到逐渐形成一个可以阅读、分享与交流的社区，黑卡仍在不断成长。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
-                    AnimatedVisibility(storyExpanded, enter = fadeIn(tween(220)) + expandVertically(tween(220)), exit = fadeOut(tween(180)) + shrinkVertically(tween(180))) {
-                        Text("我会继续完善体验、倾听反馈，让每一次更新都带来有价值的改变。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
-                    }
-                    TextButton(onClick = { storyExpanded = !storyExpanded }) { Text(if (storyExpanded) "收起" else "阅读更多") }
+                    Text(
+                        if (storyExpanded) "收起" else "展开全文",
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clickable { storyExpanded = !storyExpanded }
+                            .padding(vertical = 2.dp),
+                    )
                 }
             }
             item {
@@ -868,6 +1018,71 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
 }
 
 @Composable private fun SectionTitle(title: String) { Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+
+@Composable
+private fun DeveloperMiniCard(
+    monogram: String,
+    name: String,
+    role: String,
+    description: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                monogram,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        role,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
+    }
+}
 
 @Composable private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, description: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {

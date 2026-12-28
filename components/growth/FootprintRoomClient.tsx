@@ -135,6 +135,7 @@ export default function FootprintRoomClient() {
                       alt=""
                       className="fp-cal-3d-sticker"
                       loading="lazy"
+                      decoding="async"
                     />
                   )}
                 </button>
@@ -145,7 +146,7 @@ export default function FootprintRoomClient() {
           <div className="fp-legend-3d" aria-hidden="true">
             <span>少</span>
             {FOOTPRINT_LEVEL_ICONS.slice(1).map((src, i) => (
-              <img key={i} src={src} alt="" className="fp-legend-icon" />
+              <img key={i} src={src} alt="" className="fp-legend-icon" loading="lazy" decoding="async" />
             ))}
             <span>多</span>
           </div>
@@ -159,7 +160,7 @@ export default function FootprintRoomClient() {
               <div className="fp-item-list">
                 {currentDay.items.map((item) => (
                   <Link key={item.id} href={`/?post=${item.clientId}`} className="fp-item-row">
-                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" />
+                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" loading="lazy" decoding="async" />
                     <span className="ex-day-tag">#{item.tag}</span>
                     {item.rarityTier && (
                       <i className={`rarity-history-chip rarity-tier-${item.rarityTier}`}>{item.rarityTier}</i>
@@ -194,7 +195,7 @@ export default function FootprintRoomClient() {
               .map((item) => (
                 <Link key={`${item.date}-${item.id}`} href={`/?post=${item.clientId}`} className="fp-recent-row">
                   <div className="fp-recent-meta">
-                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" />
+                    <img src={getCategory3dIcon(item.tag)} alt="" className="ui-3d-inline" loading="lazy" decoding="async" />
                     <small>#{item.tag}</small>
                     <small>{item.date.slice(5).replace("-", ".")}</small>
                     {item.rarityTier && (

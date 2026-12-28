@@ -11,6 +11,7 @@
  * 所有数据均为真实采集，不生成任何模拟值；采集失败时对应字段留空。
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -371,13 +372,22 @@ function startLiveSampler() {
   }, 1000);
 }
 
+function tokensEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 function startLiveServer() {
   if (!LIVE_TOKEN) {
     console.warn("[metrics-agent] 未配置实时通道令牌，1 秒实时接口不启动");
     return;
   }
   const server = http.createServer((req, res) => {
-    if (req.headers["x-metrics-token"] !== LIVE_TOKEN) {
+    const providedToken = Array.isArray(req.headers["x-metrics-token"]) ? req.headers["x-metrics-token"][0] : req.headers["x-metrics-token"];
+    if (!tokensEqual(providedToken, LIVE_TOKEN)) {
       res.writeHead(403, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: "forbidden" }));
       return;
@@ -673,7 +683,7 @@ function ingestAccessLog() {
     const method = String(entry?.request?.method || "GET");
     const ms = Math.round(Number(entry?.duration || 0) * 1000);
     const userAgent = String(entry?.request?.headers?.["User-Agent"]?.[0] || "").slice(0, 300);
-    const path = uri.split("?")[0].slice(0, 240);
+    const path = uri.split("?")[0].replace(/\/api\/v1\/hls\/[^/]+(?=\/|$)/gi, "/api/v1/hls/[redacted]").slice(0, 240);
     // Nexus 的秒级粒子与事件流依赖这里；只保留分类与状态，不落原始 URL 参数。
     noteLiveRequest({ status, bytes, path, ms, userAgent });
 
@@ -709,7 +719,7 @@ function ingestAccessLog() {
     daily.bytes += bytes;
     if (ok) daily.completed += 1; else daily.failed += 1;
     trafficAgg.daily.set(dailyKey, daily);
-    const cleanPath = uri.split("?")[0].slice(0, 240);
+    const cleanPath = path;
     const pathKey = `${day}\u0001${cleanPath}`;
     const row = trafficAgg.paths.get(pathKey) || { kind, requests: 0, bytes: 0, downloads: 0 };
     row.requests += 1;
@@ -979,8 +989,10 @@ async function probeCertificate() {
     const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout: 8000 }, () => {
       try {
         const cert = socket.getPeerCertificate();
-        if (!socket.authorized && socket.authorizationError) {
-          console.warn(`[metrics-agent] TLS certificate verification warning for ${host}:${port}: ${socket.authorizationError}`);
+        if (!socket.authorized) {
+          console.warn(`[metrics-agent] TLS certificate invalid for ${host}:${port}: ${socket.authorizationError || "unauthorized"}`);
+          socket.end();
+          return resolve(0);
         }
         socket.end();
         if (!cert?.valid_to) return resolve(null);

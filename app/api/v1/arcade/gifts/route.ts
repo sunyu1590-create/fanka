@@ -7,6 +7,7 @@ import {
   isMissingArcadeTable,
   loadAndSyncArcadeProfile,
   makeExchangeCode,
+  nextArcadeUpdatedAt,
   pushInboxItem,
 } from "@/lib/arcade-server";
 
@@ -74,9 +75,21 @@ export async function POST(req: NextRequest) {
         if (!exists.data) break;
         code = makeExchangeCode();
       }
+      const prevDups = { ...p.duplicate_counts };
       const nextDups = { ...p.duplicate_counts };
       nextDups[itemId] = count - 1;
       if (nextDups[itemId] <= 0) delete nextDups[itemId];
+
+      const expectedUpdatedAt = p.updated_at;
+      const nextIso = nextArcadeUpdatedAt(expectedUpdatedAt);
+      let deduct = admin
+        .from("arcade_profiles")
+        .update({ duplicate_counts: nextDups, updated_at: nextIso })
+        .eq("user_id", user.id);
+      if (expectedUpdatedAt) deduct = deduct.eq("updated_at", expectedUpdatedAt);
+      const { data: deductedRow, error: deductErr } = await deduct.select("updated_at").maybeSingle();
+      if (deductErr) throw new ApiError(500, "生成交换码失败，请重试");
+      if (!deductedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
 
       const ins = await admin.from("arcade_gift_codes").insert({
         code,
@@ -84,13 +97,18 @@ export async function POST(req: NextRequest) {
         item_id: itemId,
         note,
       });
-      if (ins.error) throw new ApiError(500, "生成交换码失败，请重试");
-      await admin
-        .from("arcade_profiles")
-        .update({ duplicate_counts: nextDups, updated_at: new Date().toISOString() })
-        .eq("user_id", user.id);
+      if (ins.error) {
+        const rollbackIso = nextArcadeUpdatedAt(deductedRow.updated_at ? String(deductedRow.updated_at) : nextIso);
+        await admin
+          .from("arcade_profiles")
+          .update({ duplicate_counts: prevDups, updated_at: rollbackIso })
+          .eq("user_id", user.id)
+          .eq("updated_at", deductedRow.updated_at ? String(deductedRow.updated_at) : nextIso);
+        throw new ApiError(500, "生成交换码失败，请重试");
+      }
 
       p.duplicate_counts = nextDups;
+      p.updated_at = deductedRow.updated_at ? String(deductedRow.updated_at) : nextIso;
       return {
         code,
         item: BLIND_BOX_BY_ID.get(itemId),
@@ -128,22 +146,48 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
       if (!claimRes.data) throw new ApiError(400, "慢了一步，已被领取");
 
-      const isNew = !p.owned_ids.includes(itemId);
-      if (isNew) {
-        p.owned_ids = [...p.owned_ids, itemId];
-      } else {
-        p.duplicate_counts = { ...p.duplicate_counts, [itemId]: (p.duplicate_counts[itemId] || 0) + 1 };
-        p.fragments += 1;
+      let targetProfile = p;
+      let isNew = false;
+      let applied = false;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const expectedUpdatedAt = targetProfile.updated_at;
+        const nextIso = nextArcadeUpdatedAt(expectedUpdatedAt);
+        isNew = !targetProfile.owned_ids.includes(itemId);
+        const nextOwned = isNew ? [...targetProfile.owned_ids, itemId] : targetProfile.owned_ids;
+        const nextDups = isNew
+          ? targetProfile.duplicate_counts
+          : { ...targetProfile.duplicate_counts, [itemId]: (targetProfile.duplicate_counts[itemId] || 0) + 1 };
+        const nextFragments = isNew ? targetProfile.fragments : targetProfile.fragments + 1;
+        let upd = admin
+          .from("arcade_profiles")
+          .update({
+            owned_ids: nextOwned,
+            duplicate_counts: nextDups,
+            fragments: nextFragments,
+            updated_at: nextIso,
+          })
+          .eq("user_id", user.id);
+        if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+        const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+        if (!updErr && updatedRow) {
+          targetProfile.owned_ids = nextOwned;
+          targetProfile.duplicate_counts = nextDups;
+          targetProfile.fragments = nextFragments;
+          targetProfile.updated_at = updatedRow.updated_at ? String(updatedRow.updated_at) : nextIso;
+          applied = true;
+          break;
+        }
+        const refreshed = await loadAndSyncArcadeProfile(user.id);
+        targetProfile = refreshed.profile;
       }
-      await admin
-        .from("arcade_profiles")
-        .update({
-          owned_ids: p.owned_ids,
-          duplicate_counts: p.duplicate_counts,
-          fragments: p.fragments,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("user_id", user.id);
+      if (!applied) {
+        await admin
+          .from("arcade_gift_codes")
+          .update({ claimed_by: null, claimed_at: null })
+          .eq("code", code)
+          .eq("claimed_by", user.id);
+        throw new ApiError(409, "操作过于频繁，请刷新后重试");
+      }
 
       await pushInboxItem({
         userId: String(row.sender_id),
@@ -158,8 +202,8 @@ export async function POST(req: NextRequest) {
         item,
         isNew,
         note: String(row.note || ""),
-        profile: p,
-        seriesProgress: buildSeriesProgress(p),
+        profile: targetProfile,
+        seriesProgress: buildSeriesProgress(targetProfile),
         notice: isNew ? `收到朋友送的「${item.name}」！` : `收到「${item.name}」，已转为 1 枚糖果碎片`,
       };
     }

@@ -1,12 +1,112 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
-import { libraryFields, present, type LibraryRow } from "@/lib/server/library";
 import { adminClient } from "@/lib/server/admin-client";
 import { officialNotificationId, officialNoticeIdFromNotificationId, pageMergedNotifications } from "@/lib/notifications";
-import { loadVisibleOfficialNotices, markVisibleOfficialNoticesRead, userMembershipTier } from "@/lib/server/official-notices";
+import { markVisibleOfficialNoticesRead, userMembershipTier, type VisibleOfficialNotice } from "@/lib/server/official-notices";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+const NOTICE_FIELDS = "id,title,body,image_url,action_label,action_url,audience,target_user_id,published_at";
+const RECEIPT_UPSERT_THROTTLE_MS = 60_000;
+const RECEIPT_THROTTLE_MAX_USERS = 2_000;
+const lastNoticeReceiptUpsertAt = new Map<string, number>();
+
+type NoticeRow = Omit<VisibleOfficialNotice, "delivered_at" | "read_at">;
+type NotificationPostRow = {
+  id: string;
+  client_id: number;
+  title: string;
+  cover_text: string | null;
+  image_url: string | null;
+  channel: string | null;
+  content_type: string | null;
+  created_at: string;
+  status: string | null;
+  is_demo: boolean | null;
+};
+
+async function loadVisibleOfficialNoticesThrottled(
+  admin: ReturnType<typeof adminClient>,
+  userId: string,
+  tier: string | null,
+  limit = 100,
+): Promise<VisibleOfficialNotice[]> {
+  const normalizedTier = (tier || "free").toLowerCase();
+  const audiences = [...new Set(["all", normalizedTier])];
+  const [broadcast, targeted] = await Promise.all([
+    admin.from("official_notices").select(NOTICE_FIELDS).is("target_user_id", null).in("audience", audiences).order("published_at", { ascending: false }).limit(limit),
+    admin.from("official_notices").select(NOTICE_FIELDS).eq("target_user_id", userId).order("published_at", { ascending: false }).limit(limit),
+  ]);
+  dbError(broadcast.error);
+  dbError(targeted.error);
+  const byId = new Map<string, NoticeRow>();
+  for (const row of [...((targeted.data || []) as NoticeRow[]), ...((broadcast.data || []) as NoticeRow[])]) {
+    if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  const notices = [...byId.values()]
+    .sort((left, right) => Date.parse(right.published_at) - Date.parse(left.published_at))
+    .slice(0, limit);
+  if (!notices.length) return [];
+
+  const ids = notices.map((notice) => notice.id);
+  const receipts = await admin
+    .from("official_notice_recipients")
+    .select("notice_id,delivered_at,read_at")
+    .eq("user_id", userId)
+    .in("notice_id", ids);
+  dbError(receipts.error);
+  const receiptById = new Map(
+    ((receipts.data || []) as Array<{ notice_id: string; delivered_at: string | null; read_at: string | null }>)
+      .map((row) => [row.notice_id, row]),
+  );
+
+  const missing = notices.filter((notice) => !receiptById.has(notice.id));
+  if (missing.length) {
+    const now = Date.now();
+    const last = lastNoticeReceiptUpsertAt.get(userId) || 0;
+    if (now - last >= RECEIPT_UPSERT_THROTTLE_MS) {
+      if (lastNoticeReceiptUpsertAt.size >= RECEIPT_THROTTLE_MAX_USERS) {
+        const oldest = lastNoticeReceiptUpsertAt.keys().next().value;
+        if (oldest !== undefined) lastNoticeReceiptUpsertAt.delete(oldest);
+      }
+      lastNoticeReceiptUpsertAt.set(userId, now);
+      const rows = missing.map((notice) => ({
+        notice_id: notice.id,
+        user_id: userId,
+        delivered_at: notice.published_at,
+      }));
+      void Promise.resolve(
+        admin.from("official_notice_recipients").upsert(rows, { onConflict: "notice_id,user_id", ignoreDuplicates: true }),
+      ).then(() => {}, () => {});
+    }
+  }
+
+  return notices.map((notice) => {
+    const receipt = receiptById.get(notice.id);
+    return {
+      ...notice,
+      delivered_at: receipt?.delivered_at || notice.published_at,
+      read_at: receipt?.read_at ?? null,
+    };
+  });
+}
+
+function presentNotificationPost(row: NotificationPostRow) {
+  const title = String(row.title || "");
+  return {
+    id: Number(row.client_id),
+    cloudId: row.id,
+    title,
+    cover: row.cover_text || title.slice(0, 12),
+    image: row.image_url || undefined,
+    channel: row.channel || "community",
+    contentType: row.content_type || "community_post",
+    date: row.created_at ? row.created_at.slice(0, 10) : "",
+    isDemo: Boolean(row.is_demo),
+    status: row.status || "published",
+  };
+}
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
@@ -15,11 +115,10 @@ export async function GET(req: NextRequest) {
     const page = Math.max(1, Math.min(100, Number(req.nextUrl.searchParams.get("page")) || 1));
     const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 20));
     const fetchCount = page * limit;
-    const tier = await userMembershipTier(db, user!.id);
     const [notifications, unreadCount, visibleNotices] = await Promise.all([
       db.from("app_notifications").select("id,actor_id,notification_type,entity_id,post_id,comment_id,title,created_at,read_at", { count: "exact" }).eq("recipient_id", user!.id).order("created_at", { ascending: false }).limit(fetchCount),
       db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_id", user!.id).is("read_at", null),
-      loadVisibleOfficialNotices(admin, user!.id, tier, 100),
+      userMembershipTier(db, user!.id).then((tier) => loadVisibleOfficialNoticesThrottled(admin, user!.id, tier, 100)),
     ]);
     dbError(notifications.error); dbError(unreadCount.error);
     const rows = notifications.data || [];
@@ -27,11 +126,11 @@ export async function GET(req: NextRequest) {
     const postIds = [...new Set((rows || []).flatMap((row) => row.post_id ? [row.post_id] : []))];
     const [profiles, posts] = await Promise.all([
       actorIds.length ? db.from("profiles").select("id,nickname,avatar_url").in("id", actorIds) : Promise.resolve({ data: [], error: null }),
-      postIds.length ? db.from("posts").select(libraryFields).in("id", postIds) : Promise.resolve({ data: [], error: null }),
+      postIds.length ? db.from("posts").select("id,client_id,title,cover_text,image_url,channel,content_type,created_at,status,is_demo").in("id", postIds) : Promise.resolve({ data: [], error: null }),
     ]);
     dbError(profiles.error); dbError(posts.error);
     const profileById = new Map((profiles.data || []).map((item) => [item.id, item]));
-    const postById = new Map((posts.data || []).map((item) => [item.id, present(item as unknown as LibraryRow)]));
+    const postById = new Map((posts.data || []).map((item) => [item.id, presentNotificationPost(item as unknown as NotificationPostRow)]));
     const rawSocialItems = rows.map((row) => ({ ...row, actor: row.actor_id ? profileById.get(row.actor_id) || null : null, post: row.post_id ? postById.get(row.post_id) || null : null }));
     const seenEngagement = new Set<string>();
     const socialItems = rawSocialItems.filter((item) => {

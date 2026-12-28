@@ -18,6 +18,19 @@ function safeHref(value: string) {
   return null;
 }
 
+function safeImageSrc(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return trimmed;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
  * 裸链接识别：用户不必手动加 https:// 或中括号，正文里写到域名就能被识别。
  *
@@ -139,7 +152,7 @@ function inline(text: string): ReactNode[] {
     const token = match[0];
     if (token.startsWith("![")) {
       const image = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-      const src = image && safeHref(image[2]);
+      const src = image && safeImageSrc(image[2]);
       nodes.push(src ? <img key={index} src={src} alt={image?.[1] || ""} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}/> : image?.[1] || token);
     }
     else if (token.startsWith("$$")) {
@@ -426,7 +439,7 @@ export function MarkdownContent({ source, className }: { source: string; classNa
       // 独立图片：整行只有一张图时用 figure + figcaption，alt 作为图片注释。
       const soloImage = line.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/);
       if (soloImage) {
-        const src = safeHref(soloImage[2]);
+        const src = safeImageSrc(soloImage[2]);
         if (src) {
           out.push(<figure className="md-figure" key={`figure-${index}`}>
             <img src={src} alt={soloImage[1]} loading="lazy" decoding="async" data-heika-viewer="true" data-heika-viewer-group="md" />

@@ -32,7 +32,7 @@ async function resolveAppBySlugOrId(slugOrId: string) {
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
-  return respond(async () => {
+  const response = await respond(async () => {
     const { user } = await context(req, false);
     if (!user) {
       enforceGuestTotal(req);
@@ -63,7 +63,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
       throw new ApiError(404, "应用暂无公开版本");
     }
     if (app.status === "published") {
-      void admin.from("apps").update({ view_count: Number(app.view_count || 0) + 1 }).eq("id", app.id);
+      void Promise.resolve(admin.rpc("increment_app_view_count", { p_app_id: app.id })).then(() => {}, () => {});
     }
     const [revRes, devRes, catRes, verRes, chRes, revListRes, postLinksRes, favRes, storeProducts, filesRes, relatedRes, reviewLikesRes] = await Promise.all([
       app.public_revision_id
@@ -109,9 +109,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
 
     const relRows = relatedRes.data || [];
     const relRevIds = relRows.map((r) => r.public_revision_id).filter(Boolean);
-    const { data: relRevs } = relRevIds.length
-      ? await admin.from("app_revisions").select("id,name,tagline,icon_url").in("id", relRevIds)
-      : { data: [] };
+    const [{ data: relRevs }, stats] = await Promise.all([
+      relRevIds.length
+        ? admin.from("app_revisions").select("id,name,tagline,icon_url").in("id", relRevIds)
+        : Promise.resolve({ data: [] }),
+      loadReviewStats(admin, app.id),
+    ]);
     const relRevMap = new Map((relRevs || []).map((r) => [r.id, r]));
     const relatedApps = relRows.map((r) => {
       const rv = relRevMap.get(r.public_revision_id);
@@ -155,7 +158,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
         return String(b.created_at || "").localeCompare(String(a.created_at || ""));
       });
     const myReview = user ? reviewsList.find((r) => r.user_id === user.id) || null : null;
-    const stats = await loadReviewStats(admin, app.id);
     const ratingBreakdown = stats.ratingBreakdown;
 
     let myClaim: Record<string, unknown> | null = null;
@@ -204,6 +206,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
           },
     };
   });
+  if (response.ok) {
+    // 匿名响应包含按访客计算的 guestQuota，禁止进入共享 CDN 缓存。
+    response.headers.set("Cache-Control", "private, no-store");
+  }
+  return response;
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -418,7 +425,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
 
       if (channel.channel_type === "heika_hosted") {
         if (!channel.file_id) throw new ApiError(404, "托管安装包不存在");
-        const { data: file } = await admin.from("app_files").select("*").eq("id", channel.file_id).maybeSingle();
+        const { data: file } = await admin.from("app_files").select("*").eq("id", channel.file_id).eq("app_id", app.id).maybeSingle();
         if (!file || file.recalled || file.scan_status !== "clean") {
           throw new ApiError(409, "该文件尚未通过安全扫描或已被撤回，暂时禁止下载");
         }

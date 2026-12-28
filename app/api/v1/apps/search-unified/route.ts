@@ -31,7 +31,18 @@ export async function GET(req: NextRequest) {
         guestCapped: false,
       };
     }
-    const safeQ = q.slice(0, 48).replace(/[%_,()]/g, "");
+    const safeQ = q.slice(0, 48).replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").trim();
+    if (!safeQ) {
+      return {
+        apps: [],
+        developers: [],
+        posts: [],
+        products: [],
+        completions: [],
+        didYouMean: null,
+        guestCapped: false,
+      };
+    }
     const cacheKey = `unified_search_v3:${safeQ.toLowerCase()}`;
 
     const full = await getCachedOrFetch(

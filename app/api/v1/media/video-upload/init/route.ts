@@ -14,6 +14,25 @@ export const dynamic = "force-dynamic";
  * 客户端直传 Supabase Storage（绕开 Next.js Node formData() 内存缓冲与 60s 网关超时），
  * 传完再调用 /api/v1/media/video-upload/commit 秒级入库，后台 worker 异步压制与切 HLS。
  */
+async function isDeveloperOrAdmin(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
+  const [profileRes, ownedDevRes, memberRes] = await Promise.all([
+    admin.from("profiles").select("role").eq("id", userId).maybeSingle(),
+    admin.from("developers").select("id").eq("owner_user_id", userId).limit(1).maybeSingle(),
+    admin
+      .from("developer_members")
+      .select("role")
+      .eq("user_id", userId)
+      .is("revoked_at", null)
+      .in("role", ["owner", "maintainer"])
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const role = String(profileRes.data?.role || "").toLowerCase();
+  if (role === "admin" || role === "super_admin") return true;
+  if (ownedDevRes.data?.id) return true;
+  return memberRes.data?.role === "owner" || memberRes.data?.role === "maintainer";
+}
+
 export async function POST(req: NextRequest) {
   return respond(async () => {
     await requireFeature("upload");
@@ -45,7 +64,12 @@ export async function POST(req: NextRequest) {
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const kind = String(body.kind || "post_video");
-    if (kind !== "app_video") {
+    const admin = adminClient();
+    if (kind === "app_video") {
+      if (!(await isDeveloperOrAdmin(admin, user!.id))) {
+        throw new ApiError(403, "仅开发者或管理员可上传应用演示视频");
+      }
+    } else {
       const beta = await getVideoBetaAccess(user!.id);
       if (!beta.allowed) {
         throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
@@ -64,8 +88,16 @@ export async function POST(req: NextRequest) {
     }
 
     const storagePath = `${user!.id}/${uploadId}.${ext}`;
-    const admin = adminClient();
-    const { data, error } = await admin.storage.from("post-videos").createSignedUploadUrl(storagePath, { upsert: true });
+    const [existingMedia, existingBgm] = await Promise.all([
+      admin.from("post_media").select("post_id").eq("storage_path", storagePath).limit(1).maybeSingle(),
+      admin.from("posts").select("id").eq("bgm_path", storagePath).limit(1).maybeSingle(),
+    ]);
+    dbError(existingMedia.error);
+    dbError(existingBgm.error);
+    if (existingMedia.data || existingBgm.data) {
+      throw new ApiError(409, "该上传编号已被使用，请重新生成后再上传");
+    }
+    const { data, error } = await admin.storage.from("post-videos").createSignedUploadUrl(storagePath, { upsert: false });
     dbError(error);
     if (!data?.signedUrl) {
       throw new ApiError(502, "获取直传地址失败，请稍后重试");

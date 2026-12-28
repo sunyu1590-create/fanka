@@ -1,21 +1,23 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, jsonBody, respond } from "@/lib/server/api";
 import {
+  applyStepUpSuccess,
   buildOtpAuthUri,
   generateTotpSecret,
   getUserMfaConfig,
   hashSecurityAnswer,
   listSecurityEvents,
   listUserSessions,
+  matchTotpStep,
+  mutateUserMfaConfig,
   parseClientInfo,
   recordSecurityEvent,
   renameUserSession,
+  requireStepUpVerification,
   revokeOtherUserSessions,
   revokeUserSession,
   sanitizeMfaForClient,
-  saveUserMfaConfig,
-  verifySecurityAnswer,
-  verifyTotpCode,
+  type StepUpResult,
 } from "@/lib/server/security-center";
 
 function extractBearer(req: NextRequest): string {
@@ -68,10 +70,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "update_security_prefs") {
-      const cfg = await getUserMfaConfig(user.id);
-      const nextAlert = typeof body.loginAlertEmail === "boolean" ? body.loginAlertEmail : cfg.loginAlertEmail !== false;
-      const next = { ...cfg, loginAlertEmail: nextAlert };
-      await saveUserMfaConfig(user.id, next);
+      const { config: next } = await mutateUserMfaConfig(user.id, (cfg) => {
+        const nextAlert = typeof body.loginAlertEmail === "boolean" ? body.loginAlertEmail : cfg.loginAlertEmail !== false;
+        return {
+          next: { ...cfg, loginAlertEmail: nextAlert },
+          result: nextAlert,
+        };
+      });
+      const nextAlert = next.loginAlertEmail !== false;
       await recordSecurityEvent(
         user.id,
         "prefs",
@@ -103,8 +109,24 @@ export async function POST(req: NextRequest) {
 
     if (action === "totp_setup") {
       const cfg = await getUserMfaConfig(user.id);
+      let stepUp: StepUpResult | null = null;
+      if (cfg.enabled || cfg.totpSecret) {
+        stepUp = await requireStepUpVerification({
+          cfg,
+          userId: user.id,
+          userEmail: user.email,
+          body,
+          actionLabel: "重置或更换身份认证器",
+        });
+      }
       const secret = generateTotpSecret();
-      await saveUserMfaConfig(user.id, { ...cfg, totpPendingSecret: secret });
+      await mutateUserMfaConfig(user.id, (latest) => {
+        if (!stepUp && (latest.enabled || latest.totpSecret)) {
+          throw new ApiError(409, "安全配置已变更，请完成二次核验后重试");
+        }
+        const base = stepUp ? applyStepUpSuccess(latest, stepUp) : latest;
+        return { next: { ...base, totpPendingSecret: secret }, result: undefined };
+      });
       const otpauthUri = buildOtpAuthUri(user.email || user.id.slice(0, 8), secret);
       return { secret, otpauthUri };
     }
@@ -112,18 +134,42 @@ export async function POST(req: NextRequest) {
     if (action === "totp_confirm") {
       const code = String(body.code || "").trim();
       const cfg = await getUserMfaConfig(user.id);
+      let stepUp: StepUpResult | null = null;
+      if (cfg.enabled || cfg.totpSecret) {
+        stepUp = await requireStepUpVerification({
+          cfg,
+          userId: user.id,
+          userEmail: user.email,
+          body,
+          actionLabel: "更换身份认证器",
+        });
+      }
       const pending = cfg.totpPendingSecret;
       if (!pending) throw new ApiError(400, "请先生成认证器密钥");
-      if (!verifyTotpCode(pending, code)) {
-        throw new ApiError(400, "认证器 6 位动态码不正确，请检查设备时间后重试");
+      // 校验全新的待绑定 TOTP 密钥时传 null，避免旧密钥的 lastTotpStep 误拒新动态码。
+      const matchedStep = matchTotpStep(pending, code, Date.now(), null);
+      if (matchedStep === null) {
+        throw new ApiError(400, "认证器 6 位动态码不正确或已使用，请检查设备时间后重试");
       }
-      const next = {
-        ...cfg,
-        totpSecret: pending,
-        totpPendingSecret: null,
-        methods: { ...cfg.methods, totp: true },
-      };
-      await saveUserMfaConfig(user.id, next);
+      const { config: next } = await mutateUserMfaConfig(user.id, (latest) => {
+        if (!stepUp && (latest.enabled || latest.totpSecret)) {
+          throw new ApiError(409, "安全配置已变更，请完成二次核验后重试");
+        }
+        if (latest.totpPendingSecret !== pending) {
+          throw new ApiError(409, "待绑定认证器密钥已变更，请重新生成后确认");
+        }
+        const base = stepUp ? applyStepUpSuccess(latest, stepUp) : latest;
+        return {
+          next: {
+            ...base,
+            totpSecret: pending,
+            totpPendingSecret: null,
+            lastTotpStep: matchedStep,
+            methods: { ...latest.methods, totp: true },
+          },
+          result: undefined,
+        };
+      });
       await recordSecurityEvent(user.id, "totp_confirm", "绑定身份认证器", "已启用 TOTP 6 位动态码验证", reqIp);
       const events = await listSecurityEvents(user.id);
       return { mfa: sanitizeMfaForClient(next), events };
@@ -131,16 +177,26 @@ export async function POST(req: NextRequest) {
 
     if (action === "totp_disable") {
       const cfg = await getUserMfaConfig(user.id);
-      const next = {
-        ...cfg,
-        totpSecret: null,
-        totpPendingSecret: null,
-        methods: { ...cfg.methods, totp: false },
-      };
-      if (next.enabled && !next.methods.email && !next.methods.totp && !next.methods.securityQuestions) {
-        next.enabled = false;
-      }
-      await saveUserMfaConfig(user.id, next);
+      const stepUp = await requireStepUpVerification({
+        cfg,
+        userId: user.id,
+        userEmail: user.email,
+        body,
+        actionLabel: "解绑身份认证器",
+      });
+      const { config: next } = await mutateUserMfaConfig(user.id, (latest) => {
+        const base = applyStepUpSuccess(latest, stepUp);
+        const updated = {
+          ...base,
+          totpSecret: null,
+          totpPendingSecret: null,
+          methods: { ...latest.methods, totp: false },
+        };
+        if (updated.enabled && !updated.methods.email && !updated.methods.totp && !updated.methods.securityQuestions) {
+          updated.enabled = false;
+        }
+        return { next: updated, result: undefined };
+      });
       await recordSecurityEvent(user.id, "totp_disable", "解绑身份认证器", "已移除 TOTP 认证器绑定", reqIp);
       const events = await listSecurityEvents(user.id);
       return { mfa: sanitizeMfaForClient(next), events };
@@ -150,6 +206,17 @@ export async function POST(req: NextRequest) {
       const rawQuestions = Array.isArray(body.questions) ? body.questions : [];
       if (rawQuestions.length !== 2) {
         throw new ApiError(400, "请设置完整的 2 道密保问题与答案");
+      }
+      const cfg = await getUserMfaConfig(user.id);
+      let stepUp: StepUpResult | null = null;
+      if (cfg.enabled || cfg.securityQuestions.length > 0) {
+        stepUp = await requireStepUpVerification({
+          cfg,
+          userId: user.id,
+          userEmail: user.email,
+          body,
+          actionLabel: "修改密保问题",
+        });
       }
       const entries = rawQuestions.map((item, idx) => {
         const q = String((item as Record<string, unknown>)?.question || "").trim();
@@ -162,13 +229,20 @@ export async function POST(req: NextRequest) {
       if (entries[0].question === entries[1].question) {
         throw new ApiError(400, "两道密保题目不能相同");
       }
-      const cfg = await getUserMfaConfig(user.id);
-      const next = {
-        ...cfg,
-        securityQuestions: entries,
-        methods: { ...cfg.methods, securityQuestions: true },
-      };
-      await saveUserMfaConfig(user.id, next);
+      const { config: next } = await mutateUserMfaConfig(user.id, (latest) => {
+        if (!stepUp && (latest.enabled || latest.securityQuestions.length > 0)) {
+          throw new ApiError(409, "安全配置已变更，请完成二次核验后重试");
+        }
+        const base = stepUp ? applyStepUpSuccess(latest, stepUp) : latest;
+        return {
+          next: {
+            ...base,
+            securityQuestions: entries,
+            methods: { ...latest.methods, securityQuestions: true },
+          },
+          result: undefined,
+        };
+      });
       await recordSecurityEvent(user.id, "save_security_questions", "更新密保问题", "已加密保存 2 道备用密保题目", reqIp);
       const events = await listSecurityEvents(user.id);
       return { mfa: sanitizeMfaForClient(next), events };
@@ -179,54 +253,76 @@ export async function POST(req: NextRequest) {
       const cfg = await getUserMfaConfig(user.id);
 
       if (enabled) {
+        let stepUp: StepUpResult | null = null;
+        if (cfg.enabled) {
+          stepUp = await requireStepUpVerification({
+            cfg,
+            userId: user.id,
+            userEmail: user.email,
+            body,
+            actionLabel: "修改二级验证配置",
+          });
+        }
         if (body.betaRiskAccepted !== true) {
           throw new ApiError(400, "请先阅读并确认二级验证（Beta）风险提示");
         }
         if (body.recoveryConfirmed !== true && !cfg.recoveryConfirmedAt) {
           throw new ApiError(400, "开启前请确认已妥善保存账号恢复码");
         }
-        const wantEmail = body.methods && typeof (body.methods as Record<string, unknown>).email === "boolean"
-          ? Boolean((body.methods as Record<string, unknown>).email)
-          : cfg.methods.email;
-        const wantTotp = body.methods && typeof (body.methods as Record<string, unknown>).totp === "boolean"
-          ? Boolean((body.methods as Record<string, unknown>).totp) && Boolean(cfg.totpSecret)
-          : Boolean(cfg.totpSecret && cfg.methods.totp);
-        const wantQuestions = body.methods && typeof (body.methods as Record<string, unknown>).securityQuestions === "boolean"
-          ? Boolean((body.methods as Record<string, unknown>).securityQuestions) && cfg.securityQuestions.length === 2
-          : Boolean(cfg.securityQuestions.length === 2 && cfg.methods.securityQuestions);
+        const rawMethods = body.methods as Record<string, unknown> | undefined;
+        const { config: next } = await mutateUserMfaConfig(user.id, (latest) => {
+          if (!stepUp && latest.enabled) {
+            throw new ApiError(409, "二级验证已开启，请完成二次核验后再修改配置");
+          }
+          const base = stepUp ? applyStepUpSuccess(latest, stepUp) : latest;
+          const wantEmail = rawMethods && typeof rawMethods.email === "boolean"
+            ? rawMethods.email
+            : latest.methods.email;
+          const wantTotp = rawMethods && typeof rawMethods.totp === "boolean"
+            ? rawMethods.totp && Boolean(latest.totpSecret)
+            : Boolean(latest.totpSecret && latest.methods.totp);
+          const wantQuestions = rawMethods && typeof rawMethods.securityQuestions === "boolean"
+            ? rawMethods.securityQuestions && latest.securityQuestions.length === 2
+            : Boolean(latest.securityQuestions.length === 2 && latest.methods.securityQuestions);
 
-        if (!wantEmail && !wantTotp && !wantQuestions) {
-          throw new ApiError(400, "请至少启用一种二级验证方式（认证器、邮箱验证码或 2 道密保）");
-        }
-        const nowIso = new Date().toISOString();
-        const next = {
-          ...cfg,
-          enabled: true,
-          betaRiskAcceptedAt: cfg.betaRiskAcceptedAt || nowIso,
-          recoveryConfirmedAt: cfg.recoveryConfirmedAt || nowIso,
-          methods: {
-            email: wantEmail,
-            totp: wantTotp,
-            securityQuestions: wantQuestions,
-          },
-        };
-        await saveUserMfaConfig(user.id, next);
+          if (!wantEmail && !wantTotp && !wantQuestions) {
+            throw new ApiError(400, "请至少启用一种二级验证方式（认证器、邮箱验证码或 2 道密保）");
+          }
+          const nowIso = new Date().toISOString();
+          return {
+            next: {
+              ...base,
+              enabled: true,
+              betaRiskAcceptedAt: latest.betaRiskAcceptedAt || nowIso,
+              recoveryConfirmedAt: latest.recoveryConfirmedAt || nowIso,
+              methods: {
+                email: wantEmail,
+                totp: wantTotp,
+                securityQuestions: wantQuestions,
+              },
+            },
+            result: undefined,
+          };
+        });
         await recordSecurityEvent(user.id, "mfa_enable", "开启二级验证（Beta）", "已确认风险提示并启用二步验证", reqIp);
         const events = await listSecurityEvents(user.id);
         return { mfa: sanitizeMfaForClient(next), events };
       } else {
-        // 关闭二级验证时，如已绑定认证器或密保且提交了校验码，则核验一次
-        const verifyCode = String(body.verifyCode || "").trim();
-        const verifyAnswers = Array.isArray(body.verifyAnswers) ? body.verifyAnswers.map((x) => String(x || "")) : null;
-        if (verifyCode && cfg.totpSecret && !verifyTotpCode(cfg.totpSecret, verifyCode)) {
-          throw new ApiError(400, "认证器动态码不正确，无法关闭二级验证");
-        }
-        if (verifyAnswers && cfg.securityQuestions.length === 2) {
-          const ok = cfg.securityQuestions.every((q, i) => verifySecurityAnswer(verifyAnswers[i] || "", q));
-          if (!ok) throw new ApiError(400, "密保答案不正确，无法关闭二级验证");
-        }
-        const next = { ...cfg, enabled: false };
-        await saveUserMfaConfig(user.id, next);
+        // 关闭二级验证强制要求二次核验，绝不允许省略 verifyCode / verifyAnswers / verifyPassword 跳过。
+        const stepUp = await requireStepUpVerification({
+          cfg,
+          userId: user.id,
+          userEmail: user.email,
+          body,
+          actionLabel: "关闭二级验证",
+        });
+        const { config: next } = await mutateUserMfaConfig(user.id, (latest) => ({
+          next: {
+            ...applyStepUpSuccess(latest, stepUp),
+            enabled: false,
+          },
+          result: undefined,
+        }));
         await recordSecurityEvent(user.id, "mfa_disable", "关闭二级验证（Beta）", "密码登录将不再要求二步验证", reqIp);
         const events = await listSecurityEvents(user.id);
         return { mfa: sanitizeMfaForClient(next), events };
@@ -235,20 +331,32 @@ export async function POST(req: NextRequest) {
 
     if (action === "update_mfa_methods") {
       const cfg = await getUserMfaConfig(user.id);
+      const stepUp = await requireStepUpVerification({
+        cfg,
+        userId: user.id,
+        userEmail: user.email,
+        body,
+        actionLabel: "修改二级验证方式",
+      });
       const raw = (body.methods || {}) as Record<string, unknown>;
-      const nextMethods = {
-        email: typeof raw.email === "boolean" ? raw.email : cfg.methods.email,
-        totp: typeof raw.totp === "boolean" ? raw.totp && Boolean(cfg.totpSecret) : cfg.methods.totp,
-        securityQuestions:
-          typeof raw.securityQuestions === "boolean"
-            ? raw.securityQuestions && cfg.securityQuestions.length === 2
-            : cfg.methods.securityQuestions,
-      };
-      if (cfg.enabled && !nextMethods.email && !nextMethods.totp && !nextMethods.securityQuestions) {
-        throw new ApiError(400, "已开启二级验证时，至少需要保留一种验证方式");
-      }
-      const next = { ...cfg, methods: nextMethods };
-      await saveUserMfaConfig(user.id, next);
+      const { config: next } = await mutateUserMfaConfig(user.id, (latest) => {
+        const base = applyStepUpSuccess(latest, stepUp);
+        const nextMethods = {
+          email: typeof raw.email === "boolean" ? raw.email : latest.methods.email,
+          totp: typeof raw.totp === "boolean" ? raw.totp && Boolean(latest.totpSecret) : latest.methods.totp,
+          securityQuestions:
+            typeof raw.securityQuestions === "boolean"
+              ? raw.securityQuestions && latest.securityQuestions.length === 2
+              : latest.methods.securityQuestions,
+        };
+        if (latest.enabled && !nextMethods.email && !nextMethods.totp && !nextMethods.securityQuestions) {
+          throw new ApiError(400, "已开启二级验证时，至少需要保留一种验证方式");
+        }
+        return {
+          next: { ...base, methods: nextMethods },
+          result: undefined,
+        };
+      });
       return { mfa: sanitizeMfaForClient(next) };
     }
 

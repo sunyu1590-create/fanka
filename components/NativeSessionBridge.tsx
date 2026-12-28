@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { browserDb } from "@/lib/browser-db";
 
 type NativeBridge = { session?: () => string };
 
@@ -28,13 +27,50 @@ function tokenSub(token: string): string | null {
  * 于是每次打开网页都像没登录。登录改由 AppLoginGate 在网页内独立完成，
  * 会话由 WebView 自己保管，与 APP 隔离。
  */
+/** 退出登录或切换账号时清理 heika-media-* 离线缓存，避免共享设备上残留隐私媒体。 */
+async function clearHeikaMediaCaches() {
+  try {
+    if (typeof window === "undefined" || !("caches" in window)) return;
+    const keys = await window.caches.keys();
+    await Promise.all(
+      keys.filter((key) => key.startsWith("heika-media-")).map((key) => window.caches.delete(key)),
+    );
+  } catch {
+    /* 清理缓存失败不阻塞登出流程 */
+  }
+}
+
 export default function NativeSessionBridge() {
   useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { browserDb } = await import("@/lib/browser-db");
+        const db = await browserDb();
+        if (!active) return;
+        const { data } = db.auth.onAuthStateChange((event) => {
+          if (event === "SIGNED_OUT") void clearHeikaMediaCaches();
+        });
+        unsubscribe = () => data.subscription.unsubscribe();
+      } catch {
+        /* 订阅失败不阻塞页面渲染 */
+      }
+    })();
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
     // APP 打开需要登录的网页（如会员中心）时带一次性 bridge_ticket：
-    // 换成独立的网页会话后立刻从地址栏移除，避免刷新或分享时泄露。
+    // 立刻同步从地址栏剥离票据，再发起兑换请求，避免 Referer / 刷新 / 分享泄露。
     const url = new URL(window.location.href);
     const ticket = url.searchParams.get("bridge_ticket");
     if (ticket) {
+      url.searchParams.delete("bridge_ticket");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
       let cancelled = false;
       void (async () => {
         try {
@@ -46,17 +82,14 @@ export default function NativeSessionBridge() {
           const result = await response.json().catch(() => ({}));
           const session = result?.data || result;
           if (!response.ok || !session?.access_token || !session?.refresh_token) throw new Error("exchange failed");
+          const { browserDb } = await import("@/lib/browser-db");
           const db = await browserDb();
           await db.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
           if (cancelled) return;
-          url.searchParams.delete("bridge_ticket");
-          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-          // 仅静默替换地址栏并广播会话就绪事件，由 Supabase onAuthStateChange 无感刷新组件状态，避免整页二次重载。
+          // 仅静默广播会话就绪事件，由 Supabase onAuthStateChange 无感刷新组件状态，避免整页二次重载。
           window.dispatchEvent(new CustomEvent("heika-session-ready"));
         } catch {
-          if (cancelled) return;
-          url.searchParams.delete("bridge_ticket");
-          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+          /* 兑换失败时地址栏票据已剥离，交由登录门处理 */
         }
       })();
       return () => { cancelled = true; };
@@ -73,6 +106,7 @@ export default function NativeSessionBridge() {
     let cancelled = false;
     void (async () => {
       try {
+        const { browserDb } = await import("@/lib/browser-db");
         const db = await browserDb();
         const { data } = await db.auth.getSession();
         // 网页没有会话：交给登录门，不做任何静默注入。
@@ -83,8 +117,9 @@ export default function NativeSessionBridge() {
         const nativeUser = parsed.user_id || (parsed.access_token ? tokenSub(parsed.access_token) : null);
         const webUser = data.session.user?.id ?? null;
         if (!nativeUser || !webUser || nativeUser === webUser) return;
-        // 网页里是另一个账号：清掉本地会话，让登录门重新出现，避免串号写入。
+        // 网页里是另一个账号：清掉本地会话与离线媒体缓存，让登录门重新出现，避免串号写入。
         await db.auth.signOut({ scope: "local" });
+        await clearHeikaMediaCaches();
         if (!cancelled) window.dispatchEvent(new CustomEvent("heika-session-cleared"));
       } catch {
         /* 桥接失败不阻塞网页自身的登录与浏览 */

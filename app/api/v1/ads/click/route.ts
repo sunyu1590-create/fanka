@@ -6,9 +6,16 @@ import { adminClient } from "@/lib/server/admin-client";
 // 商业广告落地页必须经此中转：记录点击 → 302 跳转。非 http/https 落地域拒绝跳转。
 export async function GET(req: NextRequest) {
   const placementId = req.nextUrl.searchParams.get("p") || "";
+  const escapeHtml = (value: string) =>
+    value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   const safe = (msg: string) =>
     new NextResponse(
-      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>即将离开黑卡</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="font-family:system-ui;background:#0B0C0F;color:#F2F3F5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><p>${msg}</p></body></html>`,
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>即将离开黑卡</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="font-family:system-ui;background:#0B0C0F;color:#F2F3F5;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><p>${escapeHtml(msg)}</p></body></html>`,
       { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
     );
   if (!/^[0-9a-f-]{36}$/i.test(placementId)) return safe("链接无效");

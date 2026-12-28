@@ -83,12 +83,17 @@ export async function POST(req: NextRequest) {
     // 全类型开放：任意后缀均可发送，仅保留大小上限与保留期策略。
     if (!ext) throw new ApiError(400, "文件缺少扩展名，无法上传");
     const kind = dmKindFromName(originalName, file.type);
-    const mime = DANGEROUS_INLINE_EXTENSIONS.has(ext) ? "application/octet-stream" : (MIME_BY_EXT[ext] || file.type || "application/octet-stream");
+    const mime = DANGEROUS_INLINE_EXTENSIONS.has(ext) ? "application/octet-stream" : (MIME_BY_EXT[ext] || "application/octet-stream");
 
     const policy = await resolveDmSenderPolicy(user.id);
     if (file.size > policy.maxBytes) {
       throw new ApiError(413, `当前会员等级单个私聊文件不能超过 ${formatDmBytes(policy.maxBytes)}（升级 Plus / Pro 可提升上限）`);
     }
+
+    const db = adminClient();
+    const { data: room } = await db.from("dm_conversations").select("id,user_a,user_b")
+      .eq("id", conversationId).maybeSingle();
+    if (!room || (room.user_a !== user.id && room.user_b !== user.id)) throw new ApiError(404, "会话不存在");
 
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!looksLikeFile(bytes, ext)) {
@@ -97,11 +102,6 @@ export async function POST(req: NextRequest) {
         throw new ApiError(400, "文件内容与格式不一致，请重新选择");
       }
     }
-
-    const db = adminClient();
-    const { data: room } = await db.from("dm_conversations").select("id,user_a,user_b")
-      .eq("id", conversationId).maybeSingle();
-    if (!room || (room.user_a !== user.id && room.user_b !== user.id)) throw new ApiError(404, "会话不存在");
 
     const path = `${conversationId}/${user.id}/${randomUUID()}.${ext}`;
     const { error } = await db.storage.from("heika-chat").upload(path, bytes, { contentType: mime, upsert: false });

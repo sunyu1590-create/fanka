@@ -1,4 +1,4 @@
-const VERSION = '2.102.0';
+const VERSION = '2.106.1';
 const SHELL_CACHE = `heika-shell-${VERSION}`;
 const STATIC_CACHE = `heika-static-${VERSION}`;
 const MEDIA_CACHE = `heika-media-${VERSION}`;
@@ -9,8 +9,8 @@ const MAX_MEDIA_ENTRIES = 720;
 const MAX_EXPLORE_ENTRIES = 800;
 const SHELL_PRECACHE_TIMEOUT_MS = 5000;
 const NAV_TIMEOUT_MS = 6000;
-const STATIC_TIMEOUT_MS = 12000;
-const STATIC_RETRY_TIMEOUT_MS = 8000;
+const STATIC_TIMEOUT_MS = 15000;
+const STATIC_RETRY_DELAYS_MS = [300, 800];
 const MEDIA_TIMEOUT_MS = 10000;
 
 function fetchWithTimeout(input, init, timeoutMs) {
@@ -43,12 +43,58 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function compareSemver(a, b) {
+  const parse = (v) =>
+    String(v || '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return String(a).localeCompare(String(b));
+}
+
+function getPreviousStaticCachesSorted(keys) {
+  return keys
+    .filter((key) => key.startsWith('heika-static-') && key !== STATIC_CACHE)
+    .sort((a, b) =>
+      compareSemver(a.slice('heika-static-'.length), b.slice('heika-static-'.length)),
+    );
+}
+
+async function matchStaticFallbackCache(request) {
+  const keys = await caches.keys();
+  const prevCaches = getPreviousStaticCachesSorted(keys).reverse();
+  for (const name of prevCaches) {
+    const prevCache = await caches.open(name);
+    const hit = await prevCache.match(request);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function offlineFallbackResponse() {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HEIKA</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1013;color:#e8eaed;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px}.card{max-width:320px}p{font-size:14px;line-height:1.6;color:#9aa0a6;margin:12px 0 20px}button{background:#e8eaed;color:#111317;border:0;border-radius:999px;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer}</style></head><body><div class="card"><div style="font-size:18px;font-weight:600">黑卡 · HEIKA</div><p>HEIKA 当前离线，请连接网络后重试。</p><button onclick="location.reload()">重新加载</button></div></body></html>`;
   return new Response(html, {
     status: 503,
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
+}
+
+function isCacheableResponse(response, requireRasterImage = false) {
+  if (!response || !response.ok || response.status !== 200) return false;
+  const cacheControl = response.headers.get('cache-control') || '';
+  if (/\b(private|no-store)\b/i.test(cacheControl)) return false;
+  if (requireRasterImage) {
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/') || contentType.startsWith('image/svg+xml')) return false;
+  }
+  return true;
 }
 
 async function trimCache(cacheName, maxEntries) {
@@ -67,7 +113,7 @@ self.addEventListener('install', (event) => {
         SHELL_PATHS.map(async (shellPath) => {
           try {
             const response = await fetchWithTimeout(shellPath, { cache: 'reload' }, SHELL_PRECACHE_TIMEOUT_MS);
-            if (response.ok) await cache.put(shellPath, response);
+            if (isCacheableResponse(response)) await cache.put(shellPath, response);
           } catch {
             // Keep installation available when the network is temporarily unavailable or slow.
           }
@@ -82,6 +128,10 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
+      const prevStaticCaches = getPreviousStaticCachesSorted(keys);
+      const keepPreviousStaticCache = prevStaticCaches.length
+        ? prevStaticCaches[prevStaticCaches.length - 1]
+        : null;
       await Promise.all(
         keys
           .filter(
@@ -89,6 +139,7 @@ self.addEventListener('activate', (event) => {
               key.startsWith('heika-') &&
               key !== SHELL_CACHE &&
               key !== STATIC_CACHE &&
+              key !== keepPreviousStaticCache &&
               key !== MEDIA_CACHE &&
               key !== EXPLORE_CACHE,
           )
@@ -124,8 +175,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         const networkPromise = fetchWithTimeout(request, undefined, MEDIA_TIMEOUT_MS)
           .then(async (response) => {
-            const contentType = response.headers.get('content-type') || '';
-            if (response.ok && response.status === 200 && !contentType.startsWith('video/')) {
+            if (isCacheableResponse(response, true)) {
               await cache.put(request, response.clone());
               void trimCache(EXPLORE_CACHE, MAX_EXPLORE_ENTRIES);
             }
@@ -148,7 +198,9 @@ self.addEventListener('fetch', (event) => {
   const isMediaImageApi =
     url.origin === self.location.origin &&
     url.pathname === '/api/v1/media' &&
-    !/\.(mp4|webm|mov|m4v)(\b|$)/i.test(url.searchParams.get('path') || '');
+    url.searchParams.get('redirect') === '1' &&
+    !request.headers.has('authorization') &&
+    !/\.(mp4|webm|mov|m4v|avi|mkv|ogv|3gp|mp3|m4a|aac|ogg|wav|flac|opus)(\b|$)/i.test(url.searchParams.get('path') || '');
   const isStaticImage =
     !isRange &&
     (isMediaImageApi ||
@@ -162,8 +214,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         const networkPromise = fetchWithTimeout(request, undefined, MEDIA_TIMEOUT_MS)
           .then(async (response) => {
-            const contentType = response.headers.get('content-type') || '';
-            if (response.ok && response.status === 200 && !contentType.startsWith('video/')) {
+            if (isCacheableResponse(response, true)) {
               await cache.put(request, response.clone());
               void trimCache(MEDIA_CACHE, MAX_MEDIA_ENTRIES);
             }
@@ -192,18 +243,27 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
 
+        const prevCached = await matchStaticFallbackCache(request);
+        if (prevCached) return prevCached;
+
         let response = null;
-        try {
-          response = await fetchWithTimeout(request, undefined, STATIC_TIMEOUT_MS);
-        } catch {
-          await delay(250);
+        for (let attempt = 0; attempt <= STATIC_RETRY_DELAYS_MS.length; attempt += 1) {
+          if (attempt > 0) {
+            await delay(STATIC_RETRY_DELAYS_MS[attempt - 1]);
+          }
           try {
-            response = await fetchWithTimeout(request, undefined, STATIC_RETRY_TIMEOUT_MS);
+            response = await fetchWithTimeout(request, undefined, STATIC_TIMEOUT_MS);
+            if (response.status !== 502 && response.status !== 503 && response.status !== 504) {
+              break;
+            }
           } catch {
-            return new Response('', { status: 504 });
+            response = null;
           }
         }
-        if (response && response.ok && response.status === 200) {
+        if (!response) {
+          return Response.error();
+        }
+        if (isCacheableResponse(response)) {
           await cache.put(request, response.clone());
         }
         return response;
@@ -229,8 +289,10 @@ self.addEventListener('fetch', (event) => {
       raceWithTimeout(fetch(request), NAV_TIMEOUT_MS)
         .then(async (response) => {
           if (response.ok) {
-            const cache = await caches.open(SHELL_CACHE);
-            await cache.put(url.pathname, response.clone());
+            if (isCacheableResponse(response)) {
+              const cache = await caches.open(SHELL_CACHE);
+              await cache.put(url.pathname, response.clone());
+            }
             return response;
           }
           if (response.status >= 500) {

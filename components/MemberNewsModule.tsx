@@ -120,6 +120,11 @@ export default function MemberNewsModule({ onOpenMembership }: { onOpenMembershi
           {items.map((item, index) => {
             const open = expanded === item.id;
             const body = item.content || item.summary;
+            const trimmedSourceUrl = item.sourceUrl?.trim() || "";
+            const safeSourceUrl =
+              /^https?:\/\//i.test(trimmedSourceUrl) && !/[\u0000-\u001f\u007f\\]/.test(trimmedSourceUrl)
+                ? trimmedSourceUrl
+                : null;
             return (
               <article key={item.id} className={`heika-news-module-item${index === 0 ? " is-latest" : ""}`}>
                 <div className="heika-news-module-meta">
@@ -143,8 +148,8 @@ export default function MemberNewsModule({ onOpenMembership }: { onOpenMembershi
                     </button>
                   </>
                 ) : null}
-                {item.sourceUrl ? (
-                  <a className="heika-news-module-source" href={item.sourceUrl} target="_blank" rel="noopener noreferrer">
+                {safeSourceUrl ? (
+                  <a className="heika-news-module-source" href={safeSourceUrl} target="_blank" rel="noopener noreferrer">
                     <BookOpen size={13} />查看原文
                   </a>
                 ) : null}

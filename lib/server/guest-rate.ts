@@ -7,8 +7,7 @@ import { clientIp } from "./client-ip";
  * 游客（未登录用户）限流与配额。
  *
  * 登录用户不受这里的限制，只有未登录请求才计数。
- * 计数键为「IP + 设备指纹摘要」：既挡住同 IP 下的批量脚本，也不误伤同一办公室
- * 里的多台设备（指纹不同）。
+ * 计数键严格以 `clientIp(req)` 为主键，防止伪造或轮换 User-Agent / Accept-Language / viewport 头绕过限流。
  */
 
 export type GuestBucket = "detail" | "feed" | "search" | "flip" | "apps" | "total";
@@ -36,16 +35,21 @@ export const LOGIN_FAIL_LIMIT = 10;
 export const LOGIN_FAIL_WINDOW_MS = 10 * 60_000;
 export const LOGIN_LOCK_MS = 15 * 60_000;
 
+const MAX_ENTRIES = 20_000;
+const PRUNE_INTERVAL_MS = 30_000;
+
 type Entry = { at: number; count: number; lockedUntil?: number };
 
 const holder = globalThis as unknown as {
   __heikaGuestRate?: Map<string, Entry>;
+  __heikaGuestRatePrunedAt?: number;
   __heikaLoginFail?: Map<string, Entry>;
+  __heikaLoginFailPrunedAt?: number;
 };
 if (!holder.__heikaGuestRate) holder.__heikaGuestRate = new Map();
 if (!holder.__heikaLoginFail) holder.__heikaLoginFail = new Map();
 
-/** 设备指纹：UA + 语言 + 屏幕宽度的摘要，不含任何可识别信息。 */
+/** 设备指纹摘要（保留供非限流诊断用途；不再拼入限流/锁定键，防止轮换请求头绕过）。 */
 export function guestFingerprint(req: NextRequest): string {
   const ua = req.headers.get("user-agent") || "";
   const lang = req.headers.get("accept-language") || "";
@@ -53,39 +57,105 @@ export function guestFingerprint(req: NextRequest): string {
   return createHash("sha256").update(`${ua}|${lang}|${width}`).digest("base64url").slice(0, 16);
 }
 
-/** 游客计数键：IP + 指纹摘要。取不到 IP 时退化为仅指纹。 */
+/** 游客计数键：严格按客户端真实 IP 聚合，避免轮换 UA/语言/视口绕过限制。 */
 export function guestKey(req: NextRequest): string {
-  const ip = clientIp(req) || "noip";
-  return `${ip}:${guestFingerprint(req)}`;
+  return clientIp(req) || "noip";
 }
 
-function prune(map: Map<string, Entry>, now: number, windowMs: number) {
-  for (const [key, entry] of map) {
-    if (now - entry.at >= windowMs && !(entry.lockedUntil && entry.lockedUntil > now)) map.delete(key);
+function pruneMap(
+  map: Map<string, Entry>,
+  now: number,
+  windowMs: number,
+  lastPruneKey: "__heikaGuestRatePrunedAt" | "__heikaLoginFailPrunedAt",
+) {
+  const lastPruned = holder[lastPruneKey] ?? 0;
+  if (now - lastPruned >= PRUNE_INTERVAL_MS || map.size >= MAX_ENTRIES) {
+    holder[lastPruneKey] = now;
+    for (const [key, entry] of map) {
+      if (now - entry.at >= windowMs && !(entry.lockedUntil && entry.lockedUntil > now)) {
+        map.delete(key);
+      }
+    }
   }
-  if (map.size > 50_000) map.clear();
+  if (map.size >= MAX_ENTRIES) {
+    // 优先按最旧顺序驱逐未处于锁定期的条目，严禁整表 clear() 导致锁定状态被重置。
+    for (const [key, entry] of map) {
+      if (map.size < MAX_ENTRIES) break;
+      if (!(entry.lockedUntil && entry.lockedUntil > now)) {
+        map.delete(key);
+      }
+    }
+    while (map.size >= MAX_ENTRIES) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
+}
+
+function bumpRate(
+  map: Map<string, Entry>,
+  key: string,
+  limit: number,
+  windowMs: number,
+  message: string,
+  code: string,
+  limitType: string,
+  lastPruneKey: "__heikaGuestRatePrunedAt" | "__heikaLoginFailPrunedAt",
+): void {
+  const now = Date.now();
+  pruneMap(map, now, Math.max(windowMs, 60_000), lastPruneKey);
+  let entry = map.get(key);
+  if (!entry || now - entry.at >= windowMs) {
+    entry = { at: now, count: 0 };
+    map.delete(key);
+    map.set(key, entry);
+  }
+  entry.count += 1;
+  if (entry.count > limit) {
+    const retryAfterSeconds = Math.ceil(windowMs / 1000);
+    throw new ApiError(429, message, {
+      code,
+      details: { limitType, retryAfterSeconds },
+      headers: { "Retry-After": String(retryAfterSeconds) },
+    });
+  }
+}
+
+/** 通用按 IP 滑动窗口限流（与游客限流共享有界 Map 与惰性清理）。 */
+export function enforceCustomRate(
+  req: NextRequest,
+  bucket: string,
+  limit: number,
+  windowMs: number,
+  message = "请求过于频繁，请稍后再试",
+): void {
+  const ip = guestKey(req);
+  bumpRate(
+    holder.__heikaGuestRate!,
+    `custom:${bucket}:${ip}`,
+    limit,
+    windowMs,
+    message,
+    "rate_limit_exceeded",
+    bucket,
+    "__heikaGuestRatePrunedAt",
+  );
 }
 
 /** 命中即抛 429；未命中则计数。 */
 export function enforceGuestRate(req: NextRequest, bucket: GuestBucket): void {
   const rule = GUEST_RULES[bucket];
-  const map = holder.__heikaGuestRate!;
-  const now = Date.now();
-  prune(map, now, Math.max(rule.windowMs, 60_000));
-  const key = `${bucket}:${guestKey(req)}`;
-  let entry = map.get(key);
-  if (!entry || now - entry.at >= rule.windowMs) {
-    entry = { at: now, count: 0 };
-    map.set(key, entry);
-  }
-  entry.count += 1;
-  if (entry.count > rule.limit) {
-    throw new ApiError(429, rule.message, {
-      code: "guest_rate_limited",
-      details: { limitType: "guest_" + bucket, retryAfterSeconds: Math.ceil(rule.windowMs / 1000) },
-      headers: { "Retry-After": String(Math.ceil(rule.windowMs / 1000)) },
-    });
-  }
+  bumpRate(
+    holder.__heikaGuestRate!,
+    `${bucket}:${guestKey(req)}`,
+    rule.limit,
+    rule.windowMs,
+    rule.message,
+    "guest_rate_limited",
+    "guest_" + bucket,
+    "__heikaGuestRatePrunedAt",
+  );
 }
 
 /** 游客总请求量（所有游客接口都调用一次）。 */
@@ -93,20 +163,32 @@ export function enforceGuestTotal(req: NextRequest): void {
   enforceGuestRate(req, "total");
 }
 
-/** 登录失败计数：超过阈值即锁定。 */
-export function recordLoginFailure(req: NextRequest): void {
+function loginFailKeys(req: NextRequest, identifier?: string): string[] {
+  const ipKey = `ip:${clientIp(req) || "noip"}`;
+  const normalized = typeof identifier === "string" ? identifier.trim().toLowerCase().slice(0, 254) : "";
+  return normalized ? [ipKey, `id:${normalized}`] : [ipKey];
+}
+
+/** 登录失败计数：严格按 IP 聚合（可选附加归一化账号标识），超过阈值即锁定。 */
+export function recordLoginFailure(req: NextRequest, identifier?: string): void {
   const map = holder.__heikaLoginFail!;
   const now = Date.now();
-  prune(map, now, LOGIN_FAIL_WINDOW_MS);
-  const key = guestKey(req);
-  let entry = map.get(key);
-  if (!entry || now - entry.at >= LOGIN_FAIL_WINDOW_MS) {
-    entry = { at: now, count: 0 };
-    map.set(key, entry);
+  pruneMap(map, now, LOGIN_FAIL_WINDOW_MS, "__heikaLoginFailPrunedAt");
+  let locked = false;
+  for (const key of loginFailKeys(req, identifier)) {
+    let entry = map.get(key);
+    if (!entry || now - entry.at >= LOGIN_FAIL_WINDOW_MS) {
+      entry = { at: now, count: 0 };
+      map.delete(key);
+      map.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count >= LOGIN_FAIL_LIMIT) {
+      entry.lockedUntil = now + LOGIN_LOCK_MS;
+      locked = true;
+    }
   }
-  entry.count += 1;
-  if (entry.count >= LOGIN_FAIL_LIMIT) {
-    entry.lockedUntil = now + LOGIN_LOCK_MS;
+  if (locked) {
     throw new ApiError(429, `尝试次数过多，请 ${Math.round(LOGIN_LOCK_MS / 60_000)} 分钟后再试`, {
       code: "login_locked",
       details: { limitType: "login_attempt", retryAfterSeconds: Math.round(LOGIN_LOCK_MS / 1000) },
@@ -116,18 +198,25 @@ export function recordLoginFailure(req: NextRequest): void {
 }
 
 /** 登录成功清零。 */
-export function clearLoginFailures(req: NextRequest): void {
-  holder.__heikaLoginFail!.delete(guestKey(req));
+export function clearLoginFailures(req: NextRequest, identifier?: string): void {
+  const map = holder.__heikaLoginFail!;
+  for (const key of loginFailKeys(req, identifier)) {
+    map.delete(key);
+  }
 }
 
 /** 登录前检查是否处于锁定期。 */
-export function assertLoginNotLocked(req: NextRequest): void {
-  const entry = holder.__heikaLoginFail!.get(guestKey(req));
-  if (entry?.lockedUntil && entry.lockedUntil > Date.now()) {
-    throw new ApiError(429, `尝试次数过多，请 ${Math.ceil((entry.lockedUntil - Date.now()) / 60_000)} 分钟后再试`, {
-      code: "login_locked",
-      details: { limitType: "login_attempt", retryAfterSeconds: Math.ceil((entry.lockedUntil - Date.now()) / 1000) },
-      headers: { "Retry-After": String(Math.ceil((entry.lockedUntil - Date.now()) / 1000)) },
-    });
+export function assertLoginNotLocked(req: NextRequest, identifier?: string): void {
+  const map = holder.__heikaLoginFail!;
+  const now = Date.now();
+  for (const key of loginFailKeys(req, identifier)) {
+    const entry = map.get(key);
+    if (entry?.lockedUntil && entry.lockedUntil > now) {
+      throw new ApiError(429, `尝试次数过多，请 ${Math.ceil((entry.lockedUntil - now) / 60_000)} 分钟后再试`, {
+        code: "login_locked",
+        details: { limitType: "login_attempt", retryAfterSeconds: Math.ceil((entry.lockedUntil - now) / 1000) },
+        headers: { "Retry-After": String(Math.ceil((entry.lockedUntil - now) / 1000)) },
+      });
+    }
   }
 }

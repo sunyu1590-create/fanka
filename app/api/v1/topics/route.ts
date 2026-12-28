@@ -1,7 +1,22 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, respondCached, textField } from "@/lib/server/api";
 import { loadTopicsList } from "@/lib/server/topics";
+import { canonicalQueryKey } from "@/lib/server/ttl-cache";
 import { getTopicIconKey, topicDescriptions, type TopicListSort } from "@/lib/topics";
+
+const TOPICS_QUERY_KEYS = ["q", "featured", "followed", "sort"];
+
+function appendVaryAuthCookie(headers: Headers) {
+  const tokens = new Set((headers.get("Vary") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const out = (headers.get("Vary") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  for (const name of ["Authorization", "Cookie"]) {
+    if (!tokens.has(name.toLowerCase())) {
+      tokens.add(name.toLowerCase());
+      out.push(name);
+    }
+  }
+  headers.set("Vary", out.join(", "));
+}
 
 export async function GET(req: NextRequest) {
   const query = (req.nextUrl.searchParams.get("q") || "").trim();
@@ -13,20 +28,25 @@ export async function GET(req: NextRequest) {
   const hasAuth = Boolean(req.headers.get("authorization") || req.headers.get("cookie")?.includes("sb-"));
 
   if (followedOnly || hasAuth) {
-    return respond(async () => {
+    const res = await respond(async () => {
       const { db, user } = await context(req, followedOnly);
       return loadTopicsList(db, { userId: user?.id || null, query, featured, followedOnly, sort });
     });
+    appendVaryAuthCookie(res.headers);
+    if (res.ok) res.headers.set("Cache-Control", "private, no-store");
+    return res;
   }
 
-  return respondCached(
+  const res = await respondCached(
     req,
     async () => {
       const { db } = await context(req, false);
       return loadTopicsList(db, { query, featured, sort });
     },
-    { key: `topics:${req.nextUrl.search}`, ttlMs: 30_000, staleMs: 90_000, swr: 90 },
+    { key: `topics:${canonicalQueryKey(req.nextUrl.searchParams, TOPICS_QUERY_KEYS)}`, ttlMs: 30_000, staleMs: 90_000, swr: 90 },
   );
+  appendVaryAuthCookie(res.headers);
+  return res;
 }
 
 export async function POST(req: NextRequest) {

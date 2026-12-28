@@ -78,8 +78,10 @@ export function ensureClientSafetyPrefs() {
 
 /** 仿冒官方、内网 IP 等高风险链接属于核心防护，即使关闭外链提示也仍然提醒。 */
 export function isSuspiciousExternalHost(host: string): boolean {
-  const lower = host.toLowerCase();
+  const lower = host.toLowerCase().replace(/\.$/, "");
   if (lower.includes("heika.cloud") && lower !== "heika.cloud" && lower !== "www.heika.cloud") return true;
+  if (lower === "localhost" || lower.endsWith(".localhost") || lower.endsWith(".local")) return true;
+  if (lower.includes(":")) return true;
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(lower)) return true;
   return false;
 }

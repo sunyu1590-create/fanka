@@ -16,6 +16,15 @@ type Conversation = { id: string; user_a: string; user_b: string; created_at: st
 /** 撤回窗口：3 分钟。多给 5 秒容差，抵掉网络往返与客户端倒计时误差。 */
 const RECALL_WINDOW_MS = 180_000;
 const RECALL_GRACE_MS = 5_000;
+const DM_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+let lastDmCleanupTriggerAt = 0;
+
+function triggerExpiredDmCleanup() {
+  const now = Date.now();
+  if (now - lastDmCleanupTriggerAt < DM_CLEANUP_INTERVAL_MS) return;
+  lastDmCleanupTriggerAt = now;
+  void maybeCleanupExpiredDmMedia().catch(() => {});
+}
 
 const SHARE_KINDS = new Set(["work", "profile", "profile_share", "collection_share", "post_share", "series_share", "product_share", "user_share", "ai_resource", "collection"]);
 
@@ -124,7 +133,7 @@ export async function GET(req: NextRequest) {
     const { db: userDb, user } = await context(req);
     const me = user!.id;
     const db = adminClient();
-    await maybeCleanupExpiredDmMedia();
+    triggerExpiredDmCleanup();
     const p = req.nextUrl.searchParams;
     const view = p.get("view") || "";
     const conversationId = p.get("conversation");
@@ -170,15 +179,22 @@ export async function GET(req: NextRequest) {
         room: id, kind, before: before || null, lim: 30,
       });
       if (error) throw new ApiError(503, "资源库加载失败");
-      // 图片/视频按会话签名 URL 生成短期预览（受存储 RLS 约束）。
-      const items = data ?? [];
-      const signed = new Map<string, string>();
-      const mediaRows = items.filter((row: { media_path?: string }) => row.media_path);
-      await Promise.all(mediaRows.map(async (row: { id: string; media_path: string }) => {
-        const { data: s } = await db.storage.from("heika-chat").createSignedUrl(row.media_path, 900);
-        if (s?.signedUrl) signed.set(row.id, s.signedUrl);
-      }));
-      return { items: items.map((row: { id: string }) => ({ ...row, url: signed.get(row.id) ?? null })) };
+      // 图片/视频按会话批量生成短期签名 URL 预览（受存储 RLS 约束）。
+      const items = (data ?? []) as Array<{ id: string; media_path?: string | null }>;
+      const mediaPaths = [...new Set(items.flatMap((row) => (row.media_path ? [String(row.media_path)] : [])))];
+      const signedByPath = new Map<string, string>();
+      if (mediaPaths.length) {
+        const { data: signedList } = await db.storage.from("heika-chat").createSignedUrls(mediaPaths, 900);
+        for (const entry of signedList ?? []) {
+          if (entry?.path && entry?.signedUrl) signedByPath.set(entry.path, entry.signedUrl);
+        }
+      }
+      return {
+        items: items.map((row) => ({
+          ...row,
+          url: row.media_path ? (signedByPath.get(String(row.media_path)) ?? null) : null,
+        })),
+      };
     }
 
     // ---- 陌生人消息请求 ----
@@ -483,14 +499,17 @@ export async function POST(req: NextRequest) {
       if (kind === "text" && (!content || content.length > 2000)) throw new ApiError(400, "消息内容须为 1-2000 字");
       const nonce = uuid(body.nonce ?? crypto.randomUUID(), "客户端消息标识");
       const reply = body.reply ? uuid(body.reply, "引用消息") : null;
-      const meta: Record<string, unknown> = body.meta && typeof body.meta === "object" ? { ...(body.meta as Record<string, unknown>) } : {};
+      const rawMeta = body.meta && typeof body.meta === "object" ? (body.meta as Record<string, unknown>) : {};
+      const meta: Record<string, unknown> = {};
+      if (typeof rawMeta.note === "string") meta.note = rawMeta.note.slice(0, 2000);
+      if (rawMeta.caption_fallback === true) meta.caption_fallback = true;
       const peer = peerOf(conversation!, me);
       const prefs = await loadSafetyPrefs(db, me);
 
       // 结构化分享：快照由服务端生成，客户端提交的标题/封面一律忽略。
       let shareCard: ShareCard | null = null;
       if (SHARE_KINDS.has(kind)) {
-        const raw = meta.share as { resourceType?: string; resourceId?: string } | undefined;
+        const raw = rawMeta.share as { resourceType?: string; resourceId?: string } | undefined;
         const resourceType = raw?.resourceType;
         const resourceId = raw?.resourceId;
         if (!resourceType || !resourceId || !["post", "video", "series", "ai_resource", "profile", "product"].includes(resourceType)) {
@@ -532,10 +551,10 @@ export async function POST(req: NextRequest) {
 
       // 文件消息：只接受本人当天上传、真实存在的附件，元数据由服务端重写。
       if (kind === "file") {
-        const rawFile = meta.file as { path?: string; name?: string; size?: number; mime?: string } | undefined;
+        const rawFile = rawMeta.file as { path?: string; name?: string; size?: number; mime?: string } | undefined;
         const path = typeof rawFile?.path === "string" ? rawFile.path : "";
-        const pattern = new RegExp(`^\\d{4}-\\d{2}-\\d{2}/${me}__[0-9a-f-]{36}\\.[a-z0-9]{1,8}$`, "i");
-        if (!pattern.test(path)) throw new ApiError(400, "文件路径无效，请重新上传");
+        const pattern = new RegExp(`^\\d{4}-\\d{2}-\\d{2}/${me}__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]{1,8}$`, "i");
+        if (!path || path.includes("..") || path.includes("\\") || !pattern.test(path)) throw new ApiError(400, "文件路径无效，请重新上传");
         const [day, fileName] = path.split("/");
         const { data: objects, error: listError } = await db.storage.from("post-attachments").list(day, { limit: 5, search: fileName });
         const object = (objects ?? []).find((item) => item.name === fileName);
@@ -629,15 +648,27 @@ export async function POST(req: NextRequest) {
     if (action === "file_url") {
       const messageId = uuid(body.message, "消息");
       const { data: row } = await db.from("dm_messages")
-        .select("id,conversation_id,sender_id,media_path,media_expired_at,metadata")
+        .select("id,conversation_id,sender_id,message_type,media_path,media_expired_at,metadata")
         .eq("id", messageId).eq("conversation_id", conversation!.id).maybeSingle();
       if (!row || row.media_expired_at) throw new ApiError(410, "文件已过期并已自动清理");
+      if (row.message_type !== "file" && !row.media_path) throw new ApiError(404, "文件不存在");
       const meta = row.metadata && typeof row.metadata === "object" ? row.metadata as { file?: { path?: string; bucket?: string; name?: string; mime?: string; expired?: boolean } } : null;
       const file = meta?.file;
       if (file?.expired) throw new ApiError(410, "文件已过期并已自动清理");
-      const path = row.media_path || file?.path || "";
+      const path = typeof (row.media_path || file?.path) === "string" ? String(row.media_path || file?.path) : "";
       if (!path) throw new ApiError(404, "文件不存在");
+      if (path.includes("..") || path.includes("\\")) throw new ApiError(400, "文件路径无效");
       const bucket = row.media_path ? "heika-chat" : (file?.bucket || "post-attachments");
+      if (bucket !== "heika-chat" && bucket !== "post-attachments") throw new ApiError(400, "存储桶无效");
+      const senderId = String(row.sender_id || "");
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(senderId)) throw new ApiError(400, "文件路径无效");
+      if (bucket === "heika-chat") {
+        const heikaChatRe = new RegExp(`^${conversation!.id}/${senderId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]{1,8}$`, "i");
+        if (!heikaChatRe.test(path)) throw new ApiError(400, "文件路径无效");
+      } else {
+        const postAttachRe = new RegExp(`^\\d{4}-\\d{2}-\\d{2}/${senderId}__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]{1,8}$`, "i");
+        if (!postAttachRe.test(path)) throw new ApiError(400, "文件路径无效");
+      }
       const downloadName = String(file?.name || body.name || "文件").replace(/[\\/:*?"<>|]/g, "_").slice(0, 120) || "文件";
       const { data: signed, error: signError } = await db.storage.from(bucket).createSignedUrl(path, 3600, { download: downloadName });
       if (signError || !signed?.signedUrl) throw new ApiError(404, "文件不存在或已过期");
@@ -709,7 +740,8 @@ export async function POST(req: NextRequest) {
     // ---- 图片消息（客户端已通过 /api/v1/messages/upload 上传）----
     if (action === "send_image") {
       const path = typeof body.path === "string" ? body.path : "";
-      if (!path.startsWith(`${conversation!.id}/${me}/`) || !/\.(?:jpe?g|png|webp)$/i.test(path)) {
+      const pattern = new RegExp(`^${conversation!.id}/${me}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(?:jpe?g|png|webp)$`, "i");
+      if (!pattern.test(path)) {
         throw new ApiError(400, "图片路径无效");
       }
       const peer = peerOf(conversation!, me);
@@ -851,8 +883,23 @@ export async function POST(req: NextRequest) {
       const assessment = assessMessage({
         body: content, kind: "text", senderId: me, recipientId: recipient, relationship, prefs,
       });
+      let imagePath: string | null = null;
+      if (body.image_path !== undefined && body.image_path !== null && body.image_path !== "") {
+        if (typeof body.image_path !== "string") throw new ApiError(400, "图片路径无效");
+        const candidate = body.image_path.trim();
+        if (!candidate || candidate.includes("..") || candidate.includes("\\") || candidate.startsWith("/")) {
+          throw new ApiError(400, "图片路径无效");
+        }
+        const uuidPart = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+        const ownPrefixRe = new RegExp(`^${me}/${uuidPart}\\.(?:jpe?g|png|webp|gif)$`, "i");
+        const roomPrefixRe = new RegExp(`^${uuidPart}/${me}/${uuidPart}\\.(?:jpe?g|png|webp|gif)$`, "i");
+        if (!ownPrefixRe.test(candidate) && !roomPrefixRe.test(candidate)) {
+          throw new ApiError(400, "图片路径无效");
+        }
+        imagePath = candidate;
+      }
       const { data, error } = await userDb.rpc("dm_request_send", {
-        recipient, content, image_path: typeof body.image_path === "string" ? body.image_path : null,
+        recipient, content, image_path: imagePath,
       });
       if (error) throw new ApiError(400, error.message || "请求发送失败");
       const requestId = (data as { id?: string } | null)?.id ?? null;

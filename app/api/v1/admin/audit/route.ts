@@ -12,8 +12,8 @@ export async function GET(req: NextRequest) {
     const params = req.nextUrl.searchParams;
     const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1));
     const limit = Math.max(1, Math.min(100, Number(params.get("limit")) || 50));
-    const q = (params.get("q") || "").trim().replace(/[%_,]/g, "").slice(0, 80);
-    const actorQ = (params.get("actor") || "").trim().replace(/[%_,]/g, "").slice(0, 80);
+    const rawQ = (params.get("q") || "").trim().slice(0, 80);
+    const actorQ = (params.get("actor") || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 80);
     const targetType = (params.get("targetType") || "all").trim();
     const actionPrefix = (params.get("action") || "all").trim();
 
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       if (UUID_RE.test(actorQ)) {
         actorIds = [actorQ.match(UUID_RE)![0]];
       } else {
-        const { data: profs, error: profErr } = await service.from("profiles").select("id").ilike("nickname", `%${actorQ}%`).limit(50);
+        const { data: profs, error: profErr } = await service.from("profiles").select("id").ilike("nickname", `%${actorQ.replace(/[\\%_]/g, "\\$&")}%`).limit(50);
         dbError(profErr);
         actorIds = (profs || []).map((p) => String(p.id));
         if (!actorIds.length) return { items: [], total: 0, page, limit };
@@ -36,12 +36,13 @@ export async function GET(req: NextRequest) {
 
     if (actorIds) query = query.in("actor_id", actorIds);
     if (targetType && targetType !== "all") query = query.eq("target_type", targetType);
-    if (actionPrefix && actionPrefix !== "all") query = query.ilike("action", `${actionPrefix}%`);
-    if (q) {
-      if (UUID_RE.test(q)) {
-        query = query.eq("target_id", q.match(UUID_RE)![0]);
+    if (actionPrefix && actionPrefix !== "all") query = query.ilike("action", `${actionPrefix.replace(/[\\%_]/g, "\\$&")}%`);
+    if (rawQ) {
+      if (UUID_RE.test(rawQ)) {
+        query = query.eq("target_id", rawQ.match(UUID_RE)![0]);
       } else {
-        query = query.or(`reason.ilike.%${q}%,action.ilike.%${q}%`);
+        const safeQ = rawQ.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 80);
+        if (safeQ) query = query.or(`reason.ilike.%${safeQ}%,action.ilike.%${safeQ}%`);
       }
     }
 

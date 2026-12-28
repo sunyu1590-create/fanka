@@ -25,6 +25,33 @@ import { getVideoBetaAccess } from "@/lib/server/video-beta";
 import { adminClient } from "@/lib/server/admin-client";
 import { isAppFlipCardId } from "@/lib/daily";
 import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
+const VALID_BGM_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|aac|ogg|wav|webm)$/i;
+
+function parseBgmPath(raw: unknown, userId: string): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== "string") throw new ApiError(400, "背景音乐路径无效");
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("..") || !VALID_BGM_PATH_RE.test(trimmed) || !trimmed.toLowerCase().startsWith(`${userId.toLowerCase()}/`)) {
+    throw new ApiError(400, "背景音乐路径无效");
+  }
+  return trimmed;
+}
+
+async function assertBgmNotTakenDown(storagePath: string) {
+  const adm = adminClient();
+  const { data, error } = await adm
+    .from("audio_copyright_consents")
+    .select("id")
+    .eq("storage_path", storagePath)
+    .eq("status", "taken_down")
+    .limit(1)
+    .maybeSingle();
+  dbError(error);
+  if (data) throw new ApiError(403, "该背景音乐已因版权或合规原因下架，请移除或更换后再保存");
+}
+
 const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
@@ -145,14 +172,21 @@ export async function GET(req: NextRequest) {
         db.from("profile_attributes").select("attribute,value,is_public").eq("user_id", user!.id),
         db
           .from("browsing_preferences")
-          .select("*")
+          .select("user_id,home_mode,daily_count,reading_mode,notifications,dm_permission,notification_comments_enabled,stranger_request,external_contact_notice,privacy_notice,link_protection,harassment_filter,enhanced_privacy,updated_at")
           .eq("user_id", user!.id)
           .maybeSingle(),
-        db.from("bookmarks").select("posts(client_id)").eq("user_id", user!.id),
+        db
+          .from("bookmarks")
+          .select("posts(client_id)")
+          .eq("user_id", user!.id)
+          .order("created_at", { ascending: false })
+          .limit(500),
         db
           .from("user_interactions")
-          .select("*,posts(client_id)")
-          .eq("user_id", user!.id),
+          .select("user_id,post_id,viewed_at,skipped_at,rating,liked,liked_at,opened_at,completed_at,exposure_count,rarity_tier,posts(client_id)")
+          .eq("user_id", user!.id)
+          .order("opened_at", { ascending: false, nullsFirst: false })
+          .limit(500),
         db
           .from("user_interests")
           .select("interest_tags(name)")
@@ -169,10 +203,24 @@ export async function GET(req: NextRequest) {
     for (const row of (reviews.data || []) as ReviewRow[]) {
       if (!reviewByPost.has(row.post_id)) reviewByPost.set(row.post_id, row);
     }
-    const ownPosts = await presentMany(db, own.data as unknown as LibraryRow[]);
     const revisionRows = (revisions.data || []) as { post_id: string; payload: Record<string, unknown>; status: "pending" | "approved" | "rejected"; review_note: string | null }[];
     const revisionPaths = [...new Set(revisionRows.flatMap((revision) => Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.filter((path): path is string => typeof path === "string") : []))];
-    const revisionSigned = revisionPaths.length ? await signPostMedia(db, revisionPaths, 3600) : { data: [], error: null };
+    let mergedFlipState = flipState.data as Record<string, unknown> | null;
+    const hasFlipObject = Boolean(mergedFlipState && typeof mergedFlipState === "object");
+    const flipLocalDate = hasFlipObject
+      ? String(mergedFlipState!.localDate || new Date().toISOString().slice(0, 10))
+      : "";
+    const [ownPosts, revisionSigned, todayAppOpensRes] = await Promise.all([
+      presentMany(db, own.data as unknown as LibraryRow[]),
+      revisionPaths.length ? signPostMedia(db, revisionPaths, 3600) : Promise.resolve({ data: [], error: null }),
+      hasFlipObject
+        ? adminClient()
+            .from("app_flip_opens")
+            .select("flip_card_id")
+            .eq("user_id", user!.id)
+            .eq("local_date", flipLocalDate)
+        : Promise.resolve({ data: null }),
+    ]);
     dbError(revisionSigned.error);
     const revisionUrls = new Map((revisionSigned.data || []).flatMap((item) => item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : []));
     const revisionsByPost = new Map(revisionRows.map((revision) => [revision.post_id, {
@@ -202,14 +250,8 @@ export async function GET(req: NextRequest) {
       .map((row) => [row.id, ((row as unknown as LibraryRow).post_media || [])
         .slice().sort((a, b) => a.sort_order - b.sort_order).map((media) => media.storage_path)]));
     // Merge today's opened app flip cards into dailyFlipState.openedIds so app cards stay flipped after refresh/return.
-    let mergedFlipState = flipState.data as Record<string, unknown> | null;
-    if (mergedFlipState && typeof mergedFlipState === "object") {
-      const localDate = String(mergedFlipState.localDate || new Date().toISOString().slice(0, 10));
-      const { data: todayAppOpens } = await adminClient()
-        .from("app_flip_opens")
-        .select("flip_card_id")
-        .eq("user_id", user!.id)
-        .eq("local_date", localDate);
+    if (hasFlipObject && mergedFlipState) {
+      const todayAppOpens = todayAppOpensRes.data;
       const existingIds = Array.isArray(mergedFlipState.openedIds)
         ? (mergedFlipState.openedIds as unknown[]).map(Number).filter((v) => Number.isSafeInteger(v) && v > 0)
         : [];
@@ -519,7 +561,8 @@ export async function POST(req: NextRequest) {
       dbError(existingError);
       if (clientId !== null && !existing) throw new ApiError(404, "草稿不存在或已不能编辑");
       const attachments = await postAttachments(b.attachments, user!.id, existing?.resource_data);
-      const bgmPath = typeof b.bgmPath === "string" && b.bgmPath.startsWith(`${user!.id}/`) && /\.(m4a|mp3|aac|ogg|wav|webm)$/i.test(b.bgmPath) ? b.bgmPath : (b.bgmPath === null ? null : undefined);
+      const bgmPath = parseBgmPath(b.bgmPath, user!.id);
+      if (bgmPath) await assertBgmNotTakenDown(bgmPath);
       const bgmTitle = typeof b.bgmTitle === "string" ? b.bgmTitle.trim().slice(0, 60) : (b.bgmTitle === null ? null : undefined);
       const bgmDurationSec = typeof b.bgmDurationSec === "number" && Number.isFinite(b.bgmDurationSec) ? Math.max(0, Math.min(600, Math.round(b.bgmDurationSec))) : (b.bgmDurationSec === null ? null : undefined);
       const values: Record<string, unknown> = {
@@ -682,7 +725,8 @@ export async function POST(req: NextRequest) {
         const signedByPath = new Map((signed.data || []).flatMap((item) => item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : []));
         return { ...presented, pendingRevision: { status: revision.data.status, reviewNote: revision.data.review_note, payload: { ...payload, images: [...(coverUrl ? [coverUrl] : []), ...mediaPaths.flatMap((path) => !/\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : [])], videos: mediaPaths.flatMap((path) => /\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : []) } } };
       }
-      const pubBgmPath = typeof b.bgmPath === "string" && b.bgmPath.startsWith(`${user!.id}/`) && /\.(m4a|mp3|aac|ogg|wav|webm)$/i.test(b.bgmPath) ? b.bgmPath : (b.bgmPath === null ? null : undefined);
+      const pubBgmPath = parseBgmPath(b.bgmPath, user!.id);
+      if (pubBgmPath) await assertBgmNotTakenDown(pubBgmPath);
       const pubBgmTitle = typeof b.bgmTitle === "string" ? b.bgmTitle.trim().slice(0, 60) : (b.bgmTitle === null ? null : undefined);
       const pubBgmDur = typeof b.bgmDurationSec === "number" && Number.isFinite(b.bgmDurationSec) ? Math.max(0, Math.min(600, Math.round(b.bgmDurationSec))) : (b.bgmDurationSec === null ? null : undefined);
       const values = {

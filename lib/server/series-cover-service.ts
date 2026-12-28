@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/server/api";
+import { safeFetch } from "@/lib/server/safe-fetch";
 import { cropRect } from "@/lib/cover-crop";
 import {
   buildSpec,
@@ -107,11 +108,22 @@ export async function pickPostImage(db: SupabaseClient, seriesId: string, prefer
     if (!path) return null;
     try {
       if (/^https?:\/\//i.test(path)) {
-        const response = await fetch(path, { signal: AbortSignal.timeout(8000) });
-        if (!response.ok) return null;
-        const length = Number(response.headers.get("content-length") || 0);
-        if (length > 12 * 1024 * 1024) return null;
-        return Buffer.from(await response.arrayBuffer());
+        const response = await safeFetch(path, {
+          method: "GET",
+          timeoutMs: 8000,
+          maxBytes: 12 * 1024 * 1024,
+          maxRedirects: 3,
+        });
+        if (response.status < 200 || response.status >= 300) {
+          response.close();
+          return null;
+        }
+        const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (!/^image\/(?:jpeg|jpg|png|webp|gif)$/.test(contentType)) {
+          response.close();
+          return null;
+        }
+        return await response.readBytes();
       }
       const { data, error } = await db.storage.from("post-covers").download(path);
       if (error || !data) return null;
@@ -286,10 +298,10 @@ export async function persistCover(
  */
 export async function normalizeUploadedImage(buffer: Buffer) {
   const sharpModule = (await import("sharp")).default;
-  const meta = await sharpModule(buffer).metadata();
+  const meta = await sharpModule(buffer, { limitInputPixels: 40_000_000 }).metadata();
   if (!meta.width || !meta.height) throw new ApiError(400, "图片无法解码，请重新选择");
   if (meta.width < 300 || meta.height < 400) throw new ApiError(400, "封面图片至少需要 300×400 像素");
-  const pipeline = sharpModule(buffer).rotate();
+  const pipeline = sharpModule(buffer, { limitInputPixels: 40_000_000 }).rotate();
   if (meta.width > 1800 || meta.height > 2400) {
     return pipeline.resize(1800, 2400, { fit: "inside", withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer();
   }
@@ -318,10 +330,10 @@ export { deriveSubtitle, suggestTemplateId };
 /** 按取景焦点把任意图片裁成 3:4，用于自定义上传与「直接使用作品图」。 */
 export async function cropToCover(buffer: Buffer, crop?: { focusX?: number; focusY?: number; zoom?: number } | null) {
   const sharpModule = (await import("sharp")).default;
-  const meta = await sharpModule(buffer).metadata();
+  const meta = await sharpModule(buffer, { limitInputPixels: 40_000_000 }).metadata();
   if (!meta.width || !meta.height) throw new ApiError(400, "图片无法解码");
   const rect = cropRect(meta.width, meta.height, crop);
-  return sharpModule(buffer)
+  return sharpModule(buffer, { limitInputPixels: 40_000_000 })
     .extract({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })
     .resize(600, 800, { fit: "cover" })
     .png({ compressionLevel: 9 })

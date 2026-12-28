@@ -15,6 +15,7 @@ import {
 import {
   isMissingArcadeTable,
   loadAndSyncArcadeProfile,
+  nextArcadeUpdatedAt,
   pushInboxItem,
   type PetDiaryEntry,
   type PetRosterMember,
@@ -130,7 +131,8 @@ export async function POST(req: NextRequest) {
     let diary: PetDiaryEntry[] = [...(synced.profile.pet_diary || [])];
     let roster: PetRosterMember[] = [...(synced.profile.pet_roster || [])];
     const comfort = computeRoomComfort(synced.profile.room_layout || []);
-    const nowIso = new Date().toISOString();
+    const expectedUpdatedAt = synced.profile.updated_at;
+    const nowIso = nextArcadeUpdatedAt(expectedUpdatedAt);
 
     const syncRosterCurrent = (cur: PetState, curOutfit: string[]) => {
       if (!cur.petId) return;
@@ -154,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     const persist = async (extra: Record<string, unknown> = {}) => {
       syncRosterCurrent(pet, outfit);
-      await admin
+      let upd = admin
         .from("arcade_profiles")
         .update({
           pet_state: pet,
@@ -166,6 +168,10 @@ export async function POST(req: NextRequest) {
           ...extra,
         })
         .eq("user_id", user.id);
+      if (expectedUpdatedAt) upd = upd.eq("updated_at", expectedUpdatedAt);
+      const { data: updatedRow, error: updErr } = await upd.select("updated_at").maybeSingle();
+      if (updErr) throw new ApiError(500, "保存失败，请重试");
+      if (!updatedRow) throw new ApiError(409, "操作过于频繁，请刷新后重试");
     };
 
     if (action === "adopt" || action === "switch_pet") {
@@ -347,6 +353,10 @@ export async function POST(req: NextRequest) {
 
     if (action === "travel_claim") {
       if (!pet.travel?.active) throw new ApiError(400, "小家伙现在在家呢");
+      const returnAtMs = Date.parse(String(pet.travel.returnAt || ""));
+      if (!Number.isFinite(returnAtMs) || returnAtMs > Date.now()) {
+        throw new ApiError(409, "小家伙还在旅行途中，等它回来再领明信片吧");
+      }
       const dest = PET_DESTINATIONS.find((d) => d.name === pet.travel?.destName) || PET_DESTINATIONS[0];
       pet.travel = null;
       const gainXp = 16 + Math.floor(comfort.xpBonus / 2);

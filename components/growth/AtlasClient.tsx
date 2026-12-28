@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
 import { motion } from "motion/react";
@@ -28,7 +29,7 @@ import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { registerExploreBackHandler, runTopExploreBackHandler } from "./explore-nav";
 import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
-import AchievementUnlockModal from "./AchievementUnlockModal";
+const AchievementUnlockModal = dynamic(() => import("./AchievementUnlockModal"), { ssr: false });
 import { NumberTicker, SparkleHalo, SpringTile } from "./MotionArcade";
 
 type AtlasCardItem = {
@@ -414,6 +415,8 @@ export default function AtlasClient() {
               <img
                 src={V4_SCENE_ARTWORK.showcaseStage}
                 alt=""
+                loading="lazy"
+                decoding="async"
                 aria-hidden="true"
                 className="atlas-showcase-bg"
                 onError={(e) => {
@@ -467,7 +470,7 @@ export default function AtlasClient() {
                         </>
                       ) : slot?.kind === "box" ? (
                         <>
-                          <img src={slot.image} alt={slot.name} className="atlas-box-slot-img" />
+                          <img src={slot.image} alt={slot.name} className="atlas-box-slot-img" loading="lazy" decoding="async" />
                           <strong>{slot.name}</strong>
                         </>
                       ) : (
@@ -500,7 +503,7 @@ export default function AtlasClient() {
                             syncShowcase(pinnedKeys, next, showcaseSkin);
                           }}
                         >
-                          <img src={b.image} alt={b.name} />
+                          <img src={b.image} alt={b.name} loading="lazy" decoding="async" />
                         </button>
                       );
                     })}
@@ -517,7 +520,7 @@ export default function AtlasClient() {
             <div>
               <span className="growth-section-kicker">印章收集</span>
               <h2 id="atlas-badges-heading">
-                <img src={UI_3D_ICON.trophy} alt="" className="ui-3d-heading" />
+                <img src={UI_3D_ICON.trophy} alt="" className="ui-3d-heading" loading="lazy" decoding="async" />
                 成就印章墙
               </h2>
             </div>
@@ -572,7 +575,7 @@ export default function AtlasClient() {
             <div>
               <span className="growth-section-kicker">偏好画像</span>
               <h2 id="atlas-portrait-heading">
-                <img src={UI_3D_ICON.compass} alt="" className="ui-3d-heading" />
+                <img src={UI_3D_ICON.compass} alt="" className="ui-3d-heading" loading="lazy" decoding="async" />
                 探索偏好画像
               </h2>
             </div>
@@ -588,6 +591,7 @@ export default function AtlasClient() {
               alt=""
               aria-hidden="true"
               loading="lazy"
+              decoding="async"
               onError={(e) => {
                 e.currentTarget.style.display = "none";
               }}
@@ -640,7 +644,7 @@ export default function AtlasClient() {
                         >
                           <div className="atlas-top-tag-meta">
                             <span className="tag-with-3d">
-                              <img src={getCategory3dIcon(t.tag)} alt="" className="ui-3d-inline" />
+                              <img src={getCategory3dIcon(t.tag)} alt="" className="ui-3d-inline" loading="lazy" decoding="async" />
                               <strong>#{t.tag}</strong>
                             </span>
                             <span>{t.count} 张 · {t.percent}% ›</span>
@@ -666,7 +670,7 @@ export default function AtlasClient() {
             <div>
               <span className="growth-section-kicker">分类集邮</span>
               <h2 id="atlas-categories-heading">
-                <img src={UI_3D_ICON.gift} alt="" className="ui-3d-heading" />
+                <img src={UI_3D_ICON.gift} alt="" className="ui-3d-heading" loading="lazy" decoding="async" />
                 分类收集进度
               </h2>
             </div>
@@ -687,7 +691,7 @@ export default function AtlasClient() {
               >
                 <div className="growth-cat-top">
                   <span className="cat-label-3d">
-                    <img src={getCategory3dIcon(cat.tag)} alt="" className="cat-3d-icon" loading="lazy" />
+                    <img src={getCategory3dIcon(cat.tag)} alt="" className="cat-3d-icon" loading="lazy" decoding="async" />
                     <strong>#{cat.tag}</strong>
                   </span>
                   <span>
@@ -718,7 +722,7 @@ export default function AtlasClient() {
             <div>
               <span className="growth-section-kicker">高光轨迹</span>
               <h2 id="atlas-timeline-heading">
-                <img src={UI_3D_ICON.target} alt="" className="ui-3d-heading" />
+                <img src={UI_3D_ICON.target} alt="" className="ui-3d-heading" loading="lazy" decoding="async" />
                 高光里程碑与下一站
               </h2>
             </div>
@@ -732,6 +736,7 @@ export default function AtlasClient() {
                 alt=""
                 aria-hidden="true"
                 loading="lazy"
+                decoding="async"
                 onError={(e) => {
                   e.currentTarget.style.display = "none";
                 }}
@@ -817,7 +822,7 @@ export default function AtlasClient() {
           >
             <header className="atlas-drawer-head">
               <div className="atlas-drawer-title">
-                <img src={getCategory3dIcon(activeCategory)} alt="" className="cat-3d-icon-lg" />
+                <img src={getCategory3dIcon(activeCategory)} alt="" className="cat-3d-icon-lg" loading="lazy" decoding="async" />
                 <div>
                   <h2>#{activeCategory}</h2>
                   <small>
@@ -839,7 +844,7 @@ export default function AtlasClient() {
                     className="atlas-drawer-row"
                     onClick={() => setActiveCategory(null)}
                   >
-                    {card.image && <img src={card.image} alt="" loading="lazy" />}
+                    {card.image && <img src={card.image} alt="" loading="lazy" decoding="async" />}
                     <div className="atlas-drawer-copy">
                       <strong>{card.title}</strong>
                       <small>{card.openedAt.slice(0, 10)}</small>
@@ -884,7 +889,7 @@ export default function AtlasClient() {
           >
             <header className="atlas-drawer-head">
               <div className="atlas-drawer-title">
-                <img src={UI_3D_ICON.gem} alt="" className="cat-3d-icon-lg" />
+                <img src={UI_3D_ICON.gem} alt="" className="cat-3d-icon-lg" loading="lazy" decoding="async" />
                 <div>
                   <h2>稀有卡片战利品</h2>
                   <small>
@@ -906,7 +911,7 @@ export default function AtlasClient() {
                     className="atlas-drawer-row"
                     onClick={() => setRareDrawerOpen(false)}
                   >
-                    {card.image && <img src={card.image} alt="" loading="lazy" />}
+                    {card.image && <img src={card.image} alt="" loading="lazy" decoding="async" />}
                     <div className="atlas-drawer-copy">
                       <strong>{card.title}</strong>
                       <small>#{card.tag} · {card.openedAt.slice(0, 10)}</small>
@@ -925,12 +930,14 @@ export default function AtlasClient() {
         </div>
       )}
 
-      <AchievementUnlockModal
-        achievement={selectedAchievement}
-        onClose={() => setSelectedAchievement(null)}
-        onTogglePin={data?.signedIn ? togglePin : undefined}
-        pinned={Boolean(selectedAchievement && pinnedKeys.includes(selectedAchievement.key))}
-      />
+      {selectedAchievement && (
+        <AchievementUnlockModal
+          achievement={selectedAchievement}
+          onClose={() => setSelectedAchievement(null)}
+          onTogglePin={data?.signedIn ? togglePin : undefined}
+          pinned={Boolean(selectedAchievement && pinnedKeys.includes(selectedAchievement.key))}
+        />
+      )}
 
       <ExploreNotice message={notice} />
     </main>

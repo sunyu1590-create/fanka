@@ -186,12 +186,34 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
       <section className="about-section about-developer">
         <h2>关于开发者</h2>
         <div className="about-developer-people">
-          <div><strong>SunYu（孙宇）</strong><p className="about-developer-role">个人开发者</p></div>
-          <div><strong>WangXiangYu（王祥余）</strong><p className="about-developer-role">创意开发者</p></div>
+          <div className="about-developer-card">
+            <span className="about-developer-avatar" aria-hidden="true">S</span>
+            <div className="about-developer-meta">
+              <div className="about-developer-name-row">
+                <strong>SunYu（孙宇）</strong>
+                <span className="about-developer-role-badge">个人开发者</span>
+              </div>
+              <p className="about-developer-desc">负责产品整体架构、前后端研发与多端体验打磨，关注每一次打开与滑动的流畅度。</p>
+            </div>
+          </div>
+          <div className="about-developer-card">
+            <span className="about-developer-avatar" aria-hidden="true">W</span>
+            <div className="about-developer-meta">
+              <div className="about-developer-name-row">
+                <strong>WangXiangYu（王祥余）</strong>
+                <span className="about-developer-role-badge">创意开发者</span>
+              </div>
+              <p className="about-developer-desc">负责创意策划、视觉方向与社区灵感，让黑卡在理性与克制之外保有一份好奇心与想象力。</p>
+            </div>
+          </div>
         </div>
-        <p>黑卡始于一个简单的想法：能不能让发现内容这件事，变得更有趣一些？</p>
-        <p>从翻开第一张卡片，到逐渐形成一个可以阅读、分享与交流的社区，黑卡仍在不断成长。</p>
-        <p>我们会继续完善体验，倾听反馈，让每一次更新都带来有价值的改变。</p>
+        <div className="about-developer-divider" aria-hidden="true" />
+        <div className="about-developer-story">
+          <p>黑卡始于一个很简单的念头：在信息越来越喧闹的时代，刷内容不该只是被算法推着走，能不能让「发现好内容」这件事，重新变得像拆一封信、翻一张未知的卡片一样有趣？</p>
+          <p>于是我们从第一张黑卡开始，一点一点把翻卡、阅读、视频、应用中心、话题广场和探索乐园搭了起来。这里没有多余的干扰，只有克制的黑金视觉、顺滑的交互，和一群愿意认真记录、分享与交流的人。</p>
+          <p>从最初的一个小项目，到如今同时覆盖网页端、桌面端和安卓客户端的完整社区，每一次版本的迭代、每一个细微的动效与排版打磨，背后都是我们对「好用、耐看、有温度」的坚持。</p>
+          <p>黑卡仍在成长，感谢每一个愿意留下来、给出反馈、与我们一起把它变得更好的人。未来的路还很长，我们会继续保持克制，认真对待每一次更新，让每一次翻开都值得期待。</p>
+        </div>
       </section>
       <section className="about-section about-releases">
         <div className="about-section-heading">

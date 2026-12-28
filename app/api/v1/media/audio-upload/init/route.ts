@@ -12,12 +12,44 @@ const MAX_AUDIO_DURATION_SEC = 600; // 10 min
 const CONSENT_PHRASE = "我已知晓并同意";
 
 const ALLOWED_EXTS = new Set(["m4a", "mp3", "aac", "ogg", "wav", "webm"]);
+const AUDIO_INIT_RATE_LIMIT = 10;
+const AUDIO_INIT_RATE_WINDOW_MS = 10 * 60_000;
+
+const audioInitRateHolder = globalThis as unknown as {
+  __heikaAudioInitRate?: Map<string, number[]>;
+};
+if (!audioInitRateHolder.__heikaAudioInitRate) {
+  audioInitRateHolder.__heikaAudioInitRate = new Map();
+}
+
+function checkAudioInitRateLimit(userId: string) {
+  const bucket = audioInitRateHolder.__heikaAudioInitRate!;
+  const now = Date.now();
+  const prev = (bucket.get(userId) || []).filter((ts) => now - ts < AUDIO_INIT_RATE_WINDOW_MS);
+  if (prev.length >= AUDIO_INIT_RATE_LIMIT) {
+    bucket.set(userId, prev);
+    throw new ApiError(429, "音频上传请求过于频繁，请稍后再试", {
+      code: "rate_limit_exceeded",
+      headers: { "Retry-After": "60" },
+    });
+  }
+  prev.push(now);
+  bucket.set(userId, prev);
+  if (bucket.size > 5000) {
+    for (const [k, list] of bucket) {
+      const alive = list.filter((ts) => now - ts < AUDIO_INIT_RATE_WINDOW_MS);
+      if (alive.length) bucket.set(k, alive);
+      else bucket.delete(k);
+    }
+  }
+}
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
     await requireFeature("upload");
     const { user } = await context(req);
     await requireAbility(user!.id, "upload");
+    checkAudioInitRateLimit(user!.id);
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const consentText = String(body.consent_text || "").trim();
@@ -52,9 +84,18 @@ export async function POST(req: NextRequest) {
     const storagePath = `${user!.id}/${uploadId}.${ext}`;
 
     const admin = adminClient();
+    const [existingMedia, existingBgm] = await Promise.all([
+      admin.from("post_media").select("post_id").eq("storage_path", storagePath).limit(1).maybeSingle(),
+      admin.from("posts").select("id").eq("bgm_path", storagePath).limit(1).maybeSingle(),
+    ]);
+    dbError(existingMedia.error);
+    dbError(existingBgm.error);
+    if (existingMedia.data || existingBgm.data) {
+      throw new ApiError(409, "该上传编号已被使用，请重新生成后再上传");
+    }
     const { data, error } = await admin.storage
       .from("post-videos")
-      .createSignedUploadUrl(storagePath, { upsert: true });
+      .createSignedUploadUrl(storagePath, { upsert: false });
     dbError(error);
     if (!data?.signedUrl) {
       throw new ApiError(502, "获取音频上传地址失败，请稍后重试");

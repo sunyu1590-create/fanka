@@ -33,11 +33,18 @@ export async function POST(req: NextRequest) {
     const title = textField(body.title, "素材标题", 1, 60);
     const bodyText = body.body === undefined || body.body === null || body.body === "" ? null : textField(body.body, "素材正文", 1, 200);
     if (kind === "image" && !body.imagePath) throw new ApiError(400, "图片素材必须提供图片");
-    const landingUrl = body.landingUrl === undefined || body.landingUrl === null || body.landingUrl === "" ? null : String(body.landingUrl);
-    if (landingUrl && !landingUrl.startsWith("/")) {
-      let u: URL;
-      try { u = new URL(landingUrl); } catch { throw new ApiError(400, "落地页链接无效"); }
-      if (u.protocol !== "http:" && u.protocol !== "https:") throw new ApiError(400, "落地页仅支持 http/https 或站内路径");
+    const landingUrl = body.landingUrl === undefined || body.landingUrl === null || body.landingUrl === "" ? null : String(body.landingUrl).trim();
+    if (landingUrl) {
+      if (/[\u0000-\u001f\u007f\s\\]/.test(landingUrl) || landingUrl.startsWith("//")) {
+        throw new ApiError(400, "落地页链接格式无效");
+      }
+      if (!landingUrl.startsWith("/")) {
+        let u: URL;
+        try { u = new URL(landingUrl); } catch { throw new ApiError(400, "落地页链接无效"); }
+        if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) {
+          throw new ApiError(400, "落地页仅支持 http/https 或站内路径");
+        }
+      }
     }
     const campaign = await db.from("ad_campaigns").select("id").eq("id", campaignId).maybeSingle();
     dbError(campaign.error);

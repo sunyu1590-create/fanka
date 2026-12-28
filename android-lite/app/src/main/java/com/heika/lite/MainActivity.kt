@@ -776,7 +776,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
                   '.composer-topbar { min-height: calc(66px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
                   '.apps-detail-topbar { padding-top: calc(' + safeTop + ' + 8px) !important; }',
                   '.official-inbox-page { padding-top: ' + safeTop + ' !important; }',
-                  '.toast { top: max(12px, calc(' + safeTop + ' + 12px)) !important; }'
+                  '.toast { top: max(64px, calc(' + safeTop + ' + 64px)) !important; }'
                 ].join('\n');
                 if (!existing) {
                   existing = document.createElement('style');
@@ -808,8 +808,24 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
             splash = ready,
             initialTopInsetPx = lastTopInsetPx,
             onNavigateTarget = { target -> handleSplashTarget(target) },
+            onExitStart = {
+                // 同步原生版方案 A：底层主页同步从 0.96 轻柔落位至 1.0（350ms 减速曲线）
+                root?.let { host ->
+                    host.animate().cancel()
+                    host.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(350L)
+                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                        .start()
+                }
+            },
             onFinished = { removeSplashOverlay() }
         )
+        root?.let { host ->
+            host.scaleX = 0.96f
+            host.scaleY = 0.96f
+        }
         outer.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
         splashOverlay = overlay
         return true
@@ -818,6 +834,11 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private fun removeSplashOverlay() {
         val overlay = splashOverlay ?: return
         splashOverlay = null
+        root?.let { host ->
+            host.animate().cancel()
+            host.scaleX = 1f
+            host.scaleY = 1f
+        }
         overlay.release()
         runCatching { (overlay.parent as? ViewGroup)?.removeView(overlay) }
     }

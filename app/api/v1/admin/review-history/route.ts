@@ -24,17 +24,21 @@ export async function GET(req: NextRequest) {
     const channel = params.get("channel");
     const result = params.get("result");
     const days = Math.max(0, Math.min(365, Number(params.get("days")) || 0));
-    const keyword = (params.get("q") || "").trim().replace(/[%,()]/g, "").slice(0, 40);
+    const rawKeyword = (params.get("q") || "").trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
+    const orKeyword = rawKeyword.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 40);
+    const likeKeyword = rawKeyword.replace(/[\\%_]/g, "\\$&");
 
     // 先按关键词定位候选作品（标题或作者昵称），再回到结果表分页，保证总数与分页一致。
     let allowedPostIds: string[] | null = null;
-    if (keyword) {
-      const authors = await db.from("profiles").select("id").ilike("nickname", `%${keyword}%`).limit(50);
+    if (rawKeyword) {
+      const authors = await db.from("profiles").select("id").ilike("nickname", `%${likeKeyword}%`).limit(50);
       dbError(authors.error);
       const authorIds = (authors.data || []).map((row) => row.id);
-      const postQuery = authorIds.length
-        ? db.from("posts").select("id").or(`title.ilike.%${keyword}%,author_id.in.(${authorIds.join(",")})`).limit(500)
-        : db.from("posts").select("id").ilike("title", `%${keyword}%`).limit(500);
+      const postQuery = authorIds.length && orKeyword
+        ? db.from("posts").select("id").or(`title.ilike.%${orKeyword}%,author_id.in.(${authorIds.join(",")})`).limit(500)
+        : authorIds.length
+          ? db.from("posts").select("id").in("author_id", authorIds).limit(500)
+          : db.from("posts").select("id").ilike("title", `%${likeKeyword}%`).limit(500);
       const posts = await postQuery;
       dbError(posts.error);
       allowedPostIds = (posts.data || []).map((row) => row.id);

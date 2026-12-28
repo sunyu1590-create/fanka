@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, jsonBody } from "@/lib/server/api";
 import { requireAdmin } from "@/lib/server/require-admin";
+import { safeFetch } from "@/lib/server/safe-fetch";
 import { loadSeriesSource, persistCover, suggestTemplateId, resolveTemplate } from "@/lib/server/series-cover-service";
 
 export const runtime = "nodejs";
@@ -36,10 +37,11 @@ type SeriesRow = { id: string; title: string; cover_url: string | null; created_
 
 async function urlAlive(url: string | null | undefined) {
   if (!url) return false;
-  if (url.startsWith("/")) return true;
+  if (url.startsWith("/") && !url.startsWith("//")) return true;
   try {
-    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(4000) });
-    return response.ok;
+    const response = await safeFetch(url, { method: "HEAD", timeoutMs: 4000, maxRedirects: 3 });
+    response.close();
+    return response.status >= 200 && response.status < 300;
   } catch {
     return false;
   }

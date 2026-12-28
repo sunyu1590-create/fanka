@@ -26,6 +26,23 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+function safeNavUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+function safeMediaSrc(value: string | null | undefined, allowBlob = false): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return null;
+  if (allowBlob && trimmed.startsWith("blob:")) return trimmed;
+  return safeNavUrl(trimmed);
+}
+
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const whole = Math.floor(seconds);
@@ -221,19 +238,25 @@ export default function ImageViewerHost() {
   // 图片真实加载进度：流式读取字节并换算百分比，失败时退回原生 img 直连。
   useEffect(() => {
     if (!currentUrl || editing || isVideo) return;
+    const safeSrc = safeMediaSrc(currentUrl, true);
+    if (!safeSrc) {
+      setLoadPct(null);
+      setDisplaySrc("");
+      return;
+    }
     let cancelled = false;
     let objectUrl = "";
     let xhr: XMLHttpRequest | null = null;
     setImageLoaded(false);
     setLoadPct(null);
     setDisplaySrc("");
-    if (/^(blob:|data:)/.test(currentUrl)) {
-      setDisplaySrc(currentUrl);
+    if (safeSrc.startsWith("blob:")) {
+      setDisplaySrc(safeSrc);
       return;
     }
     try {
       xhr = new XMLHttpRequest();
-      xhr.open("GET", currentUrl, true);
+      xhr.open("GET", safeSrc, true);
       xhr.responseType = "blob";
       xhr.onprogress = (event) => {
         if (cancelled) return;
@@ -350,7 +373,7 @@ export default function ImageViewerHost() {
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<OpenMediaViewerPayload>).detail;
       if (!detail?.items?.length) return;
-      const items = detail.items.filter((entry) => Boolean(entry?.url));
+      const items = detail.items.filter((entry) => Boolean(safeMediaSrc(entry?.url, entry?.type !== "video")));
       if (!items.length) return;
       reset();
       setEditing(false);
@@ -390,17 +413,18 @@ export default function ImageViewerHost() {
           const title = node.getAttribute("data-heika-viewer-title") || node.getAttribute("aria-label") || (node as HTMLImageElement).alt || undefined;
           return { url, type, poster, title };
         })
-        .filter((entry) => Boolean(entry.url));
+        .filter((entry) => Boolean(safeMediaSrc(entry.url, entry.type !== "video")));
       const clickedUrl = el.currentSrc || el.getAttribute("src") || "";
+      const safeClickedUrl = safeMediaSrc(clickedUrl, el.tagName.toLowerCase() !== "video");
       const index = Math.max(0, all.indexOf(el));
       reset();
       setEditing(false);
       setActionsOpen(false);
       if (items.length) {
         setViewer({ items, index: Math.min(index, items.length - 1), group });
-      } else if (clickedUrl) {
+      } else if (safeClickedUrl) {
         setViewer({
-          items: [{ url: clickedUrl, type: el.tagName.toLowerCase() === "video" ? "video" : "image" }],
+          items: [{ url: safeClickedUrl, type: el.tagName.toLowerCase() === "video" ? "video" : "image" }],
           index: 0,
           group,
         });
@@ -628,7 +652,8 @@ export default function ImageViewerHost() {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
     } catch {
-      window.open(currentUrl, "_blank", "noopener,noreferrer");
+      const safeUrl = safeNavUrl(currentUrl);
+      if (safeUrl) window.open(safeUrl, "_blank", "noopener,noreferrer");
     }
   }, [currentUrl, isVideo, showToast]);
 
@@ -720,7 +745,8 @@ export default function ImageViewerHost() {
   }, [currentItem, currentUrl, originalUrl, isVideo, isEdited, shareLoading, showToast]);
 
   const openOriginal = useCallback(() => {
-    if (currentUrl) window.open(currentUrl, "_blank", "noopener,noreferrer");
+    const safeUrl = safeNavUrl(currentUrl);
+    if (safeUrl) window.open(safeUrl, "_blank", "noopener,noreferrer");
   }, [currentUrl]);
 
   const syncVideoBuffered = useCallback((node: HTMLVideoElement) => {
@@ -933,11 +959,11 @@ export default function ImageViewerHost() {
           </div>
         )}
 
-        {!isVideo && displaySrc && (
+        {!isVideo && safeMediaSrc(displaySrc, true) && (
           <img
             key={currentUrl}
             className={`hiv-image${imageLoaded ? " is-loaded" : ""}`}
-            src={displaySrc}
+            src={safeMediaSrc(displaySrc, true)!}
             alt={currentItem.alt || currentItem.title || ""}
             draggable={false}
             onLoad={(event) => {
@@ -966,8 +992,8 @@ export default function ImageViewerHost() {
               key={currentUrl}
               ref={videoRef}
               className="hiv-video"
-              src={currentUrl}
-              poster={currentItem.poster}
+              src={safeMediaSrc(currentUrl, false) || undefined}
+              poster={safeMediaSrc(currentItem.poster, false) || undefined}
               crossOrigin={currentUrl.startsWith("/") || (typeof window !== "undefined" && currentUrl.startsWith(window.location.origin)) ? "anonymous" : undefined}
               playsInline
               loop={videoLoop}
@@ -1146,8 +1172,8 @@ export default function ImageViewerHost() {
             <div className="hiv-info-actions">
               <button type="button" onClick={() => void copyLink()}>复制链接</button>
               <button type="button" onClick={() => void download()}>保存文件</button>
-              {currentItem.sourceUrl && (
-                <button type="button" onClick={() => { window.location.assign(currentItem.sourceUrl!); }}>查看原帖</button>
+              {safeNavUrl(currentItem.sourceUrl) && (
+                <button type="button" onClick={() => { const safeUrl = safeNavUrl(currentItem.sourceUrl); if (safeUrl) window.location.assign(safeUrl); }}>查看原帖</button>
               )}
             </div>
           </div>

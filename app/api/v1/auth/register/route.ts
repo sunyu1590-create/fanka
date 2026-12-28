@@ -34,7 +34,6 @@ export async function POST(req: NextRequest) {
 
     const db = adminClient();
 
-    let usedTicketId: string | null = null;
     if (ticket) {
       const { data: ticketRow, error: ticketError } = await db
         .from("signup_tickets")
@@ -46,7 +45,6 @@ export async function POST(req: NextRequest) {
       if (ticketRow.used) throw new ApiError(400, "验证票据已使用，请重新验证邮箱");
       if (new Date(ticketRow.expires_at).getTime() < Date.now()) throw new ApiError(400, "验证票据已过期，请重新验证邮箱");
       if (normalizeEmail(ticketRow.email) !== email) throw new ApiError(400, "验证票据与邮箱不匹配");
-      usedTicketId = ticketRow.id;
     } else {
       if (!/^\d{6}$/.test(code)) throw new ApiError(400, "请先完成邮箱验证码校验");
     }
@@ -64,15 +62,52 @@ export async function POST(req: NextRequest) {
     if (slot == null) throw new ApiError(429, signupLimitMessage());
 
     let codeId: string | null = null;
+    let claimedTicket: string | null = null;
     try {
-      if (!ticket) codeId = await consumeEmailCode({ email, purpose: "signup", code });
+      if (ticket) {
+        const rpcRes = await db.rpc("claim_signup_ticket", { p_ticket: ticket });
+        if (!rpcRes.error) {
+          const rawClaim = rpcRes.data;
+          const okClaim = Array.isArray(rawClaim) ? rawClaim.length > 0 : Boolean(rawClaim);
+          if (!okClaim) throw new ApiError(400, "验证票据无效、已过期或已使用，请重新验证邮箱");
+          const claimObj = Array.isArray(rawClaim) ? rawClaim[0] : rawClaim;
+          if (claimObj && typeof claimObj === "object" && "email" in (claimObj as Record<string, unknown>)) {
+            if (normalizeEmail((claimObj as Record<string, unknown>).email) !== email) {
+              await db.from("signup_tickets").update({ used: false }).eq("ticket", ticket);
+              throw new ApiError(400, "验证票据与邮箱不匹配");
+            }
+          }
+          claimedTicket = ticket;
+        } else {
+          // 本地开发缺少 RPC 迁移时的原子条件更新回退
+          const { data: claimedRow, error: claimErr } = await db
+            .from("signup_tickets")
+            .update({ used: true })
+            .eq("ticket", ticket)
+            .eq("used", false)
+            .gt("expires_at", new Date().toISOString())
+            .select("ticket")
+            .maybeSingle();
+          if (claimErr) throw new ApiError(503, "注册服务暂不可用，请稍后重试");
+          if (!claimedRow) throw new ApiError(400, "验证票据无效、已过期或已使用，请重新验证邮箱");
+          claimedTicket = String(claimedRow.ticket);
+        }
+      } else {
+        codeId = await consumeEmailCode({ email, purpose: "signup", code });
+      }
       const { uid, invitation } = await createAccount({ email, password, nickname, phone, inviteCodeHash, slot });
-      if (usedTicketId) await db.from("signup_tickets").update({ used: true }).eq("id", usedTicketId);
       return { uid, email, invitation };
     } catch (error) {
       await releaseSignupSlot(slot);
       // 验证码本身有效、只是后续步骤失败（手机号/邀请码冲突等）：恢复验证码，避免用户被迫重新收信
       if (codeId) await restoreEmailCode(codeId);
+      if (claimedTicket) {
+        try {
+          await db.from("signup_tickets").update({ used: false }).eq("ticket", claimedTicket);
+        } catch {
+          // 恢复失败不影响主错误返回
+        }
+      }
       throw error;
     }
   });

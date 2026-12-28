@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, LayoutGrid, List, Loader2, Play, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
 import { cloudFetch, publicRequest } from "@/lib/cloud";
 import { splitHighlightSegments, type SearchIntent } from "@/lib/search-core";
@@ -121,6 +122,7 @@ const relative = (iso: string) => {
 const HISTORY_KEY = "heika-search-recent";
 
 export default function SearchPage({ query, scope = "all", accountId: _accountId, onBack, onSearch, onOpenPost, onOpenSeries, onOpenPerson, onOpenTopic }: Props) {
+  const router = useRouter();
   const [draft, setDraft] = useState(query);
   const [history, setHistory] = useState<string[]>([]);
   const [tab, setTab] = useState<(typeof TABS)[number][0]>((scope === "ai" || scope === "videos" || scope === "series" || scope === "apps" || scope === "featured") ? scope : "all");
@@ -369,7 +371,7 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
                   window.location.href = `/apps/${encodeURIComponent(item.slug || item.id)}`;
                 } else if (item.type === "video") {
                   void trackSearchClick(query || draft, "post", item.id);
-                  window.location.href = `/videos?start=${encodeURIComponent(item.id)}`;
+                  router.push(`/videos?start=${encodeURIComponent(item.id)}`);
                 } else if (item.type === "post") {
                   void trackSearchClick(query || draft, "post", item.id);
                   onOpenPost(item.id, null);
@@ -686,7 +688,7 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
       {payload && tab === "people" && <div className="search-v3-section">
         <div className="search-people-results">
           {payload.people.map((person) => <button type="button" className="search-person-result search-v3-person-row" key={person.id} onClick={() => { void trackSearchClick(query, "people", person.id); onOpenPerson(person.id); }}>
-            <span className="search-person-avatar"><span>{(person.nickname || "探").slice(0, 1)}</span>{person.avatar && <img src={person.avatar} alt="" loading="lazy" />}</span>
+            <span className="search-person-avatar"><span>{(person.nickname || "探").slice(0, 1)}</span>{person.avatar && <img src={person.avatar} alt="" loading="lazy" decoding="async" />}</span>
             <span className="search-person-copy"><strong>{person.nickname || "探索者"}</strong><small>{person.bio || "还没有填写简介"}</small></span>
             <ChevronRight size={15} className="search-v3-row-chevron" aria-hidden="true" />
           </button>)}

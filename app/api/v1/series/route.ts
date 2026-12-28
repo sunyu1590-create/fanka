@@ -8,6 +8,23 @@ const KINDS = ["serial", "tutorial", "resource"] as const;
 const CHANNELS = ["community", "ai"] as const;
 const STATUSES = ["ongoing", "completed"] as const;
 const safeText = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+function validateSafeAssetUrl(raw: string, fieldName: string): string {
+  if (raw.startsWith("/")) {
+    if (raw.startsWith("//") || raw.startsWith("/\\") || /[\u0000-\u001f\s\\]/.test(raw)) {
+      throw new ApiError(400, `${fieldName}无效`);
+    }
+    return raw;
+  }
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+      throw new Error("invalid");
+    }
+    return parsed.toString();
+  } catch {
+    throw new ApiError(400, `${fieldName}须为有效的 HTTP/HTTPS 地址或站内路径`);
+  }
+}
 const publicFields = "id,creator_id,title,description,cover_url,kind,channel,category_id,status,is_public,visibility,visible_to_user_ids,review_status,review_note,pending_public,updated_at,created_at";
 
 type SeriesRow = {
@@ -138,7 +155,8 @@ export async function GET(req: NextRequest) {
     }
 
     if (queryText) {
-      const clean = queryText.replace(/[%,()]/g, "");
+      const clean = queryText.replace(/[%,_()."\\*;:]/g, "").trim();
+      if (!clean) return { items: [] };
       const { data, error } = await db.from("post_series").select(publicFields)
         .eq("review_status", "approved").eq("is_public", true)
         .or(`title.ilike.%${clean}%,description.ilike.%${clean}%`)
@@ -302,7 +320,8 @@ export async function POST(req: NextRequest) {
     // save（新建或更新）
     const title = textField(body.title, "合集名称", 2, 48);
     const description = safeText(body.description, 240);
-    const coverUrl = safeText(body.coverUrl, 600) || null;
+    const rawCoverUrl = safeText(body.coverUrl, 600);
+    const coverUrl = rawCoverUrl ? validateSafeAssetUrl(rawCoverUrl, "合集封面地址") : null;
     const kind = (KINDS as readonly string[]).includes(String(body.kind)) ? String(body.kind) : "serial";
     const channel = (CHANNELS as readonly string[]).includes(String(body.channel)) ? String(body.channel) : "community";
     const status = (STATUSES as readonly string[]).includes(String(body.status)) ? String(body.status) : "ongoing";
