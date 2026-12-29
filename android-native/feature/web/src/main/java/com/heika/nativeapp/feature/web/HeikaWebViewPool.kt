@@ -154,8 +154,15 @@ object HeikaWebViewPool {
             (webView.parent as? ViewGroup)?.removeView(webView)
             stripBridgeAndCallbacks(webView)
             webView.stopLoading()
-            webView.loadUrl("about:blank")
             webView.clearHistory()
+            // 等待 about:blank 真正提交后再二次清历史，彻底避免复用 WebView 时残留上一条链接的后退栈
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    runCatching { view?.clearHistory() }
+                    runCatching { view?.webViewClient = WebViewClient() }
+                }
+            }
+            webView.loadUrl("about:blank")
             webView.removeAllViews()
             (webView.context as? MutableContextWrapper)?.baseContext = appContext
             if (warmWebView == null) {

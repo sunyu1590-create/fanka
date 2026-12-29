@@ -658,11 +658,33 @@ export default function AppsDeveloperClient() {
     try {
       const res = (await cloudRequest("/api/v1/apps/developer", {
         action: "sync_github_release",
+        appId: appItem.id,
         repoUrl,
-      })) as { versionName?: string; changelog?: string } | null;
-      const ver = res?.versionName || "未知";
-      const lines = (res?.changelog || "").split(/\r?\n/).filter((x) => x.trim()).slice(0, 3).join(" / ");
-      setNotice(`《${appTitle}》检测到 GitHub 最新版本 v${ver}${lines ? ` · ${lines.slice(0, 72)}` : ""}`);
+      })) as {
+        versionName?: string;
+        previousVersion?: string | null;
+        updated?: boolean;
+        checkMode?: "release" | "tag" | "commit";
+        changelog?: string;
+      } | null;
+      const ver = res?.versionName || "最新";
+      const lines = (res?.changelog || "").split(/\r?\n/).filter((x) => x.trim()).slice(0, 2).join(" / ");
+      if (res?.updated) {
+        await load();
+        const prevTxt = res.previousVersion ? `（v${res.previousVersion} → v${ver}）` : `（v${ver}）`;
+        setNotice(`《${appTitle}》已同步至新版${prevTxt}`);
+        if (appItem.status === "published") {
+          const shouldPush = await confirmInApp(
+            `《${appTitle}》已更新到 v${ver}${lines ? `\n\n更新摘要：${lines.slice(0, 120)}` : ""}\n\n是否顺便向订阅用户推送更新提醒？`,
+            { title: "同步成功 · 推送更新提醒" },
+          );
+          if (shouldPush) {
+            await pushSubscriberUpdate(appItem.id, appTitle);
+          }
+        }
+      } else {
+        setNotice(`《${appTitle}》当前已是最新上游版本 v${ver}`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "同步 GitHub 新版本失败");
     } finally {
@@ -1307,26 +1329,27 @@ export default function AppsDeveloperClient() {
 
               {appsListOpen && (
                 <>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  {data.apps.some((a) => (a.channels || []).some((c) => c.channel_type !== "heika_hosted" && c.url)) && (
-                    <button
-                      type="button"
-                      className="apps-btn-ghost"
-                      style={{ fontSize: 12, padding: "5px 10px" }}
-                      disabled={checkingHealth}
-                      onClick={() => void runChannelHealthCheck()}
-                    >
-                      <IpRefresh size={12} /> {checkingHealth ? "巡检中…" : "巡检外链"}
-                    </button>
-                  )}
-                  <div className="dev-app-search-box">
-                    <IpSearch size={13} color="var(--apps-ink-3)" />
-                    <input
-                      value={appQuery}
-                      onChange={(e) => setAppQuery(e.target.value)}
-                      placeholder="筛选应用名"
-                      aria-label="筛选我的应用"
-                    />
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div className="dev-app-toolbar-top">
+                    <div className="dev-app-search-box">
+                      <IpSearch size={13} color="var(--apps-ink-3)" />
+                      <input
+                        value={appQuery}
+                        onChange={(e) => setAppQuery(e.target.value)}
+                        placeholder="筛选应用名"
+                        aria-label="筛选我的应用"
+                      />
+                    </div>
+                    {data.apps.some((a) => (a.channels || []).some((c) => c.channel_type !== "heika_hosted" && c.url)) && (
+                      <button
+                        type="button"
+                        className="apps-btn-ghost dev-app-health-btn"
+                        disabled={checkingHealth}
+                        onClick={() => void runChannelHealthCheck()}
+                      >
+                        <IpRefresh size={12} /> {checkingHealth ? "巡检中…" : "巡检外链"}
+                      </button>
+                    )}
                   </div>
                   <div className="dev-filter-group" role="tablist" aria-label="应用状态筛选">
                   {([["all", "全部"], ["published", "已上架"], ["pending", "待审核"], ["draft", "草稿"]] as const).map(([key, label]) => (
@@ -1533,7 +1556,7 @@ export default function AppsDeveloperClient() {
                                         void syncGithubNewVersion(a, appTitle);
                                       }}
                                     >
-                                      <IpRefresh size={13} /> 同步 GitHub 新版
+                                      <IpRefresh size={13} /> 同步新版
                                     </button>
                                   )}
 

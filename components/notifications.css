@@ -1,0 +1,106 @@
+/* HEIKA Creator Notifications & Settings enhancements — Swiss monochrome matte */
+
+.nc-card.is-interactive {
+  cursor: pointer;
+}
+
+.nc-card.type-creator_incentive .nc-icon,
+.nc-card.type-creator_daily .nc-icon,
+.nc-card.type-fan_milestone .nc-icon,
+.nc-card.type-post_milestone .nc-icon {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.nc-card.type-fan_milestone .nc-tag,
+.nc-card.type-post_milestone .nc-tag {
+  background: color-mix(in srgb, #b89347 16%, transparent);
+  color: #b89347;
+}
+
+:root[data-theme="dark"] .nc-card.type-fan_milestone .nc-tag,
+:root[data-theme="dark"] .nc-card.type-post_milestone .nc-tag {
+  background: color-mix(in srgb, #d4b06a 16%, transparent);
+  color: #dfc07f;
+}
+
+.nc-card-cta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.nc-poster-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.nc-poster-cta:hover {
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--ink) 34%, transparent);
+}
+
+.nc-daily-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  flex: none;
+}
+
+.nc-daily-segment button {
+  min-height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.nc-daily-segment button.is-active {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.nc-daily-segment button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.nc-settings-helper {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nc-poster-cta,
+  .nc-daily-segment button {
+    transition-duration: 0.01ms !important;
+  }
+}

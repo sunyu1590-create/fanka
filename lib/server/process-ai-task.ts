@@ -69,32 +69,50 @@ export async function processNextAiTask() {
     const stripPunctuation = (text: string) => text.replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
     let qualityGate = true;
     let isSingleVideoPost = false;
+    let livePhotoCount = 0;
+    let videoCount = 0;
+    let imageCount = 0;
     if (task.taskType === "review_pending") {
       const [postMeta, priorRejection, mediaRowsRes] = await Promise.all([
         admin.from("posts").select("post_kind,review_mode").eq("id", task.postId).maybeSingle(),
         admin.from("post_rejections").select("id").eq("post_id", task.postId).limit(1).maybeSingle(),
-        admin.from("post_media").select("storage_path").eq("post_id", task.postId),
+        admin.from("post_media").select("storage_path,media_kind").eq("post_id", task.postId),
       ]);
       if ((postMeta.data as { review_mode?: string } | null)?.review_mode === "manual") {
         await finish(admin, task, "skipped", { reason: "该作品处于人工审核模式，AI 跳过自动审批" }, "人工审核模式");
         return { processed: true, status: "skipped", taskId: task.batchId, itemId: task.itemId };
       }
-      const mediaPaths = (mediaRowsRes.data || []).map((m) => String((m as { storage_path?: string }).storage_path || ""));
-      const videoCount = mediaPaths.filter((p) => /\.(?:mp4|webm)$/i.test(p)).length;
-      const imageCount = mediaPaths.filter((p) => p && !/\.(?:mp4|webm)$/i.test(p)).length;
-      isSingleVideoPost = videoCount === 1 && imageCount === 0;
-      // 求助帖、单视频作品与按驳回意见修改后的重提作品只做安全审核，豁免低质量驳回。
-      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data && !isSingleVideoPost;
+      const mediaRows = (mediaRowsRes.data || []) as Array<{ storage_path?: string | null; media_kind?: string | null }>;
+      for (const m of mediaRows) {
+        const sp = String(m.storage_path || "");
+        if (!sp) continue;
+        if (m.media_kind === "live_photo") livePhotoCount += 1;
+        else if (m.media_kind === "video" || /\.(?:mp4|webm|mov|m4v)$/i.test(sp)) videoCount += 1;
+        else imageCount += 1;
+      }
+      isSingleVideoPost = videoCount === 1 && imageCount === 0 && livePhotoCount === 0;
+      const isMediaHeavyPost = isSingleVideoPost || (livePhotoCount > 0 && task.body.trim().length < 40);
+      // 求助帖、单视频作品、纯配文实况动图作品与按驳回意见修改后的重提作品只做安全审核，豁免低质量驳回。
+      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data && !isMediaHeavyPost;
     }
+    const mediaRuleNote = !qualityGate
+      ? isSingleVideoPost
+        ? "\n\n【本次特别规则】本篇为单视频作品，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。"
+        : livePhotoCount > 0
+          ? `\n\n【本次特别规则】本篇包含 ${livePhotoCount} 张实况动图，简短配文属正常视觉表达，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。`
+          : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"
+      : livePhotoCount > 0
+        ? `\n\n【媒体提示】本篇包含 ${livePhotoCount} 张实况动图、${imageCount} 张静图、${videoCount} 段视频，评估信息量时请考虑视觉内容本身。`
+        : "";
     const system = task.taskType === "review_pending"
-      ? `${reviewPolicy.systemPrompt}${qualityGate ? "" : isSingleVideoPost ? "\n\n【本次特别规则】本篇为单视频作品，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。" : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"}`
+      ? `${reviewPolicy.systemPrompt}${mediaRuleNote}`
       : task.taskType === "classification"
         ? CLASSIFICATION_PROMPT
       : summarySystemPrompt(summaryStyle);
     const messages: AiMessage[] = [
       { role: "system", content: system },
       { role: "user", content: task.taskType === "review_pending"
-        ? JSON.stringify({ title: stripPunctuation(task.title), channel: task.channel, originalText: stripPunctuation(task.body), qualityGate })
+        ? JSON.stringify({ title: stripPunctuation(task.title), channel: task.channel, originalText: stripPunctuation(task.body), qualityGate, mediaSummary: { imageCount, livePhotoCount, videoCount } })
         : task.taskType === "classification"
           ? await classificationInput(admin, task)
           : JSON.stringify({ title: task.title, originalText: task.body }) },

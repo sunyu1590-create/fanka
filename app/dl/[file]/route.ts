@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, sep } from "node:path";
 import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
@@ -35,6 +35,13 @@ const MANIFEST_STAT_CACHE_TTL_MS = 10_000;
 const MAX_MANIFEST_CACHE_ENTRIES = 20;
 const manifestStatCache = new Map<string, { resolvedPath: string | null; size: number | null; expiresAt: number }>();
 
+/** 仅允许这三个受控的同目录版本软链；其它任何软链或越界路径一律拦截。 */
+const ALLOWED_LATEST_SYMLINKS = new Set([
+  "heika-native-latest.apk",
+  "heika-lite-latest.apk",
+  "heika-windows-latest.exe",
+]);
+
 async function resolveSafeRegularFile(name: string, useManifestCache = false): Promise<{ path: string; size: number } | null> {
   const candidate = `${ROOT}/${name}`;
   const now = Date.now();
@@ -55,8 +62,13 @@ async function resolveSafeRegularFile(name: string, useManifestCache = false): P
     }
   };
   try {
-    const info = await lstat(candidate);
-    if (info.isSymbolicLink() || !info.isFile()) {
+    const linkInfo = await lstat(candidate);
+    if (linkInfo.isSymbolicLink()) {
+      if (!ALLOWED_LATEST_SYMLINKS.has(name)) {
+        setCache(null, null);
+        return null;
+      }
+    } else if (!linkInfo.isFile()) {
       setCache(null, null);
       return null;
     }
@@ -66,8 +78,13 @@ async function resolveSafeRegularFile(name: string, useManifestCache = false): P
       setCache(null, null);
       return null;
     }
-    setCache(targetReal, info.size);
-    return { path: targetReal, size: info.size };
+    const targetInfo = await stat(targetReal);
+    if (!targetInfo.isFile()) {
+      setCache(null, null);
+      return null;
+    }
+    setCache(targetReal, targetInfo.size);
+    return { path: targetReal, size: targetInfo.size };
   } catch {
     setCache(null, null);
     return null;

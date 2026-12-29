@@ -1237,7 +1237,9 @@ fun HeikaJellyExpandMenu(
     if (!mounted) return
 
     Box(
-        modifier = modifier.graphicsLayer {
+        modifier = modifier
+            .zIndex(40f)
+            .graphicsLayer {
             this.transformOrigin = transformOrigin
             this.scaleX = scaleX.value
             this.scaleY = scaleY.value

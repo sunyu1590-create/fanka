@@ -215,8 +215,9 @@ fun InAppBrowserScreen(
     var pageCommitted by remember(initialUrl) { mutableStateOf(false) }
     var loadError by remember(initialUrl) { mutableStateOf<String?>(null) }
     var slowLoadHint by remember(initialUrl) { mutableStateOf(false) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
+    var canGoBack by remember(initialUrl) { mutableStateOf(false) }
+    var canGoForward by remember(initialUrl) { mutableStateOf(false) }
+    var needClearHistory by remember(initialUrl) { mutableStateOf(true) }
     var barsVisible by remember { mutableStateOf(true) }
     var moreOpen by remember { mutableStateOf(false) }
     var reportDialogOpen by remember { mutableStateOf(false) }
@@ -290,7 +291,7 @@ fun InAppBrowserScreen(
             sharePayload != null -> sharePayload = null
             securityDialogOpen -> securityDialogOpen = false
             moreOpen -> moreOpen = false
-            wv != null && wv.canGoBack() -> wv.goBack()
+            !needClearHistory && wv != null && wv.canGoBack() -> wv.goBack()
             else -> onClose()
         }
     }
@@ -368,8 +369,8 @@ fun InAppBrowserScreen(
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             progress = newProgress
                             if (newProgress >= 85) pageCommitted = true
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
+                            canGoBack = !needClearHistory && view?.canGoBack() == true
+                            canGoForward = !needClearHistory && view?.canGoForward() == true
                         }
 
                         override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -386,8 +387,8 @@ fun InAppBrowserScreen(
                             slowLoadHint = false
                             pageCommitted = false
                             barsVisible = true
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
+                            canGoBack = !needClearHistory && view?.canGoBack() == true
+                            canGoForward = !needClearHistory && view?.canGoForward() == true
                         }
 
                         override fun onPageCommitVisible(view: WebView?, url: String?) {
@@ -396,22 +397,27 @@ fun InAppBrowserScreen(
                             }
                             sslCert = view?.certificate
                             pageCommitted = true
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
+                            canGoBack = !needClearHistory && view?.canGoBack() == true
+                            canGoForward = !needClearHistory && view?.canGoForward() == true
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (!url.isNullOrBlank() && url != "about:blank" && view != null) {
-                                val list = view.copyBackForwardList()
-                                if (list.size > 1 && list.getItemAtIndex(0)?.url == "about:blank") {
+                                if (needClearHistory) {
                                     view.clearHistory()
+                                    needClearHistory = false
+                                } else {
+                                    val list = view.copyBackForwardList()
+                                    if (list.size > 1 && list.getItemAtIndex(0)?.url == "about:blank") {
+                                        view.clearHistory()
+                                    }
                                 }
                             }
                             sslCert = view?.certificate
                             pageCommitted = true
                             progress = 100
-                            canGoBack = view?.canGoBack() == true
-                            canGoForward = view?.canGoForward() == true
+                            canGoBack = !needClearHistory && view?.canGoBack() == true
+                            canGoForward = !needClearHistory && view?.canGoForward() == true
                             view?.evaluateJavascript(HeikaDownloadManager.buildBlobInterceptJs(), null)
                         }
 

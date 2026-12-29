@@ -3,6 +3,12 @@ import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/serve
 import { adminClient } from "@/lib/server/admin-client";
 import { officialNotificationId, officialNoticeIdFromNotificationId, pageMergedNotifications } from "@/lib/notifications";
 import { markVisibleOfficialNoticesRead, userMembershipTier, type VisibleOfficialNotice } from "@/lib/server/official-notices";
+import {
+  CREATOR_NOTIFICATION_TYPES,
+  maybeDeliverCreatorDailyReport,
+  milestoneBadgeLabel,
+  type MilestoneMetric,
+} from "@/lib/server/creator-notifications";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -108,30 +114,194 @@ function presentNotificationPost(row: NotificationPostRow) {
   };
 }
 
+type NotificationCategory = "creator" | "interaction" | "system";
+type PosterMode = "fan_milestone" | "post_milestone";
+type MilestoneRow = {
+  id: string;
+  post_id: string | null;
+  metric: MilestoneMetric;
+  threshold: number;
+  value_at_trigger: number;
+  created_at: string;
+};
+
+const CREATOR_TYPE_SET = new Set<string>(CREATOR_NOTIFICATION_TYPES);
+const SYSTEM_TYPE_SET = new Set<string>([
+  "system_announcement",
+  "moderation",
+  "post_rejected",
+  "appeal_result",
+  "help_resolved",
+  "help_expiring_24h",
+  "help_expiring_2h",
+  "help_expired",
+  "app_linked",
+  "support_reply",
+  "explore_arcade",
+]);
+const POST_LINK_TYPE_SET = new Set<string>([
+  "creator_post",
+  "topic_post",
+  "series_post",
+  "comment",
+  "reply",
+  "mention",
+  "like",
+  "bookmark",
+]);
+
+function notificationCategory(type: string): NotificationCategory {
+  if (CREATOR_TYPE_SET.has(type)) return "creator";
+  if (SYSTEM_TYPE_SET.has(type)) return "system";
+  return "interaction";
+}
+
+function parseThresholdFromTitle(title: string): number | undefined {
+  const m = /突破\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(万)?/.exec(title || "");
+  if (!m) return undefined;
+  const num = Number(m[1].replace(/,/g, ""));
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  return Math.round(m[2] ? num * 10000 : num);
+}
+
+function buildPosterEnrichment(
+  row: { notification_type: string; entity_id: string; post_id: string | null; title: string; created_at: string },
+  milestone: MilestoneRow | undefined,
+): {
+  posterMode?: PosterMode;
+  posterParams?: {
+    mode: PosterMode;
+    milestoneId?: string;
+    postId?: string;
+    metric: MilestoneMetric;
+    threshold?: number;
+    valueAtTrigger?: number;
+    achievedAt?: string;
+    badgeLabel?: string;
+  };
+  actionUrl: string | null;
+  actionLabel?: string | null;
+} {
+  const type = row.notification_type;
+  if (type === "fan_milestone" || type === "post_milestone") {
+    const mode: PosterMode = type;
+    const metric: MilestoneMetric = milestone?.metric
+      || (mode === "fan_milestone"
+        ? "followers"
+        : (row.title.includes("收藏") ? "save" : "like"));
+    const threshold = milestone?.threshold ?? parseThresholdFromTitle(row.title);
+    const postId = milestone?.post_id || row.post_id || undefined;
+    const qs = new URLSearchParams({ mode });
+    if (milestone?.id) qs.set("milestoneId", milestone.id);
+    if (postId) qs.set("postId", postId);
+    qs.set("metric", metric);
+    if (threshold) qs.set("threshold", String(threshold));
+    return {
+      posterMode: mode,
+      posterParams: {
+        mode,
+        ...(milestone?.id ? { milestoneId: milestone.id } : {}),
+        ...(postId ? { postId } : {}),
+        metric,
+        ...(threshold ? { threshold } : {}),
+        ...(milestone ? { valueAtTrigger: milestone.value_at_trigger, achievedAt: milestone.created_at } : { achievedAt: row.created_at }),
+        ...(threshold ? { badgeLabel: milestoneBadgeLabel(metric, threshold) } : {}),
+      },
+      actionUrl: `/explore/poster?${qs.toString()}`,
+      actionLabel: "生成纪念海报",
+    };
+  }
+  if (type === "creator_incentive") {
+    return { actionUrl: "/creator?tab=analytics&sub=rewards", actionLabel: "查看激励明细" };
+  }
+  if (type === "creator_daily") {
+    return { actionUrl: "/creator?tab=analytics&sub=overview", actionLabel: "查看创作日报" };
+  }
+  return { actionUrl: null };
+}
+
 export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
     const admin = adminClient();
+    const rawTab = (req.nextUrl.searchParams.get("tab") || "all").trim().toLowerCase();
+    const tab = rawTab === "creator" ? "creator" : rawTab === "interaction" ? "interaction" : "all";
     const page = Math.max(1, Math.min(100, Number(req.nextUrl.searchParams.get("page")) || 1));
     const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 20));
     const fetchCount = page * limit;
-    const [notifications, unreadCount, visibleNotices] = await Promise.all([
-      db.from("app_notifications").select("id,actor_id,notification_type,entity_id,post_id,comment_id,title,created_at,read_at", { count: "exact" }).eq("recipient_id", user!.id).order("created_at", { ascending: false }).limit(fetchCount),
+
+    // Fast-path daily report delivery check (1 indexed lookup once already sent today).
+    try {
+      await maybeDeliverCreatorDailyReport({ admin, creatorId: user!.id });
+    } catch {
+      // Never break notification listing on daily report errors.
+    }
+
+    const baseQuery = db
+      .from("app_notifications")
+      .select("id,actor_id,notification_type,entity_id,post_id,comment_id,title,created_at,read_at", { count: "exact" })
+      .eq("recipient_id", user!.id);
+    const listQuery = (tab === "creator"
+      ? baseQuery.in("notification_type", [...CREATOR_NOTIFICATION_TYPES])
+      : tab === "interaction"
+        ? baseQuery.not("notification_type", "in", `(${CREATOR_NOTIFICATION_TYPES.join(",")})`)
+        : baseQuery)
+      .order("created_at", { ascending: false })
+      .limit(fetchCount);
+
+    const [notifications, unreadCount, creatorUnreadCount, visibleNotices] = await Promise.all([
+      listQuery,
       db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_id", user!.id).is("read_at", null),
-      userMembershipTier(db, user!.id).then((tier) => loadVisibleOfficialNoticesThrottled(admin, user!.id, tier, 100)),
+      db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_id", user!.id).in("notification_type", [...CREATOR_NOTIFICATION_TYPES]).is("read_at", null),
+      tab === "creator" || tab === "interaction"
+        ? Promise.resolve([] as VisibleOfficialNotice[])
+        : userMembershipTier(db, user!.id).then((tier) => loadVisibleOfficialNoticesThrottled(admin, user!.id, tier, 100)),
     ]);
-    dbError(notifications.error); dbError(unreadCount.error);
+    dbError(notifications.error); dbError(unreadCount.error); dbError(creatorUnreadCount.error);
     const rows = notifications.data || [];
     const actorIds = [...new Set((rows || []).flatMap((row) => row.actor_id ? [row.actor_id] : []))];
     const postIds = [...new Set((rows || []).flatMap((row) => row.post_id ? [row.post_id] : []))];
-    const [profiles, posts] = await Promise.all([
+    const milestoneIds = [...new Set(
+      rows
+        .filter((row) => (row.notification_type === "fan_milestone" || row.notification_type === "post_milestone") && row.entity_id)
+        .map((row) => String(row.entity_id)),
+    )];
+
+    const [profiles, posts, milestonesRes] = await Promise.all([
       actorIds.length ? db.from("profiles").select("id,nickname,avatar_url").in("id", actorIds) : Promise.resolve({ data: [], error: null }),
       postIds.length ? db.from("posts").select("id,client_id,title,cover_text,image_url,channel,content_type,created_at,status,is_demo").in("id", postIds) : Promise.resolve({ data: [], error: null }),
+      milestoneIds.length
+        ? admin.from("creator_milestones").select("id,post_id,metric,threshold,value_at_trigger,created_at").in("id", milestoneIds).then((r) => r, () => ({ data: [], error: null }))
+        : Promise.resolve({ data: [], error: null }),
     ]);
     dbError(profiles.error); dbError(posts.error);
     const profileById = new Map((profiles.data || []).map((item) => [item.id, item]));
     const postById = new Map((posts.data || []).map((item) => [item.id, presentNotificationPost(item as unknown as NotificationPostRow)]));
-    const rawSocialItems = rows.map((row) => ({ ...row, actor: row.actor_id ? profileById.get(row.actor_id) || null : null, post: row.post_id ? postById.get(row.post_id) || null : null }));
+    const milestoneById = new Map<string, MilestoneRow>();
+    if (!milestonesRes.error && Array.isArray(milestonesRes.data)) {
+      for (const m of milestonesRes.data as MilestoneRow[]) {
+        milestoneById.set(String(m.id), m);
+      }
+    }
+
+    const rawSocialItems = rows.map((row) => {
+      const post = row.post_id ? postById.get(row.post_id) || null : null;
+      const category = notificationCategory(row.notification_type);
+      const enrichment = buildPosterEnrichment(row, milestoneById.get(String(row.entity_id)));
+      const fallbackActionUrl = POST_LINK_TYPE_SET.has(row.notification_type) && post
+        ? `/?post=${post.id}`
+        : null;
+      return {
+        ...row,
+        category,
+        actionUrl: enrichment.actionUrl ?? fallbackActionUrl,
+        actionLabel: enrichment.actionLabel ?? null,
+        ...(enrichment.posterMode ? { posterMode: enrichment.posterMode } : {}),
+        ...(enrichment.posterParams ? { posterParams: enrichment.posterParams } : {}),
+        actor: row.actor_id ? profileById.get(row.actor_id) || null : null,
+        post,
+      };
+    });
     const seenEngagement = new Set<string>();
     const socialItems = rawSocialItems.filter((item) => {
       if ((item.notification_type === "like" || item.notification_type === "bookmark") && item.actor_id && item.post_id) {
@@ -146,6 +316,7 @@ export async function GET(req: NextRequest) {
       id: officialNotificationId(notice.id),
       actor_id: null,
       notification_type: "system_announcement" as const,
+      category: "system" as const,
       entity_id: notice.id,
       post_id: null,
       comment_id: null,
@@ -154,15 +325,21 @@ export async function GET(req: NextRequest) {
       image_url: notice.image_url,
       action_label: notice.action_label,
       action_url: notice.action_url,
+      actionLabel: notice.action_label,
+      actionUrl: notice.action_url || null,
       created_at: notice.delivered_at || notice.published_at,
       read_at: notice.read_at,
       actor: { id: null, nickname: "黑卡系统", avatar_url: null },
       post: null,
     }));
+    const creatorUnread = creatorUnreadCount.count || 0;
+    const totalUnread = (unreadCount.count || 0) + (tab === "creator" ? 0 : systemItems.filter((item) => !item.read_at).length);
     return {
       items: pageMergedNotifications(socialItems, systemItems, page, limit),
       total: (notifications.count || 0) + systemItems.length,
-      unread: (unreadCount.count || 0) + systemItems.filter((item) => !item.read_at).length,
+      unread: tab === "creator" ? creatorUnread : totalUnread,
+      creatorUnread,
+      tab,
       page,
       limit,
     };

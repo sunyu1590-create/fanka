@@ -273,10 +273,10 @@ export async function POST(req: NextRequest) {
         dbError(updErr);
       } else {
         // 永久删除：清理存储桶文件（容错）+ 删除 post_media + 删除 posts
-        const { data: mediaList } = await admin.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path").in("post_id", postIds);
+        const { data: mediaList } = await admin.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,motion_video_path").in("post_id", postIds);
         const byBucket = new Map<string, string[]>();
         for (const m of mediaList || []) {
-          for (const p of [m.storage_path, m.thumbnail_path, m.retina_thumbnail_path]) {
+          for (const p of [m.storage_path, m.thumbnail_path, m.retina_thumbnail_path, m.motion_video_path]) {
             if (typeof p === "string" && p.trim() && !p.startsWith("http")) {
               const bucket = mediaBucketForPath(p);
               byBucket.set(bucket, [...(byBucket.get(bucket) || []), p]);
@@ -359,10 +359,10 @@ export async function POST(req: NextRequest) {
         const { error } = await admin.from("posts").update({ status: "hidden", updated_at: new Date().toISOString() }).in("id", targetIds);
         dbError(error);
       } else {
-        const { data: mediaList } = await admin.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path").in("post_id", targetIds);
+        const { data: mediaList } = await admin.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,motion_video_path").in("post_id", targetIds);
         const byBucket = new Map<string, string[]>();
         for (const m of mediaList || []) {
-          for (const p of [m.storage_path, m.thumbnail_path, m.retina_thumbnail_path]) {
+          for (const p of [m.storage_path, m.thumbnail_path, m.retina_thumbnail_path, m.motion_video_path]) {
             if (typeof p === "string" && p.trim() && !p.startsWith("http")) {
               const bucket = mediaBucketForPath(p);
               byBucket.set(bucket, [...(byBucket.get(bucket) || []), p]);

@@ -110,6 +110,7 @@ import com.heika.nativeapp.ui.BrandHeader
 import com.heika.nativeapp.ui.HeikaPalette
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSafeAsyncImage
 import com.heika.nativeapp.ui.LocalDecor
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
@@ -1193,8 +1194,6 @@ private fun CardFront(
     val titleScale = LocalHeikaTitleTextScale.current
     val isApp = post?.isAppCard == true
     val image = post?.thumbnail
-    var imageFailed by remember(image, post?.cloudId) { mutableStateOf(false) }
-    var imageLoading by remember(image, post?.cloudId) { mutableStateOf(image != null) }
     val photoShadow = heikaPhotoTextShadow()
     val sharedModifier = if (post != null && sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -1209,13 +1208,23 @@ private fun CardFront(
                     contentId = post.cloudId,
                     contentDescription = post.title,
                     modifier = Modifier.fillMaxSize(),
-                    onState = { state ->
-                        imageLoading = state is AsyncImagePainter.State.Loading
-                        imageFailed = state is AsyncImagePainter.State.Error
-                        if (state is AsyncImagePainter.State.Success) {
-                            val size = state.painter.intrinsicSize
-                            HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
-                        }
+                    onSuccessSize = { w, h ->
+                        HeikaImageRatioCache.remember(post.cloudId, w, h)
+                    },
+                    loading = {
+                        HeikaImageShimmerPlaceholder(visible = true, modifier = Modifier.fillMaxSize())
+                    },
+                    errorFallback = { onRetry ->
+                        Text(
+                            "图片暂不可用",
+                            Modifier.align(Alignment.Center)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color.Black.copy(alpha = .58f))
+                                .clickable(onClick = onRetry)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            color = Color.White.copy(alpha = .9f),
+                            fontSize = 10.sp,
+                        )
                     },
                 )
                 // 柔和暗渐变护航底部文字可读性，同时不压黑模糊氛围底
@@ -1231,7 +1240,6 @@ private fun CardFront(
                             ),
                         ),
                 )
-                HeikaImageShimmerPlaceholder(visible = imageLoading && !imageFailed, modifier = Modifier.fillMaxSize())
             }
         } else {
             val contentPalette = LocalDecor.current.card.palette(LocalHeikaDark.current)
@@ -1255,7 +1263,6 @@ private fun CardFront(
                 Text("H E I K A", Modifier.padding(top = 4.dp), color = contentPalette.hintColor, fontSize = 11.sp, letterSpacing = 2.4.sp)
             }
         }
-        if (imageFailed) Text("图片暂不可用", Modifier.align(Alignment.Center).clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .58f)).padding(horizontal = 10.dp, vertical = 7.dp), color = Color.White.copy(alpha = .9f), fontSize = 10.sp)
         if (isApp) {
             com.heika.nativeapp.ui.HeikaLiquidGlassBox(
                 hazeState = hazeState,
@@ -1376,7 +1383,9 @@ private fun BlurredFullFitCover(
     contentId: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    onState: ((AsyncImagePainter.State) -> Unit)? = null,
+    onSuccessSize: ((width: Float, height: Float) -> Unit)? = null,
+    loading: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+    errorFallback: (@Composable androidx.compose.foundation.layout.BoxScope.(onRetry: () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val blurRequest = remember(uri, contentId, context) {
@@ -1395,13 +1404,16 @@ private fun BlurredFullFitCover(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.24f)),
         )
-        AsyncImage(
+        HeikaSafeAsyncImage(
             model = imageRequest(uri, contentId, 0),
+            contentKey = "home-cover-$contentId-$uri",
             contentDescription = contentDescription,
             imageLoader = LocalHeikaImageLoader.current,
             modifier = Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            onState = onState,
+            onSuccessSize = onSuccessSize,
+            loading = loading,
+            errorFallback = errorFallback,
         )
     }
 }

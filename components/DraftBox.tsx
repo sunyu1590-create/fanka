@@ -14,10 +14,11 @@ function formatTime(value: number) {
 }
 
 export default function DraftBox({
-  open, owner, onClose, onNew, onResume, onNotice,
+  open, owner, inline = false, onClose, onNew, onResume, onNotice,
 }: {
   open: boolean;
   owner: string;
+  inline?: boolean;
   onClose: () => void;
   onNew: () => void;
   onResume: (draft: LocalDraft) => void;
@@ -75,13 +76,13 @@ export default function DraftBox({
   }, [open, load]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", onKey); };
-  }, [open, onClose]);
+  }, [open, inline, onClose]);
 
   const toggle = (id: string) => {
     setSelected((current) => {
@@ -135,16 +136,30 @@ export default function DraftBox({
   if (!open) return null;
 
   return (
-    <div className="draft-box" role="dialog" aria-modal="true" aria-label="草稿箱">
-      <header className="draft-box-head">
-        <button type="button" onClick={onClose} aria-label="返回"><ArrowLeft size={20} /></button>
-        <strong>草稿箱</strong>
-        {items.length > 0 ? (
+    <div
+      className={inline ? "draft-box is-inline" : "draft-box"}
+      role={inline ? "region" : "dialog"}
+      aria-modal={inline ? undefined : true}
+      aria-label="草稿箱"
+    >
+      {!inline ? (
+        <header className="draft-box-head">
+          <button type="button" onClick={onClose} aria-label="返回"><ArrowLeft size={20} /></button>
+          <strong>草稿箱</strong>
+          {items.length > 0 ? (
+            <button type="button" className="draft-box-select" onClick={() => { setSelecting((value) => !value); setSelected(new Set()); }}>
+              {selecting ? "完成" : "选择"}
+            </button>
+          ) : <span className="draft-box-head-space" />}
+        </header>
+      ) : items.length > 0 ? (
+        <div className="draft-inline-top">
+          <span>本地草稿共 {items.length} 份</span>
           <button type="button" className="draft-box-select" onClick={() => { setSelecting((value) => !value); setSelected(new Set()); }}>
-            {selecting ? "完成" : "选择"}
+            {selecting ? "完成" : "批量选择"}
           </button>
-        ) : <span className="draft-box-head-space" />}
-      </header>
+        </div>
+      ) : null}
 
       <p className="draft-box-note">草稿只保存在当前设备与浏览器，不会上传云端。{items.length > 0 ? ` 共 ${items.length} 份` : ""}</p>
       {items.length > 3 && (

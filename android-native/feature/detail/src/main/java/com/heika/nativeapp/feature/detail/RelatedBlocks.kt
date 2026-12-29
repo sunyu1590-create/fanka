@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,12 +44,13 @@ import com.heika.nativeapp.data.HeikaRelated
 import com.heika.nativeapp.data.HeikaRelatedPost
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSafeAsyncImage
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 /**
  * 正文之后、评论区之前的关联内容：
- * 所属合集的上一章/下一章、同主题、作者其他、AI 资源、话题。
+ * 所属合集的上一章/下一章、固定两组「作者其他」和「同主题」、话题。
  * 只渲染服务端真实返回的分组，某一组为空时整组消失。
  */
 @Composable
@@ -61,12 +64,11 @@ fun RelatedBlocks(
     modifier: Modifier = Modifier,
 ) {
     val series = if (showSeriesNav) related.series else null
-    // 严格跨组去重：同一篇文章绝不在「同主题 / 作者其他 / AI 资源」中连续重复出现。
+    // 严格跨组去重，固定只渲染「作者其他」和「同主题」两个模块。
     val seenIds = HashSet<String>().apply { if (!currentPostId.isNullOrBlank()) add(currentPostId) }
     val rawGroups = listOf(
-        Triple("同主题", related.sameTag, "同主题作品"),
         Triple("作者其他", related.authorPosts, "作者的其它作品"),
-        Triple("AI 资源", related.aiResources, "相关 AI 资源"),
+        Triple("同主题", related.sameTag, "同主题作品"),
     )
     val groups = rawGroups.mapNotNull { (title, list, label) ->
         val unique = list.filter { post -> seenIds.add(post.id) }
@@ -135,10 +137,16 @@ fun RelatedBlocks(
                             Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { page += 1 }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                                .padding(horizontal = 6.5.dp, vertical = 2.dp),
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
                         )
                     } else {
                         Text(
@@ -179,9 +187,15 @@ fun RelatedBlocks(
                             Modifier.clip(RoundedCornerShape(50))
                                 .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f), RoundedCornerShape(50))
                                 .clickable { onOpenTopic(name) }
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                            ),
                         )
                     }
                 }
@@ -242,95 +256,44 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                     !url.contains("text-cover", ignoreCase = true) &&
                     !url.endsWith(".svg", ignoreCase = true)
             }
-            var imageFailed by remember(cover, post.id) { androidx.compose.runtime.mutableStateOf(false) }
-            if (cover != null && !imageFailed) {
+            if (cover != null) {
                 val context = LocalContext.current
                 val request = androidx.compose.runtime.remember(context, cover, post.id) {
                     heikaSmallCoverRequest(context, cover, post.id, "related-cover")
                 }
-                AsyncImage(
+                HeikaSafeAsyncImage(
                     model = request,
+                    contentKey = "related-${post.id}-$cover",
                     contentDescription = null,
                     imageLoader = LocalHeikaImageLoader.current,
                     contentScale = ContentScale.Crop,
-                    onError = { imageFailed = true },
                     modifier = Modifier.fillMaxWidth().height(94.dp),
+                    errorFallback = { _ ->
+                        RelatedFallbackCover(isDark = isDark)
+                    },
                 )
             } else {
-                // 无图或封面加载失败：统一渲染黑卡暗金质感文摘封面，杜绝死灰空白块
-                val noImgBrush = if (isDark) {
-                    Brush.linearGradient(
-                        0f to Color(0xFF22242E),
-                        0.55f to Color(0xFF171920),
-                        1f to Color(0xFF262016),
-                    )
-                } else {
-                    Brush.linearGradient(
-                        0f to Color(0xFFF8F4EC),
-                        0.55f to Color(0xFFEEE8DC),
-                        1f to Color(0xFFE5DCC8),
-                    )
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(94.dp)
-                        .background(noImgBrush)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    // 极克制的角落纹线装饰
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        (if (isDark) Color(0xFFD6B77A) else Color(0xFF9C7C38)).copy(alpha = 0.14f),
-                                        Color.Transparent,
-                                    ),
-                                ),
-                            ),
-                    )
-                    Column(
-                        modifier = Modifier.align(Alignment.BottomStart),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .width(22.dp)
-                                .height(1.5.dp)
-                                .background(
-                                    if (isDark) Color(0xB3D6B77A) else Color(0xB39C7C38),
-                                    RoundedCornerShape(999.dp),
-                                ),
-                        )
-                        Text(
-                            text = "HEIKA · 文摘",
-                            color = if (isDark) Color(0xB3D6B77A) else Color(0xBB7A6230),
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.1.sp,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                RelatedFallbackCover(isDark = isDark)
             }
-            // 三级内容层角标：半透明深炭实底胶囊，禁止使用液态玻璃
+            // 三级内容层角标：半透明深炭实底胶囊，禁止使用液态玻璃，保持紧凑单行高度
             Text(
                 text = post.tag ?: label,
                 color = Color.White,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    fontSize = 9.5.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(7.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xB314161A))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 6.5.dp, vertical = 2.dp),
             )
         }
         Column(
@@ -366,6 +329,68 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                     modifier = Modifier.size(12.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RelatedFallbackCover(isDark: Boolean) {
+    // 无图或封面加载失败：统一渲染黑卡暗金质感文摘封面，杜绝死灰空白块
+    val noImgBrush = if (isDark) {
+        Brush.linearGradient(
+            0f to Color(0xFF22242E),
+            0.55f to Color(0xFF171920),
+            1f to Color(0xFF262016),
+        )
+    } else {
+        Brush.linearGradient(
+            0f to Color(0xFFF8F4EC),
+            0.55f to Color(0xFFEEE8DC),
+            1f to Color(0xFFE5DCC8),
+        )
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(94.dp)
+            .background(noImgBrush)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(44.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            (if (isDark) Color(0xFFD6B77A) else Color(0xFF9C7C38)).copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier.align(Alignment.BottomStart),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(22.dp)
+                    .height(1.5.dp)
+                    .background(
+                        if (isDark) Color(0xB3D6B77A) else Color(0xB39C7C38),
+                        RoundedCornerShape(999.dp),
+                    ),
+            )
+            Text(
+                text = "HEIKA · 文摘",
+                color = if (isDark) Color(0xB3D6B77A) else Color(0xBB7A6230),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.1.sp,
+                maxLines = 1,
+            )
         }
     }
 }

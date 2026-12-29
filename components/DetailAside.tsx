@@ -98,7 +98,7 @@ export default function DetailAside({ post, accountId, related, onOpenAuthor, on
     if (followBusy) return;
     setFollowBusy(true);
     try {
-      const result = await cloudRequest("/api/v1/creator-follows", { creatorId: post.authorId }) as { following?: boolean; followerCount?: number } | null;
+      const result = await cloudRequest("/api/v1/creator-follows", { creatorId: post.authorId, source: "detail" }) as { following?: boolean; followerCount?: number } | null;
       const next = Boolean(result?.following);
       setFollowing(next);
       setFollowerCount(Number(result?.followerCount ?? followerCount + (next ? 1 : -1)));

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { NextRequest, NextResponse } from "next/server";
 import { context, respond, ApiError, dbError, publicStorageUrl, uuid } from "@/lib/server/api";
 import { mediaBucketForPath } from "@/lib/media-path";
@@ -8,14 +9,19 @@ import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
 import { clientIp } from "@/lib/server/client-ip";
+import { findTrailingMotionVideoOffset, splitMotionPhotoBuffer } from "@/lib/server/motion-photo";
 import {
   compressAppMotionToMp4,
+  compressLivePhotoToMp4,
   compressUploadedVideo,
   hasValidVideoContainerMagic,
   MAX_APP_MOTION_MP4_BYTES,
   MAX_COMPRESSED_VIDEO_BYTES,
+  MAX_LIVE_PHOTO_GIF_BYTES,
+  MAX_LIVE_PHOTO_MP4_BYTES,
+  MAX_LIVE_PHOTO_RAW_BYTES,
   MAX_RAW_VIDEO_BYTES,
-  withFfmpegSlot,
+  TranscodeQueueFullError,
   type SupportedVideoInputExt,
 } from "@/lib/server/video-compression";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
@@ -93,7 +99,7 @@ const imagePaths = (path: string) => {
   const [, folder, basename] = match;
   return { original: path, thumbnail: `${folder}${basename}-480.webp`, retina: `${folder}${basename}-960.webp` };
 };
-const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster))?\.(?:jpg|png|webp|gif|mp4|webm|m4a|mp3|aac|ogg|wav)$/i;
+const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster|motion))?\.(?:jpg|png|webp|gif|mp4|webm|mov|m4v|m4a|mp3|aac|ogg|wav)$/i;
 const FEED_IMAGE_EXT_RE = /\.(?:jpg|jpeg|png|webp|gif)$/i;
 const MAX_FEED_SOURCE_BYTES = 5 * 1024 * 1024;
 const FEED_SHARP_MAX_CONCURRENT = 2;
@@ -102,6 +108,38 @@ const VALID_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const VIDEO_UPLOAD_RATE_LIMIT = 10;
 const VIDEO_UPLOAD_IP_RATE_LIMIT = 30;
 const VIDEO_UPLOAD_RATE_WINDOW_MS = 10 * 60_000;
+const LIVE_PHOTO_RATE_MIN_LIMIT = 20;
+const LIVE_PHOTO_RATE_HOUR_LIMIT = 100;
+const LIVE_PHOTO_IP_MIN_LIMIT = 60;
+const LIVE_PHOTO_IP_HOUR_LIMIT = 300;
+const MISSING_CONTENT_LENGTH_IP_LIMIT = 60;
+const ANIM_WEBP_MAX_CONCURRENT = 1;
+const ANIM_WEBP_MAX_QUEUE = 2;
+const ANIM_WEBP_MAX_PIXELS = 80_000_000;
+const ANIM_WEBP_MAX_PAGES = 180;
+const MAX_LIVE_PHOTO_COVER_BYTES = 10 * 1024 * 1024;
+
+function isStaticImageMagic(bytes: Uint8Array): "jpg" | "png" | "webp" | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) return "png";
+  if (
+    bytes.length >= 12 &&
+    String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+    String.fromCharCode(...bytes.slice(8, 12)) === "WEBP"
+  ) return "webp";
+  return null;
+}
+
+function isHeicMagic(bytes: Uint8Array): boolean {
+  if (bytes.length < 12) return false;
+  if (String.fromCharCode(...bytes.slice(4, 8)) !== "ftyp") return false;
+  const brand = String.fromCharCode(...bytes.slice(8, 12));
+  return ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heis"].includes(brand);
+}
 
 async function isDeveloperOrAdmin(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
   const [profileRes, ownedDevRes, memberRes] = await Promise.all([
@@ -190,7 +228,7 @@ async function findMedia(
   }
   let query = db.from("post_media")
     .select("post_id,posts!inner(status,visibility,author_id)")
-    .or(`storage_path.eq.${path},thumbnail_path.eq.${path},retina_thumbnail_path.eq.${path}`)
+    .or(`storage_path.eq.${path},thumbnail_path.eq.${path},retina_thumbnail_path.eq.${path},motion_video_path.eq.${path}`)
     .limit(1);
   if (publishedOnly) query = query.eq("posts.status", "published").eq("posts.visibility", "public");
   const { data, error } = await query;
@@ -212,7 +250,7 @@ async function findMedia(
     const { data: assets, error: assetError } = await db
       .from("media_assets")
       .select("storage_path")
-      .or(`storage_path.eq.${path},thumbnail_path.eq.${path},retina_thumbnail_path.eq.${path}`)
+      .or(`storage_path.eq.${path},thumbnail_path.eq.${path},retina_thumbnail_path.eq.${path},motion_video_path.eq.${path}`)
       .limit(1);
     dbError(assetError);
     if (assets && assets.length) return { post_id: assets[0].storage_path, posts: { status: "staging" }, isPublic: false };
@@ -309,6 +347,9 @@ const mediaCacheHolder = globalThis as unknown as {
   __heikaFeedThumbCache?: FeedThumbCache;
   __heikaFeedSharpSem?: FeedSharpSemaphore;
   __heikaVideoUploadRate?: Map<string, number[]>;
+  __heikaLivePhotoRate?: Map<string, number[]>;
+  __heikaMissingLenRate?: Map<string, number[]>;
+  __heikaAnimWebpSem?: FeedSharpSemaphore;
 };
 if (!mediaCacheHolder.__heikaAppMediaReadCache) mediaCacheHolder.__heikaAppMediaReadCache = new Map();
 if (!mediaCacheHolder.__heikaPubAppShotsCache) {
@@ -323,24 +364,39 @@ if (!mediaCacheHolder.__heikaFeedSharpSem) {
 if (!mediaCacheHolder.__heikaVideoUploadRate) {
   mediaCacheHolder.__heikaVideoUploadRate = new Map();
 }
+if (!mediaCacheHolder.__heikaLivePhotoRate) {
+  mediaCacheHolder.__heikaLivePhotoRate = new Map();
+}
+if (!mediaCacheHolder.__heikaMissingLenRate) {
+  mediaCacheHolder.__heikaMissingLenRate = new Map();
+}
+if (!mediaCacheHolder.__heikaAnimWebpSem) {
+  mediaCacheHolder.__heikaAnimWebpSem = { active: 0, queue: [] };
+}
 
-function chargeRateBucket(bucketKey: string, limit: number, now: number) {
-  const bucket = mediaCacheHolder.__heikaVideoUploadRate!;
-  const prev = (bucket.get(bucketKey) || []).filter((ts) => now - ts < VIDEO_UPLOAD_RATE_WINDOW_MS);
+function chargeRateBucket(
+  bucketKey: string,
+  limit: number,
+  now: number,
+  store: Map<string, number[]> = mediaCacheHolder.__heikaVideoUploadRate!,
+  windowMs: number = VIDEO_UPLOAD_RATE_WINDOW_MS,
+  message: string = "视频上传过于频繁，请稍后再试",
+) {
+  const prev = (store.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
   if (prev.length >= limit) {
-    bucket.set(bucketKey, prev);
-    throw new ApiError(429, "视频上传过于频繁，请稍后再试", {
+    store.set(bucketKey, prev);
+    throw new ApiError(429, message, {
       code: "rate_limit_exceeded",
       headers: { "Retry-After": "60" },
     });
   }
   prev.push(now);
-  bucket.set(bucketKey, prev);
-  if (bucket.size > 5000) {
-    for (const [k, list] of bucket) {
-      const alive = list.filter((ts) => now - ts < VIDEO_UPLOAD_RATE_WINDOW_MS);
-      if (alive.length) bucket.set(k, alive);
-      else bucket.delete(k);
+  store.set(bucketKey, prev);
+  if (store.size > 5000) {
+    for (const [k, list] of store) {
+      const alive = list.filter((ts) => now - ts < windowMs);
+      if (alive.length) store.set(k, alive);
+      else store.delete(k);
     }
   }
 }
@@ -351,9 +407,41 @@ function checkVideoUploadRateLimit(userId: string, ip: string | null) {
   if (ip) chargeRateBucket(`ip:${ip}`, VIDEO_UPLOAD_IP_RATE_LIMIT, now);
 }
 
+function checkLivePhotoRateLimit(userId: string, ip: string | null) {
+  const now = Date.now();
+  const store = mediaCacheHolder.__heikaLivePhotoRate!;
+  chargeRateBucket(`user:min:${userId}`, LIVE_PHOTO_RATE_MIN_LIMIT, now, store, 60_000, "实况动图处理过于频繁，请稍后再试");
+  chargeRateBucket(`user:hr:${userId}`, LIVE_PHOTO_RATE_HOUR_LIMIT, now, store, 3_600_000, "实况动图每小时处理次数已达上限，请稍后再试");
+  if (ip) {
+    chargeRateBucket(`ip:min:${ip}`, LIVE_PHOTO_IP_MIN_LIMIT, now, store, 60_000, "实况动图处理过于频繁，请稍后再试");
+    chargeRateBucket(`ip:hr:${ip}`, LIVE_PHOTO_IP_HOUR_LIMIT, now, store, 3_600_000, "实况动图每小时处理次数已达上限，请稍后再试");
+  }
+}
+
 async function withFeedSharpSlot<T>(fn: () => Promise<T>): Promise<T> {
   const sem = mediaCacheHolder.__heikaFeedSharpSem!;
   if (sem.active >= FEED_SHARP_MAX_CONCURRENT) {
+    await new Promise<void>((resolve) => sem.queue.push(resolve));
+  }
+  sem.active += 1;
+  try {
+    return await fn();
+  } finally {
+    sem.active = Math.max(0, sem.active - 1);
+    const next = sem.queue.shift();
+    if (next) next();
+  }
+}
+
+async function withAnimWebpSlot<T>(fn: () => Promise<T>): Promise<T> {
+  const sem = mediaCacheHolder.__heikaAnimWebpSem!;
+  if (sem.active >= ANIM_WEBP_MAX_CONCURRENT) {
+    if (sem.queue.length >= ANIM_WEBP_MAX_QUEUE) {
+      throw new ApiError(503, "当前动图处理队列已满，请稍后重试", {
+        code: "anim_webp_queue_full",
+        headers: { "Retry-After": "10" },
+      });
+    }
     await new Promise<void>((resolve) => sem.queue.push(resolve));
   }
   sem.active += 1;
@@ -830,7 +918,18 @@ export async function POST(req: NextRequest) {
       throw new ApiError(413, "上传文件超过 200 MB 上限");
     }
     let chargedVideoLimit = false;
-    if (rawContentLength === null || !Number.isFinite(contentLength) || contentLength > 6 * 1024 * 1024) {
+    if (rawContentLength === null || !Number.isFinite(contentLength)) {
+      if (reqIp) {
+        chargeRateBucket(
+          `chunked:ip:${reqIp}`,
+          MISSING_CONTENT_LENGTH_IP_LIMIT,
+          Date.now(),
+          mediaCacheHolder.__heikaMissingLenRate!,
+          60_000,
+          "上传请求过于频繁，请稍后再试",
+        );
+      }
+    } else if (contentLength > 45 * 1024 * 1024) {
       checkVideoUploadRateLimit(user!.id, reqIp);
       chargedVideoLimit = true;
     }
@@ -841,9 +940,325 @@ export async function POST(req: NextRequest) {
     const stagingMode = !revisionMode && !form.has("post_id") && form.get("staging") === "1";
     const uploadId = uuid(form.get("upload_id"), "上传编号");
     const mediaKind = String(form.get("kind") || "");
+    const isLivePhoto = mediaKind === "post_live_photo";
     const isAppMotion = mediaKind === "app_motion";
     const isAppVideo = mediaKind === "app_video";
-    const isVideoUpload = ["video/mp4", "video/webm"].includes(file.type) || isAppVideo || isAppMotion || mediaKind === "post_video";
+    const isVideoUpload = !isLivePhoto && (["video/mp4", "video/webm"].includes(file.type) || isAppVideo || isAppMotion || mediaKind === "post_video");
+
+    if (isLivePhoto) {
+      // 实况动图对所有已登录用户开放（不校验 Video Beta），单独执行每用户/IP 频控
+      checkLivePhotoRateLimit(user!.id, reqIp);
+      const lpPostId = stagingMode ? null : uuid(revisionMode ? form.get("revision_post_id") : form.get("post_id"), revisionMode ? "内容" : "草稿");
+      if (lpPostId) {
+        const { data: post, error: postError } = await db.from("posts").select("id,status").eq("id", lpPostId).eq("author_id", user!.id).single();
+        dbError(postError);
+        if (!post || (revisionMode ? post.status !== "published" : !["draft", "pending_review", "published", "hidden"].includes(post.status))) {
+          throw new ApiError(403, "无权为此内容上传实况动图");
+        }
+      }
+
+      const motionFileRaw = form.get("motion_file");
+      const motionFile = motionFileRaw instanceof File && motionFileRaw.size > 0 ? motionFileRaw : null;
+
+      let coverSource: Buffer;
+      let coverExt: "jpg" | "png" | "webp";
+      let coverMime: "image/jpeg" | "image/png" | "image/webp";
+      let motionInputBuf: Buffer;
+      let motionInputExt: SupportedVideoInputExt;
+      let usePosterAsCover = false;
+
+      if (motionFile) {
+        // Shape (a): 静图封面 file + 短视频 motion_file
+        if (!file.size || file.size > MAX_LIVE_PHOTO_COVER_BYTES) {
+          throw new ApiError(400, "实况封面图片不能超过 10 MB");
+        }
+        const coverHead = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+        const detectedCover = isStaticImageMagic(coverHead);
+        if (!detectedCover) {
+          throw new ApiError(400, "实况封面仅支持有效的 JPG、PNG 或 WebP 图片");
+        }
+        if (!motionFile.size || motionFile.size > MAX_LIVE_PHOTO_RAW_BYTES) {
+          throw new ApiError(400, "实况视频轨道不能超过 30 MB");
+        }
+        const mExt = inferMotionInputExt(motionFile);
+        if (!mExt || mExt === "gif") {
+          throw new ApiError(400, "实况视频轨道仅支持 MP4、MOV、WebM、MKV、AVI、M4V 或 3GP 格式");
+        }
+        const mHead = new Uint8Array(await motionFile.slice(0, 64).arrayBuffer());
+        if (!hasValidVideoContainerMagic(mHead, mExt)) {
+          throw new ApiError(400, `实况视频文件头校验失败，请上传有效的 ${mExt.toUpperCase()} 文件`);
+        }
+        coverSource = Buffer.from(await file.arrayBuffer());
+        coverExt = detectedCover;
+        coverMime = detectedCover === "jpg" ? "image/jpeg" : detectedCover === "png" ? "image/png" : "image/webp";
+        motionInputBuf = Buffer.from(await motionFile.arrayBuffer());
+        motionInputExt = mExt;
+      } else {
+        const lowerName = (file.name || "").toLowerCase();
+        const lowerType = (file.type || "").toLowerCase();
+        const rawHead = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+        const inferredExt = inferMotionInputExt(file);
+        const isWebpFile = lowerType === "image/webp" || lowerName.endsWith(".webp") || isStaticImageMagic(rawHead) === "webp";
+        const isHeicFile = lowerType === "image/heic" || lowerType === "image/heif" || lowerName.endsWith(".heic") || lowerName.endsWith(".heif") || isHeicMagic(rawHead);
+
+        if (inferredExt === "gif") {
+          // Shape (b): GIF 动图
+          if (!file.size || file.size > MAX_LIVE_PHOTO_GIF_BYTES) {
+            throw new ApiError(400, "GIF 动图不能超过 20 MB");
+          }
+          if (!hasValidVideoContainerMagic(rawHead, "gif")) {
+            throw new ApiError(400, "GIF 文件头校验失败");
+          }
+          motionInputBuf = Buffer.from(await file.arrayBuffer());
+          motionInputExt = "gif";
+          coverSource = Buffer.alloc(0);
+          coverExt = "webp";
+          coverMime = "image/webp";
+          usePosterAsCover = true;
+        } else if (inferredExt && !isWebpFile && !isHeicFile) {
+          // Shape (b): 短视频 (MP4/MOV/WebM/MKV/AVI/M4V/3GP/OGV)
+          if (!file.size || file.size > MAX_LIVE_PHOTO_RAW_BYTES) {
+            throw new ApiError(400, "实况短视频不能超过 30 MB");
+          }
+          if (!hasValidVideoContainerMagic(rawHead, inferredExt)) {
+            throw new ApiError(400, `视频文件头校验失败，请上传有效的 ${inferredExt.toUpperCase()} 文件`);
+          }
+          motionInputBuf = Buffer.from(await file.arrayBuffer());
+          motionInputExt = inferredExt;
+          coverSource = Buffer.alloc(0);
+          coverExt = "webp";
+          coverMime = "image/webp";
+          usePosterAsCover = true;
+        } else {
+          // Shape (b/c): 动态 WebP 或 Motion Photo (JPEG/PNG/WebP/HEIC 内嵌 MP4)
+          if (!file.size || file.size > MAX_LIVE_PHOTO_RAW_BYTES) {
+            throw new ApiError(400, "实况原文件不能超过 30 MB");
+          }
+          const rawBuf = Buffer.from(await file.arrayBuffer());
+          let handledAnimatedWebp = false;
+          if (isWebpFile) {
+            try {
+              const meta = await sharp(rawBuf, { limitInputPixels: ANIM_WEBP_MAX_PIXELS }).metadata();
+              const pages = meta.pages ?? 1;
+              if (pages > 1) {
+                if (file.size > MAX_LIVE_PHOTO_GIF_BYTES) {
+                  throw new ApiError(400, "动态 WebP 不能超过 20 MB");
+                }
+                if (pages > ANIM_WEBP_MAX_PAGES) {
+                  throw new ApiError(400, `动态 WebP 帧数过多（最多支持 ${ANIM_WEBP_MAX_PAGES} 帧），请缩短时长或压缩后重试`);
+                }
+                const frameW = meta.width || 0;
+                const frameH = meta.pageHeight || meta.height || 0;
+                if (frameW > 0 && frameH > 0 && frameW * frameH * pages > ANIM_WEBP_MAX_PIXELS) {
+                  throw new ApiError(400, "动态 WebP 分辨率或总像素过高，请缩小尺寸或缩短时长后重试");
+                }
+                const scaleDownWidth =
+                  frameW > 0 && frameH > 0 && Math.max(frameW, frameH) > 1080
+                    ? Math.max(2, Math.round(frameW * Math.min(1, 1080 / Math.max(frameW, frameH))))
+                    : null;
+                motionInputBuf = await withAnimWebpSlot(() => {
+                  let pipeline = sharp(rawBuf, { animated: true, limitInputPixels: ANIM_WEBP_MAX_PIXELS });
+                  if (scaleDownWidth) {
+                    pipeline = pipeline.resize({ width: scaleDownWidth, withoutEnlargement: true });
+                  }
+                  return pipeline.timeout({ seconds: 15 }).gif().toBuffer();
+                });
+                motionInputExt = "gif";
+                coverSource = Buffer.alloc(0);
+                coverExt = "webp";
+                coverMime = "image/webp";
+                usePosterAsCover = true;
+                handledAnimatedWebp = true;
+              }
+            } catch (err) {
+              if (err instanceof ApiError) throw err;
+              const msg = err instanceof Error ? err.message : "";
+              if (/pixel|limit|timeout|pages|memory/i.test(msg)) {
+                throw new ApiError(400, "动态 WebP 分辨率、帧数或处理时间超出限制，请缩小尺寸或缩短时长后重试");
+              }
+            }
+          }
+          if (!handledAnimatedWebp) {
+            const split = splitMotionPhotoBuffer(rawBuf);
+            if (split) {
+              coverSource = split.coverBuffer;
+              coverExt = split.coverExt;
+              coverMime = split.coverExt === "jpg" ? "image/jpeg" : split.coverExt === "png" ? "image/png" : "image/webp";
+              motionInputBuf = split.motionBuffer;
+              motionInputExt = split.motionExt;
+            } else if (isHeicFile) {
+              const tail = findTrailingMotionVideoOffset(rawBuf);
+              if (!tail) {
+                throw new ApiError(400, "未检测到实况视频轨道，请改选 GIF、短视频或使用静图+短片合成");
+              }
+              motionInputBuf = rawBuf.subarray(tail.start);
+              motionInputExt = tail.ext;
+              coverSource = Buffer.alloc(0);
+              coverExt = "webp";
+              coverMime = "image/webp";
+              usePosterAsCover = true;
+            } else {
+              throw new ApiError(400, "未检测到实况视频轨道，请改选 GIF、短视频或使用静图+短片合成");
+            }
+          }
+        }
+      }
+
+      let liveResult: Awaited<ReturnType<typeof compressLivePhotoToMp4>>;
+      try {
+        liveResult = await compressLivePhotoToMp4(motionInputBuf!, motionInputExt!);
+      } catch (err) {
+        if (err instanceof TranscodeQueueFullError) {
+          throw new ApiError(err.status, err.message, { code: err.code, headers: { "Retry-After": "10" } });
+        }
+        throw new ApiError(400, err instanceof Error ? err.message : "实况动图转码失败，请换一个文件重试");
+      }
+      if (liveResult.finalBytes > MAX_LIVE_PHOTO_MP4_BYTES) {
+        throw new ApiError(413, "实况动图压制后仍超过 4 MB，请缩短时长或降低分辨率后重试");
+      }
+
+      if (usePosterAsCover) {
+        if (!liveResult.posterBuffer || !liveResult.posterBuffer.byteLength) {
+          throw new ApiError(400, "无法从该文件提取实况封面帧，请改选静图+短片合成");
+        }
+        coverSource = liveResult.posterBuffer;
+        coverExt = "webp";
+        coverMime = "image/webp";
+      }
+
+      let thumbnail: Buffer;
+      let retina: Buffer;
+      let imageWidth: number | null = liveResult.width;
+      let imageHeight: number | null = liveResult.height;
+      try {
+        const thumbs = await createMediaThumbnails(coverSource!);
+        thumbnail = thumbs.thumbnail;
+        retina = thumbs.retina;
+        imageWidth = thumbs.width ?? liveResult.width;
+        imageHeight = thumbs.height ?? liveResult.height;
+      } catch {
+        throw new ApiError(400, "实况封面图片无法解码，请换用 JPG、PNG 或 WebP 图片");
+      }
+
+      const coverPath = `${user!.id}/${uploadId}.${coverExt!}`;
+      const paths = imagePaths(coverPath);
+      const motionVideoPath = `${user!.id}/${uploadId}-motion.mp4`;
+      const checksum = sha256Hex(coverSource!);
+      const { data: linked, error: linkedError } = await db
+        .from("post_media")
+        .select("post_id")
+        .eq("storage_path", paths.original)
+        .maybeSingle();
+      dbError(linkedError);
+      if ((revisionMode || stagingMode) && linked) throw new ApiError(409, "该实况动图已关联其他内容，请重新选择后再上传");
+      if (linked?.post_id && linked.post_id !== lpPostId) throw new ApiError(409, "该实况动图已关联其他内容");
+
+      const uploads = await Promise.all([
+        db.storage.from("post-covers").upload(paths.original, coverSource!, { contentType: coverMime!, upsert: true, cacheControl: "31536000" }),
+        db.storage.from("post-covers").upload(paths.thumbnail, thumbnail, { contentType: "image/webp", upsert: true, cacheControl: "31536000" }),
+        db.storage.from("post-covers").upload(paths.retina, retina, { contentType: "image/webp", upsert: true, cacheControl: "31536000" }),
+        db.storage.from("post-videos").upload(motionVideoPath, liveResult.buffer, { contentType: "video/mp4", upsert: true, cacheControl: "31536000" }),
+      ]);
+      const failedUpload = uploads.find((upload) => upload.error);
+      if (failedUpload?.error) dbError(failedUpload.error);
+
+      const verify = await verifyStoredMedia(db, [paths.original, paths.thumbnail, paths.retina, motionVideoPath]);
+      const clientType = typeof form.get("client_type") === "string" ? String(form.get("client_type")).slice(0, 32) : null;
+      const clientVersion = typeof form.get("client_version") === "string" ? String(form.get("client_version")).slice(0, 32) : null;
+      const rawTaskKey = typeof form.get("task_key") === "string" && String(form.get("task_key")).trim()
+        ? String(form.get("task_key")).trim()
+        : `${user!.id}:${uploadId}`;
+      const taskKey = (rawTaskKey.startsWith("live_photo:") ? rawTaskKey : `live_photo:${rawTaskKey}`).slice(0, 120);
+      const nowIso = new Date().toISOString();
+      if (!verify.ok) {
+        await db.from("upload_tasks").upsert({
+          user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: lpPostId,
+          file_name: file.name || null, file_size: coverSource!.byteLength + liveResult.finalBytes, mime_type: coverMime!,
+          client_type: clientType, client_version: clientVersion,
+          status: "failed", progress: 100, bytes_sent: file.size + (motionFile?.size || 0), attempts: 1,
+          error_code: "verify_failed", error_message: `存储对象缺失: ${verify.missing.join(", ")}`,
+          storage_path: paths.original, checksum_sha256: checksum, verify_result: "missing_object",
+          started_at: nowIso, finished_at: nowIso, updated_at: nowIso,
+        }, { onConflict: "user_id,task_key" });
+        throw new ApiError(502, "实况动图存储校验失败，请重试");
+      }
+
+      const { error: assetError } = await upsertMediaAsset(db, {
+        userId: user!.id,
+        uploadId,
+        storagePath: paths.original,
+        thumbnailPath: paths.thumbnail,
+        retinaPath: paths.retina,
+        width: imageWidth,
+        height: imageHeight,
+        byteSize: coverSource!.byteLength + liveResult.finalBytes,
+        mimeType: coverMime!,
+        checksum,
+        clientType,
+        clientVersion,
+        mediaKind: "live_photo",
+        motionVideoPath,
+        motionDurationMs: liveResult.durationMs,
+        motionHasAudio: liveResult.hasAudio,
+      });
+      dbError(assetError);
+      await db.from("upload_tasks").upsert({
+        user_id: user!.id, task_key: taskKey, media_upload_id: uploadId, post_id: lpPostId,
+        file_name: file.name || null, file_size: coverSource!.byteLength + liveResult.finalBytes, mime_type: coverMime!,
+        client_type: clientType, client_version: clientVersion,
+        status: "ready", progress: 100, bytes_sent: file.size + (motionFile?.size || 0), attempts: 1,
+        storage_path: paths.original, checksum_sha256: checksum, verify_result: "ok",
+        started_at: nowIso, finished_at: nowIso, duration_ms: null, updated_at: nowIso,
+      }, { onConflict: "user_id,task_key" });
+
+      if (lpPostId && !revisionMode && !stagingMode) {
+        const sortOrder = Number(form.get("sort_order") || 0);
+        if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 8) throw new ApiError(400, "媒体顺序无效");
+        const { count, error: countError } = await db.from("post_media").select("id", { count: "exact", head: true }).eq("post_id", lpPostId);
+        dbError(countError);
+        if (!linked && (count || 0) >= 9) throw new ApiError(400, "一篇内容最多添加 9 项媒体");
+        const mediaValues = {
+          thumbnail_path: paths.thumbnail,
+          retina_thumbnail_path: paths.retina,
+          sort_order: sortOrder,
+          width: imageWidth,
+          height: imageHeight,
+          media_kind: "live_photo",
+          motion_video_path: motionVideoPath,
+          motion_duration_ms: liveResult.durationMs,
+          motion_has_audio: liveResult.hasAudio,
+          hls_manifest_path: null,
+          hls_status: "none",
+          hls_error: null,
+          hls_updated_at: null,
+        };
+        if (linked?.post_id === lpPostId) {
+          const { error } = await db.from("post_media").update(mediaValues).eq("post_id", lpPostId).eq("storage_path", paths.original);
+          dbError(error);
+        } else {
+          const { error } = await db.from("post_media").insert({ post_id: lpPostId, storage_path: paths.original, ...mediaValues });
+          dbError(error);
+        }
+      }
+
+      return {
+        path: paths.original,
+        thumbnail_path: paths.thumbnail,
+        retina_thumbnail_path: paths.retina,
+        width: imageWidth,
+        height: imageHeight,
+        byte_size: coverSource!.byteLength + liveResult.finalBytes,
+        mime_type: coverMime!,
+        media_kind: "live_photo" as const,
+        motion_video_path: motionVideoPath,
+        motion_url: `/api/v1/media?path=${encodeURIComponent(motionVideoPath)}&redirect=1`,
+        motion_duration_ms: liveResult.durationMs,
+        motion_has_audio: liveResult.hasAudio,
+        url: `/api/v1/media?path=${encodeURIComponent(paths.original)}&redirect=1`,
+        staged: stagingMode || revisionMode,
+        verified: true,
+      };
+    }
 
     if (isVideoUpload) {
       if (!chargedVideoLimit) {
@@ -863,33 +1278,44 @@ export async function POST(req: NextRequest) {
       let optimized: Awaited<ReturnType<typeof compressUploadedVideo>>;
       if (isAppMotion) {
         const motionExt = await validAppMotionOrVideo(file, true);
-        optimized = await withFfmpegSlot(async () => {
-          const rawSource = Buffer.from(await file.arrayBuffer());
-          try {
-            return await compressAppMotionToMp4(rawSource, motionExt);
-          } catch (err) {
-            throw new ApiError(400, err instanceof Error ? err.message : "动图/视频转码失败，请换一个文件重试");
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        try {
+          optimized = await compressAppMotionToMp4(rawSource, motionExt);
+        } catch (err) {
+          if (err instanceof TranscodeQueueFullError) {
+            throw new ApiError(err.status, err.message, { code: err.code, headers: { "Retry-After": "10" } });
           }
-        });
+          throw new ApiError(400, err instanceof Error ? err.message : "动图/视频转码失败，请换一个文件重试");
+        }
         if (optimized.finalBytes > MAX_APP_MOTION_MP4_BYTES) {
           throw new ApiError(413, "动图/短视频压制后仍超过 10 MB，请缩短时长或降低分辨率后重试");
         }
       } else if (isAppVideo) {
         const appVideoExt = await validAppMotionOrVideo(file, false);
-        optimized = await withFfmpegSlot(async () => {
-          const rawSource = Buffer.from(await file.arrayBuffer());
-          return compressUploadedVideo(rawSource, appVideoExt);
-        });
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        try {
+          optimized = await compressUploadedVideo(rawSource, appVideoExt);
+        } catch (err) {
+          if (err instanceof TranscodeQueueFullError) {
+            throw new ApiError(err.status, err.message, { code: err.code, headers: { "Retry-After": "10" } });
+          }
+          throw err;
+        }
         if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
           throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
         }
       } else {
         await validVideo(file);
         const inputExt: "mp4" | "webm" = file.type === "video/webm" ? "webm" : "mp4";
-        optimized = await withFfmpegSlot(async () => {
-          const rawSource = Buffer.from(await file.arrayBuffer());
-          return compressUploadedVideo(rawSource, inputExt);
-        });
+        const rawSource = Buffer.from(await file.arrayBuffer());
+        try {
+          optimized = await compressUploadedVideo(rawSource, inputExt);
+        } catch (err) {
+          if (err instanceof TranscodeQueueFullError) {
+            throw new ApiError(err.status, err.message, { code: err.code, headers: { "Retry-After": "10" } });
+          }
+          throw err;
+        }
         if (optimized.finalBytes > MAX_COMPRESSED_VIDEO_BYTES) {
           throw new ApiError(413, "压缩后视频仍超过 40 MB，请尝试降低原视频分辨率或码率后重试");
         }
@@ -1081,14 +1507,35 @@ export async function DELETE(req: NextRequest) {
     try { body = await req.json(); } catch { throw new ApiError(400, "请求内容无效"); }
     const uploadId = uuid(body.upload_id, "上传编号");
     const type = String(body.file_type || "");
-    const imageExt = type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : type === "image/gif" ? "gif" : null;
-    const videoExt = type === "video/mp4" ? "mp4" : type === "video/webm" ? "webm" : null;
-    const ext = imageExt || videoExt;
-    if (!ext) throw new ApiError(400, "媒体格式无效");
-    const path = `${user!.id}/${uploadId}.${ext}`;
-    const bucket = mediaBucketForPath(path);
     const postId = body.post_id ? uuid(body.post_id, "草稿") : null;
-    if (videoExt) {
+    const { data: assetRow, error: assetErr } = await db
+      .from("media_assets")
+      .select("id,storage_path,thumbnail_path,retina_thumbnail_path,media_kind,motion_video_path")
+      .eq("user_id", user!.id)
+      .eq("upload_id", uploadId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    dbError(assetErr);
+
+    let path: string;
+    let isVideoAsset = false;
+    let isImagePath = false;
+    if (assetRow?.storage_path && assetRow.storage_path.startsWith(`${user!.id}/`) && !assetRow.storage_path.includes("..")) {
+      path = assetRow.storage_path;
+      isVideoAsset = assetRow.media_kind === "video" || /\.(?:mp4|webm|mov|m4v)$/i.test(path);
+      isImagePath = !isVideoAsset && /\.(?:jpg|png|webp|gif)$/i.test(path);
+    } else {
+      const imageExt = type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : type === "image/gif" ? "gif" : null;
+      const videoExt = type === "video/mp4" ? "mp4" : type === "video/webm" ? "webm" : null;
+      const ext = imageExt || videoExt;
+      if (!ext) throw new ApiError(400, "媒体格式无效");
+      path = `${user!.id}/${uploadId}.${ext}`;
+      isVideoAsset = Boolean(videoExt);
+      isImagePath = Boolean(imageExt);
+    }
+    const bucket = mediaBucketForPath(path);
+    if (isVideoAsset) {
       const admin = adminClient();
       const [bgmRef, revRef] = await Promise.all([
         admin.from("posts").select("id").eq("bgm_path", path).limit(1).maybeSingle(),
@@ -1101,7 +1548,7 @@ export async function DELETE(req: NextRequest) {
         throw new ApiError(409, "该视频正在被应用版本引用，不能作为草稿资源删除");
       }
     }
-    const { data: linked, error: linkedError } = await db.from("post_media").select("post_id,thumbnail_path,retina_thumbnail_path").eq("storage_path", path).maybeSingle();
+    const { data: linked, error: linkedError } = await db.from("post_media").select("post_id,thumbnail_path,retina_thumbnail_path,motion_video_path").eq("storage_path", path).maybeSingle();
     dbError(linkedError);
     if (linked?.post_id) {
       const { data: linkedPost, error: linkedPostError } = await db.from("posts").select("status").eq("id", linked.post_id).eq("author_id", user!.id).maybeSingle();
@@ -1114,13 +1561,41 @@ export async function DELETE(req: NextRequest) {
       dbError(error);
       if (!post) throw new ApiError(403, "无权清理此草稿图片");
     }
-    const paths = imageExt ? imagePaths(path) : { original: path, thumbnail: null, retina: null };
-    const storedPaths = [paths.original, paths.thumbnail, paths.retina, linked?.thumbnail_path, linked?.retina_thumbnail_path].filter((item): item is string => Boolean(item));
+    const paths = isImagePath ? imagePaths(path) : { original: path, thumbnail: null, retina: null };
+    const storedPaths = [
+      paths.original,
+      paths.thumbnail,
+      paths.retina,
+      assetRow?.thumbnail_path,
+      assetRow?.retina_thumbnail_path,
+      linked?.thumbnail_path,
+      linked?.retina_thumbnail_path,
+    ].filter((item): item is string => typeof item === "string" && item.startsWith(`${user!.id}/`) && !item.includes(".."));
     const { error: storageError } = await db.storage.from(bucket).remove([...new Set(storedPaths)]);
     dbError(storageError);
     if (linked) {
       const { error } = await db.from("post_media").delete().eq("post_id", linked.post_id).eq("storage_path", path);
       dbError(error);
+    }
+    const motionPaths = [...new Set(
+      [linked?.motion_video_path, assetRow?.motion_video_path].filter(
+        (item): item is string => typeof item === "string" && item.startsWith(`${user!.id}/`) && !item.includes(".."),
+      ),
+    )];
+    if (motionPaths.length) {
+      const admin = adminClient();
+      const removableMotion: string[] = [];
+      for (const mp of motionPaths) {
+        const { count: refCount, error: refErr } = await admin
+          .from("post_media")
+          .select("id", { count: "exact", head: true })
+          .eq("motion_video_path", mp);
+        dbError(refErr);
+        if ((refCount || 0) === 0) removableMotion.push(mp);
+      }
+      if (removableMotion.length) {
+        await db.storage.from("post-videos").remove(removableMotion);
+      }
     }
     // 清理媒体资产登记，避免删除后仍被 staging 预览命中。
     await db.from("media_assets").delete().eq("storage_path", path).eq("user_id", user!.id);

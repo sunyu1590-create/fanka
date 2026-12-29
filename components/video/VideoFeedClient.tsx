@@ -40,11 +40,14 @@ import {
   X,
 } from "lucide-react";
 const SharePanel = dynamic(() => import("@/components/SharePanel"), { ssr: false });
+const LivePhotoViewer = dynamic(() => import("@/components/LivePhotoViewer"), { ssr: false });
 import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import { adClickUrl, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
-import { openMediaViewer } from "@/lib/media-viewer";
+import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
+import { resolveInitialMediaMuted, setLastMediaMuted, subscribeMediaMuteChange } from "@/lib/media-mute-pref";
 import { cloudFetch, cloudRequest, publicRequest } from "@/lib/cloud";
-import type { VideoFeedItem } from "@/app/api/v1/posts/video-feed/route";
+import { trackCreatorTelemetry } from "@/lib/creator-telemetry";
+import type { VideoFeedItem, VideoFeedMediaItem } from "@/app/api/v1/posts/video-feed/route";
 import { applyAudioNormalize, resumeAudioNormalizeContext } from "./audioNormalize";
 import { HlsVideoPlayer } from "./HlsVideoPlayer";
 import {
@@ -52,6 +55,7 @@ import {
   SPEED_OPTIONS,
   VOLUME_NORMALIZE_KEY,
   articleParagraphs,
+  countCleanBodyChars,
   emitDesktopNavEvent,
   extractFirstLink,
   fmtCount,
@@ -384,6 +388,399 @@ const VideoLoadOverlay = memo(function VideoLoadOverlay({
   );
 });
 
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 4;
+const ZOOM_LOCK = 1.01;
+const ZOOM_SNAP = 1.04;
+const ZOOM_DBL = 2.2;
+
+function clampZoomVal(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function getArticleMediaSlides(item: VideoFeedItem): VideoFeedMediaItem[] {
+  if (Array.isArray(item.mediaItems) && item.mediaItems.length > 0) {
+    const seen = new Set<string>();
+    return item.mediaItems
+      .filter((m) => Boolean(m) && m.kind !== "video" && Boolean(m.url))
+      .filter((m) => {
+        const key = `${m.kind}:${m.url}:${m.motionUrl || ""}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice()
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+  }
+  const urls = Array.from(new Set(
+    (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : [])).filter(Boolean),
+  ));
+  return urls.map((url, idx) => ({
+    kind: "image" as const,
+    url,
+    motionUrl: null,
+    motionDurationMs: null,
+    motionHasAudio: false,
+    sortOrder: idx,
+  }));
+}
+
+function toMediaViewerItems(slides: VideoFeedMediaItem[], post: VideoFeedItem): MediaViewerItem[] {
+  return slides.map((m) => {
+    const isLive = m.kind === "live_photo" && Boolean(m.motionUrl);
+    return {
+      url: m.url,
+      type: "image" as const,
+      kind: isLive ? "live_photo" : "image",
+      poster: isLive ? m.url : undefined,
+      motionUrl: isLive ? (m.motionUrl || undefined) : undefined,
+      motionDurationMs: isLive ? (m.motionDurationMs ?? null) : null,
+      motionHasAudio: isLive ? Boolean(m.motionHasAudio) : undefined,
+      width: m.width ?? undefined,
+      height: m.height ?? undefined,
+      title: post.title,
+      authorName: post.authorName,
+      sourceUrl: `/p/${encodeURIComponent(String(post.clientId ?? post.id))}`,
+    };
+  });
+}
+
+const ZoomableSlideImage = memo(function ZoomableSlideImage({
+  src,
+  alt,
+  ariaLabel,
+  className,
+  imgClassName,
+  loading,
+  fetchPriority,
+  resetKey,
+  onTap,
+  onZoomActiveChange,
+}: {
+  src: string;
+  alt: string;
+  ariaLabel: string;
+  className: string;
+  imgClassName: string;
+  loading: "eager" | "lazy";
+  fetchPriority?: "high" | "low" | "auto";
+  resetKey: string;
+  onTap: () => void;
+  onZoomActiveChange?: (zoomed: boolean) => void;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const scaleRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  const touchPinchRef = useRef<{
+    startDist: number;
+    startScale: number;
+    startMidX: number;
+    startMidY: number;
+    startPanX: number;
+    startPanY: number;
+  } | null>(null);
+  const touchPanRef = useRef<{ startX: number; startY: number; startPanX: number; startPanY: number } | null>(null);
+  const touchCountRef = useRef(0);
+  const touchStartXYRef = useRef<{ x: number; y: number } | null>(null);
+  const hadMultiTouchRef = useRef(false);
+  const movedRef = useRef(false);
+  const suppressClickUntilRef = useRef(0);
+  const mousePanRef = useRef<{ id: number; startX: number; startY: number; startPanX: number; startPanY: number; moved: boolean } | null>(null);
+  const onZoomActiveChangeRef = useRef(onZoomActiveChange);
+  onZoomActiveChangeRef.current = onZoomActiveChange;
+  const zoomedReportedRef = useRef(false);
+
+  const [scale, setScale] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPinching, setIsPinching] = useState(false);
+
+  const reportZoomed = useCallback((nextScale: number) => {
+    const active = nextScale > ZOOM_LOCK;
+    if (zoomedReportedRef.current !== active) {
+      zoomedReportedRef.current = active;
+      onZoomActiveChangeRef.current?.(active);
+    }
+  }, []);
+
+  const commit = useCallback((rawScale: number, rawPan: { x: number; y: number }) => {
+    const nextScale = clampZoomVal(rawScale, ZOOM_MIN, ZOOM_MAX);
+    const el = boxRef.current;
+    let nextPan = { x: 0, y: 0 };
+    if (nextScale > ZOOM_LOCK && el) {
+      const rect = el.getBoundingClientRect();
+      const maxX = Math.max(0, (rect.width * (nextScale - 1)) / 2);
+      const maxY = Math.max(0, (rect.height * (nextScale - 1)) / 2);
+      nextPan = {
+        x: clampZoomVal(rawPan.x, -maxX, maxX),
+        y: clampZoomVal(rawPan.y, -maxY, maxY),
+      };
+    }
+    scaleRef.current = nextScale;
+    panRef.current = nextPan;
+    setScale(nextScale);
+    setPan(nextPan);
+    reportZoomed(nextScale);
+  }, [reportZoomed]);
+
+  useEffect(() => {
+    commit(1, { x: 0, y: 0 });
+  }, [resetKey, commit]);
+
+  useEffect(() => () => {
+    if (zoomedReportedRef.current) {
+      zoomedReportedRef.current = false;
+      onZoomActiveChangeRef.current?.(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+
+    const rebaseline = (touches: TouchList) => {
+      if (touches.length >= 2) {
+        const a = touches[0];
+        const b = touches[1];
+        touchPinchRef.current = {
+          startDist: Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+          startScale: scaleRef.current,
+          startMidX: (a.clientX + b.clientX) / 2,
+          startMidY: (a.clientY + b.clientY) / 2,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+        };
+        touchPanRef.current = null;
+        setIsPinching(true);
+      } else if (touches.length === 1) {
+        touchPinchRef.current = null;
+        touchPanRef.current = {
+          startX: touches[0].clientX,
+          startY: touches[0].clientY,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+        };
+        setIsPinching(false);
+      } else {
+        touchPinchRef.current = null;
+        touchPanRef.current = null;
+        setIsPinching(false);
+      }
+      touchCountRef.current = touches.length;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        hadMultiTouchRef.current = true;
+        movedRef.current = true;
+        e.stopPropagation();
+      } else if (e.touches.length === 1) {
+        touchStartXYRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        movedRef.current = false;
+        if (scaleRef.current > ZOOM_LOCK) e.stopPropagation();
+      }
+      rebaseline(e.touches);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== touchCountRef.current) {
+        if (e.touches.length >= 2) {
+          hadMultiTouchRef.current = true;
+          movedRef.current = true;
+        }
+        rebaseline(e.touches);
+      }
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!touchPinchRef.current) rebaseline(e.touches);
+        const p = touchPinchRef.current;
+        if (!p) return;
+        const a = e.touches[0];
+        const b = e.touches[1];
+        const curDist = Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY));
+        const nextScale = clampZoomVal(p.startScale * (curDist / p.startDist), ZOOM_MIN, ZOOM_MAX);
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const curMidX = (a.clientX + b.clientX) / 2;
+        const curMidY = (a.clientY + b.clientY) / 2;
+        const ratio = nextScale / Math.max(0.01, p.startScale);
+        commit(nextScale, {
+          x: (p.startPanX - (p.startMidX - cx)) * ratio + (curMidX - cx),
+          y: (p.startPanY - (p.startMidY - cy)) * ratio + (curMidY - cy),
+        });
+        return;
+      }
+      if (e.touches.length === 1) {
+        const startXY = touchStartXYRef.current;
+        if (startXY && Math.hypot(e.touches[0].clientX - startXY.x, e.touches[0].clientY - startXY.y) > 8) {
+          movedRef.current = true;
+        }
+        if (scaleRef.current > ZOOM_LOCK && touchPanRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          commit(scaleRef.current, {
+            x: touchPanRef.current.startPanX + (e.touches[0].clientX - touchPanRef.current.startX),
+            y: touchPanRef.current.startPanY + (e.touches[0].clientY - touchPanRef.current.startY),
+          });
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      rebaseline(e.touches);
+      if (e.touches.length === 0) {
+        touchStartXYRef.current = null;
+        if (scaleRef.current < ZOOM_SNAP) {
+          commit(1, { x: 0, y: 0 });
+        }
+        if (hadMultiTouchRef.current || movedRef.current) {
+          suppressClickUntilRef.current = Date.now() + 340;
+          hadMultiTouchRef.current = false;
+          movedRef.current = false;
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && scaleRef.current <= ZOOM_LOCK) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const prev = scaleRef.current;
+      const next = clampZoomVal(prev * Math.exp(-e.deltaY * 0.004), ZOOM_MIN, ZOOM_MAX);
+      if (next < ZOOM_SNAP) {
+        commit(1, { x: 0, y: 0 });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const localX = e.clientX - (rect.left + rect.width / 2);
+      const localY = e.clientY - (rect.top + rect.height / 2);
+      const ratio = next / Math.max(0.01, prev);
+      commit(next, {
+        x: (panRef.current.x - localX) * ratio + localX,
+        y: (panRef.current.y - localY) * ratio + localY,
+      });
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [commit]);
+
+  const isZoomed = scale > ZOOM_LOCK;
+
+  return (
+    <div
+      ref={boxRef}
+      role="button"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      className={`${className} vf-zoom-slide${isZoomed ? " is-zoomed" : ""}${isPinching ? " is-pinching" : ""}`}
+      onPointerDown={(e) => {
+        if (e.pointerType !== "mouse" || e.button !== 0 || scaleRef.current <= ZOOM_LOCK) return;
+        e.stopPropagation();
+        mousePanRef.current = {
+          id: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+          moved: false,
+        };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }}
+      onPointerMove={(e) => {
+        const mp = mousePanRef.current;
+        if (!mp || mp.id !== e.pointerId) return;
+        e.stopPropagation();
+        const dx = e.clientX - mp.startX;
+        const dy = e.clientY - mp.startY;
+        if (Math.hypot(dx, dy) > 4) mp.moved = true;
+        commit(scaleRef.current, { x: mp.startPanX + dx, y: mp.startPanY + dy });
+      }}
+      onPointerUp={(e) => {
+        const mp = mousePanRef.current;
+        if (!mp || mp.id !== e.pointerId) return;
+        mousePanRef.current = null;
+        e.stopPropagation();
+        if (mp.moved) suppressClickUntilRef.current = Date.now() + 260;
+      }}
+      onPointerCancel={(e) => {
+        if (mousePanRef.current?.id === e.pointerId) mousePanRef.current = null;
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        suppressClickUntilRef.current = Date.now() + 260;
+        if (scaleRef.current > ZOOM_SNAP) {
+          commit(1, { x: 0, y: 0 });
+          return;
+        }
+        const el = boxRef.current;
+        if (!el) {
+          commit(ZOOM_DBL, { x: 0, y: 0 });
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        const localX = e.clientX - (rect.left + rect.width / 2);
+        const localY = e.clientY - (rect.top + rect.height / 2);
+        commit(ZOOM_DBL, { x: localX * (1 - ZOOM_DBL), y: localY * (1 - ZOOM_DBL) });
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (Date.now() < suppressClickUntilRef.current || scaleRef.current > ZOOM_LOCK) return;
+        onTap();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          onTap();
+        }
+      }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        className={imgClassName}
+        draggable={false}
+        loading={loading}
+        fetchPriority={fetchPriority}
+        decoding="async"
+        style={isZoomed || pan.x !== 0 || pan.y !== 0
+          ? {
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
+              transformOrigin: "center center",
+              transition: isPinching || mousePanRef.current ? "none" : "transform 180ms ease",
+            }
+          : undefined}
+      />
+      {scale > ZOOM_SNAP && (
+        <button
+          type="button"
+          className="vf-slide-zoom-pill"
+          aria-label="重置缩放"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            commit(1, { x: 0, y: 0 });
+          }}
+        >
+          {scale.toFixed(1)}× · 复位
+        </button>
+      )}
+    </div>
+  );
+});
+
 export default function VideoFeedClient({
   initialItems,
   initialStartId = "",
@@ -401,7 +798,7 @@ export default function VideoFeedClient({
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialItems.length === 0);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [tempMutedId, setTempMutedId] = useState<string | null>(null);
   const [volumeNormalize, setVolumeNormalize] = useState(true);
   const [allowNextPreload, setAllowNextPreload] = useState(true);
@@ -579,11 +976,18 @@ export default function VideoFeedClient({
   const activeIndexRef = useRef(activeIndex);
   activeIndexRef.current = activeIndex;
 
-  // 清理旧版 localStorage["heika-video-pos"]，组件卸载时销毁全部内存进度
+  // 清理旧版 localStorage["heika-video-pos"]，组件卸载或页面隐藏/关闭时销毁全部内存进度
   useEffect(() => {
     clearLegacySavedPositions();
     const map = savedPositionsRef.current;
+    const clearAll = () => {
+      map.clear();
+    };
+    window.addEventListener("pagehide", clearAll);
+    window.addEventListener("beforeunload", clearAll);
     return () => {
+      window.removeEventListener("pagehide", clearAll);
+      window.removeEventListener("beforeunload", clearAll);
       map.clear();
     };
   }, []);
@@ -644,6 +1048,38 @@ export default function VideoFeedClient({
   const [fsControlsVisible, setFsControlsVisible] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isVideoPinching, setIsVideoPinching] = useState(false);
+  const [articleZoomed, setArticleZoomed] = useState(false);
+  const articleZoomedRef = useRef(false);
+  articleZoomedRef.current = articleZoomed;
+  useEffect(() => {
+    if (articleZoomed) return;
+    const activeItem = items[activeIndex];
+    if (!activeItem) return;
+    const box = articleCarouselRefs.current[activeItem.id];
+    const targetSlideIdx = articleImgIdxMap[activeItem.id] || 0;
+    if (!box || !targetSlideIdx) return;
+    const raf = requestAnimationFrame(() => {
+      if (box.clientWidth > 0) {
+        box.scrollLeft = targetSlideIdx * box.clientWidth;
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [articleZoomed, activeIndex, items, articleImgIdxMap]);
+  const zoomRef = useRef(1);
+  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const activeVideoStageElRef = useRef<HTMLDivElement | null>(null);
+  const videoTouchPinchRef = useRef<{
+    startDist: number;
+    startScale: number;
+    startMidX: number;
+    startMidY: number;
+    startPanX: number;
+    startPanY: number;
+  } | null>(null);
+  const videoTouchPanRef = useRef<{ startX: number; startY: number; startPanX: number; startPanY: number } | null>(null);
+  const videoTouchCountRef = useRef(0);
+  const videoHadMultiTouchRef = useRef(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [openCommentMenuId, setOpenCommentMenuId] = useState<string | null>(null);
   const [commentMenuAnchor, setCommentMenuAnchor] = useState<{
@@ -662,10 +1098,10 @@ export default function VideoFeedClient({
   const [heartPulseKey, setHeartPulseKey] = useState<{ id: string; seq: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const followBusyRef = useRef<Record<string, boolean>>({});
-  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
-  const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const lastTapRef = useRef<{ id: string; time: number } | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
+  zoomRef.current = zoom;
+  panRef.current = pan;
 
   useEffect(() => {
     try {
@@ -673,7 +1109,7 @@ export default function VideoFeedClient({
       const savedSpeed = Number(window.localStorage.getItem("heika-video-speed") || 1);
       if (SPEED_OPTIONS.includes(savedSpeed as (typeof SPEED_OPTIONS)[number])) setPlaybackSpeed(savedSpeed);
       if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
-      if (window.localStorage.getItem("heika-video-muted") === "1") setMuted(true);
+      setMuted(resolveInitialMediaMuted());
       const rawVol = window.localStorage.getItem("heika-video-vol");
       if (rawVol !== null && rawVol !== "") {
         const savedVol = Number(rawVol);
@@ -700,9 +1136,13 @@ export default function VideoFeedClient({
     };
     window.addEventListener(AUDIO_PREF_EVENT, onAudioPref);
     window.addEventListener("storage", onStorage);
+    const unsubscribeMute = subscribeMediaMuteChange(({ muted: nextMuted }) => {
+      setMuted(nextMuted);
+    });
     return () => {
       window.removeEventListener(AUDIO_PREF_EVENT, onAudioPref);
       window.removeEventListener("storage", onStorage);
+      unsubscribeMute();
     };
   }, []);
 
@@ -742,7 +1182,176 @@ export default function VideoFeedClient({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    setIsVideoPinching(false);
+    setArticleZoomed(false);
   }, [activeIndex]);
+
+  // Native non-passive touch & wheel listeners for video stage pinch-to-zoom IN & OUT.
+  useEffect(() => {
+    const el = activeVideoStageElRef.current;
+    const curItem = items[activeIndex];
+    if (!el || !curItem || curItem.itemKind === "article") return;
+
+    const commitVideoZoom = (rawScale: number, rawPan: { x: number; y: number }) => {
+      const nextScale = clampZoomVal(rawScale, ZOOM_MIN, ZOOM_MAX);
+      let nextPan = { x: 0, y: 0 };
+      if (nextScale > ZOOM_LOCK) {
+        const rect = el.getBoundingClientRect();
+        const maxX = Math.max(0, (rect.width * (nextScale - 1)) / 2);
+        const maxY = Math.max(0, (rect.height * (nextScale - 1)) / 2);
+        nextPan = {
+          x: clampZoomVal(rawPan.x, -maxX, maxX),
+          y: clampZoomVal(rawPan.y, -maxY, maxY),
+        };
+      }
+      zoomRef.current = nextScale;
+      panRef.current = nextPan;
+      setZoom(nextScale);
+      setPan(nextPan);
+    };
+
+    const rebaseline = (touches: TouchList) => {
+      if (touches.length >= 2) {
+        const a = touches[0];
+        const b = touches[1];
+        videoTouchPinchRef.current = {
+          startDist: Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)),
+          startScale: zoomRef.current,
+          startMidX: (a.clientX + b.clientX) / 2,
+          startMidY: (a.clientY + b.clientY) / 2,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+        };
+        videoTouchPanRef.current = null;
+        setIsVideoPinching(true);
+      } else if (touches.length === 1) {
+        videoTouchPinchRef.current = null;
+        videoTouchPanRef.current = {
+          startX: touches[0].clientX,
+          startY: touches[0].clientY,
+          startPanX: panRef.current.x,
+          startPanY: panRef.current.y,
+        };
+        setIsVideoPinching(false);
+      } else {
+        videoTouchPinchRef.current = null;
+        videoTouchPanRef.current = null;
+        setIsVideoPinching(false);
+      }
+      videoTouchCountRef.current = touches.length;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        videoHadMultiTouchRef.current = true;
+        if (longPressTimerRef.current !== null) {
+          window.clearTimeout(longPressTimerRef.current);
+          longPressTimerRef.current = null;
+        }
+        if (longPressActiveRef.current) {
+          const v = videoRefs.current[longPressActiveRef.current];
+          if (v) v.playbackRate = playbackSpeed;
+          longPressActiveRef.current = null;
+          setSpeed2xId(null);
+        }
+        e.stopPropagation();
+      } else if (e.touches.length === 1 && zoomRef.current > ZOOM_LOCK) {
+        e.stopPropagation();
+      }
+      rebaseline(e.touches);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== videoTouchCountRef.current) {
+        if (e.touches.length >= 2) {
+          videoHadMultiTouchRef.current = true;
+          if (longPressTimerRef.current !== null) {
+            window.clearTimeout(longPressTimerRef.current);
+            longPressTimerRef.current = null;
+          }
+        }
+        rebaseline(e.touches);
+      }
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!videoTouchPinchRef.current) rebaseline(e.touches);
+        const p = videoTouchPinchRef.current;
+        if (!p) return;
+        const a = e.touches[0];
+        const b = e.touches[1];
+        const curDist = Math.max(1, Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY));
+        const nextScale = clampZoomVal(p.startScale * (curDist / p.startDist), ZOOM_MIN, ZOOM_MAX);
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const curMidX = (a.clientX + b.clientX) / 2;
+        const curMidY = (a.clientY + b.clientY) / 2;
+        const ratio = nextScale / Math.max(0.01, p.startScale);
+        commitVideoZoom(nextScale, {
+          x: (p.startPanX - (p.startMidX - cx)) * ratio + (curMidX - cx),
+          y: (p.startPanY - (p.startMidY - cy)) * ratio + (curMidY - cy),
+        });
+        return;
+      }
+      if (e.touches.length === 1 && zoomRef.current > ZOOM_LOCK && videoTouchPanRef.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        commitVideoZoom(zoomRef.current, {
+          x: videoTouchPanRef.current.startPanX + (e.touches[0].clientX - videoTouchPanRef.current.startX),
+          y: videoTouchPanRef.current.startPanY + (e.touches[0].clientY - videoTouchPanRef.current.startY),
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      rebaseline(e.touches);
+      if (e.touches.length === 0) {
+        if (zoomRef.current < ZOOM_SNAP) {
+          commitVideoZoom(1, { x: 0, y: 0 });
+        }
+        if (videoHadMultiTouchRef.current) {
+          suppressClickRef.current = true;
+          videoHadMultiTouchRef.current = false;
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey && !isFullscreen && zoomRef.current <= ZOOM_LOCK) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const prev = zoomRef.current;
+      const next = clampZoomVal(prev * Math.exp(-e.deltaY * 0.004), ZOOM_MIN, ZOOM_MAX);
+      if (next < ZOOM_SNAP) {
+        commitVideoZoom(1, { x: 0, y: 0 });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const localX = e.clientX - (rect.left + rect.width / 2);
+      const localY = e.clientY - (rect.top + rect.height / 2);
+      const ratio = next / Math.max(0.01, prev);
+      commitVideoZoom(next, {
+        x: (panRef.current.x - localX) * ratio + localX,
+        y: (panRef.current.y - localY) * ratio + localY,
+      });
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [activeIndex, items, isFullscreen, playbackSpeed]);
 
   const toggleFullscreen = useCallback(async () => {
     const el = rootRef.current;
@@ -881,6 +1490,22 @@ export default function VideoFeedClient({
     const prevId = prevActiveIdRef.current;
     if (prevId && prevId !== activeItem?.id) {
       delete autoplayBlockedRef.current[prevId];
+      const prevEl = videoRefs.current[prevId];
+      const prevItem = items.find((it) => it.id === prevId);
+      if (prevItem && prevItem.itemKind !== "article" && prevEl) {
+        const watchSeconds = Math.max(0, Math.round(Number.isFinite(prevEl.currentTime) ? prevEl.currentTime : 0));
+        const videoDuration = Math.max(0, Math.round(Number.isFinite(prevEl.duration) ? prevEl.duration : 0));
+        const completed = videoDuration > 0 && watchSeconds >= Math.max(1, videoDuration - 1);
+        if (watchSeconds > 0 || completed) {
+          trackCreatorTelemetry({
+            postId: prevItem.id,
+            source: "video_feed",
+            watchSeconds,
+            videoDuration: videoDuration > 0 ? videoDuration : undefined,
+            completed,
+          });
+        }
+      }
     }
     prevActiveIdRef.current = activeItem?.id ?? null;
     setTempMutedId((cur) => (cur && activeItem?.id === cur ? cur : null));
@@ -1277,7 +1902,7 @@ export default function VideoFeedClient({
     const prev = Boolean(followMap[aid]);
     setFollowMap((p) => ({ ...p, [aid]: !prev }));
     try {
-      const res = await cloudRequest("/api/v1/creator-follows", { creatorId: aid }, "POST") as { following?: boolean; data?: { following?: boolean } } | null;
+      const res = await cloudRequest("/api/v1/creator-follows", { creatorId: aid, source: "video_feed" }, "POST") as { following?: boolean; data?: { following?: boolean } } | null;
       if (res === null) {
         setFollowMap((p) => ({ ...p, [aid]: prev }));
         showToast("请先登录后再关注");
@@ -1410,7 +2035,11 @@ export default function VideoFeedClient({
   const quickSendCommentToContact = useCallback(async (contact: ShareContact) => {
     if (!forwardComment || quickSendingId) return;
     setQuickSendingId(contact.id);
-    const { comment } = forwardComment;
+    const { item, comment } = forwardComment;
+    const commentUrl = buildCommentLink(item, comment.id);
+    const commentAuthor = comment.author?.nickname || comment.profiles?.nickname || "黑卡成员";
+    const commentSnippet = (comment.body || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const thumbUrl = item.posterUrl || item.images?.[0] || null;
     try {
       const res = await cloudFetch("/api/v1/share", {
         method: "POST",
@@ -1420,6 +2049,13 @@ export default function VideoFeedClient({
           resourceType: "comment",
           resourceId: comment.id,
           note: "",
+          share: {
+            commentId: comment.id,
+            commentSnippet,
+            commentAuthor,
+            thumbUrl,
+            url: commentUrl,
+          },
           targets: [{ peerId: contact.id }],
           idempotencyKey: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`,
         }),
@@ -1433,7 +2069,7 @@ export default function VideoFeedClient({
     } finally {
       setQuickSendingId(null);
     }
-  }, [forwardComment, quickSendingId, showToast]);
+  }, [forwardComment, quickSendingId, showToast, buildCommentLink]);
 
   const groupedComments = useMemo(() => {
     const byId = new Map<string, CommentRow>();
@@ -1654,7 +2290,7 @@ export default function VideoFeedClient({
       setTempMutedId((cur) => (cur === curItem.id ? null : cur));
     }
     setMuted(nextMuted);
-    try { window.localStorage.setItem("heika-video-muted", nextMuted ? "1" : "0"); } catch { /* ignore */ }
+    setLastMediaMuted(nextMuted);
     // 必须在用户点击手势的同步调用栈内直接取消静音并触发 play()，否则浏览器仍会拦截声音
     const el = curItem ? videoRefs.current[curItem.id] : null;
     if (el) {
@@ -1688,10 +2324,10 @@ export default function VideoFeedClient({
     try { window.localStorage.setItem("heika-video-vol", String(clamped)); } catch { /* ignore */ }
     if (clamped === 0 && !muted) {
       setMuted(true);
-      try { window.localStorage.setItem("heika-video-muted", "1"); } catch { /* ignore */ }
+      setLastMediaMuted(true);
     } else if (clamped > 0 && muted) {
       setMuted(false);
-      try { window.localStorage.setItem("heika-video-muted", "0"); } catch { /* ignore */ }
+      setLastMediaMuted(false);
     }
     const el = curItem ? videoRefs.current[curItem.id] : null;
     if (el) {
@@ -1945,11 +2581,16 @@ export default function VideoFeedClient({
         </button>
       )}
 
-      {zoom > 1.02 && (
+      {zoom > ZOOM_SNAP && (
         <button
           type="button"
           className="vf-zoom-reset"
-          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+          onClick={() => {
+            zoomRef.current = 1;
+            panRef.current = { x: 0, y: 0 };
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
         >
           {zoom.toFixed(1)}× · 复位
         </button>
@@ -1971,7 +2612,7 @@ export default function VideoFeedClient({
       ) : (
         <div
           ref={scrollerRef}
-          className={`vf-scroller${zoom > 1.02 ? " is-zoomed" : ""}`}
+          className={`vf-scroller${zoom > ZOOM_LOCK || articleZoomed ? " is-zoomed" : ""}`}
           onScroll={handleScroll}
         >
           {items.map((item, idx) => {
@@ -1998,25 +2639,34 @@ export default function VideoFeedClient({
             const primaryApp = linkedAppsOf(item)[0] || null;
             const relTime = formatRelativeTime(item.createdAt);
 
+            const articleSlides = item.itemKind === "article" ? getArticleMediaSlides(item) : [];
+            const isImmersiveArticle = item.itemKind === "article" && articleSlides.length > 0 && countCleanBodyChars(item.body) <= 70;
+
             return (
-              <section key={item.id} className={`vf-slide${idx === activeIndex ? " is-active" : ""}`} aria-label={item.title || "视频"}>
+              <section key={item.id} className={`vf-slide${idx === activeIndex ? " is-active" : ""}${idx === activeIndex && (zoom > ZOOM_LOCK || articleZoomed) ? " has-zoomed-media" : ""}`} aria-label={item.title || "视频"}>
                 {item.posterUrl && (
                   <img src={item.posterUrl} alt="" className="vf-ambient" aria-hidden="true" loading="lazy" decoding="async" />
                 )}
 
                 {/* 剧场容器：桌面端将舞台/图文卡片与右侧操作栏锚定为整体，移动端 display: contents 零影响 */}
-                <div className={`vf-theater${item.itemKind === "article" ? " is-article" : " is-video"}`}>
-                {/* 底层舞台：图文为上下分体（桌面端双栏杂志卡），视频维持剧场舞台 */}
+                <div className={`vf-theater${item.itemKind === "article" ? " is-article" : " is-video"}${isImmersiveArticle ? " is-immersive" : ""}`}>
+                {/* 底层舞台：短图文(<=70字)走沉浸居中模式，长图文维持上下分体/双栏杂志卡，视频维持剧场舞台 */}
                 {item.itemKind === "article" ? (() => {
-                  const imgs = Array.from(new Set(
-                    (item.images && item.images.length ? item.images : (item.posterUrl ? [item.posterUrl] : [])).filter(Boolean),
-                  ));
-                  const imgIdx = Math.min(Math.max(0, articleImgIdxMap[item.id] || 0), Math.max(0, imgs.length - 1));
+                  const mediaSlides = articleSlides;
+                  const imgIdx = Math.min(Math.max(0, articleImgIdxMap[item.id] || 0), Math.max(0, mediaSlides.length - 1));
+                  const viewerItems = toMediaViewerItems(mediaSlides, item);
                   const paragraphs = articleParagraphs(item.body);
+                  const shortBody = plainArticleExcerpt(item.body, 120);
+                  const scrollToSlide = (next: number) => {
+                    const clamped = Math.max(0, Math.min(mediaSlides.length - 1, next));
+                    const box = articleCarouselRefs.current[item.id];
+                    if (box) box.scrollTo({ left: clamped * box.clientWidth, behavior: "smooth" });
+                    setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: clamped }));
+                  };
                   const handleArticleDoubleTap = (e: React.MouseEvent) => {
                     e.stopPropagation();
                     const target = e.target as HTMLElement | null;
-                    if (target?.closest("a, button, audio, input, label")) return;
+                    if (target?.closest("a, button, audio, input, label, .heika-lp, .vf-zoom-slide")) return;
                     const now = Date.now();
                     const prev = articleTapRef.current;
                     if (prev && prev.id === item.id && now - prev.time < 320) {
@@ -2028,51 +2678,256 @@ export default function VideoFeedClient({
                     }
                     articleTapRef.current = { id: item.id, time: now };
                   };
+                  const renderCarouselSlide = (slide: VideoFeedMediaItem, i: number, isImmersive: boolean) => {
+                    const isLive = slide.kind === "live_photo" && Boolean(slide.motionUrl);
+                    const slideActive = idx === activeIndex && i === imgIdx && !fullscreenArticle && !drawerItem;
+                    const slideZoomed = idx === activeIndex && i === imgIdx && articleZoomed;
+                    if (isLive && slide.motionUrl) {
+                      return (
+                        <div
+                          key={`${item.id}-lp-${i}`}
+                          className={`vf-article-slide-lp${isImmersive ? " is-immersive" : ""}${slideZoomed ? " is-zoomed" : ""}`}
+                        >
+                          <LivePhotoViewer
+                            variant="inline"
+                            showBottomActions={false}
+                            active={slideActive}
+                            autoLoopWithDwell={{
+                              active: slideActive && !isPaused,
+                              dwellMs: 2000,
+                            }}
+                            posterUrl={slide.url}
+                            motionUrl={slide.motionUrl}
+                            alt={`${item.title} ${i + 1}`}
+                            width={slide.width ?? null}
+                            height={slide.height ?? null}
+                            hasAudio={slide.motionHasAudio}
+                            durationMs={slide.motionDurationMs ?? null}
+                            onZoomActiveChange={idx === activeIndex && i === imgIdx ? setArticleZoomed : undefined}
+                            onOpenFullscreen={() => {
+                              openMediaViewer({
+                                items: viewerItems,
+                                index: i,
+                                group: `vf-article-${item.id}`,
+                              });
+                            }}
+                            onSwipeHorizontal={mediaSlides.length > 1
+                              ? (dir) => scrollToSlide(imgIdx + (dir === "next" ? 1 : -1))
+                              : undefined}
+                          />
+                        </div>
+                      );
+                    }
+                    return (
+                      <ZoomableSlideImage
+                        key={`${item.id}-img-${i}`}
+                        src={slide.url}
+                        alt={`${item.title} ${i + 1}`}
+                        ariaLabel={isImmersive
+                          ? `查看大图（第 ${i + 1} 张，共 ${mediaSlides.length} 张）`
+                          : `进入全屏阅读（第 ${i + 1} 张，共 ${mediaSlides.length} 张）`}
+                        className={`vf-article-slide-btn${isImmersive ? " is-immersive" : ""}`}
+                        imgClassName={`vf-article-img${isImmersive ? " is-immersive" : ""}`}
+                        loading={idx === activeIndex && i === 0 ? "eager" : "lazy"}
+                        fetchPriority={idx === activeIndex && i === 0 ? "high" : undefined}
+                        resetKey={`${activeIndex}:${imgIdx}`}
+                        onZoomActiveChange={idx === activeIndex && i === imgIdx ? setArticleZoomed : undefined}
+                        onTap={() => {
+                          if (isImmersive) {
+                            openMediaViewer({
+                              items: viewerItems,
+                              index: i,
+                              group: `vf-article-${item.id}`,
+                            });
+                          } else {
+                            setFullscreenArticle(item);
+                          }
+                        }}
+                      />
+                    );
+                  };
                   const showPaceBar = Boolean(streamPrefs.pacePredict) && Boolean(endPromptMap[item.id]) && (!liked || !saved);
+
+                  if (isImmersiveArticle) {
+                    const isCurrentZoomed = idx === activeIndex && articleZoomed;
+                    return (
+                      <div className={`vf-article-stage is-immersive${isCurrentZoomed ? " has-zoomed-media" : ""}`} onClick={handleArticleDoubleTap}>
+                        {heartPulseKey?.id === item.id && (
+                          <span key={heartPulseKey.seq} className="vf-dbl-heart" aria-hidden="true">
+                            <Heart size={64} fill="currentColor" strokeWidth={0} />
+                          </span>
+                        )}
+
+                        <div className={`vf-immersive-center${isCurrentZoomed ? " has-zoomed-media" : ""}`}>
+                          <div className={`vf-immersive-media-frame${isCurrentZoomed ? " is-zoomed has-zoomed-media" : ""}`}>
+                            <div
+                              ref={(el) => { articleCarouselRefs.current[item.id] = el; }}
+                              className={`vf-article-carousel is-immersive${isCurrentZoomed ? " is-zoomed" : ""}`}
+                              style={isCurrentZoomed && imgIdx > 0 ? { transform: `translateX(-${imgIdx * 100}%)` } : undefined}
+                              onScroll={(e) => {
+                                if (articleZoomedRef.current) return;
+                                const box = e.currentTarget;
+                                if (!box.clientWidth) return;
+                                const nextIdx = Math.round(box.scrollLeft / box.clientWidth);
+                                if (nextIdx !== (articleImgIdxMap[item.id] || 0)) {
+                                  setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: nextIdx }));
+                                  setArticleZoomed(false);
+                                }
+                              }}
+                            >
+                              {mediaSlides.map((slide, i) => renderCarouselSlide(slide, i, true))}
+                            </div>
+                            {mediaSlides.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="vf-article-arrow is-prev"
+                                  aria-label="上一张图片"
+                                  disabled={imgIdx <= 0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    scrollToSlide(imgIdx - 1);
+                                  }}
+                                >
+                                  <ChevronLeft size={18} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="vf-article-arrow is-next"
+                                  aria-label="下一张图片"
+                                  disabled={imgIdx >= mediaSlides.length - 1}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    scrollToSlide(imgIdx + 1);
+                                  }}
+                                >
+                                  <ChevronRight size={18} />
+                                </button>
+                                <span className={`vf-article-counter${isCurrentZoomed ? " is-hidden" : ""}`} aria-hidden="true">
+                                  {imgIdx + 1} / {mediaSlides.length}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {mediaSlides.length > 1 && (
+                            <div className="vf-immersive-pagination" aria-label="图片分页" onClick={(e) => e.stopPropagation()}>
+                              {mediaSlides.map((_s, i) => (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  className={i === imgIdx ? "is-active" : ""}
+                                  aria-label={`切换到第 ${i + 1} 张`}
+                                  onClick={() => scrollToSlide(i)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="vf-immersive-scrim" aria-hidden="true" />
+
+                        <div className="vf-immersive-meta" onClick={handleArticleDoubleTap}>
+                          <div className="vf-article-meta-line">
+                            <span className="vf-author-group">
+                              <Link href={`/u/${encodeURIComponent(item.authorId)}`} className="vf-author">
+                                @{item.authorName}
+                              </Link>
+                              {relTime && (
+                                <time className="vf-pub-time" dateTime={item.createdAt} suppressHydrationWarning>
+                                  · {relTime}
+                                </time>
+                              )}
+                            </span>
+                            <span className="vf-article-badge">
+                              <BookOpen size={11} aria-hidden="true" /> 图文
+                            </span>
+                            {item.bgmUrl && (
+                              <>
+                                <audio
+                                  ref={(el) => { audioRefs.current[item.id] = el; }}
+                                  src={item.bgmUrl}
+                                  loop
+                                  preload="metadata"
+                                />
+                                <button
+                                  type="button"
+                                  className="vf-article-bgm"
+                                  aria-label={isPaused ? "播放背景音乐" : "暂停背景音乐"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const a = audioRefs.current[item.id];
+                                    if (!a) return;
+                                    if (a.paused) {
+                                      void a.play().catch(() => {});
+                                      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
+                                    } else {
+                                      a.pause();
+                                      setPausedMap((prev) => ({ ...prev, [item.id]: true }));
+                                    }
+                                  }}
+                                >
+                                  <Music size={11} aria-hidden="true" />
+                                  <span>{item.bgmTitle || "背景音乐"}</span>
+                                  {isPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                          {item.title && <h2 className="vf-immersive-title">{item.title}</h2>}
+                          {shortBody && <p className="vf-immersive-body">{shortBody}</p>}
+                          <div className="vf-immersive-foot">
+                            {(item.topics || []).length > 0 && (
+                              <div className="vf-topics vf-immersive-topics">
+                                {(item.topics || []).slice(0, 2).map((t) => (
+                                  <Link key={t} href={`/topic/${encodeURIComponent(t)}`}>#{t}</Link>
+                                ))}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className="vf-immersive-expand-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFullscreenArticle(item);
+                              }}
+                            >
+                              展开
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const isCurrentZoomed = idx === activeIndex && articleZoomed;
                   return (
-                    <div className={`vf-article-stage${imgs.length ? "" : " is-text-only"}`} onClick={handleArticleDoubleTap}>
+                    <div className={`vf-article-stage${mediaSlides.length ? "" : " is-text-only"}${isCurrentZoomed ? " has-zoomed-media" : ""}`} onClick={handleArticleDoubleTap}>
                       {heartPulseKey?.id === item.id && (
                         <span key={heartPulseKey.seq} className="vf-dbl-heart" aria-hidden="true">
                           <Heart size={64} fill="currentColor" strokeWidth={0} />
                         </span>
                       )}
-                      {imgs.length > 0 && (
-                        <div className="vf-article-gallery-wrap">
+                      {mediaSlides.length > 0 && (
+                        <div className={`vf-article-gallery-wrap${isCurrentZoomed ? " has-zoomed-media" : ""}`}>
                           <div
                             ref={(el) => { articleCarouselRefs.current[item.id] = el; }}
-                            className="vf-article-carousel"
+                            className={`vf-article-carousel${isCurrentZoomed ? " is-zoomed" : ""}`}
+                            style={isCurrentZoomed && imgIdx > 0 ? { transform: `translateX(-${imgIdx * 100}%)` } : undefined}
                             onScroll={(e) => {
+                              if (articleZoomedRef.current) return;
                               const box = e.currentTarget;
                               if (!box.clientWidth) return;
                               const nextIdx = Math.round(box.scrollLeft / box.clientWidth);
                               if (nextIdx !== (articleImgIdxMap[item.id] || 0)) {
                                 setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: nextIdx }));
+                                setArticleZoomed(false);
                               }
                             }}
                           >
-                            {imgs.map((imgUrl, i) => (
-                              <button
-                                key={`${item.id}-img-${i}`}
-                                type="button"
-                                className="vf-article-slide-btn"
-                                aria-label={`进入全屏阅读（第 ${i + 1} 张，共 ${imgs.length} 张）`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setFullscreenArticle(item);
-                                }}
-                              >
-                                <img
-                                  src={imgUrl}
-                                  alt={`${item.title} ${i + 1}`}
-                                  className="vf-article-img"
-                                  loading={idx === activeIndex && i === 0 ? "eager" : "lazy"}
-                                  fetchPriority={idx === activeIndex && i === 0 ? "high" : undefined}
-                                  decoding="async"
-                                />
-                              </button>
-                            ))}
+                            {mediaSlides.map((slide, i) => renderCarouselSlide(slide, i, false))}
                           </div>
-                          {imgs.length > 1 && (
+                          {mediaSlides.length > 1 && (
                             <>
                               <button
                                 type="button"
@@ -2081,10 +2936,7 @@ export default function VideoFeedClient({
                                 disabled={imgIdx <= 0}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  const next = Math.max(0, imgIdx - 1);
-                                  const box = articleCarouselRefs.current[item.id];
-                                  if (box) box.scrollTo({ left: next * box.clientWidth, behavior: "smooth" });
-                                  setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: next }));
+                                  scrollToSlide(imgIdx - 1);
                                 }}
                               >
                                 <ChevronLeft size={18} />
@@ -2093,32 +2945,25 @@ export default function VideoFeedClient({
                                 type="button"
                                 className="vf-article-arrow is-next"
                                 aria-label="下一张图片"
-                                disabled={imgIdx >= imgs.length - 1}
+                                disabled={imgIdx >= mediaSlides.length - 1}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  const next = Math.min(imgs.length - 1, imgIdx + 1);
-                                  const box = articleCarouselRefs.current[item.id];
-                                  if (box) box.scrollTo({ left: next * box.clientWidth, behavior: "smooth" });
-                                  setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: next }));
+                                  scrollToSlide(imgIdx + 1);
                                 }}
                               >
                                 <ChevronRight size={18} />
                               </button>
-                              <span className="vf-article-counter" aria-hidden="true">
-                                {imgIdx + 1} / {imgs.length}
+                              <span className={`vf-article-counter${isCurrentZoomed ? " is-hidden" : ""}`} aria-hidden="true">
+                                {imgIdx + 1} / {mediaSlides.length}
                               </span>
                               <div className="vf-article-dots" onClick={(e) => e.stopPropagation()}>
-                                {imgs.map((_u, i) => (
+                                {mediaSlides.map((_u, i) => (
                                   <button
                                     key={i}
                                     type="button"
                                     className={i === imgIdx ? "is-active" : ""}
                                     aria-label={`切换到第 ${i + 1} 张`}
-                                    onClick={() => {
-                                      const box = articleCarouselRefs.current[item.id];
-                                      if (box) box.scrollTo({ left: i * box.clientWidth, behavior: "smooth" });
-                                      setArticleImgIdxMap((prev) => ({ ...prev, [item.id]: i }));
-                                    }}
+                                    onClick={() => scrollToSlide(i)}
                                   />
                                 ))}
                               </div>
@@ -2348,48 +3193,16 @@ export default function VideoFeedClient({
                 })() : (
                 <div className="vf-theater-frame">
                 <div
-                  className="vf-stage"
+                  ref={idx === activeIndex ? activeVideoStageElRef : undefined}
+                  className={`vf-stage${idx === activeIndex && zoom > ZOOM_LOCK ? " is-zoomed" : ""}${idx === activeIndex && isVideoPinching ? " is-pinching" : ""}`}
                   style={idx === activeIndex && (zoom > 1.01 || pan.x !== 0 || pan.y !== 0)
-                    ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "center center" }
+                    ? {
+                        transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                        transformOrigin: "center center",
+                        transition: isVideoPinching ? "none" : "transform 180ms ease",
+                      }
                     : undefined}
-                  onWheel={(e) => {
-                    if (idx !== activeIndex || (!e.ctrlKey && !isFullscreen && zoom <= 1.01)) return;
-                    e.preventDefault();
-                    const next = Math.max(1, Math.min(3, zoom + (e.deltaY < 0 ? 0.25 : -0.25)));
-                    setZoom(next);
-                    if (next <= 1.01) setPan({ x: 0, y: 0 });
-                  }}
-                  onTouchStart={(e) => {
-                    if (idx !== activeIndex) return;
-                    if (e.touches.length === 2) {
-                      clearLongPress();
-                      const dx = e.touches[0].clientX - e.touches[1].clientX;
-                      const dy = e.touches[0].clientY - e.touches[1].clientY;
-                      pinchStartRef.current = { dist: Math.hypot(dx, dy) || 1, zoom };
-                    } else if (e.touches.length === 1 && zoom > 1.02) {
-                      panStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, px: pan.x, py: pan.y };
-                    }
-                  }}
-                  onTouchMove={(e) => {
-                    if (idx !== activeIndex) return;
-                    if (e.touches.length === 2 && pinchStartRef.current) {
-                      const dx = e.touches[0].clientX - e.touches[1].clientX;
-                      const dy = e.touches[0].clientY - e.touches[1].clientY;
-                      const next = Math.max(1, Math.min(3, pinchStartRef.current.zoom * (Math.hypot(dx, dy) / pinchStartRef.current.dist)));
-                      setZoom(next);
-                      if (next <= 1.02) setPan({ x: 0, y: 0 });
-                    } else if (e.touches.length === 1 && zoom > 1.02 && panStartRef.current) {
-                      const maxPan = 180 * (zoom - 1);
-                      const nx = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.px + (e.touches[0].clientX - panStartRef.current.x)));
-                      const ny = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.py + (e.touches[0].clientY - panStartRef.current.y)));
-                      setPan({ x: nx, y: ny });
-                    }
-                  }}
-                  onTouchEnd={() => {
-                    pinchStartRef.current = null;
-                    panStartRef.current = null;
-                  }}
-                  onPointerDown={(e) => { if (zoom <= 1.02) onStagePointerDown(item.id, e); }}
+                  onPointerDown={(e) => { if (zoom <= ZOOM_LOCK) onStagePointerDown(item.id, e); }}
                   onPointerMove={onStagePointerMove}
                   onPointerUp={() => clearLongPress(item.id)}
                   onPointerCancel={() => clearLongPress(item.id)}
@@ -3323,11 +4136,8 @@ export default function VideoFeedClient({
 
       {/* 图文全屏沉浸阅读覆盖层（隐藏右侧操作栏与顶栏杂项，支持图片点击放大） */}
       {fullscreenArticle && resolvedPortalTarget && (() => {
-        const readerImgs = Array.from(new Set(
-          (fullscreenArticle.images && fullscreenArticle.images.length
-            ? fullscreenArticle.images
-            : (fullscreenArticle.posterUrl ? [fullscreenArticle.posterUrl] : [])).filter(Boolean),
-        ));
+        const readerMediaSlides = getArticleMediaSlides(fullscreenArticle);
+        const readerViewerItems = toMediaViewerItems(readerMediaSlides, fullscreenArticle);
         const readerParas = articleParagraphs(fullscreenArticle.body);
         const readerRelTime = formatRelativeTime(fullscreenArticle.createdAt);
         const readerApps = linkedAppsOf(fullscreenArticle);
@@ -3434,28 +4244,23 @@ export default function VideoFeedClient({
 
                 <h1 className="vf-reader-title">{fullscreenArticle.title}</h1>
 
-                {readerImgs.length > 0 && (
-                  <div className={`vf-reader-gallery${readerImgs.length === 1 ? " is-single" : ""}`}>
-                    {readerImgs.map((imgUrl, i) => (
+                {readerMediaSlides.length > 0 && (
+                  <div className={`vf-reader-gallery${readerMediaSlides.length === 1 ? " is-single" : ""}`}>
+                    {readerMediaSlides.map((slide, i) => (
                       <button
                         key={`${fullscreenArticle.id}-reader-img-${i}`}
                         type="button"
                         className="vf-reader-img-btn"
-                        aria-label={`点击放大第 ${i + 1} 张图片（共 ${readerImgs.length} 张）`}
+                        aria-label={`点击放大第 ${i + 1} ${slide.kind === "live_photo" && slide.motionUrl ? "张实况动图" : "张图片"}（共 ${readerMediaSlides.length} 张）`}
                         onClick={() => {
                           openMediaViewer({
-                            items: readerImgs.map((url) => ({
-                              url,
-                              type: "image" as const,
-                              title: fullscreenArticle.title,
-                              authorName: fullscreenArticle.authorName,
-                            })),
+                            items: readerViewerItems,
                             index: i,
                             group: `vf-reader-${fullscreenArticle.id}`,
                           });
                         }}
                       >
-                        <img src={imgUrl} alt={`${fullscreenArticle.title} ${i + 1}`} loading="lazy" decoding="async" />
+                        <img src={slide.url} alt={`${fullscreenArticle.title} ${i + 1}`} loading="lazy" decoding="async" />
                       </button>
                     ))}
                   </div>

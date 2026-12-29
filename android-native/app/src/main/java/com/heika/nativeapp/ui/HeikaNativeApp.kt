@@ -126,6 +126,7 @@ import com.heika.nativeapp.feature.exploration.StoryChainDetailScreen
 import com.heika.nativeapp.feature.exploration.StoryChainListScreen
 import com.heika.nativeapp.feature.profile.ManageWorksScreen
 import com.heika.nativeapp.feature.profile.DraftBoxScreen
+import com.heika.nativeapp.feature.profile.creator.CreatorCenterScreen
 import com.heika.nativeapp.feature.publish.PublishScreen
 import com.heika.nativeapp.feature.search.SearchScreen
 import com.heika.nativeapp.feature.FeedbackScreen
@@ -684,6 +685,7 @@ fun HeikaNativeApp(
                         onExplore = { nav.navigate("web/explore-center") },
                         onDailyTasks = { nav.navigate("exploration/tasks") },
                         onWelfare = { nav.navigate("web/benefits") },
+                        onCreatorCenter = { nav.navigate("creator-center") },
                         onManageWorks = { nav.navigate("manage-works") },
                         onDrafts = { nav.navigate("drafts") },
                         onCollection = { id -> nav.navigate("collection/${Uri.encode(id)}") },
@@ -1016,18 +1018,24 @@ fun HeikaNativeApp(
                     ),
                 ) { entry ->
                     val startId = Uri.decode(entry.arguments?.getString("start").orEmpty())
+                    val commentId = Uri.decode(entry.arguments?.getString("comment").orEmpty()).ifBlank { null }
                     val videoVm: VideoFeedViewModel = hiltViewModel()
                     val vState by videoVm.state.collectAsState()
                     LaunchedEffect(startId) {
                         videoVm.loadFeed(startId, BuildConfig.API_BASE_URL)
                     }
-                    val seedPost = sharedPosts[startId.lowercase()] ?: sharedPosts[startId]
+                    val seedPost = sharedPosts[startId]
+                        ?: sharedPosts[startId.lowercase()]
+                        ?: startId.toIntOrNull()?.let { cid -> sharedPosts.values.firstOrNull { it.id == cid } }
+                        ?: sharedPosts.values.firstOrNull { it.cloudId.equals(startId, ignoreCase = true) }
                     VideoFeedScreen(
                         items = vState.items,
                         controller = floatingVideoController,
                         startIndex = vState.startIndex,
                         loading = vState.loading,
                         initialPosterUrl = seedPost?.thumbnail,
+                        initialPostKey = startId,
+                        initialCommentId = commentId,
                         viewerId = vState.viewerId,
                         likedIds = vState.likedIds,
                         likeDeltas = vState.likeDeltas,
@@ -1247,6 +1255,7 @@ fun HeikaNativeApp(
                                 else -> nav.navigate("settings/$section")
                             }
                         },
+                        onOpenCreatorCenter = { _ -> nav.navigate("creator-center") },
                     )
                 }
                 val openSettingsSection: (String, String?) -> Unit = { section, focus ->
@@ -1447,6 +1456,7 @@ fun HeikaNativeApp(
                         path = path,
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
+                        onRequestFreshTicket = { webViewModel.refetchTicket() },
                         sessionReady = webState.ready,
                         stageText = webStageText(webState.stage),
                         showHeader = false,
@@ -1500,6 +1510,7 @@ fun HeikaNativeApp(
                         path = "/?app=1&mine=profile&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
+                        onRequestFreshTicket = { webViewModel.refetchTicket() },
                         sessionReady = webState.ready,
                         stageText = webStageText(webState.stage),
                         onBack = { nav.popBackStack() },
@@ -1522,6 +1533,7 @@ fun HeikaNativeApp(
                         path = "/?app=1&mine=profile&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
+                        onRequestFreshTicket = { webViewModel.refetchTicket() },
                         sessionReady = webState.ready,
                         stageText = webStageText(webState.stage),
                         onBack = { nav.popBackStack() },
@@ -1544,6 +1556,7 @@ fun HeikaNativeApp(
                         path = "/?app=1&admin=1&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
+                        onRequestFreshTicket = { webViewModel.refetchTicket() },
                         sessionReady = webState.ready,
                         stageText = webStageText(webState.stage),
                         // 网页管理后台自带顶栏（返回 + 刷新），原生不再叠一层头。
@@ -1665,6 +1678,43 @@ fun HeikaNativeApp(
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     DraftBoxScreen(onBack = { nav.popBackStack() }, onEdit = { post -> nav.navigate("publish?channel=${post.channel}&draftId=${post.id}") }, viewModel = profileViewModel)
+                }
+                heikaDepthRoute("creator-center") {
+                    CreatorCenterScreen(
+                        onBack = { nav.popBackStack() },
+                        onLogin = { nav.navigate("account") },
+                        onPublish = { nav.navigate("publish?channel=community&draftId=0") },
+                        onOpenPost = openPost,
+                        onOpenPostById = { id -> nav.navigate("post/${Uri.encode(id)}") },
+                        onEditPost = { id ->
+                            val draftNum = id.toIntOrNull()
+                            if (draftNum != null && draftNum > 0) {
+                                nav.navigate("publish?channel=community&draftId=$draftNum")
+                            } else {
+                                nav.navigate("webpage?path=${Uri.encode("/?compose=1&edit=$id&app=1")}")
+                            }
+                        },
+                        onDrafts = { nav.navigate("drafts") },
+                        onManageWorks = { nav.navigate("manage-works") },
+                        onSettings = { openDestination(HeikaDestination.Settings) },
+                        onNotifications = { nav.navigate("notifications") },
+                        onOpenWebPath = { rawPath ->
+                            val normalized = if (rawPath.startsWith("/")) rawPath else "/$rawPath"
+                            val withApp = if (normalized.contains("app=1")) {
+                                normalized
+                            } else if (normalized.contains("?")) {
+                                "$normalized&app=1"
+                            } else {
+                                "$normalized?app=1"
+                            }
+                            when {
+                                normalized.startsWith("/apps") -> navigateToAppsWithTransition(withApp)
+                                normalized.startsWith("/benefits") -> nav.navigate("web/benefits")
+                                normalized.startsWith("/explore") && !normalized.startsWith("/explore/poster") -> nav.navigate("web/explore-center")
+                                else -> nav.navigate("webpage?path=${Uri.encode(withApp)}")
+                            }
+                        },
+                    )
                 }
                 heikaDepthRoute("about") {
                     AboutScreen(onBack = { nav.popBackStack() }, onFeedback = { openDestination(HeikaDestination.Feedback) })
@@ -1815,12 +1865,13 @@ fun HeikaNativeApp(
                 )
             }
             val noticeTopPadding = when {
-                appsSelectedTab == "home" -> 108.dp
-                route?.startsWith("videos") == true -> 86.dp
-                else -> 78.dp
+                route?.startsWith("videos") == true || route?.startsWith("post/") == true -> 60.dp
+                route == "messages" -> 58.dp
+                appsSelectedTab == "home" -> 8.dp
+                else -> 56.dp
             }
             ForegroundNoticeHost(
-                // 下移至顶栏正下方：视频流避让分段胶囊条，应用中心首页额外避让筛选标签行，避免遮挡交互按钮。
+                // 避开顶栏胶囊与搜索区，确保通知胶囊不遮挡任何顶部操作按钮。
                 modifier = Modifier.align(Alignment.TopCenter).zIndex(30f).statusBarsPadding().padding(top = noticeTopPadding, start = 16.dp, end = 16.dp),
                 hazeState = hazeState,
                 onOpen = { item ->

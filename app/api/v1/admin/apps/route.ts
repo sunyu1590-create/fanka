@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
     };
 
     const [pendingRevs, allApps, sections, settings, reports, audits, quarantinedFiles, developers, reviews, verifyReqRow, monthlyCampaignRes, editorialConfig, editorialMetrics, hotPushHistory] = await Promise.all([
-      admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(100),
+      admin.from("app_revisions").select("*,apps!app_revisions_app_id_fkey(id,slug,status,owner_user_id,public_revision_id,source_type,original_author,original_url,repost_commitment_accepted_at,created_at,is_open_source,license,pricing_type,price_coins,platforms,tags,developers(display_name,slug,verified))").eq("status", "pending_review").order("submitted_at", { ascending: true }).limit(100),
       fetchAllApps(),
       admin.from("app_home_sections").select("*").order("sort_order"),
       getAppPlatformSettings(),

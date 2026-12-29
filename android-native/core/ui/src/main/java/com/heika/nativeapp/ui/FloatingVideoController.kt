@@ -87,12 +87,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.heika.nativeapp.data.AudioNormalizePrefs
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -133,6 +139,7 @@ class FloatingVideoController(context: Context) {
     private val prefs = appContext.getSharedPreferences("heika_pip_prefs", Context.MODE_PRIVATE)
 
     private val loudnessController = HeikaLoudnessController(appContext)
+    private val muteSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var exoPlayer: ExoPlayer? = null
 
     var activeItem by mutableStateOf<FloatingVideoItem?>(null)
@@ -151,10 +158,32 @@ class FloatingVideoController(context: Context) {
     var renderedVideoUrl by mutableStateOf<String?>(null)
         private set
     private var triedFallbackForUrl: String? = null
-    var isMuted by mutableStateOf(prefs.getBoolean("is_muted", false))
+    var isMuted by mutableStateOf(AudioNormalizePrefs.resolveInitialVideoMuted(appContext))
         private set
     var pipWidthDp by mutableFloatStateOf(prefs.getFloat("pip_width_dp", 210f).coerceIn(132f, 320f))
         private set
+
+    init {
+        muteSyncScope.launch {
+            AudioNormalizePrefs.lastMutedFlow(appContext).collect { savedMuted ->
+                if (AudioNormalizePrefs.getVideoMuteMode(appContext) == AudioNormalizePrefs.MUTE_MODE_REMEMBER) {
+                    applyMuted(savedMuted)
+                }
+            }
+        }
+        muteSyncScope.launch {
+            AudioNormalizePrefs.videoMuteModeFlow(appContext)
+                .drop(1)
+                .collect { mode ->
+                    val nextMuted = when (mode) {
+                        AudioNormalizePrefs.MUTE_MODE_ALWAYS_MUTED -> true
+                        AudioNormalizePrefs.MUTE_MODE_ALWAYS_UNMUTED -> false
+                        else -> AudioNormalizePrefs.getVideoLastMuted(appContext)
+                    }
+                    applyMuted(nextMuted)
+                }
+        }
+    }
     var playbackSpeed by mutableFloatStateOf(1f)
         private set
     var isLooping by mutableStateOf(false)
@@ -333,12 +362,13 @@ class FloatingVideoController(context: Context) {
 
     fun applyMuted(muted: Boolean) {
         isMuted = muted
-        prefs.edit().putBoolean("is_muted", muted).apply()
         exoPlayer?.volume = if (muted) 0f else 1f
     }
 
     fun toggleMute() {
-        applyMuted(!isMuted)
+        val next = !isMuted
+        applyMuted(next)
+        AudioNormalizePrefs.setVideoLastMuted(appContext, next)
     }
 
     fun setPipWidth(widthDp: Float, persist: Boolean = true) {
@@ -419,6 +449,7 @@ class FloatingVideoController(context: Context) {
     }
 
     fun release() {
+        muteSyncScope.cancel()
         loudnessController.release()
         exoPlayer?.removeListener(playerListener)
         exoPlayer?.release()

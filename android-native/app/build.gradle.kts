@@ -27,8 +27,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // 每次发布同时递增 versionName 与 versionCode，保证覆盖安装与版本可追溯。
-        versionCode = 264
-        versionName = "2.41.29"
+        versionCode = 271
+        versionName = "2.41.36"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"https://heika.cloud\"")
         buildConfigField("String", "GITHUB_URL", "\"https://github.com/sunyu1590-create/fanka\"")

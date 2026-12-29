@@ -280,6 +280,10 @@ data class HeikaMediaItem(
     val mimeType: String? = null,
     val codec: String? = null,
     val fps: Float? = null,
+    val isLivePhoto: Boolean = false,
+    val motionUrl: String? = null,
+    val motionDurationMs: Int? = null,
+    val motionHasAudio: Boolean = false,
 )
 
 private val VIDEO_SPEED_OPTIONS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -324,7 +328,7 @@ fun MediaPreviewOverlay(
     LaunchedEffect(Unit) { ImageLocalHideStore.init(context) }
     val hidden by ImageLocalHideStore.hidden.collectAsStateWithLifecycle()
     val visibleItems = remember(items, hidden) {
-        items.filterNot { !it.isVideo && it.url in hidden }
+        items.filterNot { !it.isVideo && !it.isLivePhoto && it.url in hidden }
     }
     if (visibleItems.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
@@ -375,6 +379,7 @@ fun MediaPreviewOverlay(
     }
 
     val currentItem = visibleItems.getOrNull(pagerState.currentPage) ?: visibleItems.first()
+    val isCurrentLive = currentItem.isLivePhoto && !currentItem.motionUrl.isNullOrBlank()
     val currentUrl = currentItem.url
     val currentEdited = editedBitmaps.firstOrNull { it.first == currentUrl }?.second
 
@@ -387,7 +392,7 @@ fun MediaPreviewOverlay(
         infoOpen = false
         controlsVisible = true
         lastInteractionTick += 1
-        if (currentItem.isVideo) {
+        if (currentItem.isVideo && !isCurrentLive) {
             videoController.prepareAndPlay(
                 FloatingVideoItem(
                     url = currentItem.url,
@@ -411,6 +416,7 @@ fun MediaPreviewOverlay(
     // 播放态无操作 2.6s 自动淡出顶栏、控制条与切换箭头（展开菜单或信息卡时暂停计时）
     LaunchedEffect(
         currentItem.isVideo,
+        isCurrentLive,
         videoController.isPlaying,
         controlsVisible,
         videoMenuOpen,
@@ -418,7 +424,7 @@ fun MediaPreviewOverlay(
         actionsOpen,
         lastInteractionTick,
     ) {
-        if (currentItem.isVideo && videoController.isPlaying && controlsVisible && !videoMenuOpen && !infoOpen && !actionsOpen) {
+        if (currentItem.isVideo && !isCurrentLive && videoController.isPlaying && controlsVisible && !videoMenuOpen && !infoOpen && !actionsOpen) {
             delay(2600L)
             controlsVisible = false
         }
@@ -561,7 +567,44 @@ fun MediaPreviewOverlay(
             modifier = Modifier.fillMaxSize().hazeSource(viewerHaze),
         ) { page ->
             val item = visibleItems[page]
-            if (item.isVideo) {
+            if (item.isLivePhoto && !item.motionUrl.isNullOrBlank()) {
+                HeikaLivePhotoViewer(
+                    coverUrl = item.url,
+                    motionUrl = item.motionUrl,
+                    modifier = Modifier.fillMaxSize(),
+                    contentDescription = item.title.ifBlank { "实况动图" },
+                    isActive = page == pagerState.currentPage,
+                    variant = LivePhotoViewerVariant.Fullscreen,
+                    contentScale = ContentScale.Fit,
+                    motionHasAudio = item.motionHasAudio,
+                    onTapContent = {
+                        if (infoOpen) infoOpen = false
+                    },
+                    onZoomChanged = { isLiveZoomed ->
+                        if (page == pagerState.currentPage) zoomed = isLiveZoomed
+                    },
+                    onSaveStatic = {
+                        if (!busy) {
+                            busy = true
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) { saveImageToGallery(context, item.url) != null }
+                                busy = false
+                                Toast.makeText(context, if (ok) "已保存静图到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onSaveMotion = {
+                        if (!busy && !item.motionUrl.isNullOrBlank()) {
+                            busy = true
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) { saveVideoToGallery(context, item.motionUrl) != null }
+                                busy = false
+                                Toast.makeText(context, if (ok) "已保存实况短片到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                )
+            } else if (item.isVideo) {
                 UnifiedVideoPage(
                     item = item,
                     isActive = page == pagerState.currentPage,
@@ -617,7 +660,7 @@ fun MediaPreviewOverlay(
         // 多媒体左右切换箭头（跟随控制栏自动隐藏）
         if (visibleItems.size > 1) {
             AnimatedVisibility(
-                visible = controlsVisible || !currentItem.isVideo,
+                visible = controlsVisible || !currentItem.isVideo || isCurrentLive,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(180)),
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
@@ -630,7 +673,7 @@ fun MediaPreviewOverlay(
                 }
             }
             AnimatedVisibility(
-                visible = controlsVisible || !currentItem.isVideo,
+                visible = controlsVisible || !currentItem.isVideo || isCurrentLive,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(180)),
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
@@ -646,7 +689,7 @@ fun MediaPreviewOverlay(
 
         // 顶栏：左侧「关闭」液态玻璃胶囊 | 中间绝对居中标题（超长省略） | 右侧「信息 ⓘ」「小窗」圆钮 + 页码 1/N
         AnimatedVisibility(
-            visible = controlsVisible || !currentItem.isVideo,
+            visible = controlsVisible || !currentItem.isVideo || isCurrentLive,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 3 },
             exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 },
             modifier = Modifier
@@ -708,7 +751,7 @@ fun MediaPreviewOverlay(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    if (currentItem.isVideo) {
+                    if (currentItem.isVideo && !isCurrentLive) {
                         ViewerTopGlassCircle(
                             hazeState = viewerHaze,
                             onClick = {
@@ -724,8 +767,13 @@ fun MediaPreviewOverlay(
                     Text(
                         text = "${pagerState.currentPage + 1}/${visibleItems.size}",
                         color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            fontSize = 11.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
                         modifier = Modifier.padding(start = 2.dp, end = 2.dp),
                     )
                 }
@@ -840,7 +888,11 @@ fun MediaPreviewOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (currentItem.isVideo) "视频详情" else "图片详情",
+                            text = when {
+                                isCurrentLive -> "实况动图详情"
+                                currentItem.isVideo -> "视频详情"
+                                else -> "图片详情"
+                            },
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -848,7 +900,13 @@ fun MediaPreviewOverlay(
                         Text(
                             text = "${pagerState.currentPage + 1} / ${visibleItems.size}",
                             color = Color.White.copy(alpha = 0.56f),
-                            fontSize = 11.sp,
+                            style = androidx.compose.ui.text.TextStyle(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                fontSize = 10.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
                         )
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
@@ -864,7 +922,12 @@ fun MediaPreviewOverlay(
                     if (ratioText != null) {
                         MediaInfoRow("画幅比例", ratioText)
                     }
-                    if (currentItem.isVideo) {
+                    if (isCurrentLive) {
+                        currentItem.motionDurationMs?.takeIf { it > 0 }?.let { ms ->
+                            MediaInfoRow("实况时长", String.format(Locale.US, "%.1f 秒", ms / 1000f))
+                        }
+                        MediaInfoRow("原声音轨", if (currentItem.motionHasAudio) "包含原声" else "无声实况")
+                    } else if (currentItem.isVideo) {
                         MediaInfoRow("时长", if (dur > 0L) formatMediaDuration(dur) else "未知")
                         if (estBitrate != null) {
                             MediaInfoRow("平均码率", estBitrate)
@@ -917,8 +980,10 @@ fun MediaPreviewOverlay(
             }
         }
 
-        // 图片模式：缩放百分比复位胶囊（缩放 > 1.01x 时显示）
-        if (!currentItem.isVideo) {
+        // 实况动图页面：严禁叠加任何视频进度条/控制栏/••• 浮钮，所有仪式感交互由 HeikaLivePhotoViewer 独立承载。
+        if (isCurrentLive) {
+            // No extra toolbar or chrome
+        } else if (!currentItem.isVideo) {
             AnimatedVisibility(
                 visible = currentScale > 1.01f && !actionsOpen,
                 enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.9f),

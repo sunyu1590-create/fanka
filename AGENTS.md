@@ -23,6 +23,7 @@
 - 数据库迁移只增不减；破坏性 DDL 先征得同意并写回滚方案。
 - 不动 `android/`、`android-lite/`，除非任务明确涉及。
 - 手机网页媒体查看规范：凡已有统一图片查看器、视频查看器或动效图组件，必须直接复用（`openMediaViewer()` + `ImageViewerHost`、`ProgressiveImage` 等，详见 `.agents/rules/ui.md`），严禁自行新增查看器或使用原生 `<video controls>` / `requestFullscreen()`。
+- **APP 端角标/胶囊背景图高度硬约束（永久记忆）**：在 Android Native（Compose）中生成任何带背景色/毛玻璃/描边的角标、徽章或胶囊（如 `LIVE`、分类标签、状态徽章、`▶ 视频`、规则小标签等）时，**严禁把背景高度拉高**——禁止使用默认 `minHeight`、`Surface` 大内边距或过大 `vertical` padding；单行角标必须紧致轻薄（推荐 `horizontal = 6.dp..8.dp`、`vertical = 2.dp..2.5.dp`、总高度控制在 `18.dp..22.dp`，文字 `9.5.sp..10.5.sp` 且关闭额外字体上下留白 `PlatformTextStyle(includeFontPadding = false)`，图标 `10.dp..12.dp`），必要时用 `lineHeight` 紧贴字号，视觉重心与图片/文字严格对齐。
 
 ## 部署
 - 只有用户明确说「部署 / 上线」才操作服务器。

@@ -46,6 +46,32 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [ticketExchanging, setTicketExchanging] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as Window & { __heikaTicketState?: string };
+    const qs = new URLSearchParams(window.location.search);
+    let timer: number | undefined;
+    const armTimeout = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setTicketExchanging(false), 6000);
+    };
+    if (win.__heikaTicketState === "exchanging" || qs.has("bridge_ticket")) {
+      setTicketExchanging(true);
+      armTimeout();
+    }
+    const onStart = () => { setTicketExchanging(true); armTimeout(); };
+    const onDone = () => { window.clearTimeout(timer); setTicketExchanging(false); };
+    window.addEventListener("heika-session-exchange-start", onStart);
+    window.addEventListener("heika-session-ready", onDone);
+    window.addEventListener("heika-session-exchange-failed", onDone);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("heika-session-exchange-start", onStart);
+      window.removeEventListener("heika-session-ready", onDone);
+      window.removeEventListener("heika-session-exchange-failed", onDone);
+    };
+  }, []);
 
   const [source, setSource] = useState<Source>("auto");
   const [templateId, setTemplateId] = useState<string>("");
@@ -254,6 +280,9 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
     return <div className="sce-page"><div className="sce-loading"><Loader2 size={18} className="sce-spin" /> 正在读取封面配置…</div></div>;
   }
   if (signedIn === false) {
+    if (ticketExchanging) {
+      return <div className="sce-page"><div className="sce-loading"><Loader2 size={18} className="sce-spin" /> 正在同步登录状态…</div></div>;
+    }
     // APP 内嵌打开时直接给登录门：登录成功原地 reload，URL 与合集 ID 都不变，
     // 不需要用户先退回网页首页再重新找一遍入口。
     const embedded = typeof window !== "undefined" && "HeikaNative" in window;

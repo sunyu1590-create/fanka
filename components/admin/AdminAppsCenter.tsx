@@ -41,6 +41,11 @@ type PendingRevision = {
     id?: string;
     slug: string;
     status?: string;
+    source_type?: "original" | "repost" | "fork" | null;
+    original_author?: string | null;
+    original_url?: string | null;
+    repost_commitment_accepted_at?: string | null;
+    created_at?: string | null;
     is_open_source?: boolean;
     license?: string | null;
     pricing_type?: string;
@@ -583,6 +588,12 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                         <span className="admin-precheck-title-wrap">
                           <h4>基本信息</h4>
                           <span className="admin-review-pill subtle">{PRICING_LABEL[pricingType] || pricingType}</span>
+                          {selectedRev.apps?.source_type === "repost" && (
+                            <span className="admin-review-pill" style={{ color: "#E6C678", borderColor: "rgba(230,198,120,0.45)" }}>搬运</span>
+                          )}
+                          {selectedRev.apps?.source_type === "fork" && (
+                            <span className="admin-review-pill subtle">二开</span>
+                          )}
                         </span>
                         <span className="admin-precheck-chevron">{basicInfoExpanded ? "收起" : "展开"}</span>
                       </button>
@@ -593,6 +604,32 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                             <div><span>定价方式</span><strong>{PRICING_LABEL[pricingType] || pricingType}{priceCoins > 0 ? ` · ${priceCoins} 黑卡币` : ""}</strong></div>
                             <div><span>支持平台</span><strong>{selectedRev.apps?.platforms?.length ? selectedRev.apps.platforms.join(" / ") : "未标注"}</strong></div>
                             <div><span>应用标签</span><strong>{selectedRev.apps?.tags?.length ? selectedRev.apps.tags.join("、") : "未标注"}</strong></div>
+                            {(selectedRev.apps?.source_type === "repost" || selectedRev.apps?.source_type === "fork") && (() => {
+                              const rawDate = selectedRev.apps?.repost_commitment_accepted_at || selectedRev.apps?.created_at || null;
+                              const isFallback = !selectedRev.apps?.repost_commitment_accepted_at && Boolean(selectedRev.apps?.created_at);
+                              const dateText = rawDate ? String(rawDate).slice(0, 10) : "未记录";
+                              return (
+                                <>
+                                  <div><span>原作者 / 团队</span><strong>{selectedRev.apps?.original_author || "未填写"}</strong></div>
+                                  <div>
+                                    <span>官方源链接</span>
+                                    <strong>
+                                      {selectedRev.apps?.original_url ? (
+                                        <a href={selectedRev.apps.original_url} target="_blank" rel="noreferrer" style={{ color: "var(--gold, #E6C678)", wordBreak: "break-all" }}>
+                                          {selectedRev.apps.original_url}
+                                        </a>
+                                      ) : "未填写"}
+                                    </strong>
+                                  </div>
+                                  {selectedRev.apps?.source_type === "repost" && (
+                                    <div>
+                                      <span>搬运承诺签署日期</span>
+                                      <strong>{dateText}{isFallback ? "（创建时间兜底）" : ""}</strong>
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                           <div className="admin-review-desc">
                             <span>应用说明</span>
@@ -901,7 +938,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                   const res = (await cloudRequest("/api/v1/admin/apps/health", {
                     action: "sync_upstream_release",
                     appIds: ids,
-                  })) as { synced?: number; total?: number; results?: { appId: string; ok: boolean; versionName?: string; htmlUrl?: string; error?: string }[] } | null;
+                  })) as { synced?: number; total?: number; results?: { appId: string; ok: boolean; updated?: boolean; versionName?: string; htmlUrl?: string; error?: string }[] } | null;
                   const resultMap = new Map((res?.results || []).map((r) => [r.appId, r]));
                   setReleaseItems((prev) =>
                     prev.map((row) => {
@@ -917,16 +954,22 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       };
                     }),
                   );
+                  const results = res?.results || [];
                   const syncedCount = res?.synced || 0;
-                  const failed = (res?.results || []).filter((r) => !r.ok);
+                  const updatedCount = results.filter((r) => r.ok && r.updated !== false).length;
+                  const unchangedCount = results.filter((r) => r.ok && r.updated === false).length;
+                  const failed = results.filter((r) => !r.ok);
                   if (failed.length > 0 && syncedCount === 0) {
                     setError(`同步失败：${failed[0].error || "请稍后重试"}`);
+                  } else if (updatedCount === 0 && unchangedCount > 0 && failed.length === 0) {
+                    setNotice(`所选 ${unchangedCount} 款应用均已是最新上游版本`);
                   } else {
-                    setNotice(
-                      failed.length > 0
-                        ? `已自动同步 ${syncedCount} 款应用至最新上游版本（${failed.length} 款失败）`
-                        : `已自动同步 ${syncedCount} 款应用至最新上游版本`,
-                    );
+                    const parts = [
+                      updatedCount > 0 ? `已同步 ${updatedCount} 款至最新上游版本` : "",
+                      unchangedCount > 0 ? `${unchangedCount} 款已是最新` : "",
+                      failed.length > 0 ? `${failed.length} 款失败` : "",
+                    ].filter(Boolean);
+                    setNotice(parts.join("，") || `已自动同步 ${syncedCount} 款应用至最新上游版本`);
                   }
                 } catch (e) {
                   setError(e instanceof Error ? e.message : "自动同步失败");

@@ -8,14 +8,20 @@ import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,11 +39,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +54,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,16 +122,72 @@ fun ForegroundNoticeHost(
     val motion = LocalHeikaMotion.current
     val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
     val noticeMs = com.heika.nativeapp.ui.HeikaMotion.scaled(com.heika.nativeapp.ui.HeikaMotion.transition, motion.mode, motion.speed)
+    var dragOffsetY by remember(transient?.id, foreground?.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(transient?.id, foreground?.id) { mutableStateOf(false) }
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = if (dragging || reduceMotion) tween(0) else spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "notice-drag-offset",
+    )
     AnimatedVisibility(
         visible = visible,
-        modifier = modifier,
-        enter = if (reduceMotion) fadeIn(tween(110)) else slideInVertically(tween(noticeMs, easing = com.heika.nativeapp.ui.HeikaMotion.openEasing)) { -it / 2 } + fadeIn(tween((noticeMs * 0.85f).toInt().coerceAtLeast(100))),
-        exit = if (reduceMotion) fadeOut(tween(90)) else slideOutVertically(tween((noticeMs * 0.8f).toInt().coerceAtLeast(90), easing = com.heika.nativeapp.ui.HeikaMotion.closeEasing)) { -it / 2 } + fadeOut(tween((noticeMs * 0.7f).toInt().coerceAtLeast(80))),
+        modifier = modifier
+            .graphicsLayer {
+                translationY = animatedOffsetY
+                alpha = (1f - (-animatedOffsetY / 110f).coerceAtLeast(0f)).coerceIn(0.32f, 1f)
+            }
+            .pointerInput(transient?.id, foreground?.id) {
+                detectVerticalDragGestures(
+                    onDragStart = { dragging = true },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY = (dragOffsetY + dragAmount).coerceAtMost(14f)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        dragOffsetY = 0f
+                    },
+                    onDragEnd = {
+                        val shouldDismiss = dragOffsetY < -36f
+                        dragging = false
+                        if (shouldDismiss) {
+                            transient?.let { item ->
+                                transientQueue.removeAll { it.id == item.id }
+                            } ?: foreground?.let { item ->
+                                viewModel.dismiss(item.id)
+                            }
+                        }
+                        dragOffsetY = 0f
+                    },
+                )
+            },
+        enter = if (reduceMotion) {
+            fadeIn(tween(110))
+        } else {
+            slideInVertically(
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+                initialOffsetY = { -it * 2 / 3 },
+            ) + scaleIn(
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                initialScale = 0.92f,
+            ) + fadeIn(tween((noticeMs * 0.6f).toInt().coerceIn(90, 180)))
+        },
+        exit = if (reduceMotion) {
+            fadeOut(tween(90))
+        } else {
+            slideOutVertically(
+                animationSpec = tween(170, easing = com.heika.nativeapp.ui.HeikaMotion.closeEasing),
+                targetOffsetY = { -it * 3 / 4 },
+            ) + scaleOut(
+                animationSpec = tween(170, easing = com.heika.nativeapp.ui.HeikaMotion.closeEasing),
+                targetScale = 0.94f,
+            ) + fadeOut(tween(140))
+        },
     ) {
         val isDark = LocalHeikaDark.current
         val isSelection = transient?.kind == HeikaNoticeKind.SELECTION
         val isSmart = transient?.kind == HeikaNoticeKind.SMART
-        val shape = if (transient != null) CircleShape else RoundedCornerShape(20.dp)
+        val shape = if (transient != null) CircleShape else RoundedCornerShape(18.dp)
         val surface = if (isDark) com.heika.nativeapp.ui.HeikaAppleGlass.DarkSurface else com.heika.nativeapp.ui.HeikaAppleGlass.LightSurface
         // 智能提示只保留低饱和描边晕染，主体维持中性液态玻璃，避免抢内容注意力。
         val smartRimBrush = remember(isDark) {
@@ -147,7 +213,7 @@ fun ForegroundNoticeHost(
             hazeState = hazeState,
             modifier = Modifier
                 .wrapContentWidth()
-                .widthIn(max = if (foreground != null || isSmart) 356.dp else 290.dp)
+                .widthIn(max = if (foreground != null || isSmart) 332.dp else 276.dp)
                 .then(
                     if (isSmart) {
                         Modifier
@@ -180,32 +246,33 @@ fun ForegroundNoticeHost(
                 Row(
                     Modifier
                         .padding(
-                            start = if (isSmart) 9.dp else 12.dp,
-                            end = if (isSelection) 14.dp else 6.dp,
-                            top = if (isSmart) 7.dp else 7.dp,
-                            bottom = if (isSmart) 7.dp else 7.dp,
+                            start = if (isSmart) 8.dp else 11.dp,
+                            end = if (isSelection) 12.dp else 5.dp,
+                            top = 4.dp,
+                            bottom = 4.dp,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     if (isSmart) {
                         Box(
                             Modifier
-                                .size(26.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
                         }
                     } else {
-                        Icon(icon, null, tint = iconTint, modifier = Modifier.size(15.dp))
+                        Icon(icon, null, tint = iconTint, modifier = Modifier.size(14.dp))
                     }
                     Text(
                         item.message,
                         Modifier.weight(1f, fill = false),
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = if (isSmart) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -216,13 +283,13 @@ fun ForegroundNoticeHost(
                         Box(
                             Modifier
                                 .width(0.6.dp)
-                                .height(13.dp)
+                                .height(12.dp)
                                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
                         )
                         Text(
                             text = actionLabel,
                             color = MaterialTheme.colorScheme.primary,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -230,7 +297,7 @@ fun ForegroundNoticeHost(
                                     transientQueue.removeAll { it.id == item.id }
                                     onAction.invoke()
                                 }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .padding(horizontal = 5.dp, vertical = 3.dp),
                         )
                     }
                     if (!isSelection) {
@@ -239,9 +306,9 @@ fun ForegroundNoticeHost(
                                 transientQueue.removeAll { it.id == item.id }
                                 item.onDismissForever?.invoke()
                             },
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(24.dp),
                         ) {
-                            Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                            Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
                         }
                     }
                 }
@@ -249,22 +316,22 @@ fun ForegroundNoticeHost(
             foreground?.let { item ->
                 Row(
                     Modifier
-                        .widthIn(min = 220.dp)
+                        .widthIn(min = 200.dp)
                         .clickable {
                             viewModel.markReadAndDismiss(item.id)
                             onOpen(item)
                         }
-                        .padding(start = 13.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 11.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(17.dp))
-                    Column(Modifier.weight(1f, fill = false).padding(horizontal = 9.dp)) {
-                        Text(item.title.ifBlank { noticeTitle(item.type) }, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(15.dp))
+                    Column(Modifier.weight(1f, fill = false).padding(horizontal = 8.dp)) {
+                        Text(item.title.ifBlank { noticeTitle(item.type) }, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val body = listOfNotNull(item.actorName.takeIf(String::isNotBlank), item.postTitle).joinToString(" · ").ifBlank { "黑卡有一条新动态" }
-                        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
+                        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.size(28.dp)) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    IconButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.size(24.dp)) {
+                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
                     }
                 }
             }

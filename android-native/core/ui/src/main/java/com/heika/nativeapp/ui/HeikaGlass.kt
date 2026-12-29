@@ -118,7 +118,7 @@ fun HeikaSolidBadgeSurface(
     hazeState: HazeState? = null,
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(HeikaRadii.control),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.5.dp, vertical = 2.dp),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalHeikaDark.current
@@ -144,7 +144,7 @@ fun HeikaLiquidBadgeSurface(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(HeikaRadii.control),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.5.dp, vertical = 2.dp),
     content: @Composable BoxScope.() -> Unit,
 ) = HeikaSolidBadgeSurface(hazeState, modifier, shape, contentPadding, content)
 

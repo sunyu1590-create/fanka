@@ -8,25 +8,31 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -72,6 +78,7 @@ import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
 import com.heika.nativeapp.ui.HeikaPulsePage
+import com.heika.nativeapp.ui.LocalHeikaMotion
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.time.LocalDate
@@ -85,12 +92,16 @@ private data class NotificationFilter(val key: String, val label: String)
 
 private val NOTIFICATION_FILTERS = listOf(
     NotificationFilter("all", "全部"),
-    NotificationFilter("social", "互动"),
-    NotificationFilter("system", "官方公告"),
-    NotificationFilter("moderation", "审核"),
-    NotificationFilter("unread", "未读"),
+    NotificationFilter("creator", "创作者"),
+    NotificationFilter("interaction", "互动"),
 )
 
+private val CREATOR_NOTIFICATION_TYPES = setOf(
+    "creator_incentive", "creator_daily", "fan_milestone", "post_milestone",
+)
+private val MILESTONE_NOTIFICATION_TYPES = setOf(
+    "fan_milestone", "post_milestone",
+)
 private val SOCIAL_NOTIFICATION_TYPES = setOf(
     "comment", "reply", "mention", "like", "bookmark",
     "creator_post", "topic_post", "series_post", "app_linked", "topic_event",
@@ -102,12 +113,18 @@ private val MODERATION_NOTIFICATION_TYPES = setOf(
     "bgm_takedown", "bgm_restored", "audio_copyright", "app_approved", "app_rejected", "app_flip",
 )
 private val GOLD = Color(0xFFD8BB70)
+private val CREATOR_BLUE = Color(0xFF4A86F7)
+private val MILESTONE_AMBER = Color(0xFFF59E0B)
+
+private fun HeikaNotification.isCreatorNotice(): Boolean =
+    category == "creator" || type in CREATOR_NOTIFICATION_TYPES
+
+private fun HeikaNotification.isMilestoneNotice(): Boolean =
+    type in MILESTONE_NOTIFICATION_TYPES || !posterMode.isNullOrBlank()
 
 private fun HeikaNotification.matchesFilter(key: String): Boolean = when (key) {
-    "social" -> type in SOCIAL_NOTIFICATION_TYPES
-    "system" -> type == "system_announcement"
-    "moderation" -> type in MODERATION_NOTIFICATION_TYPES
-    "unread" -> readAt == null
+    "creator" -> isCreatorNotice()
+    "interaction" -> !isCreatorNotice() && (category == "interaction" || type in SOCIAL_NOTIFICATION_TYPES)
     else -> true
 }
 
@@ -143,6 +160,10 @@ private fun notificationDayLabel(raw: String): String {
 
 private fun notificationActionLabel(item: HeikaNotification): String = when (item.type) {
     "system_announcement" -> "官方公告"
+    "creator_incentive" -> "流量激励"
+    "creator_daily" -> "创作日报"
+    "fan_milestone" -> "粉丝里程碑"
+    "post_milestone" -> "作品里程碑"
     "comment" -> "评论了你的作品"
     "reply" -> "回复了你的评论"
     "like" -> "赞了你的作品"
@@ -181,14 +202,18 @@ fun NotificationsScreen(
     onOpenAppPath: (String) -> Unit = {},
     onOpenFeedback: () -> Unit = {},
     onOpenSettingsSection: (String) -> Unit = {},
+    onOpenCreatorCenter: (String) -> Unit = {},
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val motion = LocalHeikaMotion.current
+    val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
     var permissionRefresh by remember { mutableIntStateOf(0) }
-    var selectedFilter by remember { mutableStateOf("all") }
+    val selectedFilter = state.activeTab
     var selectedNotice by remember { mutableStateOf<HeikaNotification?>(null) }
+    var activePosterRequest by remember { mutableStateOf<MilestonePosterRequest?>(null) }
     val uriHandler = LocalUriHandler.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionRefresh++
@@ -217,8 +242,9 @@ fun NotificationsScreen(
         groups.entries.map { it.key to it.value }
     }
     val counts = remember(dedupedItems) {
+        val creatorLabelCount = if (state.creatorUnread > 0) state.creatorUnread else dedupedItems.count { it.matchesFilter("creator") }
         NOTIFICATION_FILTERS.associate { filter ->
-            filter.key to dedupedItems.count { it.matchesFilter(filter.key) }
+            filter.key to if (filter.key == "creator") creatorLabelCount else dedupedItems.count { it.matchesFilter(filter.key) }
         }
     }
 
@@ -236,6 +262,10 @@ fun NotificationsScreen(
         val appsIndex = target.indexOf("/apps")
         if (appsIndex >= 0) {
             onOpenAppPath(target.substring(appsIndex))
+            return true
+        }
+        if (target.startsWith("/creator", ignoreCase = true) || target.startsWith("creator", ignoreCase = true)) {
+            onOpenCreatorCenter(target)
             return true
         }
         val internal = target.startsWith("/") && !target.startsWith("//")
@@ -322,43 +352,13 @@ fun NotificationsScreen(
                     }
                 }
                 item(key = "filters") {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        NOTIFICATION_FILTERS.forEach { filter ->
-                            val selected = selectedFilter == filter.key
-                            val count = counts[filter.key] ?: 0
-                            Row(
-                                Modifier.clip(RoundedCornerShape(999.dp))
-                                    .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.surface.copy(alpha = .58f))
-                                    .border(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .50f) else MaterialTheme.colorScheme.outline.copy(alpha = .32f),
-                                        RoundedCornerShape(999.dp),
-                                    )
-                                    .clickable {
-                                        if (selectedFilter != filter.key) selectedFilter = filter.key
-                                    }
-                                    .padding(horizontal = 13.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    filter.label,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                                if (count > 0 && filter.key != "all") {
-                                    Text(
-                                        " $count",
-                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .82f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f),
-                                        fontSize = 10.sp,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    NotificationSegmentedTabs(
+                        filters = NOTIFICATION_FILTERS,
+                        selectedKey = selectedFilter,
+                        counts = counts,
+                        reduceMotion = reduceMotion,
+                        onSelect = viewModel::selectTab,
+                    )
                 }
                 item(key = "permission") {
                     SystemPermissionNotice(context = context, refreshKey = permissionRefresh, onRequest = {
@@ -402,22 +402,37 @@ fun NotificationsScreen(
                             )
                         }
                         items(rows, key = { it.id }, contentType = { "notification" }) { item ->
-                            NotificationCard(item, onClick = {
-                                if (item.readAt == null) viewModel.markRead(item.id)
-                                val actionTarget = item.actionUrl
-                                val postId = item.postId
-                                val actorId = item.actorId
-                                when {
-                                    !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
-                                    item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> onOpenAppPath("/apps/developer")
-                                    item.type == "system_announcement" -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
-                                    item.type in MODERATION_NOTIFICATION_TYPES && !postId.isNullOrBlank() -> onContent(postId, true)
-                                    !postId.isNullOrBlank() -> onContent(postId, true)
-                                    !actorId.isNullOrBlank() -> onContent(actorId, false)
-                                    item.type == "system_announcement" -> selectedNotice = item
-                                    else -> Unit
-                                }
-                            })
+                            NotificationCard(
+                                item = item,
+                                onGeneratePoster = if (item.isMilestoneNotice()) ({
+                                    if (item.readAt == null) viewModel.markRead(item.id)
+                                    activePosterRequest = MilestonePosterRequest.fromNotification(item)
+                                }) else null,
+                                onClick = {
+                                    if (item.readAt == null) viewModel.markRead(item.id)
+                                    val actionTarget = item.actionUrl
+                                    val postId = item.postId
+                                    val actorId = item.actorId
+                                    when {
+                                        item.isMilestoneNotice() -> activePosterRequest = MilestonePosterRequest.fromNotification(item)
+                                        item.type == "creator_incentive" || item.type == "creator_daily" -> {
+                                            if (!actionTarget.isNullOrBlank()) {
+                                                if (!openInAppTarget(actionTarget)) onOpenCreatorCenter(actionTarget)
+                                            } else {
+                                                onOpenCreatorCenter(if (item.type == "creator_incentive") "/creator?tab=analytics&sub=rewards" else "/creator?tab=analytics")
+                                            }
+                                        }
+                                        !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
+                                        !actionTarget.isNullOrBlank() && actionTarget.startsWith("/creator") -> onOpenCreatorCenter(actionTarget)
+                                        item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> onOpenAppPath("/apps/developer")
+                                        item.type == "system_announcement" -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
+                                        item.type in MODERATION_NOTIFICATION_TYPES && !postId.isNullOrBlank() -> onContent(postId, true)
+                                        !postId.isNullOrBlank() -> onContent(postId, true)
+                                        !actorId.isNullOrBlank() -> onContent(actorId, false)
+                                        else -> Unit
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -480,6 +495,85 @@ fun NotificationsScreen(
             dismissButton = if (hasAction) ({ TextButton(onClick = { selectedNotice = null }) { Text("关闭") } }) else null,
         )
     }
+
+    activePosterRequest?.let { req ->
+        CreatorMilestonePosterSheet(
+            request = req,
+            onDismiss = { activePosterRequest = null },
+        )
+    }
+}
+
+@Composable
+private fun NotificationSegmentedTabs(
+    filters: List<NotificationFilter>,
+    selectedKey: String,
+    counts: Map<String, Int>,
+    reduceMotion: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val selectedIndex = filters.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
+    val trackShape = RoundedCornerShape(12.dp)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(trackShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), trackShape)
+            .padding(3.dp),
+    ) {
+        val segmentWidth = maxWidth / filters.size.coerceAtLeast(1)
+        val pillOffset by animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220, easing = FastOutSlowInEasing),
+            label = "notif-tab-pill",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(9.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(9.dp)),
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            filters.forEach { filter ->
+                val selected = filter.key == selectedKey
+                val count = counts[filter.key] ?: 0
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onSelect(filter.key) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = filter.label,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        if (count > 0 && filter.key != "all") {
+                            Text(
+                                text = count.toString(),
+                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun openNotificationSettings(context: Context) {
@@ -523,14 +617,31 @@ fun SystemPermissionNotice(context: Context, refreshKey: Int = 0, onRequest: () 
 }
 
 @Composable
-private fun NotificationCard(item: HeikaNotification, onClick: () -> Unit) {
+private fun NotificationCard(
+    item: HeikaNotification,
+    onGeneratePoster: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val isUnread = item.readAt == null
     val isSystem = item.type == "system_announcement"
     val isModeration = item.type in MODERATION_NOTIFICATION_TYPES
+    val isCreator = item.isCreatorNotice()
+    val isMilestone = item.isMilestoneNotice()
+    val badgeTint = when (item.type) {
+        "creator_incentive", "fan_milestone" -> GOLD
+        "post_milestone" -> MILESTONE_AMBER
+        "creator_daily" -> CREATOR_BLUE
+        "system_announcement" -> GOLD
+        else -> if (isModeration) Color(0xFFD97757) else MaterialTheme.colorScheme.primary
+    }
     val shape = RoundedCornerShape(16.dp)
-    val borderColor = if (isUnread) MaterialTheme.colorScheme.primary.copy(alpha = .30f) else MaterialTheme.colorScheme.outline.copy(alpha = .32f)
+    val borderColor = when {
+        isMilestone && isUnread -> GOLD.copy(alpha = 0.48f)
+        isUnread -> MaterialTheme.colorScheme.primary.copy(alpha = .30f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = .32f)
+    }
     val background = if (isUnread) {
-        Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = .11f), MaterialTheme.colorScheme.surface.copy(alpha = .92f)))
+        Brush.linearGradient(listOf(badgeTint.copy(alpha = .11f), MaterialTheme.colorScheme.surface.copy(alpha = .92f)))
     } else {
         Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface.copy(alpha = .80f), MaterialTheme.colorScheme.surface.copy(alpha = .80f)))
     }
@@ -544,17 +655,20 @@ private fun NotificationCard(item: HeikaNotification, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        if (isSystem || isModeration || item.actorAvatar.isNullOrBlank()) {
-            val tint = when {
-                isSystem -> GOLD
-                isModeration -> Color(0xFFD97757)
-                else -> MaterialTheme.colorScheme.primary
+        if (isSystem || isModeration || isCreator || item.actorAvatar.isNullOrBlank()) {
+            val iconVector = when (item.type) {
+                "system_announcement" -> HeikaIcons.Megaphone
+                "creator_incentive" -> HeikaIcons.Sparkles
+                "creator_daily" -> HeikaIcons.Content
+                "fan_milestone" -> HeikaIcons.Medal
+                "post_milestone" -> HeikaIcons.StarFilled
+                else -> if (isModeration) HeikaIcons.Shield else HeikaIcons.Notifications
             }
             Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .13f)),
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(badgeTint.copy(alpha = .14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (isSystem) HeikaIcons.Megaphone else if (isModeration) HeikaIcons.Shield else HeikaIcons.Notifications, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Icon(iconVector, contentDescription = null, tint = badgeTint, modifier = Modifier.size(18.dp))
             }
         } else {
             HeikaAvatar(item.actorAvatar, item.actorName, 38.dp, contentDescription = "${item.actorName}头像")
@@ -573,9 +687,9 @@ private fun NotificationCard(item: HeikaNotification, onClick: () -> Unit) {
                 Text(
                     notificationActionLabel(item),
                     Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(if (isSystem) GOLD.copy(alpha = .15f) else MaterialTheme.colorScheme.onBackground.copy(alpha = .06f))
+                        .background(if (isSystem || isCreator) badgeTint.copy(alpha = .16f) else MaterialTheme.colorScheme.onBackground.copy(alpha = .06f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = if (isSystem) GOLD else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isSystem || isCreator) badgeTint else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 9.5.sp,
                     maxLines = 1,
                     softWrap = false,
@@ -604,9 +718,44 @@ private fun NotificationCard(item: HeikaNotification, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (onGeneratePoster != null) {
+                Row(
+                    modifier = Modifier
+                        .padding(top = 9.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(GOLD.copy(alpha = 0.16f))
+                        .border(0.7.dp, GOLD.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .clickable(onClick = onGeneratePoster)
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = GOLD, modifier = Modifier.size(12.dp))
+                    Text(
+                        text = if (item.type == "post_milestone" || item.posterMode == "post_milestone") "生成战报海报" else "生成纪念海报",
+                        color = GOLD,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            } else if (item.type == "creator_incentive" || item.type == "creator_daily") {
+                Row(
+                    modifier = Modifier.padding(top = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        item.actionLabel ?: if (item.type == "creator_incentive") "前往激励分析" else "查看创作者中心",
+                        color = badgeTint,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = badgeTint, modifier = Modifier.size(12.dp))
+                }
+            }
         }
         if (isUnread) {
-            Box(Modifier.padding(top = 4.dp).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+            Box(Modifier.padding(top = 4.dp).size(7.dp).clip(CircleShape).background(if (isMilestone) GOLD else MaterialTheme.colorScheme.primary))
         }
     }
 }

@@ -79,6 +79,7 @@ data class ProfileState(
     val stats: ProfileStats = ProfileStats(),
     val following: Boolean = false,
     val followerCount: Int = 0,
+    val followingCount: Int = 0,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val saving: Boolean = false,
@@ -273,7 +274,8 @@ class ProfileViewModel @Inject constructor(
                     drafts = result.drafts, hasMoreWorks = result.hasMoreWorks,
                     hasMoreBookmarks = result.hasMoreBookmarks, hasMoreLiked = result.hasMoreLiked,
                     stats = result.stats, following = result.follow.optBoolean("following"),
-                    followerCount = result.follow.optInt("followerCount"), loading = false, refreshing = false, own = own,
+                    followerCount = result.follow.optInt("followerCount"),
+                    followingCount = result.follow.optInt("followingCount", 0), loading = false, refreshing = false, own = own,
                 )
                 mutableState.value = updated
                 lastRefreshAt = System.currentTimeMillis()
@@ -519,7 +521,15 @@ class ProfileViewModel @Inject constructor(
             return@launch
         }
         runCatching { repository.toggleCreatorFollow(profile.id) }.onSuccess { result ->
-            mutableState.update { it.copy(following = result.optBoolean("following"), followerCount = result.optInt("followerCount"), error = null, notice = if (result.optBoolean("following")) "已关注" else "已取消关注") }
+            mutableState.update {
+                it.copy(
+                    following = result.optBoolean("following"),
+                    followerCount = result.optInt("followerCount"),
+                    followingCount = if (result.has("followingCount")) result.optInt("followingCount") else it.followingCount,
+                    error = null,
+                    notice = if (result.optBoolean("following")) "已关注" else "已取消关注",
+                )
+            }
         }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "关注操作失败") } }
     }
 

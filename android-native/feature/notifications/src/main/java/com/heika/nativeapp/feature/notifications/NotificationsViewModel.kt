@@ -18,7 +18,9 @@ import org.json.JSONObject
 
 data class NotificationsUiState(
     val items: List<HeikaNotification> = emptyList(),
+    val activeTab: String = "all",
     val unread: Int = 0,
+    val creatorUnread: Int = 0,
     val total: Int = 0,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -34,47 +36,74 @@ class NotificationsViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(NotificationsUiState())
     val state = mutableState.asStateFlow()
+    private val tabCache = HashMap<String, List<HeikaNotification>>()
     private var loadJob: Job? = null
     private var loadAccountId: String? = null
     private var lastLoadedAccountId: String? = null
     private var lastLoadedAt = 0L
     private var requestGeneration = 0L
 
-    fun load(force: Boolean = false): Job {
+    fun selectTab(tab: String) {
+        val normalized = tab.takeIf { it in setOf("all", "creator", "interaction") } ?: "all"
+        if (mutableState.value.activeTab == normalized) return
+        val cached = tabCache[normalized]
+        mutableState.update {
+            it.copy(
+                activeTab = normalized,
+                items = cached ?: tabCache["all"] ?: it.items,
+            )
+        }
+        load(force = true, tab = normalized)
+    }
+
+    fun load(force: Boolean = false, tab: String = mutableState.value.activeTab): Job {
+        val normalizedTab = tab.takeIf { it in setOf("all", "creator", "interaction") } ?: "all"
         val requestedAccountId = auth.session.value?.userId
         if (!force && loadJob?.isActive == true && loadAccountId == requestedAccountId) return loadJob!!
         val generation = ++requestGeneration
         val job = viewModelScope.launch(HeikaCoroutineGuard) {
             val session = auth.restore()
             if (session == null) {
-                mutableState.value = NotificationsUiState(loading = false, signedIn = false)
+                tabCache.clear()
+                mutableState.value = NotificationsUiState(loading = false, signedIn = false, activeTab = normalizedTab)
                 return@launch
             }
             val userId = session.userId
-            if (mutableState.value.accountId != userId) mutableState.value = NotificationsUiState(accountId = userId, signedIn = true)
-            if (mutableState.value.items.isEmpty()) {
+            if (mutableState.value.accountId != userId) {
+                tabCache.clear()
+                mutableState.value = NotificationsUiState(accountId = userId, signedIn = true, activeTab = normalizedTab)
+            }
+            if (mutableState.value.items.isEmpty() && normalizedTab == "all") {
                 runCatching { repository.cachedNotifications(userId) }.getOrNull()?.let { cached ->
                     if (generation != requestGeneration) return@launch
+                    val parsed = cached.optJSONArray("items").jsonObjects().map(HeikaNotification::from)
+                    tabCache["all"] = parsed
                     mutableState.update { it.copy(
-                        items = cached.optJSONArray("items").jsonObjects().map(HeikaNotification::from),
+                        items = parsed,
                         unread = cached.optInt("unread"), total = cached.optInt("total"), loading = false,
                     ) }
                 }
             }
-            if (!force && lastLoadedAccountId == userId && System.currentTimeMillis() - lastLoadedAt < 45_000L && mutableState.value.error == null) return@launch
-            mutableState.update { it.copy(loading = it.items.isEmpty(), refreshing = it.items.isNotEmpty(), signedIn = true, accountId = userId, error = null) }
-            runCatching { repository.loadNotifications() }
+            if (!force && normalizedTab == "all" && lastLoadedAccountId == userId && System.currentTimeMillis() - lastLoadedAt < 45_000L && mutableState.value.error == null) return@launch
+            mutableState.update { it.copy(loading = it.items.isEmpty(), refreshing = it.items.isNotEmpty(), signedIn = true, accountId = userId, activeTab = normalizedTab, error = null) }
+            runCatching { repository.loadNotifications(tab = normalizedTab) }
                 .onSuccess { data ->
                     if (generation != requestGeneration || runCatching { auth.current()?.userId }.getOrNull() != userId || mutableState.value.accountId != userId) return@onSuccess
+                    val parsed = data.optJSONArray("items").jsonObjects().map(HeikaNotification::from)
+                    tabCache[normalizedTab] = parsed
                     mutableState.update {
                         it.copy(
-                            items = data.optJSONArray("items").jsonObjects().map(HeikaNotification::from),
-                            unread = data.optInt("unread"), total = data.optInt("total"), loading = false, refreshing = false,
+                            items = parsed,
+                            unread = if (normalizedTab == "creator") it.unread else data.optInt("unread"),
+                            creatorUnread = data.optInt("creatorUnread", it.creatorUnread),
+                            total = data.optInt("total"), loading = false, refreshing = false,
                         )
                     }
-                    runCatching { repository.saveNotificationsCache(userId, data) }
-                    lastLoadedAccountId = userId
-                    lastLoadedAt = System.currentTimeMillis()
+                    if (normalizedTab == "all") {
+                        runCatching { repository.saveNotificationsCache(userId, data) }
+                        lastLoadedAccountId = userId
+                        lastLoadedAt = System.currentTimeMillis()
+                    }
                 }
                 .onFailure { error -> if (generation == requestGeneration && mutableState.value.accountId == userId) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "通知暂时无法加载") } }
         }

@@ -65,6 +65,7 @@ import {
   Volume2,
   VolumeX,
   Link2,
+  BarChart3,
 } from "lucide-react";
 import {
   LIST_VISIBILITY_OPTIONS,
@@ -163,7 +164,6 @@ import type { ProfileDetails } from "./AccountProfile";
 const PublicProfile = dynamic(() => import("./PublicProfile"), { loading: () => <div className="empty">正在加载…</div> });
 const MessagingPreferences = dynamic(() => import("./MessagingPreferences"), { loading: () => <div className="empty">正在加载…</div> });
 const InboxBadge = dynamic(() => import("./InboxBadge"));
-const CreatorFeedbackCard = dynamic(() => import("./growth/CreatorFeedbackCard"), { ssr: false });
 const ExploreCenterHub = dynamic(() => import("./growth/ExploreCenterHub"), { ssr: false });
 const NotificationCenter = dynamic(() => import("./NotificationCenter"), { loading: () => <div className="empty">正在加载…</div> });
 const CoExplore = dynamic(() => import("./CoExplore"), { loading: () => <div className="empty">正在加载…</div> });
@@ -177,7 +177,8 @@ import { ComposerSheet, ComposerTextEditor, ComposerMediaStrip, ComposerAttachme
 import { MAX_ATTACHMENT_FILES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_TOTAL_BYTES, readAttachments, type PostAttachment } from "@/lib/attachments";
 import { clearDraftFiles } from "@/lib/draft-files";
 import { applyThemeMode } from "@/lib/theme";
-import { validateComposerFiles } from "@/lib/composer-validation";
+import { validateComposerFiles, validateComposerMixedFiles, isAllowedComposerVideo, COMPOSER_MAX_SLOTS } from "@/lib/composer-validation";
+import { detectAndSplitMotionPhoto, probeVideoDurationMs } from "@/lib/motion-photo";
 import { AI_CONTENT_TYPE_LABELS, routeByRules, type ComposerRoute } from "@/lib/composer-routing";
 import { compressUploadImage } from "@/lib/image-compression";
 import type { TopicSummary } from "@/lib/topics";
@@ -190,7 +191,7 @@ import { feedImageSource } from "@/lib/feed-images";
 import { displayedMediaRatio, estimateContentCardHeight } from "@/lib/masonry";
 import { userMessage } from "@/lib/user-message";
 import { mediaBucketForPath, isVideoMediaPath } from "@/lib/media-path";
-import { mapWithConcurrency } from "@/lib/media-upload";
+import { mapWithConcurrency, uploadLivePhotoWithRetry, type PostMediaItem, type PostMediaKind, type PostMediaMetaInput } from "@/lib/media-upload";
 import { isStoreDeep, parseStoreRoute, storeRoutePath, type StoreRoute } from "@/lib/store-route";
 import { uploadManager } from "@/lib/upload-manager";
 import { publishTaskManager, PUBLISH_SETTLED, type PublishTask } from "@/lib/publish-task-manager";
@@ -203,6 +204,7 @@ const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"
 const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
 const ComposerHelpSheet = dynamic(() => import("./ComposerHelpSheet"), { ssr: false });
 const VideoBetaGateCard = dynamic(() => import("./VideoBetaGateCard"), { ssr: false });
+const LivePhotoViewer = dynamic(() => import("./LivePhotoViewer"), { ssr: false });
 const MotionSettings = dynamic(() => import("./MotionSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { closeNativeWebView } from "@/lib/native-bridge";
 import { readMotionSettings, motionDuration, prefersReducedMotion, type MotionSettings as MotionSettingsValue } from "@/lib/motion";
@@ -311,6 +313,18 @@ type ComposerImage = {
   /** 真实上传进度：按已发送字节计算，服务端处理阶段为 processing。 */
   progress?: number;
   uploadPhase?: "uploading" | "processing";
+  /** Option B 9-slot mixed media kind: image / live_photo / video. */
+  mediaKind?: PostMediaKind;
+  motionFile?: File;
+  motionVideoPath?: string | null;
+  motionUrl?: string;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
+  name?: string;
+  originalSize?: number;
+  finalSize?: number | null;
+  existing?: boolean;
+  error?: string;
 };
 type PageTransitionHandle = { finished: Promise<unknown> };
 type TopicPageResponse = { topic: TopicSummary; items: Post[]; total: number; page: number; limit: number };
@@ -318,8 +332,6 @@ type ExperienceSummary = { total: number; membershipTier: "free" | "plus" | "pro
 type BookmarkCollection = { id: string; name: string; created_at?: string; role?: "owner" | "collaborator"; is_public?: boolean; allow_collaboration?: boolean; share_code?: string | null; user_id?: string };
 type PostSeries = { id: string; title: string; description: string; created_at?: string; postCount?: number; publishedCount?: number; coverUrl?: string | null; kind?: string; status?: string; updated_at?: string };
 type TopicEvent = { id: string; title: string; description: string; topic: string; ends_at: string; postCount: number; participantCount: number; joined: boolean };
-type CreatorMission = { key: "explore_days" | "publish_post" | "curate_posts"; title: string; description: string; progress: number; target: number; claimed: boolean; points: number };
-type CreatorCenter = { insights: { posts: number; views: number; likes: number; saves: number; comments: number; topPosts: { id: number; title: string; views: number; likes: number; saves: number; comments: number }[] }; weekStart: string; missions: CreatorMission[] };
 type SearchPerson = { id: string; nickname: string; bio: string | null; avatar_url: string | null };
 type State = {
   avatar?: string;
@@ -676,6 +688,32 @@ export default function Community({
   const [ownBadges, setOwnBadges] = useState<ProfileBadge[]>([]);
   const [accountTimezone, setAccountTimezone] = useState<string | null>(null);
   const [accountReady, setAccountReady] = useState(false);
+  const [ticketExchanging, setTicketExchanging] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const win = window as Window & { __heikaTicketState?: string };
+    const qs = new URLSearchParams(window.location.search);
+    let timer: number | undefined;
+    const armTimeout = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setTicketExchanging(false), 6000);
+    };
+    if (win.__heikaTicketState === "exchanging" || qs.has("bridge_ticket")) {
+      setTicketExchanging(true);
+      armTimeout();
+    }
+    const onStart = () => { setTicketExchanging(true); armTimeout(); };
+    const onDone = () => { window.clearTimeout(timer); setTicketExchanging(false); };
+    window.addEventListener("heika-session-exchange-start", onStart);
+    window.addEventListener("heika-session-ready", onDone);
+    window.addEventListener("heika-session-exchange-failed", onDone);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("heika-session-exchange-start", onStart);
+      window.removeEventListener("heika-session-ready", onDone);
+      window.removeEventListener("heika-session-exchange-failed", onDone);
+    };
+  }, []);
   useEffect(() => {
     let alive = true;
     if (!accountId) { setOwnBadges([]); return () => { alive = false; }; }
@@ -731,7 +769,6 @@ export default function Community({
   const [editingCollectionName, setEditingCollectionName] = useState("");
   const [collectionInviteCode, setCollectionInviteCode] = useState("");
   const [collectionActionPanel, setCollectionActionPanel] = useState<"create" | "join" | null>(null);
-  const [creatorCenter, setCreatorCenter] = useState<CreatorCenter | null>(null);
   const [creatorSeries, setCreatorSeries] = useState<PostSeries[]>([]);
   const [collectionView, setCollectionView] = useState<"compact" | "card">("compact");
   const [seriesCreateOpen, setSeriesCreateOpen] = useState(false);
@@ -761,8 +798,24 @@ export default function Community({
   const [audioCopyrightOpen, setAudioCopyrightOpen] = useState(false);
   const [audioConsentInfo, setAudioConsentInfo] = useState<{ text: string; version: string } | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const composerBgmRef = useRef<HTMLDivElement | null>(null);
+  const skipBgmReminderRef = useRef(false);
+  const [bgmReminderOpen, setBgmReminderOpen] = useState(false);
+  const [bgmHighlight, setBgmHighlight] = useState(false);
+  const bgmHighlightTimerRef = useRef<number | null>(null);
   const detailBgmRef = useRef<HTMLAudioElement | null>(null);
   const [detailBgmPlaying, setDetailBgmPlaying] = useState(false);
+  useEffect(() => {
+    if (!bgmReminderOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBgmReminderOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [bgmReminderOpen]);
+  useEffect(() => () => {
+    if (bgmHighlightTimerRef.current !== null) window.clearTimeout(bgmHighlightTimerRef.current);
+  }, []);
   useEffect(() => {
     try {
       if (localStorage.getItem("heika-collection-view") === "card") setCollectionView("card");
@@ -819,7 +872,6 @@ export default function Community({
   };
   const [settingsPersonalOpen, setSettingsPersonalOpen] = useState(false);
   const [recentPreview, setRecentPreview] = useState<{ post: Post; source: "today" | "discover" } | null>(null);
-  const [creatorCenterLoading, setCreatorCenterLoading] = useState(false);
   const [rewardClaimBusyLevel, setRewardClaimBusyLevel] = useState<number | null>(null);
   const [detailImageTransition, setDetailImageTransition] = useState<{
     rect: DOMRect;
@@ -865,7 +917,7 @@ export default function Community({
     detailSource = useRef<"today" | "discover">("today");
   const [feedLoadedSort, setFeedLoadedSort] = useState<string | null>(null);
   const [favoriteSource, setFavoriteSource] = useState("全部"),
-    [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections">("works"),
+    [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections" | "drafts">("works"),
     [settingsDetail, setSettingsDetailState] = useState<SettingsDetail | "feedbackAdmin" | null>(null),
     [securitySubView, setSecuritySubView] = useState<"hub" | "devices" | "mfa" | "privacy" | "recovery" | "guide">("hub"),
     [settingsReturnTab, setSettingsReturnTab] = useState<"settings" | "mine">("settings"),
@@ -904,7 +956,7 @@ export default function Community({
   useEffect(() => {
     if (typeof window === "undefined" || initialPostId || initialSeriesId || initialProfileId || initialStoreRoute) return;
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "discover" || t === "mine" || t === "messages" || t === "today") {
+    if (t === "discover" || t === "mine" || t === "messages" || t === "today" || t === "settings" || t === "my-content") {
       setTabState(t);
     }
   }, [initialPostId, initialSeriesId, initialProfileId, initialStoreRoute]);
@@ -1034,6 +1086,12 @@ export default function Community({
     [videoBetaAccess, setVideoBetaAccess] = useState<{ checked: boolean; allowed: boolean; source: string | null }>({ checked: false, allowed: false, source: null }),
     [videoGateOpen, setVideoGateOpen] = useState(false),
     [composerVideo, setComposerVideo] = useState<{ id: string; path: string | null; previewUrl: string; name: string; originalSize: number; finalSize: number | null; status: "uploading" | "ready" | "error"; progress: number; phase?: "uploading" | "compressing"; error?: string; existing?: boolean } | null>(null),
+    [liveComposerOpen, setLiveComposerOpen] = useState(false),
+    [livePairImage, setLivePairImage] = useState<{ file: File; previewUrl: string } | null>(null),
+    [livePairVideo, setLivePairVideo] = useState<{ file: File; previewUrl: string; durationMs: number | null } | null>(null),
+    [livePairBusy, setLivePairBusy] = useState(false),
+    livePairVideoSeqRef = useRef(0),
+    livePairVideoUrlRef = useRef<string | null>(null),
     [autoClassifyHint, setAutoClassifyHint] = useState(""),
     [coverIndex, setCoverIndex] = useState(0),
     [, setDraftSaved] = useState(false),
@@ -1465,11 +1523,8 @@ export default function Community({
     setTab("my-content", { myContentReturnTab: returnTab });
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
-  const openCreatorCenter = (returnTab: "mine" | "settings" = "settings") => {
-    scrollPositions.current[returnTab] = window.scrollY;
-    setMyContentReturnTab(returnTab);
-    setTab("creator-center", { myContentReturnTab: returnTab });
-    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const openCreatorCenter = (_returnTab: "mine" | "settings" = "settings") => {
+    window.location.href = "/creator";
   };
   const submitSearch = (value = searchDraft) => {
     const normalized = value.trim().slice(0, 60);
@@ -1527,6 +1582,7 @@ export default function Community({
   const imageSwitchSequence = useRef(0);
   const imageTouchStart = useRef<{ x: number; y: number } | null>(null);
   const imageSwipeTriggered = useRef(false);
+  const livePhotoHoldingRef = useRef(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>({});
   const [replyTargetName, setReplyTargetName] = useState<string | undefined>();
   const [detailMoreOpen, setDetailMoreOpen] = useState(false);
@@ -2274,7 +2330,6 @@ export default function Community({
       setBookmarkMembership({});
       setBookmarkedPosts([]);
       setBookmarkCollectionContents({});
-      setCreatorCenter(null);
       return;
     }
     void cloudRequest("/api/v1/bookmark-collections").then((data) => {
@@ -2305,28 +2360,10 @@ export default function Community({
     return () => window.removeEventListener("heika-collections-updated", sync);
   }, [accountId]);
   useEffect(() => {
-    if (tab !== "creator-center" || !accountId) return;
-    let active = true;
-    setCreatorCenterLoading(true);
-    void cloudRequest("/api/v1/creator-center").then((data) => {
-      if (active && data) setCreatorCenter(data);
-    }).catch((error) => {
-      if (active) toast(error instanceof Error ? error.message : "创作者数据加载失败");
-    }).finally(() => { if (active) setCreatorCenterLoading(false); });
-    return () => { active = false; };
-  }, [tab, accountId, toast]);
-  const claimCreatorMission = async (missionKey: CreatorMission["key"]) => {
-    try {
-      const claimed = await cloudRequest("/api/v1/creator-center", { missionKey });
-      const [center, summary] = await Promise.all([
-        cloudRequest("/api/v1/creator-center"),
-        cloudRequest("/api/v1/progression"),
-      ]);
-      if (center) setCreatorCenter(center);
-      if (summary) setExperienceSummary(summary);
-      toast(claimed?.claimed ? `任务完成，获得 ${claimed.points} EXP` : "本周奖励已经领取");
-    } catch (error) { toast(error instanceof Error ? error.message : "领取失败，请重试"); }
-  };
+    if (tab === "creator-center") {
+      window.location.href = "/creator";
+    }
+  }, [tab]);
   const chooseHomeMode = (mode: "waterfall" | "blackcard") => {
     update((current) => ({ ...current, homeMode: mode }));
     void browserDb().then(async (db) => {
@@ -3510,6 +3547,68 @@ export default function Community({
     preuploadRef.current.set(image.id, promise);
     return promise;
   };
+  const preuploadComposerLivePhoto = (item: ComposerImage): Promise<string | null> => {
+    if (!item.file || !accountId) return Promise.resolve(null);
+    const existing = preuploadRef.current.get(item.id);
+    if (existing) return existing;
+    const abortCtrl = new AbortController();
+    composerVideoAbortsRef.current.set(item.id, () => abortCtrl.abort());
+    const promise = (async () => {
+      try {
+        const db = await browserDb(); const { data: session } = await db.auth.getSession();
+        if (!session.session) throw new Error("登录状态已失效，请重新登录");
+        setComposerImages((items) => items.map((cur) => cur.id === item.id ? { ...cur, status: "uploading", progress: 0, uploadPhase: "uploading", error: undefined } : cur));
+        const result = await uploadLivePhotoWithRetry({
+          file: item.file!,
+          motionFile: item.motionFile,
+          token: session.session.access_token,
+          uploadId: item.id,
+          sortOrder: 0,
+          target: { kind: "staging" },
+          signal: abortCtrl.signal,
+          onProgress: (progress) => {
+            setComposerImages((items) => items.map((cur) => cur.id === item.id
+              ? { ...cur, progress: progress.percent, uploadPhase: progress.phase === "processing" ? "processing" : "uploading" }
+              : cur));
+          },
+        });
+        livePhotoMetaRef.current.set(item.id, {
+          motionVideoPath: result.motion_video_path,
+          motionUrl: result.motion_url || item.motionUrl || "",
+          motionDurationMs: result.motion_duration_ms ?? item.motionDurationMs ?? null,
+          motionHasAudio: result.motion_has_audio === true,
+        });
+        setComposerImages((items) => items.map((cur) => cur.id === item.id
+          ? {
+              ...cur,
+              path: result.path,
+              url: result.url || cur.url,
+              motionVideoPath: result.motion_video_path,
+              motionUrl: result.motion_url || cur.motionUrl,
+              motionDurationMs: result.motion_duration_ms ?? cur.motionDurationMs ?? null,
+              motionHasAudio: result.motion_has_audio === true,
+              status: "ready",
+              progress: 100,
+              uploadPhase: undefined,
+              error: undefined,
+            }
+          : cur));
+        return result.path;
+      } catch (error) {
+        if (abortCtrl.signal.aborted) return null;
+        const msg = error instanceof Error ? error.message : "实况动图上传失败";
+        setComposerImages((items) => items.map((cur) => cur.id === item.id ? { ...cur, status: "failed", uploadPhase: undefined, error: msg } : cur));
+        preuploadRef.current.delete(item.id);
+        setComposerError(`实况动图上传失败：${msg}，可在缩略图上重试`);
+        toast(msg);
+        return null;
+      } finally {
+        composerVideoAbortsRef.current.delete(item.id);
+      }
+    })();
+    preuploadRef.current.set(item.id, promise);
+    return promise;
+  };
   const uploadImageToPost = async (
     image: ComposerImage,
     postId: string,
@@ -3517,6 +3616,67 @@ export default function Community({
     onProgress?: (progress: { percent: number; phase: "uploading" | "processing" | "done" }) => void,
   ): Promise<ComposerImage> => {
     if (image.external) return image;
+    if (image.mediaKind === "live_photo" || image.mediaKind === "video") {
+      const pendingMedia = preuploadRef.current.get(image.id);
+      if (pendingMedia && !image.path) {
+        onProgress?.({ percent: 0, phase: "uploading" });
+        const path = await pendingMedia;
+        if (!path) throw new Error(image.mediaKind === "live_photo" ? "实况动图上传未完成，请重试" : "视频上传未完成，请重试");
+        const liveMeta = image.mediaKind === "live_photo" ? livePhotoMetaRef.current.get(image.id) : undefined;
+        onProgress?.({ percent: 100, phase: "done" });
+        return {
+          ...image,
+          path,
+          ...(liveMeta ? {
+            motionVideoPath: liveMeta.motionVideoPath,
+            motionUrl: liveMeta.motionUrl || image.motionUrl,
+            motionDurationMs: liveMeta.motionDurationMs,
+            motionHasAudio: liveMeta.motionHasAudio,
+          } : {}),
+          status: "ready",
+          sortOrder,
+          progress: 100,
+          uploadPhase: undefined,
+        };
+      }
+      if (image.path) {
+        const liveMeta = image.mediaKind === "live_photo" ? livePhotoMetaRef.current.get(image.id) : undefined;
+        onProgress?.({ percent: 100, phase: "done" });
+        return {
+          ...image,
+          ...(liveMeta && !image.motionVideoPath ? {
+            motionVideoPath: liveMeta.motionVideoPath,
+            motionUrl: liveMeta.motionUrl || image.motionUrl,
+            motionDurationMs: liveMeta.motionDurationMs,
+            motionHasAudio: liveMeta.motionHasAudio,
+          } : {}),
+          sortOrder,
+          progress: 100,
+          uploadPhase: undefined,
+        };
+      }
+      if (image.mediaKind === "live_photo" && image.file && accountId) {
+        const path = await preuploadComposerLivePhoto(image);
+        if (!path) throw new Error("实况动图上传失败，请重试");
+        const liveMeta = livePhotoMetaRef.current.get(image.id);
+        onProgress?.({ percent: 100, phase: "done" });
+        return {
+          ...image,
+          path,
+          ...(liveMeta ? {
+            motionVideoPath: liveMeta.motionVideoPath,
+            motionUrl: liveMeta.motionUrl || image.motionUrl,
+            motionDurationMs: liveMeta.motionDurationMs,
+            motionHasAudio: liveMeta.motionHasAudio,
+          } : {}),
+          status: "ready",
+          sortOrder,
+          progress: 100,
+          uploadPhase: undefined,
+        };
+      }
+      throw new Error(image.mediaKind === "live_photo" ? "实况动图尚未就绪，请重试" : "视频尚未上传完成");
+    }
     // 预上传中的图片先等它就绪再挂接，避免同一张图被传两次。
     const pending = preuploadRef.current.get(image.id);
     if (pending && !image.path) {
@@ -3629,8 +3789,12 @@ export default function Community({
     setComposerCheckPhase("idle");
   };
   const composerVideoAbortRef = useRef<(() => void) | null>(null);
+  const composerVideoAbortsRef = useRef<Map<string, () => void>>(new Map());
+  const livePhotoMetaRef = useRef<Map<string, { motionVideoPath: string; motionUrl: string; motionDurationMs: number | null; motionHasAudio: boolean }>>(new Map());
   const composerVideoRef = useRef<typeof composerVideo>(null);
   composerVideoRef.current = composerVideo;
+  const composerImagesRef = useRef<ComposerImage[]>([]);
+  composerImagesRef.current = composerImages;
   const pendingDeleteMediaPathsRef = useRef<Set<string>>(new Set());
   const autoClassifyTimerRef = useRef<number | null>(null);
   const runAutoClassify = useCallback(async (fileName = "") => {
@@ -3682,43 +3846,15 @@ export default function Community({
     setComposerVideo(null);
     setAutoClassifyHint("");
   }, [composerRevisionMode, editing, state.own]);
-  const chooseComposerVideo = useCallback(async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file || isPublishing) return;
-    if (!accountId) { toast("请先登录后再上传视频"); return; }
-    if (!videoBetaAccess.allowed) { setVideoGateOpen(true); return; }
-    const lowerName = file.name.toLowerCase();
-    const mime = file.type.toLowerCase();
-    const validType = mime === "video/mp4" || mime === "video/webm" || lowerName.endsWith(".mp4") || lowerName.endsWith(".webm");
-    if (!validType) { toast("仅支持 MP4 或 WebM 格式视频"); return; }
-    const MAX_RAW_VIDEO = 200 * 1024 * 1024;
-    if (!file.size || file.size > MAX_RAW_VIDEO) { toast("视频大小需在 200 MB 以内（上传后自动压制至 40 MB 内）"); return; }
-
-    cancelComposerVideo();
-    const uploadId = crypto.randomUUID();
-    const previewUrl = URL.createObjectURL(file);
-    setComposerVideo({
-      id: uploadId,
-      path: null,
-      previewUrl,
-      name: file.name,
-      originalSize: file.size,
-      finalSize: null,
-      status: "uploading",
-      progress: 0,
-      phase: "uploading",
-    });
-    void runAutoClassify(file.name);
-
+  const uploadSingleVideoSlot = useCallback(async (file: File, uploadId: string) => {
     try {
       const db = await browserDb();
       const { data: sessionData } = await db.auth.getSession();
       const token = sessionData.session?.access_token;
       if (!token) throw new Error("登录状态已失效，请重新登录");
 
-      // 浏览器端 WebCodecs 硬件预压缩（>6MB 时启用，不支持则无缝回退原片）
       const preAbort = new AbortController();
-      composerVideoAbortRef.current = () => preAbort.abort();
+      composerVideoAbortsRef.current.set(uploadId, () => preAbort.abort());
       let uploadFile = file;
       try {
         const { precompressVideoInBrowser } = await import("@/lib/client/video-precompress");
@@ -3726,7 +3862,7 @@ export default function Community({
           signal: preAbort.signal,
           onProgress: (pct) => {
             const mapped = Math.min(28, Math.round(pct * 0.28));
-            setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: mapped, phase: "compressing" } : cur);
+            setComposerImages((items) => items.map((cur) => cur.id === uploadId ? { ...cur, progress: mapped, uploadPhase: "processing" } : cur));
           },
         });
         uploadFile = preRes.file;
@@ -3736,10 +3872,7 @@ export default function Community({
 
       const initRes = await fetch("/api/v1/media/video-upload/init", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           upload_id: uploadId,
           file_name: uploadFile.name || "video.mp4",
@@ -3762,7 +3895,7 @@ export default function Community({
       const directMime = initJson.data.mime_type || uploadFile.type || "video/mp4";
 
       const xhr = new XMLHttpRequest();
-      composerVideoAbortRef.current = () => xhr.abort();
+      composerVideoAbortsRef.current.set(uploadId, () => xhr.abort());
       let lastPct = -1;
       let lastTick = 0;
 
@@ -3778,16 +3911,13 @@ export default function Community({
           if (pct === lastPct && now - lastTick < 150) return;
           lastPct = pct;
           lastTick = now;
-          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: pct, phase: pct >= 96 ? "compressing" : "uploading" } : cur);
+          setComposerImages((items) => items.map((cur) => cur.id === uploadId ? { ...cur, progress: pct, uploadPhase: pct >= 96 ? "processing" : "uploading" } : cur));
         };
         xhr.upload.onload = () => {
-          setComposerVideo((cur) => cur && cur.id === uploadId ? { ...cur, progress: 97, phase: "compressing" } : cur);
+          setComposerImages((items) => items.map((cur) => cur.id === uploadId ? { ...cur, progress: 97, uploadPhase: "processing" } : cur));
         };
         xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            resolve();
-            return;
-          }
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
           reject(new Error(`视频直传失败 (${xhr.status})`));
         };
         xhr.ontimeout = () => reject(new Error("视频上传超时，请检查网络后重试"));
@@ -3798,10 +3928,7 @@ export default function Community({
 
       const commitRes = await fetch("/api/v1/media/video-upload/commit", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           upload_id: uploadId,
           path: directPath,
@@ -3819,42 +3946,99 @@ export default function Community({
         const msg = typeof commitJson?.error === "string" ? commitJson.error : commitJson?.error?.message || `视频确认失败 (${commitRes.status})`;
         throw new Error(msg);
       }
-      const payload = {
-        path: commitJson.data.path,
-        byte_size: commitJson.data.byte_size,
-        original_byte_size: commitJson.data.original_byte_size,
-      };
-
-      composerVideoAbortRef.current = null;
-      setComposerVideo((cur) => cur && cur.id === uploadId ? {
+      composerVideoAbortsRef.current.delete(uploadId);
+      setComposerImages((items) => items.map((cur) => cur.id === uploadId ? {
         ...cur,
-        path: payload.path,
-        finalSize: payload.byte_size ?? null,
+        path: commitJson.data!.path!,
+        finalSize: commitJson.data!.byte_size ?? null,
         status: "ready",
         progress: 100,
-        phase: undefined,
-      } : cur);
+        uploadPhase: undefined,
+        error: undefined,
+      } : cur));
       toast("视频已上传，后台将自动压制并生成封面");
     } catch (err) {
-      composerVideoAbortRef.current = null;
+      composerVideoAbortsRef.current.delete(uploadId);
       const msg = err instanceof Error ? err.message : "视频上传失败";
       if (msg === "__ABORTED__") return;
-      setComposerVideo((cur) => cur && cur.id === uploadId ? {
+      setComposerImages((items) => items.map((cur) => cur.id === uploadId ? {
         ...cur,
-        status: "error",
+        status: "failed",
         progress: 0,
-        phase: undefined,
+        uploadPhase: undefined,
         error: msg,
-      } : cur);
+      } : cur));
       toast(msg);
     }
-  }, [accountId, cancelComposerVideo, isPublishing, runAutoClassify, videoBetaAccess.allowed]);
+  }, []);
+  const chooseComposerVideo = useCallback(async (files: FileList | File[] | null) => {
+    const picked = Array.from(files || []);
+    if (!picked.length || isPublishing) return;
+    if (!accountId) { toast("请先登录后再上传视频"); return; }
+    if (!videoBetaAccess.allowed) { setVideoGateOpen(true); return; }
+    const remaining = COMPOSER_MAX_SLOTS - composerImagesRef.current.length;
+    if (remaining <= 0) { toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体（图片 / 实况 / 视频混排）`); return; }
+    const MAX_RAW_VIDEO = 200 * 1024 * 1024;
+    const accepted: File[] = [];
+    for (const file of picked) {
+      const lowerName = file.name.toLowerCase();
+      const mime = file.type.toLowerCase();
+      const validType = mime === "video/mp4" || mime === "video/webm" || lowerName.endsWith(".mp4") || lowerName.endsWith(".webm");
+      if (!validType) { toast(`已跳过不支持的格式：${file.name}（正式视频支持 MP4 / WebM）`); continue; }
+      if (!file.size || file.size > MAX_RAW_VIDEO) { toast(`视频需在 200 MB 以内：${file.name}`); continue; }
+      accepted.push(file);
+    }
+    if (!accepted.length) return;
+    if (accepted.length > remaining) {
+      toast(`最多还能添加 ${remaining} 个媒体，已截取前 ${remaining} 个视频`);
+    }
+    const batch = accepted.slice(0, remaining);
+    const entries: ComposerImage[] = batch.map((file) => {
+      const uploadId = crypto.randomUUID();
+      const previewUrl = URL.createObjectURL(file);
+      return {
+        id: uploadId,
+        file,
+        path: undefined,
+        url: previewUrl,
+        motionUrl: previewUrl,
+        mediaKind: "video",
+        name: file.name,
+        originalSize: file.size,
+        finalSize: null,
+        status: "uploading",
+        progress: 0,
+        uploadPhase: "uploading",
+      };
+    });
+    composerImagesRef.current = [...composerImagesRef.current, ...entries].slice(0, COMPOSER_MAX_SLOTS);
+    setComposerImages((cur) => [...cur, ...entries].slice(0, COMPOSER_MAX_SLOTS));
+    void runAutoClassify(batch[0].name);
+    for (const entry of entries) {
+      if (entry.file) void uploadSingleVideoSlot(entry.file, entry.id);
+    }
+  }, [accountId, isPublishing, runAutoClassify, uploadSingleVideoSlot, videoBetaAccess.allowed]);
   /** 清空编辑区（结果页「再写一篇 / 完成」时调用），图片 objectURL 在此时才释放。 */
   const resetComposer = () => {
-    composerImages.forEach((image) => { if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url); });
+    composerImages.forEach((image) => {
+      if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
+      if (image.motionUrl?.startsWith("blob:") && image.motionUrl !== image.url) URL.revokeObjectURL(image.motionUrl);
+    });
+    composerVideoAbortsRef.current.forEach((abort) => abort());
+    composerVideoAbortsRef.current.clear();
+    livePhotoMetaRef.current.clear();
     if (composerVideoRef.current?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(composerVideoRef.current.previewUrl);
+    livePairVideoSeqRef.current += 1;
+    if (livePairImage?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairImage.previewUrl);
+    if (livePairVideoUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(livePairVideoUrlRef.current);
+    else if (livePairVideo?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairVideo.previewUrl);
+    livePairVideoUrlRef.current = null;
     pendingDeleteMediaPathsRef.current.clear();
     setComposerVideo(null);
+    setLiveComposerOpen(false);
+    setLivePairImage(null);
+    setLivePairVideo(null);
+    setLivePairBusy(false);
     setComposerBgm(null);
     setComposerBgmPct(0);
     setComposerBgmBusy(false);
@@ -3917,9 +4101,10 @@ export default function Community({
   const publish = async () => {
     if (publishInFlight.current) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (!body.trim() && composerVideo?.status !== "ready") { setComposerValidation("body"); toast("请先填写正文或上传视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (composerVideo?.status === "uploading") { toast("视频正在上传压制，请稍候"); return; }
-    if (composerVideo?.status === "error") { toast("请先移除或重新上传失败的视频"); return; }
+    const hasReadyVisualMotion = composerVideo?.status === "ready" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "ready");
+    if (!body.trim() && !hasReadyVisualMotion) { setComposerValidation("body"); toast("请先填写正文或上传实况/视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (composerVideo?.status === "uploading" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "uploading")) { toast("视频或实况动图正在上传，请稍候"); return; }
+    if (composerVideo?.status === "error" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "failed")) { toast("请先移除或重试失败的视频/实况动图"); return; }
     publishInFlight.current = true;
     setIsPublishing(true);
     const failPreflight = (message: string) => {
@@ -4053,17 +4238,35 @@ export default function Community({
       });
       const mediaPaths = [
         ...uploaded.map((image) => image.path!),
-        ...(composerVideo?.status === "ready" && composerVideo.path ? [composerVideo.path] : []),
+        ...(composerVideo?.status === "ready" && composerVideo.path && !uploaded.some((image) => image.path === composerVideo.path) ? [composerVideo.path] : []),
+      ];
+      const mediaMeta: PostMediaMetaInput[] = [
+        ...uploaded
+          .filter((image) => Boolean(image.path))
+          .map((image): PostMediaMetaInput => ({
+            path: image.path!,
+            kind: image.mediaKind || (isVideoMediaPath(image.path!) ? "video" : "image"),
+            ...(image.mediaKind === "live_photo"
+              ? {
+                  motionVideoPath: image.motionVideoPath ?? null,
+                  motionDurationMs: image.motionDurationMs ?? null,
+                  motionHasAudio: image.motionHasAudio === true,
+                }
+              : {}),
+          })),
+        ...(composerVideo?.status === "ready" && composerVideo.path && !uploaded.some((image) => image.path === composerVideo.path)
+          ? [{ path: composerVideo.path, kind: "video" as const }]
+          : []),
       ];
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, {
         status: "verifying_media",
-        step: "图片就绪，开始校验媒体",
+        step: "媒体就绪，开始校验",
         media: { total: uploaded.length, ready: uploaded.length, uploading: 0, failed: 0, sentBytes: uploaded.reduce((sum, image) => sum + (image.file?.size || 0), 0), totalBytes: uploaded.reduce((sum, image) => sum + (image.file?.size || 0), 0) },
       });
       if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "submitting_content", step: "正在提交内容" });
       const item = channel === "ai"
-        ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
-        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi, ...(composerBgm ? { bgmPath: composerBgm.path, bgmTitle: composerBgm.title, bgmDurationSec: composerBgm.durationSec } : {}) });
+        ? await cloudRequest("/api/v1/ai-space", { action: "submit", id: draft.cloudId, title, body, category: tag, topics: topics, contentType: contentType, resourceData, attachments: attachmentPayload, seriesId: writeSeriesId || null, appIds: writeLinkedApps.map((a) => a.id), mediaPaths, mediaMeta, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi })
+        : await cloudRequest("/api/v1/library-state", { action: "publish", id: draft.id, title, body, tag: tag, topics: topics, attachments: attachmentPayload, seriesId: writeSeriesId || null, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null, appIds: writeLinkedApps.map((a) => a.id), poll: pollDraft.question ? pollDraft : null, postKind, mediaPaths, mediaMeta, coverUrl: cover?.external ? cover.url : null, routeConfirmed: routeClassifiedByAi, ...(composerBgm ? { bgmPath: composerBgm.path, bgmTitle: composerBgm.title, bgmDurationSec: composerBgm.durationSec } : {}) });
       if (!item) {
         if (publishTaskKey) publishTaskManager.update(publishTaskKey, { status: "failed", error: "发布未获得服务端确认，请重试", step: "提交失败" });
         return;
@@ -4341,7 +4544,7 @@ export default function Community({
     lastDraftPayload.current = "";
     if (initialPost?.cloudId) {
       try {
-        const data = await cloudRequest(`/api/v1/posts/${initialPost.cloudId}`) as { image_url?:string|null; post_type?:string|null; video?:string|null; videos?:string[]|null; videoPoster?:string|null; post_media?: { storage_path: string; sort_order: number }[] } | null;
+        const data = await cloudRequest(`/api/v1/posts/${initialPost.cloudId}`) as { image_url?:string|null; post_type?:string|null; video?:string|null; videos?:string[]|null; videoPoster?:string|null; mediaItems?: PostMediaItem[]; post_media?: { storage_path: string; sort_order: number; media_kind?: PostMediaKind; motion_video_path?: string | null; motion_duration_ms?: number | null; motion_has_audio?: boolean }[] } | null;
         const pollResponse = await cloudFetch(`/api/v1/posts/${initialPost.cloudId}/poll`, { cache: "no-store" });
         if (revisionPayload) {
           setPollQuestion(revisionPayload.poll?.question || "");
@@ -4353,38 +4556,73 @@ export default function Community({
             setPollOptions((pollResult.data.poll.options || []).map((option: { label: string }) => option.label).concat(["", ""]).slice(0, 4));
           }
         }
-        const revisionMedia = revisionPayload?.mediaPaths?.map((storage_path, sort_order) => ({ storage_path, sort_order }));
+        const revMeta = (revisionPayload as { mediaMeta?: PostMediaMetaInput[] } | undefined)?.mediaMeta;
+        const postMediaItems = data?.mediaItems?.length ? data.mediaItems : (initialPost as Post & { mediaItems?: PostMediaItem[] } | undefined)?.mediaItems;
+        const revisionMedia = revisionPayload?.mediaPaths?.map((storage_path, sort_order) => {
+          const meta = revMeta?.find((m) => m.path === storage_path);
+          return {
+            storage_path,
+            sort_order,
+            media_kind: meta?.kind,
+            motion_video_path: meta?.motionVideoPath ?? null,
+            motion_duration_ms: meta?.motionDurationMs ?? null,
+            motion_has_audio: meta?.motionHasAudio === true,
+          };
+        });
         const mediaToLoad = revisionMedia || data?.post_media || [];
-        if (mediaToLoad.length || revisionPayload?.coverUrl || data?.image_url || data?.video || data?.videos?.length) {
-          const orderedMedia = mediaToLoad.slice().sort((a,b) => a.sort_order-b.sort_order);
-          const videoMedia = orderedMedia.filter((item) => isVideoMediaPath(item.storage_path));
-          const imageMedia = orderedMedia.filter((item) => !isVideoMediaPath(item.storage_path));
-          const isVideoPost = videoMedia.length > 0 || data?.post_type === "video" || Boolean(data?.video) || Boolean(data?.videos?.length);
-          if (videoMedia.length > 0) {
-            const firstVideo = videoMedia[0];
-            const videoUrl = (await composerMediaUrl(firstVideo.storage_path)) || data?.video || data?.videos?.[0] || "";
-            setComposerVideo({
-              id: `saved-video-${firstVideo.storage_path}`,
-              path: firstVideo.storage_path,
-              previewUrl: videoUrl,
-              name: firstVideo.storage_path.split("/").pop()?.split("?")[0] || "已发布视频",
-              originalSize: 0,
-              finalSize: null,
-              status: "ready",
-              progress: 100,
+        if (postMediaItems?.length && !revisionMedia) {
+          const hydrated: ComposerImage[] = await Promise.all(postMediaItems.map(async (item, index) => {
+            const signedUrl = item.url || (await composerMediaUrl(item.storagePath)) || "/image-not-loaded.svg";
+            const signedMotion = item.motionUrl || (item.motionVideoPath ? await composerMediaUrl(item.motionVideoPath) : undefined);
+            return {
+              id: `saved-${index}-${item.storagePath}`,
+              path: item.storagePath,
+              url: item.kind === "video" ? (item.thumbnailUrl || signedUrl) : signedUrl,
+              status: "ready" as const,
+              sortOrder: index,
+              mediaKind: item.kind,
+              motionVideoPath: item.motionVideoPath ?? null,
+              motionUrl: item.kind === "video" ? signedUrl : signedMotion,
+              motionDurationMs: item.motionDurationMs ?? null,
+              motionHasAudio: item.motionHasAudio === true,
+              name: item.storagePath.split("/").pop()?.split("?")[0] || (item.kind === "video" ? "已发布视频" : undefined),
               existing: true,
-            });
-          }
-          const images = await Promise.all(imageMedia.map(async (item, index) => {
-            const url = await composerMediaUrl(item.storage_path);
-            return {id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:url || "/image-not-loaded.svg",status:"ready" as const,sortOrder:index};
+            };
+          }));
+          setComposerImages(hydrated);
+        } else if (mediaToLoad.length || revisionPayload?.coverUrl || data?.image_url || data?.video || data?.videos?.length) {
+          const orderedMedia = mediaToLoad.slice().sort((a,b) => a.sort_order-b.sort_order);
+          const isVideoPost = orderedMedia.some((item) => isVideoMediaPath(item.storage_path)) || data?.post_type === "video" || Boolean(data?.video) || Boolean(data?.videos?.length);
+          const hydrated = await Promise.all(orderedMedia.map(async (item, index) => {
+            const mediaItemMatch = postMediaItems?.find((m) => m.storagePath === item.storage_path);
+            const rawKind = (item as { media_kind?: PostMediaKind }).media_kind || mediaItemMatch?.kind;
+            const resolvedKind: PostMediaKind = rawKind || (isVideoMediaPath(item.storage_path) ? "video" : "image");
+            const motionVideoPath = (item as { motion_video_path?: string | null }).motion_video_path ?? mediaItemMatch?.motionVideoPath ?? null;
+            const url = (await composerMediaUrl(item.storage_path)) || mediaItemMatch?.url || (resolvedKind === "video" ? data?.video || data?.videos?.[0] || "" : "/image-not-loaded.svg");
+            const motionUrl = resolvedKind === "live_photo"
+              ? (mediaItemMatch?.motionUrl || (motionVideoPath ? await composerMediaUrl(motionVideoPath) : undefined))
+              : resolvedKind === "video" ? url : undefined;
+            return {
+              id: `saved-${index}-${item.storage_path}`,
+              path: item.storage_path,
+              url: url || "/image-not-loaded.svg",
+              status: "ready" as const,
+              sortOrder: index,
+              mediaKind: resolvedKind,
+              motionVideoPath,
+              motionUrl,
+              motionDurationMs: (item as { motion_duration_ms?: number | null }).motion_duration_ms ?? mediaItemMatch?.motionDurationMs ?? null,
+              motionHasAudio: (item as { motion_has_audio?: boolean }).motion_has_audio ?? mediaItemMatch?.motionHasAudio ?? false,
+              name: resolvedKind === "video" ? (item.storage_path.split("/").pop()?.split("?")[0] || "已发布视频") : undefined,
+              existing: true,
+            };
           }));
           const externalCover = revisionPayload ? revisionPayload.coverUrl : data?.image_url;
           const skipExternalCover = !externalCover
             || isVideoMediaPath(externalCover)
             || Boolean(isVideoPost && data?.videoPoster && externalCover === data.videoPoster);
-          const external = !skipExternalCover ? [{ id: "legacy-cover", url: externalCover!, status: "ready" as const, external: true }] : [];
-          setComposerImages([...external, ...images.filter((image): image is NonNullable<typeof image> => Boolean(image))]);
+          const external = !skipExternalCover ? [{ id: "legacy-cover", url: externalCover!, status: "ready" as const, external: true, mediaKind: "image" as const }] : [];
+          setComposerImages([...external, ...hydrated]);
         }
       } catch { setComposerMediaLoadFailed(true);toast("已恢复草稿文字，附件列表读取失败，请重试读取后提交"); }
     }
@@ -4409,15 +4647,53 @@ export default function Community({
       for (const image of localDraft.images) {
         if (image.fileId) {
           const blob = await getDraftFile(localDraft.id, image.fileId).catch(() => null);
-          if (blob) restoredImages.push({ id: image.id, file: new File([blob], image.name || `image-${image.id}`, { type: image.type || blob.type || "image/jpeg" }), url: URL.createObjectURL(blob), status: "ready", path: image.storagePath });
-          else restoredImages.push({ id: image.id, url: "/image-not-loaded.svg", status: "failed", path: image.storagePath });
+          const motionBlob = image.motionFileId ? await getDraftFile(localDraft.id, image.motionFileId).catch(() => null) : null;
+          const motionMime = image.motionType || motionBlob?.type || "video/mp4";
+          const motionExt = motionMime === "video/quicktime" ? ".mov" : motionMime === "video/webm" ? ".webm" : ".mp4";
+          const restoredMotionFile = motionBlob
+            ? new File([motionBlob], image.motionName || `${image.id}-motion${motionExt}`, { type: motionMime })
+            : undefined;
+          const restoredMotionUrl = restoredMotionFile ? URL.createObjectURL(restoredMotionFile) : image.motionUrl;
+          if (blob) restoredImages.push({
+            id: image.id,
+            file: new File([blob], image.name || `image-${image.id}`, { type: image.type || blob.type || "image/jpeg" }),
+            url: URL.createObjectURL(blob),
+            status: "ready",
+            path: image.storagePath,
+            mediaKind: image.mediaKind,
+            motionFile: restoredMotionFile,
+            motionVideoPath: image.motionVideoPath ?? null,
+            motionUrl: restoredMotionUrl,
+            motionDurationMs: image.motionDurationMs ?? null,
+            motionHasAudio: image.motionHasAudio === true,
+          });
+          else restoredImages.push({
+            id: image.id,
+            url: "/image-not-loaded.svg",
+            status: "failed",
+            path: image.storagePath,
+            mediaKind: image.mediaKind,
+            motionVideoPath: image.motionVideoPath ?? null,
+            motionUrl: restoredMotionUrl,
+            motionDurationMs: image.motionDurationMs ?? null,
+            motionHasAudio: image.motionHasAudio === true,
+          });
         } else if (image.externalUrl) {
-          restoredImages.push({ id: image.id, url: image.externalUrl, status: "ready", external: true });
+          restoredImages.push({ id: image.id, url: image.externalUrl, status: "ready", external: true, mediaKind: image.mediaKind });
         } else if (image.storagePath) {
-          // 旧版草稿可能只保存已上传图片的对象存储路径，没有本地文件副本。
-          // 签名预览获取失败时仍显示降级缩略图并保留 path，后续发布可继续挂接原图。
           const url = await composerMediaUrl(image.storagePath);
-          restoredImages.push({ id: image.id, url: url || "/image-not-loaded.svg", status: "ready", path: image.storagePath });
+          const motionUrl = image.motionUrl || (image.motionVideoPath ? await composerMediaUrl(image.motionVideoPath) : undefined);
+          restoredImages.push({
+            id: image.id,
+            url: url || "/image-not-loaded.svg",
+            status: "ready",
+            path: image.storagePath,
+            mediaKind: image.mediaKind,
+            motionVideoPath: image.motionVideoPath ?? null,
+            motionUrl,
+            motionDurationMs: image.motionDurationMs ?? null,
+            motionHasAudio: image.motionHasAudio === true,
+          });
         }
       }
       // 恢复草稿时可能已经在恢复过程中又选了新图：合并而不是覆盖，避免把新图清掉。
@@ -4462,14 +4738,25 @@ export default function Community({
           fileId: image.file ? image.id : undefined,
           externalUrl: image.external ? image.url : undefined,
           storagePath: image.path,
-          name: image.file?.name,
+          name: image.file?.name || image.name,
           type: image.file?.type,
+          mediaKind: image.mediaKind,
+          motionFileId: image.motionFile ? `${image.id}-motion` : undefined,
+          motionName: image.motionFile?.name,
+          motionType: image.motionFile?.type,
+          motionVideoPath: image.motionVideoPath ?? null,
+          motionUrl: image.motionUrl && !image.motionUrl.startsWith("blob:") ? image.motionUrl : undefined,
+          motionDurationMs: image.motionDurationMs ?? null,
+          motionHasAudio: image.motionHasAudio === true,
         })),
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
       const files: { fileId: string; blob: Blob }[] = [];
-      for (const image of composerImages) if (image.file) files.push({ fileId: image.id, blob: image.file });
+      for (const image of composerImages) {
+        if (image.file) files.push({ fileId: image.id, blob: image.file });
+        if (image.motionFile) files.push({ fileId: `${image.id}-motion`, blob: image.motionFile });
+      }
       for (const attachment of composerAttachments) {
         if (!attachment.path.startsWith("local:")) continue;
         const file = pendingAttachmentFiles.current.get(attachment.path.slice(6));
@@ -4504,20 +4791,35 @@ export default function Community({
     if(!old?.cloudId)return;
     setUploadingImages(true);
     try {
-      const data=await cloudRequest(`/api/v1/posts/${old.cloudId}`) as {image_url?:string|null;post_type?:string|null;video?:string|null;videos?:string[]|null;videoPoster?:string|null;post_media?:{storage_path:string;sort_order:number}[]}|null;
+      const data=await cloudRequest(`/api/v1/posts/${old.cloudId}`) as {image_url?:string|null;post_type?:string|null;video?:string|null;videos?:string[]|null;videoPoster?:string|null;mediaItems?:PostMediaItem[];post_media?:{storage_path:string;sort_order:number;media_kind?:PostMediaKind;motion_video_path?:string|null;motion_duration_ms?:number|null;motion_has_audio?:boolean}[]}|null;
       if(!data)throw new Error("附件读取失败，请检查登录和网络后重试");
-      const media=(old.pendingRevision?.payload.mediaPaths?.map((storage_path,sort_order)=>({storage_path,sort_order})) || data.post_media || []).slice().sort((a,b)=>a.sort_order-b.sort_order);
-      const videoMedia=media.filter(item=>isVideoMediaPath(item.storage_path));
-      const isVideoPost=videoMedia.length>0||data.post_type==="video"||Boolean(data.video)||Boolean(data.videos?.length);
-      if(videoMedia.length>0&&!pendingDeleteMediaPathsRef.current.has(videoMedia[0].storage_path)){
-        const firstVideo=videoMedia[0];
-        const videoUrl=(await composerMediaUrl(firstVideo.storage_path))||data.video||data.videos?.[0]||"";
-        setComposerVideo(cur=>cur||{id:`saved-video-${firstVideo.storage_path}`,path:firstVideo.storage_path,previewUrl:videoUrl,name:firstVideo.storage_path.split("/").pop()?.split("?")[0]||"已发布视频",originalSize:0,finalSize:null,status:"ready",progress:100,existing:true});
-      }
-      const images=await Promise.all(media.filter(item=>!isVideoMediaPath(item.storage_path)&&!pendingDeleteMediaPathsRef.current.has(item.storage_path)).map(async(item,index)=>({id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:(await composerMediaUrl(item.storage_path)) || "/image-not-loaded.svg",status:"ready" as const,sortOrder:index})));
+      const revMeta = (old.pendingRevision?.payload as { mediaMeta?: PostMediaMetaInput[] } | undefined)?.mediaMeta;
+      const revisionMedia = old.pendingRevision?.payload.mediaPaths?.map((storage_path, sort_order) => {
+        const meta = revMeta?.find((m) => m.path === storage_path);
+        return {
+          storage_path,
+          sort_order,
+          media_kind: meta?.kind,
+          motion_video_path: meta?.motionVideoPath ?? null,
+          motion_duration_ms: meta?.motionDurationMs ?? null,
+          motion_has_audio: meta?.motionHasAudio === true,
+        };
+      });
+      const media = (revisionMedia || data.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order);
+      const isVideoPost=media.some(item=>isVideoMediaPath(item.storage_path))||data.post_type==="video"||Boolean(data.video)||Boolean(data.videos?.length);
+      const hydrated=await Promise.all(media.filter(item=>!pendingDeleteMediaPathsRef.current.has(item.storage_path)).map(async(item,index)=>{
+        const match=data.mediaItems?.find(m=>m.storagePath===item.storage_path);
+        const kind:PostMediaKind=(item as {media_kind?:PostMediaKind}).media_kind||match?.kind||(isVideoMediaPath(item.storage_path)?"video":"image");
+        const motionVideoPath=(item as {motion_video_path?:string|null}).motion_video_path??match?.motionVideoPath??null;
+        const url=(await composerMediaUrl(item.storage_path))||match?.url||(kind==="video"?data.video||data.videos?.[0]||"":"/image-not-loaded.svg");
+        const motionUrl=kind==="live_photo"?(match?.motionUrl||(motionVideoPath?await composerMediaUrl(motionVideoPath):undefined)):kind==="video"?url:undefined;
+        const motionDurationMs=(item as {motion_duration_ms?:number|null}).motion_duration_ms??match?.motionDurationMs??null;
+        const motionHasAudio=(item as {motion_has_audio?:boolean}).motion_has_audio??(match?.motionHasAudio===true);
+        return {id:`saved-${index}-${item.storage_path}`,path:item.storage_path,url:url||"/image-not-loaded.svg",status:"ready" as const,sortOrder:index,mediaKind:kind,motionVideoPath,motionUrl,motionDurationMs,motionHasAudio,existing:true};
+      }));
       const external=old.pendingRevision?old.pendingRevision.payload.coverUrl:data.image_url;
       const skipExternal=!external||isVideoMediaPath(external)||Boolean(isVideoPost&&data.videoPoster&&external===data.videoPoster);
-      setComposerImages(current=>[...(!skipExternal&&!current.some(image=>image.external)?[{id:"legacy-cover",url:external!,external:true,status:"ready" as const}]:[]),...images,...current.filter(image=>!images.some(item=>item.path===image.path))]);
+      setComposerImages(current=>[...(!skipExternal&&!current.some(image=>image.external)?[{id:"legacy-cover",url:external!,external:true,status:"ready" as const,mediaKind:"image" as const}]:[]),...hydrated,...current.filter(image=>!hydrated.some(item=>item.path===image.path))]);
       setComposerMediaLoadFailed(false);
     } catch(error) { toast(error instanceof Error?error.message:"附件读取失败，请重试"); } finally {setUploadingImages(false);}
   };
@@ -4644,13 +4946,22 @@ export default function Community({
     // 本地校验通过后直接进入前台发布会话；发布期间不提供浏览其他页面的入口。
     if (publishInFlight.current || isPublishing) return;
     if (!title.trim()) { setComposerValidation("title"); toast("请先填写标题"); document.querySelector<HTMLTextAreaElement>(".composer-title-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (!body.trim() && composerVideo?.status !== "ready") { setComposerValidation("body"); toast("请先填写正文或上传视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-    if (composerVideo?.status === "uploading") { toast("视频正在上传压制，请稍候"); return; }
-    if (composerVideo?.status === "error") { toast("请先移除或重新上传失败的视频"); return; }
+    const hasReadyVisualMotion = composerVideo?.status === "ready" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "ready");
+    if (!body.trim() && !hasReadyVisualMotion) { setComposerValidation("body"); toast("请先填写正文或上传实况/视频"); document.querySelector<HTMLTextAreaElement>(".composer-body-field textarea")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (composerVideo?.status === "uploading" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "uploading")) { toast("视频或实况动图正在上传，请稍候"); return; }
+    if (composerVideo?.status === "error" || composerImages.some((item) => (item.mediaKind === "video" || item.mediaKind === "live_photo") && item.status === "failed")) { toast("请先移除或重试失败的视频/实况动图"); return; }
     if (!writeTag.trim()) { toast("请选择内容分类"); return; }
     if (!accountId) { void flushComposerDraft.current().catch(()=>{}); toast("请先在消息页面登录，当前输入会保留"); return; }
     if (composerMediaLoadFailed) { toast("附件列表尚未恢复，请先重试读取附件"); return; }
     if (composerImages.some(image=>!image.external&&!image.path&&!image.file)) { toast("有图片文件未恢复，请替换后再提交"); return; }
+    const hasImageOrLive = composerImages.some((item) => item.mediaKind !== "video");
+    const hasFormalVideo = Boolean(composerVideo) || composerImages.some((item) => item.mediaKind === "video" || (item.path ? isVideoMediaPath(item.path) : false));
+    if (skipBgmReminderRef.current) {
+      skipBgmReminderRef.current = false;
+    } else if (!composerEditingPublished && writeChannel === "community" && hasImageOrLive && !hasFormalVideo && !composerBgm) {
+      setBgmReminderOpen(true);
+      return;
+    }
     // 先保存当前草稿，失败时仍可从设备恢复。
     void flushComposerDraft.current().catch(()=>{});
     setComposerError("");
@@ -4666,22 +4977,76 @@ export default function Community({
     if (!file || isPublishing || draftSaving) return;
     const validation = validateComposerFiles([file],0); if(validation.error) return toast(validation.error);
     setUploadingImages(true);
+    let replacement: ComposerImage | null = null;
     try {
-      const compressed=await compressUploadImage(file);
-      const image=composerImages.find(item=>item.id===id); if(!image) return;
+      // Detect Motion Photos & animated GIF/WebP BEFORE canvas compression strips motion.
+      const detection = await detectAndSplitMotionPhoto(file);
+      if (detection?.kind === "motion_photo") {
+        replacement = {
+          id: crypto.randomUUID(),
+          file: detection.coverFile,
+          motionFile: detection.motionFile,
+          url: URL.createObjectURL(detection.coverFile),
+          motionUrl: URL.createObjectURL(detection.motionFile),
+          mediaKind: "live_photo",
+          status: "uploading",
+          progress: 0,
+          uploadPhase: "uploading",
+        };
+      } else if (detection?.kind === "animated_image") {
+        replacement = {
+          id: crypto.randomUUID(),
+          file,
+          url: URL.createObjectURL(file),
+          mediaKind: "live_photo",
+          status: "uploading",
+          progress: 0,
+          uploadPhase: "uploading",
+        };
+      } else {
+        const compressed = await compressUploadImage(file);
+        replacement = {
+          id: crypto.randomUUID(),
+          file: compressed,
+          url: URL.createObjectURL(compressed),
+          mediaKind: "image",
+          status: "uploading",
+          progress: 0,
+          uploadPhase: "uploading",
+        };
+      }
+      const image = composerImagesRef.current.find(item=>item.id===id);
+      if (!image) {
+        if (replacement.url.startsWith("blob:")) URL.revokeObjectURL(replacement.url);
+        if (replacement.motionUrl?.startsWith("blob:") && replacement.motionUrl !== replacement.url) URL.revokeObjectURL(replacement.motionUrl);
+        return;
+      }
       const old=state.own.find(item=>item.id===editing);
       if(image.path && old?.cloudId) {
         if (composerRevisionMode) pendingDeleteMediaPathsRef.current.add(image.path);
         else await cloudRequest(`/api/v1/posts/${old.cloudId}/media`,{path:image.path},"DELETE");
       }
+      const slotAbort = composerVideoAbortsRef.current.get(image.id);
+      if (slotAbort) { slotAbort(); composerVideoAbortsRef.current.delete(image.id); }
       const oldRunning = uploadManager.findByUploadId(image.id);
       if (oldRunning && oldRunning.status !== "ready") uploadManager.cancel(oldRunning.taskId);
       preuploadRef.current.delete(image.id);
-      const replacement: ComposerImage={id:crypto.randomUUID(),file:compressed,url:URL.createObjectURL(compressed),status:"uploading",progress:0,uploadPhase:"uploading"};
-      setComposerImages(items=>items.map(item=>item.id===id?replacement:item)); setComposerMediaId(replacement.id);
+      livePhotoMetaRef.current.delete(image.id);
+      const nextReplacement = replacement;
+      composerImagesRef.current = composerImagesRef.current.map(item=>item.id===id?nextReplacement:item);
+      setComposerImages(items=>items.map(item=>item.id===id?nextReplacement:item)); setComposerMediaId(nextReplacement.id);
       if(image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
-      void preuploadComposerImage(replacement);
-    } catch(error) { toast(error instanceof Error?error.message:"图片替换失败，请重试"); } finally { setUploadingImages(false); }
+      if(image.motionUrl?.startsWith("blob:") && image.motionUrl !== image.url) URL.revokeObjectURL(image.motionUrl);
+      if (detection) toast("已识别为实况动图");
+      if (nextReplacement.mediaKind === "live_photo") void preuploadComposerLivePhoto(nextReplacement);
+      else void preuploadComposerImage(nextReplacement);
+    } catch(error) {
+      if (replacement) {
+        if (replacement.url.startsWith("blob:")) URL.revokeObjectURL(replacement.url);
+        if (replacement.motionUrl?.startsWith("blob:") && replacement.motionUrl !== replacement.url) URL.revokeObjectURL(replacement.motionUrl);
+      }
+      toast(error instanceof Error?error.message:"图片替换失败，请重试");
+    } finally { setUploadingImages(false); }
   };
 
   const insertComposerInlineImage = useCallback(async (file: File): Promise<string | null> => {
@@ -4706,34 +5071,231 @@ export default function Community({
     }
   }, [accountId, toast]);
 
-  const chooseComposerImages = async (files: FileList | null) => {
+  const chooseComposerImages = async (files: FileList | File[] | null) => {
     if (!files?.length || uploadingImages || isPublishing) return;
-    const validation = validateComposerFiles(Array.from(files), composerImages.length);
+    const validation = validateComposerFiles(Array.from(files), composerImagesRef.current.length);
     if (validation.error) toast(validation.error);
     if (!validation.accepted.length) return;
     setUploadingImages(true);
     let failureMessage = "";
+    let detectedLiveCount = 0;
     try {
-      // 多张图同时压缩：原来 for-await 一张张等 canvas 编码，9 张要串行好几秒。
-      const compressed = await mapWithConcurrency(validation.accepted, 3, async (file) => {
+      // CRITICAL: Detect Android Motion Photos & animated GIF/WebP BEFORE canvas compression strips them!
+      const processed = await mapWithConcurrency(validation.accepted, 3, async (file): Promise<ComposerImage | null> => {
         try {
+          const detection = await detectAndSplitMotionPhoto(file);
+          if (detection?.kind === "motion_photo") {
+            detectedLiveCount += 1;
+            const id = crypto.randomUUID();
+            return {
+              id,
+              file: detection.coverFile,
+              motionFile: detection.motionFile,
+              url: URL.createObjectURL(detection.coverFile),
+              motionUrl: URL.createObjectURL(detection.motionFile),
+              mediaKind: "live_photo",
+              status: "uploading" as const,
+              progress: 0,
+              uploadPhase: "uploading" as const,
+            };
+          }
+          if (detection?.kind === "animated_image") {
+            detectedLiveCount += 1;
+            const id = crypto.randomUUID();
+            return {
+              id,
+              file,
+              url: URL.createObjectURL(file),
+              mediaKind: "live_photo",
+              status: "uploading" as const,
+              progress: 0,
+              uploadPhase: "uploading" as const,
+            };
+          }
           const current = await compressUploadImage(file);
-          return { id: crypto.randomUUID(), file: current, url: URL.createObjectURL(current), status: "ready" as const };
+          return { id: crypto.randomUUID(), file: current, url: URL.createObjectURL(current), mediaKind: "image", status: "ready" as const };
         } catch (error) {
-          failureMessage ||= error instanceof Error ? error.message : "有图片压缩失败，请重新选择";
+          failureMessage ||= error instanceof Error ? error.message : "有图片处理失败，请重新选择";
           return null;
         }
       });
-      const next: ComposerImage[] = compressed.flatMap((image) => image ? [image] : []);
+      const next: ComposerImage[] = processed.flatMap((image) => image ? [image] : []);
       if (failureMessage) toast(failureMessage);
-      setComposerImages((current) => [...current, ...next]);
-      if (!composerImages.length && next.length) setCoverIndex(0);
-      if (next.length) {
+      if (detectedLiveCount > 0) toast("已识别为实况动图");
+      const hadImages = composerImagesRef.current.length > 0;
+      const room = Math.max(0, COMPOSER_MAX_SLOTS - composerImagesRef.current.length);
+      const acceptedNext = next.slice(0, room);
+      if (acceptedNext.length < next.length) {
+        for (const dropped of next.slice(room)) {
+          if (dropped.url.startsWith("blob:")) URL.revokeObjectURL(dropped.url);
+          if (dropped.motionUrl?.startsWith("blob:") && dropped.motionUrl !== dropped.url) URL.revokeObjectURL(dropped.motionUrl);
+        }
+        toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体，已截取前 ${acceptedNext.length} 个`);
+      }
+      composerImagesRef.current = [...composerImagesRef.current, ...acceptedNext].slice(0, COMPOSER_MAX_SLOTS);
+      setComposerImages((current) => [...current, ...acceptedNext].slice(0, COMPOSER_MAX_SLOTS));
+      if (!hadImages && acceptedNext.length) setCoverIndex(0);
+      if (acceptedNext.length) {
         setComposerError("");
-        // 选完即预上传（staging）：用户继续编辑/调序/换封面都不受影响，也不会生成作品或进入审核。
-        for (const image of next) void preuploadComposerImage(image);
+        for (const image of acceptedNext) {
+          if (image.mediaKind === "live_photo") void preuploadComposerLivePhoto(image);
+          else void preuploadComposerImage(image);
+        }
       }
     } finally { setUploadingImages(false); }
+  };
+  const chooseComposerLivePhotos = async (files: FileList | File[] | null) => {
+    if (!files?.length || uploadingImages || isPublishing) return;
+    if (!accountId) { toast("请先登录后再上传实况动图"); return; }
+    const validation = validateComposerMixedFiles(Array.from(files), composerImagesRef.current.length, { allowVideo: true });
+    if (validation.error) toast(validation.error);
+    if (!validation.accepted.length) return;
+    setUploadingImages(true);
+    let detectedLiveCount = 0;
+    let fallbackStaticCount = 0;
+    try {
+      const MAX_LIVE_VIDEO = 30 * 1024 * 1024;
+      const results = await mapWithConcurrency(validation.accepted, 2, async (file): Promise<ComposerImage | null> => {
+        try {
+          if (isAllowedComposerVideo(file)) {
+            if (file.size > MAX_LIVE_VIDEO) {
+              toast(`实况短视频需在 30 MB 以内：${file.name}`);
+              return null;
+            }
+            const durationMs = await probeVideoDurationMs(file);
+            if (durationMs && durationMs > 6500) {
+              toast(`「${file.name}」超过 6 秒，实况动图请选择短片（更长请使用视频入口）`);
+              return null;
+            }
+            return {
+              id: crypto.randomUUID(),
+              file,
+              url: "",
+              motionUrl: URL.createObjectURL(file),
+              motionDurationMs: durationMs,
+              mediaKind: "live_photo",
+              name: file.name,
+              status: "uploading" as const,
+              progress: 0,
+              uploadPhase: "uploading" as const,
+            };
+          }
+          const detection = await detectAndSplitMotionPhoto(file);
+          if (detection?.kind === "motion_photo") {
+            detectedLiveCount += 1;
+            return {
+              id: crypto.randomUUID(),
+              file: detection.coverFile,
+              motionFile: detection.motionFile,
+              url: URL.createObjectURL(detection.coverFile),
+              motionUrl: URL.createObjectURL(detection.motionFile),
+              mediaKind: "live_photo",
+              status: "uploading" as const,
+              progress: 0,
+              uploadPhase: "uploading" as const,
+            };
+          }
+          if (detection?.kind === "animated_image") {
+            detectedLiveCount += 1;
+            return {
+              id: crypto.randomUUID(),
+              file,
+              url: URL.createObjectURL(file),
+              mediaKind: "live_photo",
+              status: "uploading" as const,
+              progress: 0,
+              uploadPhase: "uploading" as const,
+            };
+          }
+          fallbackStaticCount += 1;
+          const current = await compressUploadImage(file);
+          return { id: crypto.randomUUID(), file: current, url: URL.createObjectURL(current), mediaKind: "image", status: "ready" as const };
+        } catch (err) {
+          toast(err instanceof Error ? err.message : "实况动图处理失败");
+          return null;
+        }
+      });
+      const next: ComposerImage[] = results.flatMap((entry) => entry ? [entry] : []);
+      if (detectedLiveCount > 0) toast("已识别为实况动图");
+      else if (fallbackStaticCount > 0 && next.length === fallbackStaticCount) toast("所选图片不含实况数据，已作为静态图片添加");
+      const hadImages = composerImagesRef.current.length > 0;
+      const room = Math.max(0, COMPOSER_MAX_SLOTS - composerImagesRef.current.length);
+      const acceptedNext = next.slice(0, room);
+      if (acceptedNext.length < next.length) {
+        for (const dropped of next.slice(room)) {
+          if (dropped.url.startsWith("blob:")) URL.revokeObjectURL(dropped.url);
+          if (dropped.motionUrl?.startsWith("blob:") && dropped.motionUrl !== dropped.url) URL.revokeObjectURL(dropped.motionUrl);
+        }
+        toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体，已截取前 ${acceptedNext.length} 个`);
+      }
+      composerImagesRef.current = [...composerImagesRef.current, ...acceptedNext].slice(0, COMPOSER_MAX_SLOTS);
+      setComposerImages((current) => [...current, ...acceptedNext].slice(0, COMPOSER_MAX_SLOTS));
+      if (!hadImages && acceptedNext.length) setCoverIndex(0);
+      if (acceptedNext.length) {
+        setComposerError("");
+        for (const item of acceptedNext) {
+          if (item.mediaKind === "live_photo") void preuploadComposerLivePhoto(item);
+          else void preuploadComposerImage(item);
+        }
+      }
+    } finally { setUploadingImages(false); }
+  };
+  const closeLivePairSheet = () => {
+    if (livePairBusy) return;
+    livePairVideoSeqRef.current += 1;
+    if (livePairImage?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairImage.previewUrl);
+    if (livePairVideoUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(livePairVideoUrlRef.current);
+    else if (livePairVideo?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairVideo.previewUrl);
+    livePairVideoUrlRef.current = null;
+    setLivePairImage(null);
+    setLivePairVideo(null);
+    setLiveComposerOpen(false);
+  };
+  const submitLivePhotoPair = async () => {
+    if (!accountId) { toast("请先登录后再合成实况动图"); return; }
+    if (!livePairImage || !livePairVideo) { toast("请同时选择静图封面和短片"); return; }
+    if (composerImagesRef.current.length >= COMPOSER_MAX_SLOTS) { toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体`); return; }
+    if (livePairVideo.file.size > 30 * 1024 * 1024) { toast("短片大小需在 30 MB 以内"); return; }
+    if (livePairVideo.durationMs && livePairVideo.durationMs > 6500) { toast("实况短片需在 6 秒以内"); return; }
+    setLivePairBusy(true);
+    try {
+      const coverFile = await compressUploadImage(livePairImage.file);
+      if (composerImagesRef.current.length >= COMPOSER_MAX_SLOTS) {
+        toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体`);
+        return;
+      }
+      const hadImages = composerImagesRef.current.length > 0;
+      const entry: ComposerImage = {
+        id: crypto.randomUUID(),
+        file: coverFile,
+        motionFile: livePairVideo.file,
+        url: URL.createObjectURL(coverFile),
+        motionUrl: URL.createObjectURL(livePairVideo.file),
+        motionDurationMs: livePairVideo.durationMs,
+        mediaKind: "live_photo",
+        status: "uploading",
+        progress: 0,
+        uploadPhase: "uploading",
+      };
+      composerImagesRef.current = [...composerImagesRef.current, entry].slice(0, COMPOSER_MAX_SLOTS);
+      setComposerImages((current) => [...current, entry].slice(0, COMPOSER_MAX_SLOTS));
+      if (!hadImages) setCoverIndex(0);
+      setComposerError("");
+      livePairVideoSeqRef.current += 1;
+      if (livePairImage.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairImage.previewUrl);
+      if (livePairVideoUrlRef.current?.startsWith("blob:")) URL.revokeObjectURL(livePairVideoUrlRef.current);
+      else if (livePairVideo.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairVideo.previewUrl);
+      livePairVideoUrlRef.current = null;
+      setLivePairImage(null);
+      setLivePairVideo(null);
+      setLiveComposerOpen(false);
+      void preuploadComposerLivePhoto(entry);
+      toast("已合成实况动图，正在上传");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "合成实况动图失败");
+    } finally {
+      setLivePairBusy(false);
+    }
   };
   const moveComposerImage = (index: number, delta: -1 | 1) => {
     const target = index + delta;
@@ -4744,38 +5306,47 @@ export default function Community({
   const removeComposerImage = async (index: number) => {
     const image = composerImages[index];
     const old = state.own.find((item) => item.id === editing);
-    // 上传中的图片先取消，避免删掉之后后台还在写。
+    // 上传中的图片/视频/实况先取消，避免删掉之后后台还在写。
+    const slotAbort = composerVideoAbortsRef.current.get(image.id);
+    if (slotAbort) { slotAbort(); composerVideoAbortsRef.current.delete(image.id); }
     const running = uploadManager.findByUploadId(image.id);
     if (running && running.status !== "ready") uploadManager.cancel(running.taskId);
     preuploadRef.current.delete(image.id);
+    livePhotoMetaRef.current.delete(image.id);
     if (image.path && old?.cloudId) {
       if (composerRevisionMode) {
         pendingDeleteMediaPathsRef.current.add(image.path);
       } else {
         try { await cloudRequest(`/api/v1/posts/${old.cloudId}/media`, { path: image.path }, "DELETE"); }
-        catch (error) { toast(error instanceof Error ? error.message : "图片移除失败"); return; }
+        catch (error) { toast(error instanceof Error ? error.message : "媒体移除失败"); return; }
       }
-    } else if (image.file && accountId) {
-      // 未挂接的预上传对象也一并清理；清理失败不阻塞用户移除图片。
+    } else if (image.file && accountId && image.mediaKind !== "video") {
       void cloudRequest("/api/v1/media", { upload_id: image.id, file_type: image.file.type, post_id: old?.cloudId ?? undefined }, "DELETE").catch(() => {});
     }
     if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
+    if (image.motionUrl?.startsWith("blob:") && image.motionUrl !== image.url) URL.revokeObjectURL(image.motionUrl);
     setComposerImages((items) => items.filter((_, i) => i !== index));
     setCoverIndex((current) => index < current ? current - 1 : current > index ? current : 0);
   };
   const retryComposerImage = async (imageId: string) => {
     const image = composerImages.find((item) => item.id === imageId);
-    if (!accountId) { promptLogin("登录后可上传图片", "图片上传需要登录账号。"); return; }
-    if (!image?.file) return toast("本机图片文件未恢复，请点击图片重新替换");
+    if (!accountId) { promptLogin("登录后可上传媒体", "媒体上传需要登录账号。"); return; }
+    if (!image?.file) return toast("本机文件未恢复，请点击重新替换");
     if (draftMediaBusy.current.has(imageId)) return;
     draftMediaBusy.current.add(imageId);
     setComposerError("");
-    // 预上传失败只需重传这一张，不需要先建云端草稿。
     preuploadRef.current.delete(imageId);
     try {
-      const path = await preuploadComposerImage(image);
-      if (path) toast("图片已就绪，点发布即可提交");
-      else toast("图片上传仍未成功，请检查网络后重试");
+      if (image.mediaKind === "video") {
+        setComposerImages((items) => items.map((cur) => cur.id === imageId ? { ...cur, status: "uploading", progress: 0, uploadPhase: "uploading", error: undefined } : cur));
+        await uploadSingleVideoSlot(image.file, image.id);
+        return;
+      }
+      const path = image.mediaKind === "live_photo"
+        ? await preuploadComposerLivePhoto(image)
+        : await preuploadComposerImage(image);
+      if (path) toast(image.mediaKind === "live_photo" ? "实况动图已就绪" : "图片已就绪，点发布即可提交");
+      else toast("上传仍未成功，请检查网络后重试");
     } finally { draftMediaBusy.current.delete(imageId); }
   };
   const discardComposerDraft = async () => {
@@ -4798,7 +5369,10 @@ export default function Community({
     }
     const owner = accountId || "guest";
     localStorage.removeItem(`heika-compose-${writeChannel}-${owner}`); if (writeChannel === "community") localStorage.removeItem(`heika-compose-${owner}`); await clearDraftFiles(`${owner}:${writeChannel}`).catch(() => {});
-    composerImages.forEach((image) => { if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url); });
+    composerImages.forEach((image) => {
+      if (image.url.startsWith("blob:")) URL.revokeObjectURL(image.url);
+      if (image.motionUrl?.startsWith("blob:") && image.motionUrl !== image.url) URL.revokeObjectURL(image.motionUrl);
+    });
     composerSession.current += 1; composerDraftRef.current = null; composerCloudDrafts.current.delete(`${owner}:${writeChannel}`);
     setComposerImages([]); setTitle(""); setBody(""); setPollQuestion(""); setPollOptions(["", ""]); setEditing(null); setModal(null); toast("草稿已删除");
   };
@@ -5656,12 +6230,54 @@ export default function Community({
       .catch(() => {});
     return () => controller.abort();
   }, [detail, post?.cloudId, post?.status, post?.postKind]);
-  const detailImages = useMemo(() => post
-    ? (post.images?.filter(Boolean).length ? post.images.filter(Boolean) : post.image ? [post.image] : [])
-    : [], [post]);
-  const detailThumbnails = post?.thumbnailImages?.length ? post.thumbnailImages : detailImages;
-  const detailRetinaImages = post?.retinaImages || [];
-  const detailVideo = post?.video || post?.videos?.[0];
+  const detailMediaItems = useMemo<PostMediaItem[]>(() => {
+    if (!post) return [];
+    const ext = post as Post & { mediaItems?: (PostMediaItem & { sortOrder?: number })[] };
+    if (ext.mediaItems?.length) {
+      const hasSortOrder = ext.mediaItems.some((item) => typeof item.sortOrder === "number");
+      if (!hasSortOrder) return ext.mediaItems;
+      return ext.mediaItems
+        .map((item, idx) => ({ item, idx }))
+        .sort((a, b) => {
+          const ao = typeof a.item.sortOrder === "number" ? a.item.sortOrder : a.idx;
+          const bo = typeof b.item.sortOrder === "number" ? b.item.sortOrder : b.idx;
+          return ao - bo || a.idx - b.idx;
+        })
+        .map(({ item }) => item);
+    }
+    const imgs = post.images?.filter(Boolean).length ? post.images.filter(Boolean) : post.image ? [post.image] : [];
+    const thumbs = post.thumbnailImages?.length ? post.thumbnailImages : imgs;
+    const retinas = post.retinaImages || [];
+    const items: PostMediaItem[] = imgs.map((url, idx) => ({
+      kind: "image",
+      url,
+      thumbnailUrl: thumbs[idx] || url,
+      retinaUrl: retinas[idx],
+      storagePath: url,
+      width: post.imageSizes?.[idx]?.width ?? null,
+      height: post.imageSizes?.[idx]?.height ?? null,
+    }));
+    const vids = post.videos?.filter(Boolean).length ? post.videos.filter(Boolean) : post.video ? [post.video] : [];
+    for (const vUrl of vids) {
+      items.push({ kind: "video", url: vUrl, thumbnailUrl: post.videoPoster || imgs[0], storagePath: vUrl });
+    }
+    return items;
+  }, [post]);
+  const hasExplicitMediaItems = Boolean((post as (Post & { mediaItems?: PostMediaItem[] }) | null)?.mediaItems?.length);
+  const detailImages = useMemo(() => {
+    if (!post) return [];
+    if (hasExplicitMediaItems) {
+      return detailMediaItems.map((item) => item.kind === "video" ? (item.thumbnailUrl || item.url) : item.url);
+    }
+    return post.images?.filter(Boolean).length ? post.images.filter(Boolean) : post.image ? [post.image] : [];
+  }, [post, hasExplicitMediaItems, detailMediaItems]);
+  const detailThumbnails = hasExplicitMediaItems
+    ? detailMediaItems.map((item) => item.thumbnailUrl || item.url)
+    : (post?.thumbnailImages?.length ? post.thumbnailImages : detailImages);
+  const detailRetinaImages = hasExplicitMediaItems
+    ? detailMediaItems.map((item) => item.retinaUrl)
+    : (post?.retinaImages || []);
+  const detailVideo = hasExplicitMediaItems ? undefined : (post?.video || post?.videos?.[0]);
   const preloadDetailImage = useCallback((src: string, priority: "low" | "high" = "low") => {
     const cached = preloadedDetailImages.current.get(src);
     if (cached) {
@@ -5701,10 +6317,12 @@ export default function Community({
       (activeImageIndex - 1 + count) % count,
     ])];
     for (const index of adjacent) {
+      const slot = detailMediaItems[index];
+      if (slot?.kind === "video") continue;
       const src = detailImages[index];
       if (src) void preloadDetailImage(src).catch(() => {});
     }
-  }, [detail, detailImages, activeImageIndex, preloadDetailImage]);
+  }, [detail, detailImages, detailMediaItems, activeImageIndex, preloadDetailImage]);
   const selectDetailImage = (nextIndex: number) => {
     if (detailImages.length < 2) return;
     const normalized = (nextIndex + detailImages.length) % detailImages.length;
@@ -5714,9 +6332,12 @@ export default function Community({
     const sequence = ++imageSwitchSequence.current;
     setActiveImageIndex(normalized);
     setDetailImageDirection(direction);
-    // Gallery navigation always uses the directional horizontal blur-slide.
-    // Card-to-detail transitions are controlled separately by detailTransition.
     if (normalized === displayedImageIndex) {
+      setImageLoading(false);
+      return;
+    }
+    if (detailMediaItems[normalized]?.kind === "video") {
+      setDisplayedImageIndex(normalized);
       setImageLoading(false);
       return;
     }
@@ -5734,7 +6355,7 @@ export default function Community({
       }
     });
   };
-  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false, hideOwnStatus = false, onMore?: () => void) => {
+  const postCard = (p: Post, source: "today" | "discover" = "discover", own = false, discoveryFeed = false, priority = false, hideOwnStatus = false, onMore?: () => void, showViews = false) => {
     const rating = communityRatings[p.id];
     const statusLabel = own
       ? hideOwnStatus ? undefined : p.status === "draft" ? "编辑草稿" : p.status === "pending_review" ? "审核中" : p.status === "hidden" ? "审核未通过" : p.status === "published" ? "已发布" : "状态待确认"
@@ -5747,6 +6368,7 @@ export default function Community({
       likeBusy={Boolean(discoveryLikeBusy[p.id])}
       priority={priority}
       showLike={discoveryFeed}
+      showViews={showViews}
       statusLabel={discoveryFeed ? undefined : statusLabel}
       href={own && p.status === "draft" ? null : undefined}
       onMore={onMore}
@@ -6333,6 +6955,16 @@ export default function Community({
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("requireAuth") === "1"
   ) {
+    if (ticketExchanging) {
+      return (
+        <main className="app editorial-skeleton" aria-label="正在同步登录状态">
+          <div className="skeleton-brand" />
+          <div className="skeleton-title" />
+          <div className="skeleton-subtitle" />
+          <div className="skeleton-feature" />
+        </main>
+      );
+    }
     const wantsAdmin = new URLSearchParams(window.location.search).get("admin") === "1";
     return <AppLoginGate
       title={wantsAdmin ? "管理员登录" : "登录后继续"}
@@ -7096,50 +7728,27 @@ export default function Community({
             onEditProfile={() => openSettingsDetail("profile", "mine")}
             onEditCover={() => openSettingsDetail("profile", "mine")}
           />
-          <section className="mine-exploration-hub" aria-label="常用入口">
-            <div className="mine-exploration-row">
-              <button type="button" className="mine-exploration-entry mine-draft-entry" onClick={() => setDraftBoxOpen(true)}>
-                <span className="mine-exploration-entry-icon"><FileText size={19}/></span>
-                <strong>草稿箱</strong>
-                <small>{localDraftCount > 0 ? `${localDraftCount} 篇草稿` : "暂无草稿"}</small>
-              </button>
-              <Link href="/benefits" className="mine-exploration-entry">
-                <span className="mine-exploration-entry-icon"><Gift size={19}/></span>
-                <strong>福利中心</strong>
-                <small>签到 · 领黑卡币</small>
-              </Link>
-              <button type="button" className="mine-exploration-entry" onClick={openExplorationCenter}>
-                <span className="mine-exploration-entry-icon"><Compass size={19}/></span>
-                <strong>探索中心</strong>
-                <small>图鉴 · 灵签 · 回响</small>
-              </button>
-            </div>
-          </section>
-          <section className="mine-apps-card" aria-label="应用中心">
+          <section className="mine-apps-card" aria-label="功能卡片">
             <div className="mine-apps-card-head">
-              <h2>应用中心</h2>
-              <Link href="/apps" className="mine-apps-card-more" aria-label="进入应用中心">
-                <span>进入</span>
-                <IpChevronRight size={14} strokeWidth={3.8} />
-              </Link>
+              <h2>功能卡片</h2>
             </div>
             <div className="mine-apps-grid">
-              <Link href="/apps/developer/publish" className="mine-apps-entry">
-                <span className="mine-apps-entry-icon"><IpUpload size={18} strokeWidth={3.8} /></span>
-                <strong>发布应用</strong>
-              </Link>
-              <Link href="/apps/developer" className="mine-apps-entry">
+              <Link href="/apps" className="mine-apps-entry">
                 <span className="mine-apps-entry-icon"><IpLayers size={18} strokeWidth={3.8} /></span>
-                <strong>开发者工作台</strong>
+                <strong>应用中心</strong>
               </Link>
-              <Link href="/apps/acquisitions" className="mine-apps-entry">
-                <span className="mine-apps-entry-icon"><IpDownload size={18} strokeWidth={3.8} /></span>
-                <strong>已获取应用</strong>
+              <Link href="/benefits" className="mine-apps-entry">
+                <span className="mine-apps-entry-icon"><Gift size={18} /></span>
+                <strong>福利中心</strong>
               </Link>
-              <button type="button" className="mine-apps-entry" onClick={() => openSettingsDetail("curatedPlayback", "mine")}>
-                <span className="mine-apps-entry-icon"><IpSparkles size={18} strokeWidth={3.8} /></span>
-                <strong>精选播放</strong>
+              <button type="button" className="mine-apps-entry" onClick={openExplorationCenter}>
+                <span className="mine-apps-entry-icon"><Compass size={18} /></span>
+                <strong>探索中心</strong>
               </button>
+              <Link href="/creator" className="mine-apps-entry">
+                <span className="mine-apps-entry-icon"><BarChart3 size={18} /></span>
+                <strong>创作中心</strong>
+              </Link>
             </div>
           </section>
           <div className="mine-tabs-shell">
@@ -7149,6 +7758,7 @@ export default function Community({
                 ["favorites", "我的收藏"],
                 ["liked", "我的点赞"],
                 ["collections", "合集"],
+                ["drafts", localDraftCount > 0 ? `草稿箱 ${localDraftCount}` : "草稿箱"],
               ] as const).map(([id, label]) => (
                 <button
                   key={id}
@@ -7236,19 +7846,7 @@ export default function Community({
                       {visLevel !== "public" && <span className="mine-vis-badge"><Eye size={10} />{VISIBILITY_META[visLevel].short}</span>}
                     </div>
                   )}
-                  {postCard(post, "discover", true, false, false, true, () => setMineWorkMenuPost(post))}
-                  {post.cloudId && (
-                    <div className="mine-work-link-row">
-                      <button
-                        type="button"
-                        className="mine-work-link-btn"
-                        onClick={() => setLinkAppsTarget({ postId: post.cloudId!, title: post.title || "未命名作品" })}
-                      >
-                        <Link2 size={12} aria-hidden="true" />
-                        <span>关联应用</span>
-                      </button>
-                    </div>
-                  )}
+                  {postCard(post, "discover", true, false, false, true, () => setMineWorkMenuPost(post), true)}
                   {post.pendingRevision && (post.pendingRevision.status === "rejected" || post.pendingRevision.review?.status === "error") ? <p className="mine-work-reason" role="status">
                     {post.pendingRevision.status === "rejected"
                       ? <>本次更新未通过安全审核：{post.pendingRevision.review?.reason || post.pendingRevision.reviewNote || "内容存在安全风险"} 修改成果已保留，点右下角「⋯」重新编辑。</>
@@ -7483,6 +8081,19 @@ export default function Community({
               </div>
               );
             })()}
+            {mineSection === "drafts" && (
+              <div className="mine-tab-content mine-drafts-tab">
+                <DraftBox
+                  open
+                  inline
+                  owner={accountId || "guest"}
+                  onClose={() => setMineSection("works")}
+                  onNew={() => { setModal(null); void openComposer(); }}
+                  onResume={(draft) => { setModal(null); void openComposer(undefined, draft.channel, draft); }}
+                  onNotice={toast}
+                />
+              </div>
+            )}
             {mineSection === "liked" && (
               <div className="mine-tab-content">
                 <div className="mine-works-heading mine-panel-heading">
@@ -7565,29 +8176,6 @@ export default function Community({
       )}
       {tab === "monthly-recap" && <ExplorationRecap accountId={accountId} opened={state.opened} rarityTiers={state.rarityTiers} posts={all} onNotice={toast} onBack={returnToSecondaryTab} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
       {tab === "card-chain" && <CardChainPanel accountId={accountId} posts={all} onLogin={() => setTab("messages")} onBack={returnToSecondaryTab} onNotice={toast} backLabel={secondaryReturnTab === "exploration-center" ? "‹　探索中心" : "‹　我的"} />}
-      {tab === "creator-center" && (
-        <section className="page my-content-page creator-dashboard-page">
-          <button className="back settings-back" onClick={() => {
-            if (goBackInAppHistory()) return;
-            setTab(myContentReturnTab);
-            requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
-          }}><ArrowLeft size={18} /> {myContentReturnTab === "settings" ? "设置" : "我的"}</button>
-          <h1>创作者中心<span className="red-dot">.</span></h1>
-          <CreatorFeedbackCard
-            accountId={accountId}
-            onOpenPost={(cid) => openPost(cid, "discover")}
-            onOpenSeries={(sid) => openCollection(sid)}
-          />
-          <section className="creator-center" aria-label="创作者数据与成长任务">
-            <div className="creator-center-heading"><div><h2>创作数据</h2></div><span>{creatorCenter?.weekStart ? `本周任务 · ${creatorCenter.weekStart}` : "数据仅统计已公开内容"}</span></div>
-            {!accountId ? <div className="empty">登录后查看创作数据并领取每周经验。</div> : creatorCenterLoading && !creatorCenter ? <div className="creator-center-loading">正在汇总创作数据…</div> : <>
-              <div className="creator-metrics">{[["公开内容", creatorCenter?.insights.posts || 0], ["阅读", creatorCenter?.insights.views || 0], ["点赞", creatorCenter?.insights.likes || 0], ["收藏", creatorCenter?.insights.saves || 0], ["评论", creatorCenter?.insights.comments || 0]].map(([label, value]) => <div key={label}><strong>{Number(value).toLocaleString("zh-CN")}</strong><span>{label}</span></div>)}</div>
-              <div className="creator-missions"><div className="creator-subheading"><h3>本周成长任务</h3><span>每项 +20 EXP</span></div>{(creatorCenter?.missions || []).map((mission) => <div className="creator-mission-row" key={mission.key}><div className="creator-mission-copy"><strong>{mission.title}</strong><small>{mission.description}</small><span className="creator-mission-progress"><i><b style={{ width: `${Math.min(100, mission.progress / mission.target * 100)}%` }}/></i>{mission.progress}/{mission.target}</span></div><button type="button" disabled={mission.claimed || mission.progress < mission.target} onClick={() => void claimCreatorMission(mission.key)}>{mission.claimed ? "已领取" : "领取"}</button></div>)}</div>
-              {!!creatorCenter?.insights.topPosts.length && <div className="creator-top-posts"><h3>表现较好的内容</h3>{creatorCenter.insights.topPosts.map((post) => <div key={post.id}><span>{post.title}</span><small>{post.views} 阅读 · {post.likes} 赞 · {post.saves} 收藏</small></div>)}</div>}
-            </>}
-          </section>
-        </section>
-      )}
       {tab === "my-content" && (() => {
         const draftCount = visibleOwnPosts.filter((p) => p.status === "draft").length;
         const pubCount = visibleOwnPosts.length - draftCount;
@@ -8065,15 +8653,38 @@ export default function Community({
                       </div>
                     ) : null}
                     <div className="detail-article-column" id="detail-article">
-                    {detailImages.length > 0 && (
+                    {detailImages.length > 0 && (() => {
+                      const activeSlot = detailMediaItems[displayedImageIndex];
+                      const openDetailViewer = () => {
+                        const viewerSource: PostMediaItem[] = detailMediaItems.length
+                          ? detailMediaItems
+                          : detailImages.map((url) => ({ kind: "image", url, storagePath: url }));
+                        openMediaViewer({
+                          items: viewerSource.map((slot, idx) => ({
+                            url: slot.kind === "video" ? slot.url : ((post.isPartial ? slot.retinaUrl || detailRetinaImages[idx] : null) || slot.url),
+                            type: slot.kind === "video" ? "video" as const : "image" as const,
+                            kind: slot.kind,
+                            poster: slot.thumbnailUrl || slot.url,
+                            motionUrl: slot.motionUrl,
+                            motionDurationMs: slot.motionDurationMs ?? null,
+                            motionHasAudio: slot.motionHasAudio,
+                            width: slot.width ?? undefined,
+                            height: slot.height ?? undefined,
+                            title: `${post.title}（${idx + 1}/${viewerSource.length}）`,
+                          })),
+                          index: displayedImageIndex,
+                          group: `post-detail-${post.id}`,
+                        });
+                      };
+                      return (
                       <div className="detail-gallery" aria-busy={imageLoading} onPointerDown={(event) => {
                         imageSwipeTriggered.current = false;
-                        if (event.pointerType === "mouse" || detailImages.length < 2 || (event.target as HTMLElement).closest(".detail-gallery-controls")) return;
+                        if (event.pointerType === "mouse" || detailImages.length < 2 || livePhotoHoldingRef.current || (event.target as HTMLElement).closest(".detail-gallery-controls, .heika-lp-badge, .heika-lp-mute, .heika-lp-actions, .heika-lp-save-menu, [data-lp-holding='1']")) return;
                         imageTouchStart.current = { x: event.clientX, y: event.clientY };
                       }} onPointerUp={(event) => {
                         const start = imageTouchStart.current;
                         imageTouchStart.current = null;
-                        if (!start || detailImages.length < 2) return;
+                        if (!start || detailImages.length < 2 || livePhotoHoldingRef.current || (event.target as HTMLElement | null)?.closest("[data-lp-holding='1']")) return;
                         const deltaX = event.clientX - start.x;
                         const deltaY = event.clientY - start.y;
                         if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY) * 1.15) return;
@@ -8082,45 +8693,79 @@ export default function Community({
                         selectDetailImage(activeImageIndex + (deltaX < 0 ? 1 : -1));
                         window.setTimeout(() => { imageSwipeTriggered.current = false; }, 0);
                       }} onPointerCancel={() => { imageTouchStart.current = null; imageSwipeTriggered.current = false; }}>
-                      <button className={`detail-image-button detail-image-frame transition-${detailTransition} is-${detailImageDirection}`} onClick={(event) => {
-                        if (imageSwipeTriggered.current) { event.preventDefault(); imageSwipeTriggered.current = false; return; }
-                        openMediaViewer({
-                          items: detailImages.map((url, idx) => ({
-                            url: (post.isPartial ? detailRetinaImages[idx] : null) || url,
-                            type: "image" as const,
-                            title: `${post.title}（${idx + 1}/${detailImages.length}）`,
-                          })),
-                          index: displayedImageIndex,
-                          group: `post-detail-${post.id}`,
-                        });
-                      }} aria-label="查看大图">
-                        {(() => {
-                          const index = displayedImageIndex;
-                          const lowSrc = detailThumbnails[index] || detailImages[index];
-                          const highSrc = post.isPartial ? detailRetinaImages[index] || lowSrc : detailImages[index];
-                          // 有尺寸就按真实比例预留，没有就退回统一 4:5；两种都不依赖图片是否到达。
-                          const size = post.imageSizes?.[index] || null;
-                          return <ProgressiveImage
-                            key={`${lowSrc}:${highSrc}`}
-                            lowSrc={lowSrc}
-                            src={highSrc}
-                            alt={`${post.title}，第 ${index + 1} 张`}
-                            width={size?.width}
-                            height={size?.height}
-                            onHighReady={() => { if (activeImageIndex === displayedImageIndex) setImageLoading(false); }}
-                            onHighError={() => { if (activeImageIndex === displayedImageIndex) setImageLoading(false); }}
-                          />;
-                        })()}
-                        <span>查看大图</span>
-                      </button>
+                      {activeSlot?.kind === "live_photo" && activeSlot.motionUrl ? (
+                        <div className={`detail-image-frame transition-${detailTransition} is-${detailImageDirection}`}>
+                          <LivePhotoViewer
+                            key={`${activeSlot.storagePath}:${displayedImageIndex}`}
+                            variant="inline"
+                            active={displayedImageIndex === activeImageIndex && detail !== null}
+                            posterUrl={activeSlot.url || activeSlot.thumbnailUrl || ""}
+                            motionUrl={activeSlot.motionUrl}
+                            alt={`${post.title}，第 ${displayedImageIndex + 1} 张实况动图`}
+                            width={activeSlot.width ?? post.imageSizes?.[displayedImageIndex]?.width ?? null}
+                            height={activeSlot.height ?? post.imageSizes?.[displayedImageIndex]?.height ?? null}
+                            hasAudio={activeSlot.motionHasAudio}
+                            durationMs={activeSlot.motionDurationMs ?? null}
+                            onHoldChange={(holding) => {
+                              livePhotoHoldingRef.current = holding;
+                              if (holding) imageTouchStart.current = null;
+                            }}
+                            onOpenFullscreen={() => {
+                              if (imageSwipeTriggered.current) { imageSwipeTriggered.current = false; return; }
+                              openDetailViewer();
+                            }}
+                          />
+                        </div>
+                      ) : activeSlot?.kind === "video" ? (
+                        <div className="detail-gallery-video">
+                          <video
+                            src={activeSlot.url}
+                            poster={activeSlot.thumbnailUrl || undefined}
+                            playsInline
+                            preload="metadata"
+                            controls={false}
+                            onClick={openDetailViewer}
+                            aria-label={`${post.title} 视频`}
+                          />
+                          <button type="button" className="detail-video-open-btn" onClick={openDetailViewer}>
+                            全屏播放
+                          </button>
+                        </div>
+                      ) : (
+                        <button className={`detail-image-button detail-image-frame transition-${detailTransition} is-${detailImageDirection}`} onClick={(event) => {
+                          if (imageSwipeTriggered.current) { event.preventDefault(); imageSwipeTriggered.current = false; return; }
+                          openDetailViewer();
+                        }} aria-label="查看大图">
+                          {(() => {
+                            const index = displayedImageIndex;
+                            const lowSrc = detailThumbnails[index] || detailImages[index];
+                            const highSrc = post.isPartial ? detailRetinaImages[index] || lowSrc : detailImages[index];
+                            const size = activeSlot?.width && activeSlot?.height
+                              ? { width: activeSlot.width, height: activeSlot.height }
+                              : (post.imageSizes?.[index] || null);
+                            return <ProgressiveImage
+                              key={`${lowSrc}:${highSrc}`}
+                              lowSrc={lowSrc}
+                              src={highSrc}
+                              alt={`${post.title}，第 ${index + 1} 张`}
+                              width={size?.width}
+                              height={size?.height}
+                              onHighReady={() => { if (activeImageIndex === displayedImageIndex) setImageLoading(false); }}
+                              onHighError={() => { if (activeImageIndex === displayedImageIndex) setImageLoading(false); }}
+                            />;
+                          })()}
+                          <span>查看大图</span>
+                        </button>
+                      )}
                       {imageLoading && activeImageIndex !== displayedImageIndex && <span className="detail-image-loading is-visible" role="status" aria-live="polite" aria-busy="true">正在加载</span>}
-                      {detailImages.length > 1 && <div className="detail-gallery-controls" aria-label="图片切换">
-                        <button type="button" aria-label="上一张图片" onClick={() => selectDetailImage(activeImageIndex - 1)}><ArrowLeft size={15} /></button>
+                      {detailImages.length > 1 && <div className="detail-gallery-controls" aria-label="媒体切换">
+                        <button type="button" aria-label="上一个媒体" onClick={() => selectDetailImage(activeImageIndex - 1)}><ArrowLeft size={15} /></button>
                         <span>{activeImageIndex + 1} / {detailImages.length}</span>
-                        <button type="button" aria-label="下一张图片" onClick={() => selectDetailImage(activeImageIndex + 1)}><ArrowRight size={15} /></button>
+                        <button type="button" aria-label="下一个媒体" onClick={() => selectDetailImage(activeImageIndex + 1)}><ArrowRight size={15} /></button>
                       </div>}
                       </div>
-                    )}
+                      );
+                    })()}
                     {detailVideo && (
                       <div className="detail-video">
                         <video
@@ -8786,8 +9431,9 @@ export default function Community({
                   <div className="composer-readiness-pills" aria-label="创作就绪状态">
                     <span className={title.trim() ? "is-ready" : ""}>标题</span>
                     <span className={body.trim() ? "is-ready" : ""}>正文</span>
-                    <span className={composerImages.length > 0 ? "is-ready" : ""}>配图 {composerImages.length}/9</span>
-                    {composerVideo?.status === "ready" && <span className="is-ready">视频</span>}
+                    <span className={composerImages.length > 0 ? "is-ready" : ""}>媒体 {composerImages.length}/{COMPOSER_MAX_SLOTS}</span>
+                    {composerImages.some((item) => item.mediaKind === "live_photo") && <span className="is-ready">实况</span>}
+                    {(composerVideo?.status === "ready" || composerImages.some((item) => item.mediaKind === "video" && item.status === "ready")) && <span className="is-ready">视频</span>}
                   </div>
                 </div>
                 <section
@@ -8803,35 +9449,71 @@ export default function Community({
                   onDrop={(event) => {
                     event.preventDefault();
                     event.currentTarget.classList.remove("is-dragover");
-                    const dropped = event.dataTransfer.files;
-                    if (!dropped?.length) return;
-                    const first = dropped[0];
-                    if (first.type.startsWith("video/") || /\.(?:mp4|webm|mov|m4v|m3u8)$/i.test(first.name)) {
-                      void chooseComposerVideo(dropped);
-                    } else if (!uploadingImages && composerImages.length < 9) {
-                      void chooseComposerImages(dropped);
+                    const dropped = Array.from(event.dataTransfer.files || []);
+                    if (!dropped.length) return;
+                    const videoFiles: File[] = [];
+                    const imageFiles: File[] = [];
+                    for (const file of dropped) {
+                      if (file.type.startsWith("video/") || /\.(?:mp4|webm|mov|m4v|m3u8)$/i.test(file.name)) {
+                        videoFiles.push(file);
+                      } else {
+                        imageFiles.push(file);
+                      }
+                    }
+                    if (videoFiles.length && composerImagesRef.current.length < COMPOSER_MAX_SLOTS) {
+                      void chooseComposerVideo(videoFiles);
+                    }
+                    if (imageFiles.length && !uploadingImages && composerImagesRef.current.length < COMPOSER_MAX_SLOTS) {
+                      void chooseComposerImages(imageFiles);
                     }
                   }}
                 >
-                  <div className="composer-media-choices" role="group" aria-label="媒体类型">
-                    <label className={`composer-media-choice${composerImages.length ? " selected" : ""}${composerImages.length >= 9 ? " disabled" : ""}`}>
-                      <input type="file" accept="image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico" multiple disabled={uploadingImages || composerImages.length >= 9} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
-                      <span className="composer-media-choice-icon"><ImagePlus size={18}/></span>
-                      <span className="composer-media-choice-copy"><strong>图片</strong><small>{composerImages.length}/9</small></span>
+                  <div className="composer-media-choices has-three" role="group" aria-label="媒体类型">
+                    <label className={`composer-media-choice${composerImages.some((item) => !item.mediaKind || item.mediaKind === "image") ? " selected" : ""}${composerImages.length >= COMPOSER_MAX_SLOTS ? " disabled" : ""}`}>
+                      <input type="file" accept="image/*,.heic,.heif,.avif,.bmp,.tif,.tiff,.jfif,.webp,.png,.jpg,.jpeg,.gif,.ico" multiple disabled={uploadingImages || composerImages.length >= COMPOSER_MAX_SLOTS} onChange={(event) => { void chooseComposerImages(event.target.files); event.currentTarget.value = ""; }} />
+                      <span className="composer-media-choice-icon"><ImagePlus size={17}/></span>
+                      <span className="composer-media-choice-copy"><strong>图片</strong><small>{composerImages.length}/{COMPOSER_MAX_SLOTS}</small></span>
+                    </label>
+                    <label className={`composer-media-choice${composerImages.some((item) => item.mediaKind === "live_photo") ? " selected" : ""}${composerImages.length >= COMPOSER_MAX_SLOTS ? " disabled" : ""}`}>
+                      <input type="file" accept="image/jpeg,image/gif,image/webp,video/mp4,video/quicktime,video/webm,.jpg,.jpeg,.gif,.webp,.mp4,.mov,.webm,.m4v,.mkv,.avi,.3gp" multiple disabled={uploadingImages || isPublishing || composerImages.length >= COMPOSER_MAX_SLOTS} onChange={(event) => { void chooseComposerLivePhotos(event.target.files); event.currentTarget.value = ""; }} />
+                      <span className="composer-media-choice-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.75">
+                          <circle cx="12" cy="12" r="9" strokeDasharray="2.4 2.4" />
+                          <circle cx="12" cy="12" r="5.3" />
+                          <circle cx="12" cy="12" r="2.1" fill="currentColor" stroke="none" />
+                        </svg>
+                      </span>
+                      <span className="composer-media-choice-copy"><strong>动图</strong><small>实况/GIF</small></span>
                     </label>
                     {videoBetaAccess.allowed ? (
-                      <label className={`composer-media-choice video${composerVideo?.status === "ready" ? " selected" : ""}`}>
-                        <input type="file" accept="video/mp4,video/webm,.mp4,.webm" disabled={isPublishing || composerVideo?.status === "uploading"} onChange={(event) => { void chooseComposerVideo(event.target.files); event.currentTarget.value = ""; }} />
-                        <span className="composer-media-choice-icon"><Video size={18}/></span>
-                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{composerVideo?.status === "ready" ? "已就绪" : composerVideo?.status === "uploading" ? (composerVideo.phase === "compressing" ? "压制中…" : `${composerVideo.progress}%`) : "MP4 / WebM"}</small></span>
+                      <label className={`composer-media-choice video${composerImages.some((item) => item.mediaKind === "video" && item.status === "ready") ? " selected" : ""}${composerImages.length >= COMPOSER_MAX_SLOTS ? " disabled" : ""}`}>
+                        <input type="file" accept="video/mp4,video/webm,.mp4,.webm" multiple disabled={isPublishing || composerImages.length >= COMPOSER_MAX_SLOTS} onChange={(event) => { void chooseComposerVideo(event.target.files); event.currentTarget.value = ""; }} />
+                        <span className="composer-media-choice-icon"><Video size={17}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{composerImages.filter((item) => item.mediaKind === "video").length ? `已加 ${composerImages.filter((item) => item.mediaKind === "video").length}` : "MP4/WebM"}</small></span>
                       </label>
                     ) : (
                       <button type="button" className="composer-media-choice video is-locked" onClick={() => { if (!accountId) { toast("请先登录后再申请或解锁视频 Beta"); return; } setVideoGateOpen((v) => !v); }}>
-                        <span className="composer-media-choice-icon"><Video size={18}/></span>
-                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{videoBetaAccess.checked ? "邀请码解锁" : "检查中…"}</small></span>
+                        <span className="composer-media-choice-icon"><Video size={17}/></span>
+                        <span className="composer-media-choice-copy"><strong>视频 (Beta)</strong><small>{videoBetaAccess.checked ? "邀请码" : "检查中…"}</small></span>
                       </button>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    className="composer-live-pair-trigger"
+                    disabled={isPublishing || composerImages.length >= COMPOSER_MAX_SLOTS}
+                    onClick={() => {
+                      if (!accountId) { toast("请先登录后再合成实况动图"); return; }
+                      setLiveComposerOpen(true);
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" strokeDasharray="2.5 2.5" />
+                      <circle cx="12" cy="12" r="5" />
+                      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+                    </svg>
+                    <span>静图 + 短片合成实况（iOS / 微信推荐）</span>
+                  </button>
                 </section>
                 {videoGateOpen && !videoBetaAccess.allowed && (
                   <div style={{ marginBottom: 12 }}>
@@ -8946,7 +9628,12 @@ export default function Community({
                   )}
                   <button type="button" className="composer-setting-row" onClick={() => setComposerPanel("settings")}><span>更多发布设置</span><small>{writeTag}{writeSeriesId ? " · 已选合集" : ""}{helpPost && writeChannel === "community" ? " · 求助帖" : ""}{pollQuestion.trim() ? " · 已加投票" : ""}</small><ChevronRight size={16}/></button>
                   {writeChannel === "community" && (
-                    <div className="composer-bgm-section">
+                    <div
+                      id="composer-bgm-section"
+                      ref={composerBgmRef}
+                      className="composer-bgm-section"
+                      style={bgmHighlight ? { borderRadius: 12, outline: "2px solid color-mix(in srgb, var(--ink) 55%, transparent)", outlineOffset: 3, transition: "outline-color 220ms ease" } : undefined}
+                    >
                       <input
                         ref={audioInputRef}
                         type="file"
@@ -9070,6 +9757,65 @@ export default function Community({
                   }}
                 />
                 )}
+                {bgmReminderOpen && typeof document !== "undefined" && createPortal(
+                  <div
+                    className="hk-poster-backdrop"
+                    style={{ zIndex: 9660 }}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="背景音乐提醒"
+                    onClick={(e) => { if (e.target === e.currentTarget) setBgmReminderOpen(false); }}
+                  >
+                    <div className="hk-poster-sheet hk-jelly-expand bgm-consent-modal">
+                      <header className="hk-poster-head">
+                        <strong style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                          <Music size={17} aria-hidden="true" />
+                          要为图文配一首背景音乐吗？
+                        </strong>
+                        <button type="button" className="hk-plain-close" aria-label="关闭" onClick={() => setBgmReminderOpen(false)}>
+                          <X size={18} />
+                        </button>
+                      </header>
+                      <div className="bgm-consent-body">
+                        <p style={{ margin: 0, color: "var(--muted)", fontSize: 13.5, lineHeight: 1.65 }}>
+                          图文作品还没有添加背景音乐，配一首 BGM 会让浏览更有氛围。
+                        </p>
+                        <div className="bgm-consent-footer">
+                          <button
+                            type="button"
+                            className="bgm-btn-cancel"
+                            onClick={() => {
+                              setBgmReminderOpen(false);
+                              skipBgmReminderRef.current = true;
+                              handlePublishClick();
+                            }}
+                          >
+                            暂不添加，直接发布
+                          </button>
+                          <button
+                            type="button"
+                            className="bgm-btn-confirm"
+                            onClick={() => {
+                              setBgmReminderOpen(false);
+                              const section = composerBgmRef.current || document.getElementById("composer-bgm-section");
+                              if (section) {
+                                section.scrollIntoView({ behavior: "smooth", block: "center" });
+                                const btn = section.querySelector<HTMLButtonElement>("button:not(:disabled)");
+                                window.setTimeout(() => btn?.focus(), 220);
+                              }
+                              setBgmHighlight(true);
+                              if (bgmHighlightTimerRef.current !== null) window.clearTimeout(bgmHighlightTimerRef.current);
+                              bgmHighlightTimerRef.current = window.setTimeout(() => setBgmHighlight(false), 1400);
+                            }}
+                          >
+                            去添加配乐
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body,
+                )}
                 {!composerEditingPublished && (composerImages.length > 0 || title || body || state.own.some((item) => item.id === editing && item.status === "draft")) && <button type="button" className="composer-discard" onClick={() => void discardComposerDraft()}>删除草稿</button>}
                 </div>
                 </div>
@@ -9119,7 +9865,7 @@ export default function Community({
                   <button type="button" className="is-danger" onClick={() => void deleteCurrentDraft()}><Trash2 size={15} /> 删除当前草稿</button>
                   <small>草稿只保存在当前设备，不会上传云端。</small>
                 </section>
-</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=><img key={image.id} src={image.url} alt="内容图片预览" loading="lazy" decoding="async"/>)}</div><MarkdownContent source={body} className="article"/><LinkedAppsStrip previewItems={writeLinkedApps}/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
+</> : <article className="composer-preview detail-body"><small>{writeChannel === "ai" ? "AI 空间" : "社区作品"} · {writeTag}</small><h1>{title || "未填写标题"}</h1><div className="composer-preview-media">{[composerImages[coverIndex], ...composerImages.filter((_,index)=>index!==coverIndex)].filter(Boolean).map(image=>image.mediaKind==="live_photo"&&image.motionUrl?<LivePhotoViewer key={image.id} variant="inline" active posterUrl={image.url} motionUrl={image.motionUrl} alt="实况动图预览" hasAudio={image.motionHasAudio} durationMs={image.motionDurationMs??null}/>:image.mediaKind==="video"?<video key={image.id} src={image.motionUrl||image.url} muted playsInline controls={false} preload="metadata"/>:<img key={image.id} src={image.url} alt="内容图片预览" loading="lazy" decoding="async"/>)}</div><MarkdownContent source={body} className="article"/><LinkedAppsStrip previewItems={writeLinkedApps}/>{writeChannel === "ai" && <AIResourceDetails preview postId="" contentType={writeContentType} resourceData={aiResourceFields} accountId={accountId} onLogin={()=>{}} onNotice={toast}/>}<PostAttachmentsPanel resourceData={{ attachments: composerAttachments }} onNotice={toast}/><div className="composer-preview-topics">{writeTopics.map(topic=><span key={topic}>#{topic}</span>)}</div>{pollQuestion.trim() && writeChannel === "community" && <section className="composer-preview-poll"><strong>{pollQuestion}</strong>{pollOptions.filter(option=>option.trim()).map((option,index)=><p key={index}>{option}</p>)}</section>}<p className="fineprint">创作预览 · 提交后进入人工审核</p></article>}
             </ComposerSheet>}
             {modal === "write" && markdownOptimizeOpen && <ComposerSheet title="Markdown 优化" full onClose={() => { if (!markdownOptimizeBusy) setMarkdownOptimizeOpen(false); }}>
               {markdownOptimizeBusy ? <section className="composer-markdown-state" aria-live="polite"><strong>正在整理 Markdown 结构…</strong><small>保持原意与事实，只调整标题层级、列表、引用和代码块。</small></section> : markdownOptimizeError ? <section className="composer-markdown-state"><p role="alert">{markdownOptimizeError}</p><div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={() => void optimizeMarkdown()}>重试</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>关闭</button></div></section> : <>
@@ -9128,7 +9874,78 @@ export default function Community({
                 <div className="composer-markdown-actions"><button type="button" className="primary-button" onClick={applyMarkdownOptimize}>使用此版本</button><button type="button" className="soft-button" onClick={() => void copyMarkdownOptimize()}>复制</button><button type="button" className="soft-button" onClick={() => setMarkdownOptimizeOpen(false)}>取消</button></div>
               </>}
             </ComposerSheet>}
-            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title="图片管理" full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview"><img src={image.url} alt={`第 ${index+1} 张图片预览`} loading="lazy" decoding="async"/><div className="composer-media-actions"><button type="button" onClick={()=>{const targetUrl=image.path ? `/api/v1/media?path=${encodeURIComponent(image.path)}&redirect=1` : image.url; const snippet=`\n\n![图片 ${index+1}](${targetUrl})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button><button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button><label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label><button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
+            {modal === "write" && liveComposerOpen && (
+              <ComposerSheet title="静图 + 短片合成实况" onClose={closeLivePairSheet}>
+                <div className="composer-live-pair-body">
+                  <p className="fineprint" style={{ margin: 0 }}>
+                    适合 iOS Safari 或微信内相册剥离了实况尾部的照片：分别选择 1 张静态封面图和 1 段 6 秒以内短片（≤30 MB），即可合成为可按住播放的实况动图。
+                  </p>
+                  <div className="composer-live-pair-grid">
+                    <label className="composer-live-pair-slot">
+                      {livePairImage?.previewUrl ? (
+                        <img src={livePairImage.previewUrl} alt="实况封面预览" />
+                      ) : (
+                        <ImagePlus size={22} aria-hidden="true" />
+                      )}
+                      <span className="composer-live-pair-slot-label">{livePairImage ? "更换封面静图" : "选择静图封面"}</span>
+                      <input
+                        type="file"
+                        accept="image/*,.heic,.heif,.webp,.png,.jpg,.jpeg"
+                        disabled={livePairBusy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!file) return;
+                          if (livePairImage?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(livePairImage.previewUrl);
+                          setLivePairImage({ file, previewUrl: URL.createObjectURL(file) });
+                        }}
+                      />
+                    </label>
+                    <label className="composer-live-pair-slot">
+                      {livePairVideo?.previewUrl ? (
+                        <video src={livePairVideo.previewUrl} muted playsInline preload="metadata" />
+                      ) : (
+                        <Video size={22} aria-hidden="true" />
+                      )}
+                      <span className="composer-live-pair-slot-label">
+                        {livePairVideo
+                          ? `更换短片${livePairVideo.durationMs ? ` (${(livePairVideo.durationMs / 1000).toFixed(1)}s)` : ""}`
+                          : "选择短片 (≤6s)"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v,.mkv,.avi,.3gp"
+                        disabled={livePairBusy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (!file) return;
+                          if (file.size > 30 * 1024 * 1024) { toast("短片需在 30 MB 以内"); return; }
+                          const seq = (livePairVideoSeqRef.current += 1);
+                          void probeVideoDurationMs(file).then((durationMs) => {
+                            if (seq !== livePairVideoSeqRef.current) return;
+                            if (durationMs && durationMs > 6500) { toast("实况短片需在 6 秒以内"); return; }
+                            const nextUrl = URL.createObjectURL(file);
+                            if (livePairVideoUrlRef.current?.startsWith("blob:") && livePairVideoUrlRef.current !== nextUrl) {
+                              URL.revokeObjectURL(livePairVideoUrlRef.current);
+                            }
+                            livePairVideoUrlRef.current = nextUrl;
+                            setLivePairVideo({ file, previewUrl: nextUrl, durationMs });
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                    <button type="button" className="soft-button" disabled={livePairBusy} onClick={closeLivePairSheet}>取消</button>
+                    <button type="button" className="primary-button" disabled={livePairBusy || !livePairImage || !livePairVideo} onClick={() => void submitLivePhotoPair()}>
+                      {livePairBusy ? "合成中…" : "合成并添加"}
+                    </button>
+                  </div>
+                </div>
+              </ComposerSheet>
+            )}
+            {modal === "write" && composerMediaId && (() => { const index=composerImages.findIndex(image=>image.id===composerMediaId); const image=composerImages[index]; return image ? <ComposerSheet title={image.mediaKind === "live_photo" ? "实况动图管理" : image.mediaKind === "video" ? "视频管理" : "图片管理"} full onClose={()=>setComposerMediaId(null)}><div className="composer-media-preview">{image.mediaKind === "live_photo" && image.motionUrl ? <LivePhotoViewer variant="inline" active posterUrl={image.url} motionUrl={image.motionUrl} alt={`第 ${index+1} 个实况动图`} hasAudio={image.motionHasAudio} durationMs={image.motionDurationMs ?? null} /> : image.mediaKind === "video" ? <video src={image.motionUrl || image.url} muted playsInline controls={false} preload="metadata" style={{ width: "100%", maxHeight: "65dvh", background: "#050505" }} onClick={() => openMediaViewer({ items: [{ url: image.motionUrl || image.url, type: "video", title: image.name || `视频 ${index+1}` }] })} /> : <img src={image.url} alt={`第 ${index+1} 张图片预览`} loading="lazy" decoding="async"/>}<div className="composer-media-actions">{(!image.mediaKind || image.mediaKind === "image") && <button type="button" onClick={()=>{const targetUrl=image.path ? `/api/v1/media?path=${encodeURIComponent(image.path)}&redirect=1` : image.url; const snippet=`\n\n![图片 ${index+1}](${targetUrl})\n\n`; changeComposerBody(body.trim() ? `${body.trimEnd()}${snippet}` : snippet.trimStart()); setComposerMediaId(null); toast("已插入正文，可继续调整位置");}}>插入正文</button>}<button type="button" onClick={()=>setCoverIndex(index)}>{coverIndex===index ? "当前封面" : "设为封面"}</button><button type="button" disabled={index===0} onClick={()=>moveComposerImage(index,-1)}>前移</button><button type="button" disabled={index===composerImages.length-1} onClick={()=>moveComposerImage(index,1)}>后移</button>{(!image.mediaKind || image.mediaKind === "image") && <label>替换图片<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={event=>{void replaceComposerImage(image.id,event.target.files?.[0]);event.currentTarget.value="";}}/></label>}<button type="button" disabled={draftSaving || uploadingImages} onClick={async()=>{await removeComposerImage(index);setComposerMediaId(null);}}>删除</button></div></div></ComposerSheet> : null; })()}
             {modal === "write" && composerHelpTip && <ComposerSheet title={composerHelpTip === "series" ? "加入合集说明" : composerHelpTip === "help" ? "求助帖规则说明" : "互动投票说明"} onClose={() => setComposerHelpTip(null)}>
               <div className="composer-help-tip-body">
                 {composerHelpTip === "series" && <><p>合集用于把系列文章、教程或资源归档在一起，方便读者按章节连续阅读。</p><p>{writeChannel === "ai" ? "AI 内容与社区作品共用同一套合集，详情页与个人主页都会展示。" : "合集可在「我的 → 作品管理」中创建和管理，发布后也能随时把作品加进去。"}</p></>}

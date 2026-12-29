@@ -62,7 +62,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -98,6 +100,7 @@ fun NativeWebScreen(
     path: String,
     sessionJson: String?,
     bridgeTicket: String? = null,
+    onRequestFreshTicket: (suspend () -> String?)? = null,
     decorSynced: kotlinx.coroutines.flow.Flow<String>? = null,
     // 登录态与票据是否已经准备好；未就绪时先显示同一张进度页，不在外层再插一个阻塞圆圈。
     sessionReady: Boolean = true,
@@ -115,7 +118,11 @@ fun NativeWebScreen(
     var committed by remember(path) { mutableStateOf(false) }
     var failed by remember(path) { mutableStateOf<String?>(null) }
     var reloadKey by remember(path) { mutableIntStateOf(0) }
+    var syncConfirmed by remember(path) { mutableStateOf(false) }
+    var pendingFreshTicket by remember(path) { mutableStateOf<String?>(null) }
+    var syncingTicket by remember(path) { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    val scope = rememberCoroutineScope()
     val isDarkTheme = LocalHeikaDark.current
     val themeName = if (isDarkTheme) "dark" else "light"
     val themeColorHex = if (isDarkTheme) "#101115" else "#F6F5F1"
@@ -143,6 +150,53 @@ fun NativeWebScreen(
     val latestEvent = rememberUpdatedState(onEvent)
     val latestOnBack = rememberUpdatedState(onBack)
     val latestLastBackUrl = rememberUpdatedState(lastBackUrl)
+    val latestRequestFreshTicket = rememberUpdatedState(onRequestFreshTicket)
+
+    val triggerFreshSync: () -> Unit = {
+        val requester = latestRequestFreshTicket.value
+        if (requester != null && !syncingTicket) {
+            syncingTicket = true
+            scope.launch {
+                val fresh = runCatching { requester() }.getOrNull()
+                syncingTicket = false
+                if (!fresh.isNullOrBlank()) {
+                    pendingFreshTicket = fresh
+                    reloadKey++
+                } else {
+                    reloadKey++
+                }
+            }
+        } else if (!syncingTicket) {
+            reloadKey++
+        }
+    }
+
+    val handleSessionEvent: (String, JSONObject) -> Boolean = { eventType, eventPayload ->
+        when (eventType) {
+            "session-synced" -> {
+                syncConfirmed = true
+                val uid = eventPayload.optString("userId").ifBlank {
+                    runCatching { JSONObject(latestSession.value.orEmpty()).optString("user_id") }.getOrDefault("")
+                }
+                if (uid.isNotBlank()) {
+                    WebSessionSyncTracker.lastSyncedUserId = uid
+                }
+                true
+            }
+            "session-sync-failed" -> {
+                syncConfirmed = false
+                WebSessionSyncTracker.lastSyncedUserId = null
+                true
+            }
+            "request-session-sync" -> {
+                syncConfirmed = false
+                WebSessionSyncTracker.lastSyncedUserId = null
+                triggerFreshSync()
+                true
+            }
+            else -> false
+        }
+    }
 
     val hideCustomView: () -> Unit = {
         val cb = customViewCallback
@@ -452,7 +506,11 @@ fun NativeWebScreen(
                             Bridge(
                                 session = { latestSession.value },
                                 onEvent = { type, payload ->
-                                    mainHandler.post { latestEvent.value(type, payload) }
+                                    mainHandler.post {
+                                        if (!handleSessionEvent(type, payload)) {
+                                            latestEvent.value(type, payload)
+                                        }
+                                    }
                                 },
                                 onPostMessage = { raw -> latestBridgeMessage.value(raw) },
                                 onOrientation = { mode -> latestOnOrientation.value(mode) },
@@ -731,8 +789,13 @@ fun NativeWebScreen(
                     p
                 } else path
                 val base = BuildConfig.API_BASE_URL.trimEnd('/') + normalizedPath
-                val target = if (reloadKey == 0 && !bridgeTicket.isNullOrBlank()) {
-                    base + (if (base.contains("?")) "&" else "?") + "bridge_ticket=" + Uri.encode(bridgeTicket)
+                val ticketToUse = when {
+                    !pendingFreshTicket.isNullOrBlank() -> pendingFreshTicket.also { pendingFreshTicket = null }
+                    reloadKey == 0 && !bridgeTicket.isNullOrBlank() -> bridgeTicket
+                    else -> null
+                }
+                val target = if (!ticketToUse.isNullOrBlank()) {
+                    base + (if (base.contains("?")) "&" else "?") + "bridge_ticket=" + Uri.encode(ticketToUse)
                 } else base
                 webView?.loadUrl(target)
             }
@@ -801,7 +864,13 @@ fun NativeWebScreen(
                         Text(failed ?: "", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
                         Text("可以重试，或返回上一页继续使用。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            TextButton(onClick = { reloadKey++ }) { Text("重试") }
+                            TextButton(onClick = {
+                                if (!syncConfirmed && latestRequestFreshTicket.value != null) {
+                                    triggerFreshSync()
+                                } else {
+                                    reloadKey++
+                                }
+                            }) { Text("重试") }
                             TextButton(onClick = onBack) { Text("返回") }
                         }
                     }

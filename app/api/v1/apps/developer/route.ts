@@ -3,6 +3,7 @@ import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "
 import { adminClient } from "@/lib/server/admin-client";
 import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
+import { fetchGithubUpstreamRelease, syncAppUpstreamVersion } from "@/lib/server/apps-upstream-sync";
 import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline, aiSummarizeChangelog, checkAndConsumeAiQuota, generateVisualPrompts, generateColdStartPostDraft } from "@/lib/server/apps-repost-ai";
 import { safeFetch } from "@/lib/server/safe-fetch";
 
@@ -1171,44 +1172,76 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "sync_github_release") {
-      const repoUrl = String(body.repoUrl || "").trim();
-      const match = repoUrl.match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
-      if (!match) throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
-      const owner = match[1];
-      const repo = match[2].replace(/\.git$/i, "");
-      if (!owner || !repo || owner === "." || owner === ".." || repo === "." || repo === "..") {
-        throw new ApiError(400, "请输入有效的 GitHub 仓库地址（如 https://github.com/owner/repo）");
-      }
-      const encOwner = encodeURIComponent(owner);
-      const encRepo = encodeURIComponent(repo);
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 6500);
-      try {
-        const res = await fetch(`https://api.github.com/repos/${encOwner}/${encRepo}/releases/latest`, {
-          headers: { Accept: "application/vnd.github+json", "User-Agent": "HEIKA-Apps-Studio/1.0" },
-          signal: ctrl.signal,
+      const appId = typeof body.appId === "string" && body.appId.trim() ? uuid(body.appId, "应用 ID") : null;
+      let repoUrl = String(body.repoUrl || "").trim();
+
+      // 若传入 appId，执行真正的「拉取上游 -> 写入 app_versions -> 切换 is_latest -> 清缓存」
+      if (appId) {
+        const access = await resolveDeveloperAccess(admin, user!.id);
+        if (!access || access.role === "viewer") {
+          throw new ApiError(403, "无权同步该应用版本");
+        }
+        const { data: appRow } = await admin
+          .from("apps")
+          .select("id,slug,original_url,developer_id")
+          .eq("id", appId)
+          .eq("developer_id", access.dev.id)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (!appRow) throw new ApiError(404, "应用不存在或无权操作");
+
+        if (!repoUrl) {
+          if (appRow.original_url && String(appRow.original_url).includes("github.com/")) {
+            repoUrl = String(appRow.original_url);
+          } else {
+            const { data: chRows } = await admin
+              .from("app_channels")
+              .select("url")
+              .eq("app_id", appId)
+              .ilike("url", "%github.com%")
+              .limit(1);
+            repoUrl = String(chRows?.[0]?.url || "").trim();
+          }
+        }
+        if (!repoUrl || !repoUrl.includes("github.com/")) {
+          throw new ApiError(400, "尚未关联 GitHub 仓库地址，可在编辑页补充后再同步");
+        }
+
+        const synced = await syncAppUpstreamVersion(admin, {
+          appId: String(appRow.id),
+          slug: String(appRow.slug),
+          repoUrl,
+          actorId: user!.id,
+          auditReasonPrefix: "开发者同步上游版本",
         });
-        if (!res.ok) throw new ApiError(502, `GitHub Release 读取失败（HTTP ${res.status}）`);
-        const rel = (await res.json()) as {
-          tag_name?: string;
-          name?: string;
-          body?: string;
-          html_url?: string;
-          assets?: { name?: string; browser_download_url?: string; size?: number }[];
-        };
+        if (!synced.ok) {
+          throw new ApiError(502, synced.error || "同步 GitHub 新版本失败");
+        }
         return {
-          repo: `${owner}/${repo}`,
-          versionName: String(rel.tag_name || rel.name || "1.0.0").replace(/^v/i, ""),
-          changelog: String(rel.body || "").slice(0, 1500),
-          htmlUrl: rel.html_url || `https://github.com/${encOwner}/${encRepo}/releases`,
-          assets: (rel.assets || []).slice(0, 8).map((a) => ({
-            name: String(a.name || "package"),
-            url: String(a.browser_download_url || ""),
-            sizeBytes: Number(a.size || 0),
-          })),
+          repo: synced.repo,
+          versionName: synced.versionName,
+          previousVersion: synced.previousVersion,
+          updated: synced.updated,
+          persisted: true,
+          checkMode: synced.checkMode,
+          changelog: synced.changelog,
+          htmlUrl: synced.htmlUrl,
+          releasedAt: synced.releasedAt,
+          assets: synced.assets,
         };
-      } finally {
-        clearTimeout(timer);
+      }
+
+      // 发布表单预填模式（无 appId）：仅读取上游 Release/Tag/Commit 预览，不落库
+      try {
+        const fetched = await fetchGithubUpstreamRelease(repoUrl, "HEIKA-Apps-Studio/1.0");
+        return {
+          ...fetched,
+          updated: false,
+          persisted: false,
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "GitHub Release 读取失败";
+        throw new ApiError(msg.includes("请输入有效的") ? 400 : 502, msg);
       }
     }
 

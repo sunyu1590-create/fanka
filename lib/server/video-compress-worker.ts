@@ -9,6 +9,7 @@ type PendingCompressAsset = {
   user_id: string;
   upload_id: string;
   storage_path: string;
+  media_kind?: string | null;
   mime_type: string | null;
   video_compress_status: string;
   updated_at: string | null;
@@ -36,12 +37,25 @@ export async function processNextVideoCompressJob(): Promise<{
   const admin = adminClient();
   const staleBefore = new Date(Date.now() - STALE_PROCESSING_MS).toISOString();
 
-  const { data: candidates, error: qErr } = await admin
+  const primary = await admin
     .from("media_assets")
-    .select("id,user_id,upload_id,storage_path,mime_type,video_compress_status,updated_at")
+    .select("id,user_id,upload_id,storage_path,media_kind,mime_type,video_compress_status,updated_at")
+    .neq("media_kind", "live_photo")
     .or(`video_compress_status.eq.pending,and(video_compress_status.eq.processing,updated_at.lt.${staleBefore})`)
     .order("updated_at", { ascending: true, nullsFirst: true })
     .limit(1);
+
+  const fallback = primary.error && /media_kind/i.test(primary.error.message || "")
+    ? await admin
+        .from("media_assets")
+        .select("id,user_id,upload_id,storage_path,mime_type,video_compress_status,updated_at")
+        .or(`video_compress_status.eq.pending,and(video_compress_status.eq.processing,updated_at.lt.${staleBefore})`)
+        .order("updated_at", { ascending: true, nullsFirst: true })
+        .limit(1)
+    : primary;
+
+  const candidates = fallback.data as PendingCompressAsset[] | null;
+  const qErr = fallback.error;
 
   if (qErr || !candidates?.length) {
     if (qErr && !/video_compress_status/i.test(qErr.message)) {
@@ -51,6 +65,13 @@ export async function processNextVideoCompressJob(): Promise<{
   }
 
   const row = candidates[0] as PendingCompressAsset;
+  if (row.media_kind === "live_photo") {
+    await admin
+      .from("media_assets")
+      .update({ video_compress_status: "none", video_compress_error: null, updated_at: new Date().toISOString() })
+      .eq("id", row.id);
+    return { processed: false };
+  }
   const nowIso = new Date().toISOString();
 
   const { data: claimed, error: claimErr } = await admin
@@ -135,7 +156,7 @@ export async function processNextVideoCompressJob(): Promise<{
     }
     if (optimized.width) mediaPatch.width = optimized.width;
     if (optimized.height) mediaPatch.height = optimized.height;
-    await admin.from("post_media").update(mediaPatch).eq("storage_path", row.storage_path);
+    await admin.from("post_media").update(mediaPatch).eq("storage_path", row.storage_path).neq("media_kind", "live_photo");
 
     // 同步 upload_tasks
     await admin
@@ -168,7 +189,8 @@ export async function processNextVideoCompressJob(): Promise<{
       .from("post_media")
       .update({ hls_status: "pending", hls_updated_at: new Date().toISOString() })
       .eq("storage_path", row.storage_path)
-      .eq("hls_status", "none");
+      .eq("hls_status", "none")
+      .neq("media_kind", "live_photo");
     return { processed: true, assetId: row.id, status: "failed", error: message };
   }
 }

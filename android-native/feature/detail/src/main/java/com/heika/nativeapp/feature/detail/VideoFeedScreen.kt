@@ -7,13 +7,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,8 +35,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -65,6 +68,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
@@ -84,6 +88,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.heika.nativeapp.data.AudioNormalizePrefs
 import com.heika.nativeapp.data.HeikaAdItem
 import com.heika.nativeapp.data.HeikaStreamPrefs
+import com.heika.nativeapp.data.imageCacheKey
 import com.heika.nativeapp.ui.HeikaBottomSheetHost
 import com.heika.nativeapp.ui.heikaElasticPress
 import androidx.compose.foundation.shape.CircleShape
@@ -124,6 +129,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -135,17 +141,22 @@ import kotlin.random.Random
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import android.view.LayoutInflater
@@ -183,6 +194,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 @Stable
+data class HeikaVideoFeedMediaItem(
+    val kind: String,
+    val url: String,
+    val motionUrl: String? = null,
+    val motionDurationMs: Int? = null,
+    val motionHasAudio: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
+    val sortOrder: Int = 0,
+)
+
+@Stable
 data class HeikaVideoFeedEntry(
     val id: String,
     val itemKind: String = "video",
@@ -193,6 +216,7 @@ data class HeikaVideoFeedEntry(
     val hlsUrl: String? = null,
     val posterUrl: String? = null,
     val images: List<String> = emptyList(),
+    val mediaItems: List<HeikaVideoFeedMediaItem> = emptyList(),
     val bgmUrl: String? = null,
     val bgmTitle: String? = null,
     val bgmDurationSec: Int? = null,
@@ -231,6 +255,8 @@ fun VideoFeedScreen(
     startIndex: Int = 0,
     loading: Boolean = false,
     initialPosterUrl: String? = null,
+    initialPostKey: String = "",
+    initialCommentId: String? = null,
     viewerId: String? = null,
     likedIds: Set<String> = emptySet(),
     likeDeltas: Map<String, Int> = emptyMap(),
@@ -283,7 +309,7 @@ fun VideoFeedScreen(
     var moreEntry by remember { mutableStateOf<HeikaVideoFeedEntry?>(null) }
     var articleFullscreenEntry by remember { mutableStateOf<HeikaVideoFeedEntry?>(null) }
     var miniArticleEntry by remember { mutableStateOf<HeikaVideoFeedEntry?>(null) }
-    var articlePreviewGallery by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var articlePreviewGallery by remember { mutableStateOf<Pair<List<HeikaMediaItem>, Int>?>(null) }
     var prefsSheetOpen by remember { mutableStateOf(false) }
     val bgmPlayer = remember(context) {
         ExoPlayer.Builder(context)
@@ -371,6 +397,14 @@ fun VideoFeedScreen(
         controller.applyMuted(initialMuted)
         bgmPlayer.volume = if (initialMuted) 0f else 1f
     }
+    LaunchedEffect(context) {
+        AudioNormalizePrefs.lastMutedFlow(context).collect { savedMuted ->
+            if (AudioNormalizePrefs.getVideoMuteMode(context) == AudioNormalizePrefs.MUTE_MODE_REMEMBER) {
+                if (controller.isMuted != savedMuted) controller.applyMuted(savedMuted)
+                bgmPlayer.volume = if (savedMuted) 0f else 1f
+            }
+        }
+    }
     var autoplayNext by remember { mutableStateOf(prefs.getBoolean("autoplay_next", false)) }
     var wifiOnlyPreload by remember { mutableStateOf(prefs.getBoolean("wifi_only_preload", false)) }
     var playbackSpeed by remember { mutableFloatStateOf(prefs.getFloat("playback_speed", 1f).coerceIn(0.75f, 2f)) }
@@ -382,6 +416,11 @@ fun VideoFeedScreen(
     var comboLikeUntilMs by remember { mutableLongStateOf(0L) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
+    var articleZoomed by remember { mutableStateOf(false) }
+    var articleOnLastSlide by remember { mutableStateOf(true) }
+    var handledInitialCommentId by remember { mutableStateOf<String?>(null) }
+    var pendingJumpCommentId by remember { mutableStateOf<String?>(null) }
+    var highlightedCommentId by remember { mutableStateOf<String?>(null) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
     var cacheSizeShort by remember { mutableStateOf("…") }
@@ -474,6 +513,9 @@ fun VideoFeedScreen(
 
     DisposableEffect(controller) {
         onDispose {
+            // 退出视频流即销毁全部时间进度记忆与历史持久化脏数据
+            sessionVideoPos.clear()
+            context.getSharedPreferences("heika_video_pos", Context.MODE_PRIVATE).edit().clear().apply()
             if (!controller.isFloating) {
                 controller.stopAndClear()
             }
@@ -513,11 +555,15 @@ fun VideoFeedScreen(
             contentAlignment = Alignment.Center,
         ) {
             if (!initialPosterUrl.isNullOrBlank()) {
-                val seedBlurReq = remember(initialPosterUrl, context) {
-                    heikaBlurBackdropRequest(context, initialPosterUrl, "vf-seed", "seed-blur")
+                val seedKeyBase = initialPostKey.ifBlank { initialPosterUrl }
+                val seedBlurReq = remember(initialPosterUrl, seedKeyBase, context) {
+                    heikaBlurBackdropRequest(context, initialPosterUrl, seedKeyBase, "vf-seed-blur")
                 }
-                val seedFgReq = remember(initialPosterUrl, context) {
-                    heikaDetailImageRequest(context, initialPosterUrl, "vf-seed", crossfadeMs = 0)
+                val seedFgKey = remember(initialPosterUrl, seedKeyBase) {
+                    imageCacheKey(seedKeyBase, initialPosterUrl, "vf-seed-fg")
+                }
+                val seedFgReq = remember(initialPosterUrl, seedFgKey, context) {
+                    heikaDetailImageRequest(context, initialPosterUrl, seedFgKey, crossfadeMs = 0)
                 }
                 AsyncImage(
                     model = seedBlurReq,
@@ -581,6 +627,23 @@ fun VideoFeedScreen(
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { totalPages })
     val currentActiveEntry = items.getOrNull(pagerState.currentPage)
 
+    LaunchedEffect(initialCommentId, items) {
+        val targetCid = initialCommentId?.trim().orEmpty()
+        if (targetCid.isBlank() || handledInitialCommentId == targetCid || items.isEmpty()) return@LaunchedEffect
+        val targetEntry = items.getOrNull(safeStart) ?: return@LaunchedEffect
+        handledInitialCommentId = targetCid
+        pendingJumpCommentId = targetCid
+        drawerEntry = targetEntry
+        onOpenComments(targetEntry)
+    }
+
+    LaunchedEffect(highlightedCommentId) {
+        if (highlightedCommentId != null) {
+            delay(2200L)
+            highlightedCommentId = null
+        }
+    }
+
     val flingBehavior = PagerDefaults.flingBehavior(
         state = pagerState,
         snapAnimationSpec = tween(durationMillis = 360, easing = HeikaMotion.iosSheet),
@@ -635,6 +698,7 @@ fun VideoFeedScreen(
         val current = items.getOrNull(settled)
         zoomScale = 1f
         zoomOffset = Offset.Zero
+        articleZoomed = false
         scrubbing = false
         isHolding2x = false
         controller.setSpeed(playbackSpeed)
@@ -741,41 +805,45 @@ fun VideoFeedScreen(
         } else {
             (drawerSheetHeight - 20.dp).coerceAtLeast(280.dp)
         }
-        val stageTargetHeight = if (drawerEntry != null && !isLandscape) {
-            if (isImeOpen) {
-                (availableAboveIme - effectiveDrawerContentHeight - 22.dp)
-                    .coerceAtLeast(statusBarTopDp + 168.dp)
-                    .coerceAtMost((stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f))
-            } else {
-                (stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f)
-            }
-        } else stableMaxHeight
-        val stageTopPadTarget = if (drawerEntry != null && !isLandscape) 56.dp else 0.dp
+        val openStageHeight = if (isImeOpen) {
+            (availableAboveIme - effectiveDrawerContentHeight - 22.dp)
+                .coerceAtLeast(statusBarTopDp + 168.dp)
+                .coerceAtMost((stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f))
+        } else {
+            (stableMaxHeight - drawerSheetHeight).coerceAtLeast(stableMaxHeight * 0.36f)
+        }
+        val animatedOpenStageHeight by animateDpAsState(
+            targetValue = openStageHeight,
+            animationSpec = tween(durationMillis = 180, easing = HeikaMotion.iosSheet),
+            label = "vf_open_stage_height",
+        )
+        val stageTargetHeight = if (drawerEntry != null && !isLandscape) openStageHeight else stableMaxHeight
+        val drawerProgress by animateFloatAsState(
+            targetValue = if (drawerEntry != null && !isLandscape) 1f else 0f,
+            animationSpec = tween(durationMillis = if (isImeOpen) 180 else 280, easing = HeikaMotion.iosSheet),
+            label = "vf_drawer_progress",
+        )
         val animatedStageHeight by animateDpAsState(
             targetValue = stageTargetHeight,
             animationSpec = tween(durationMillis = if (isImeOpen) 180 else 280, easing = HeikaMotion.iosSheet),
             label = "vf_stage_height",
         )
-        val animatedStageTopPad by animateDpAsState(
-            targetValue = stageTopPadTarget,
-            animationSpec = tween(durationMillis = 280, easing = HeikaMotion.iosSheet),
-            label = "vf_stage_top_pad",
-        )
         val screenMaxHeight = stableMaxHeight
 
-        // 氛围模糊背景始终全屏铺底采样，打开评论区时绝不裁切背景造成割裂
+        val isAnyZoomed = zoomScale > 1.01f || articleZoomed
+        // 氛围模糊背景始终全屏铺底采样，打开评论区时绝不裁切背景造成割裂；双指放大时解除裁切允许画面自由越界溢出
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clipToBounds()
+                .then(if (isAnyZoomed) Modifier else Modifier.clipToBounds())
                 .hazeSource(videoHazeState),
         ) {
             VerticalPager(
                 state = pagerState,
                 flingBehavior = flingBehavior,
                 beyondViewportPageCount = 1,
-                // 关键修复：不再受 isHolding2x 锁死，仅全屏、评论抽屉展开、图文全屏或双指放大时禁用上下滑
-                userScrollEnabled = !isFullscreen && drawerEntry == null && articleFullscreenEntry == null && zoomScale <= 1.02f,
+                // 关键修复：不再受 isHolding2x 锁死，仅全屏、评论抽屉展开、图文全屏或双指放大（视频/图文/实况）时禁用上下滑
+                userScrollEnabled = !isFullscreen && drawerEntry == null && articleFullscreenEntry == null && zoomScale <= 1.02f && !articleZoomed,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 if (page >= items.size) {
@@ -866,7 +934,78 @@ fun VideoFeedScreen(
                     (controller.currentPositionMs.toFloat() / controller.durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
 
-                Box(modifier = Modifier.fillMaxSize()) {
+                val authorSwipeThresholdPx = with(rootDensity) { 88.dp.toPx() }
+                val authorFlingMinDistPx = with(rootDensity) { 36.dp.toPx() }
+                val authorFlingVelocityPx = with(rootDensity) { 650.dp.toPx() }
+                val canSwipeToAuthor = isActive &&
+                    !isFullscreen &&
+                    drawerEntry == null &&
+                    moreEntry == null &&
+                    articleFullscreenEntry == null &&
+                    articlePreviewGallery == null &&
+                    !prefsSheetOpen &&
+                    zoomScale <= 1.02f &&
+                    !articleZoomed &&
+                    entry.authorId.isNotBlank() &&
+                    (!entry.isArticle || articleOnLastSlide)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(if (isActive && isAnyZoomed) 25f else 0f)
+                        .pointerInput(entry.id, entry.authorId, canSwipeToAuthor) {
+                            if (!canSwipeToAuthor) return@pointerInput
+                            val slop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val downMs = android.os.SystemClock.uptimeMillis()
+                                var lockedHorizontalLeft = false
+                                var lastDx = 0f
+                                var aborted = false
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val pressed = ev.changes.filter { it.pressed }
+                                    if (ev.changes.size >= 2) {
+                                        aborted = true
+                                        break
+                                    }
+                                    if (pressed.isEmpty()) break
+                                    val p = pressed[0]
+                                    val delta = p.position - down.position
+                                    lastDx = delta.x
+                                    if (!lockedHorizontalLeft) {
+                                        if (abs(delta.y) > slop && abs(delta.y) >= abs(delta.x)) {
+                                            aborted = true
+                                            break
+                                        }
+                                        if (delta.x > slop) {
+                                            aborted = true
+                                            break
+                                        }
+                                        if (delta.x < -slop && abs(delta.x) > abs(delta.y) * 1.35f) {
+                                            lockedHorizontalLeft = true
+                                        }
+                                    }
+                                    if (lockedHorizontalLeft && p.isConsumed) {
+                                        aborted = true
+                                        break
+                                    }
+                                }
+                                if (!aborted && lockedHorizontalLeft) {
+                                    val dtSec = ((android.os.SystemClock.uptimeMillis() - downMs).coerceAtLeast(16L)) / 1000f
+                                    val vx = lastDx / dtSec
+                                    val triggered = lastDx <= -authorSwipeThresholdPx ||
+                                        (vx <= -authorFlingVelocityPx && lastDx <= -authorFlingMinDistPx)
+                                    if (triggered) {
+                                        performTickHaptic()
+                                        pauseIfNotFloating()
+                                        runCatching { bgmPlayer.pause() }
+                                        onOpenAuthor(entry.authorId)
+                                    }
+                                }
+                            }
+                        },
+                ) {
                     val bgMotion = LocalHeikaMotion.current
                     val bgBlurEnabled = bgMotion.glass && !bgMotion.turboPerformance && bgMotion.mode != "reduce"
                     if (!entry.posterUrl.isNullOrBlank()) {
@@ -903,9 +1042,11 @@ fun VideoFeedScreen(
                     if (entry.isArticle) {
                         val recentSkimCount = recentArticleDwell.takeLast(3).count { it < 3 }
                         val recentDeepCount = recentArticleDwell.takeLast(2).count { it >= 6 }
+                        val isOverlayObscuringFeed = drawerEntry != null || moreEntry != null || articleFullscreenEntry != null || articlePreviewGallery != null || prefsSheetOpen
                         ArticleFeedCard(
                             entry = entry,
                             isActive = isActive,
+                            isObscured = isOverlayObscuringFeed,
                             pacePredictEnabled = streamPrefs.pacePredict,
                             recentSkimCount = recentSkimCount,
                             recentDeepCount = recentDeepCount,
@@ -930,6 +1071,16 @@ fun VideoFeedScreen(
                                 performConfirmHaptic()
                                 onLike(entry)
                             },
+                            onZoomChanged = { zoomed ->
+                                if (isActive) articleZoomed = zoomed
+                            },
+                            onSlideStateChanged = { onLast ->
+                                if (isActive) articleOnLastSlide = onLast
+                            },
+                            drawerProgress = drawerProgress,
+                            drawerStageHeight = animatedOpenStageHeight,
+                            drawerStageTopPad = 56.dp,
+                            isDrawerOpen = drawerEntry != null,
                             onEdgeTick = { performTickHaptic() },
                             onPrevPage = {
                                 if (page > 0) scope.launch { pagerState.animateScrollToPage(page - 1) }
@@ -977,21 +1128,34 @@ fun VideoFeedScreen(
                                     }
                                 }
                             },
-                            onPreviewImage = { urls, idx ->
-                                articlePreviewGallery = urls to idx
+                            onPreviewMedia = { mediaSlides, idx ->
+                                articlePreviewGallery = mediaSlides.map { slide ->
+                                    val isLive = slide.kind == "live_photo" && !slide.motionUrl.isNullOrBlank()
+                                    HeikaMediaItem(
+                                        url = slide.url,
+                                        isVideo = false,
+                                        title = entry.title,
+                                        width = slide.width,
+                                        height = slide.height,
+                                        authorName = entry.authorName,
+                                        isLivePhoto = isLive,
+                                        motionUrl = slide.motionUrl,
+                                        motionDurationMs = slide.motionDurationMs,
+                                        motionHasAudio = slide.motionHasAudio,
+                                    )
+                                } to idx
                             },
                             streamAd = if (streamAds.isNotEmpty() && page > 0 && page % 4 == 3) streamAds[(page / 4) % streamAds.size] else null,
                             onOpenAd = onOpenAd,
                         )
                     } else {
                         // 打开评论区时仅缩小并上移视频媒体本身，背景采样保持全屏连续通透
-                        val videoStageModifier = if (animatedStageHeight < screenMaxHeight - 1.dp) {
+                        val videoStageModifier = if (drawerProgress > 0.001f || animatedStageHeight < screenMaxHeight - 1.dp) {
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
                                 .height(animatedStageHeight)
-                                .statusBarsPadding()
-                                .padding(top = animatedStageTopPad)
+                                .padding(top = (statusBarTopDp + 56.dp) * drawerProgress)
                                 .clipToBounds()
                         } else {
                             Modifier.fillMaxSize()
@@ -1015,7 +1179,7 @@ fun VideoFeedScreen(
                             },
                             update = { view ->
                                 val targetResize = when {
-                                    drawerEntry != null -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    drawerEntry != null || drawerProgress > 0.001f -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                     fillMode -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
@@ -1036,34 +1200,68 @@ fun VideoFeedScreen(
                                     translationX = zoomOffset.x,
                                     translationY = zoomOffset.y,
                                 )
-                                // 仅在双指或已放大状态拦截缩放/平移，绝不干扰单指上下滑切视频
+                                // 仅在双指或已放大状态拦截缩放/平移（线性基线距离计算，确保放大与缩小同样顺滑），绝不干扰单指上下滑切视频
                                 .pointerInput(entry.id) {
                                     awaitEachGesture {
                                         awaitFirstDown(requireUnconsumed = false)
+                                        var prevPointerCount = 0
+                                        var pinchStartDist = 1f
+                                        var pinchStartScale = 1f
+                                        var pinchStartOffset = Offset.Zero
+                                        var pinchStartCentroid = Offset.Zero
+                                        var singleStartPos = Offset.Zero
+                                        var singleStartOffset = Offset.Zero
+                                        var didMultiTouch = false
                                         while (true) {
                                             val ev = awaitPointerEvent()
                                             val pressed = ev.changes.filter { it.pressed }
                                             if (pressed.isEmpty()) break
                                             if (pressed.size >= 2) {
-                                                val z = ev.calculateZoom()
-                                                val pan = ev.calculatePan()
-                                                val nextScale = (zoomScale * z).coerceIn(1f, 4f)
-                                                zoomScale = nextScale
-                                                val maxOff = 420f * (nextScale - 1f)
-                                                zoomOffset = if (nextScale <= 1.02f) Offset.Zero else Offset(
-                                                    (zoomOffset.x + pan.x).coerceIn(-maxOff, maxOff),
-                                                    (zoomOffset.y + pan.y).coerceIn(-maxOff, maxOff),
-                                                )
+                                                didMultiTouch = true
+                                                val p0 = pressed[0].position
+                                                val p1 = pressed[1].position
+                                                val dist = (p1 - p0).getDistance().coerceAtLeast(1f)
+                                                val centroid = (p0 + p1) / 2f
+                                                if (prevPointerCount != pressed.size) {
+                                                    pinchStartDist = dist
+                                                    pinchStartScale = zoomScale
+                                                    pinchStartOffset = zoomOffset
+                                                    pinchStartCentroid = centroid
+                                                    prevPointerCount = pressed.size
+                                                } else {
+                                                    val ratio = dist / pinchStartDist
+                                                    val nextScale = (pinchStartScale * ratio).coerceIn(1f, 4f)
+                                                    val pan = centroid - pinchStartCentroid
+                                                    val maxX = (size.width * (nextScale - 1f)) / 2f
+                                                    val maxY = (size.height * (nextScale - 1f)) / 2f
+                                                    zoomScale = nextScale
+                                                    zoomOffset = if (nextScale <= 1.02f) Offset.Zero else Offset(
+                                                        (pinchStartOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                                        (pinchStartOffset.y + pan.y).coerceIn(-maxY, maxY),
+                                                    )
+                                                }
                                                 ev.changes.forEach { it.consume() }
-                                            } else if (zoomScale > 1.02f) {
-                                                val pan = ev.calculatePan()
-                                                val maxOff = 420f * (zoomScale - 1f)
-                                                zoomOffset = Offset(
-                                                    (zoomOffset.x + pan.x).coerceIn(-maxOff, maxOff),
-                                                    (zoomOffset.y + pan.y).coerceIn(-maxOff, maxOff),
-                                                )
-                                                ev.changes.forEach { it.consume() }
+                                            } else {
+                                                val p0 = pressed[0].position
+                                                if (prevPointerCount != 1) {
+                                                    singleStartPos = p0
+                                                    singleStartOffset = zoomOffset
+                                                    prevPointerCount = 1
+                                                } else if (zoomScale > 1.02f) {
+                                                    val delta = p0 - singleStartPos
+                                                    val maxX = (size.width * (zoomScale - 1f)) / 2f
+                                                    val maxY = (size.height * (zoomScale - 1f)) / 2f
+                                                    zoomOffset = Offset(
+                                                        (singleStartOffset.x + delta.x).coerceIn(-maxX, maxX),
+                                                        (singleStartOffset.y + delta.y).coerceIn(-maxY, maxY),
+                                                    )
+                                                    ev.changes.forEach { it.consume() }
+                                                }
                                             }
+                                        }
+                                        if (didMultiTouch && zoomScale < 1.04f) {
+                                            zoomScale = 1f
+                                            zoomOffset = Offset.Zero
                                         }
                                     }
                                 }
@@ -1419,7 +1617,10 @@ fun VideoFeedScreen(
                                 bottom = if (isLandscape) 28.dp else if (isCompactHeight) 22.dp else 32.dp,
                             ),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 5.dp)) {
+                        Column(
+                            modifier = Modifier.animateContentSize(animationSpec = tween(durationMillis = 220, easing = HeikaMotion.standard)),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 5.dp),
+                        ) {
                             val relTime = remember(entry.createdAt) { formatFeedRelativeTime(entry.createdAt) }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1986,11 +2187,61 @@ fun VideoFeedScreen(
                     listOf(VideoLinkedAppUi(slug = activeDrawer.linkedAppSlug, name = activeDrawer.linkedAppName))
                 } else emptyList()
             }
+            val commentListState = rememberLazyListState(initialFirstVisibleItemIndex = 0)
+            val groupedComments = remember(liveComments) {
+                val list = liveComments.orEmpty()
+                val byId = list.associateBy { it.id }
+                val roots = mutableListOf<VideoCommentUi>()
+                val repliesByRoot = mutableMapOf<String, MutableList<VideoCommentUi>>()
+                val rootIdByCommentId = mutableMapOf<String, String>()
+                list.forEach { c ->
+                    var pid = c.parentId
+                    if (!pid.isNullOrBlank() && byId.containsKey(pid)) {
+                        val visited = hashSetOf(c.id)
+                        while (!pid.isNullOrBlank() && visited.add(pid)) {
+                            val next = byId[pid]?.parentId
+                            if (!next.isNullOrBlank() && byId.containsKey(next)) pid = next else break
+                        }
+                        val rootKey = pid ?: c.id
+                        repliesByRoot.getOrPut(rootKey) { mutableListOf() }.add(c)
+                        rootIdByCommentId[c.id] = rootKey
+                    } else {
+                        roots.add(c)
+                        rootIdByCommentId[c.id] = c.id
+                    }
+                }
+                Triple(roots, repliesByRoot, rootIdByCommentId)
+            }
+            val roots = groupedComments.first
+            val repliesByRoot = groupedComments.second
+            val rootIdByCommentId = groupedComments.third
+
+            LaunchedEffect(activeDrawer.id, liveComments, isCommentsLoading, pendingJumpCommentId) {
+                val pendingCid = pendingJumpCommentId?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+                if (isCommentsLoading || liveComments == null) return@LaunchedEffect
+                val match = liveComments.firstOrNull { it.id == pendingCid }
+                if (match == null) {
+                    pendingJumpCommentId = null
+                    HeikaNoticeBus.show("该评论已删除或暂不可见", HeikaNoticeKind.INFO)
+                } else {
+                    val rootId = rootIdByCommentId[match.id] ?: match.id
+                    if (rootId != match.id) {
+                        expandedReplyRootIds = expandedReplyRootIds + rootId
+                    }
+                    val rootIdx = roots.indexOfFirst { it.id == rootId }
+                    if (rootIdx >= 0) {
+                        delay(120L)
+                        runCatching { commentListState.animateScrollToItem((drawerApps.size + rootIdx).coerceAtLeast(0)) }
+                    }
+                    highlightedCommentId = match.id
+                    pendingJumpCommentId = null
+                }
+            }
 
             HeikaBottomSheetHost(
                 visible = true,
                 onDismiss = { drawerEntry = null },
-                scrimAlpha = if (isLandscape) 0.52f else 0.08f,
+                scrimAlpha = if (isLandscape) 0.52f else 0.24f,
                 modifier = Modifier.zIndex(50f),
             ) { requestDismiss ->
                 HeikaLiquidGlassBox(
@@ -2003,17 +2254,21 @@ fun VideoFeedScreen(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
                     tier = LiquidGlassTier.Menu,
                     shape = RoundedCornerShape(24.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (isImeOpen) 8.dp else 10.dp),
-                    glassColor = Color(0xFF14171D),
-                    tintAlpha = 0.88f,
+                    contentPadding = PaddingValues(0.dp),
+                    glassColor = Color(0xFF12151C),
+                    tintAlpha = 0.94f,
                     blurRadius = 32.dp,
                     borderColor = Color.White.copy(alpha = 0.14f),
                     shadowElevation = 14.dp,
                 ) {
+                    // 高不透明磨砂深炭层：避免任意机型/极速模式下亮色视频画面锐利透穿评论文字
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(effectiveDrawerContentHeight),
+                            .height(effectiveDrawerContentHeight)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xF012151C))
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (isImeOpen) 8.dp else 10.dp),
                     ) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
                             Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.22f)))
@@ -2039,6 +2294,7 @@ fun VideoFeedScreen(
                         Spacer(Modifier.height(8.dp))
                         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                         LazyColumn(
+                            state = commentListState,
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -2120,32 +2376,29 @@ fun VideoFeedScreen(
                                     }
                                 }
                             } else {
-                                val byId = liveComments.associateBy { it.id }
-                                val roots = mutableListOf<VideoCommentUi>()
-                                val repliesByRoot = mutableMapOf<String, MutableList<VideoCommentUi>>()
-                                liveComments.forEach { c ->
-                                    var pid = c.parentId
-                                    if (!pid.isNullOrBlank() && byId.containsKey(pid)) {
-                                        val visited = hashSetOf(c.id)
-                                        while (!pid.isNullOrBlank() && visited.add(pid)) {
-                                            val next = byId[pid]?.parentId
-                                            if (!next.isNullOrBlank() && byId.containsKey(next)) pid = next else break
-                                        }
-                                        val rootKey = pid ?: c.id
-                                        repliesByRoot.getOrPut(rootKey) { mutableListOf() }.add(c)
-                                    } else {
-                                        roots.add(c)
-                                    }
-                                }
                                 items(roots, key = { it.id }) { comment ->
                                     val replies = repliesByRoot[comment.id].orEmpty()
                                     val expanded = comment.id in expandedReplyRootIds
                                     val visibleReplies = if (expanded) replies else replies.take(2)
                                     val hiddenCount = (replies.size - visibleReplies.size).coerceAtLeast(0)
+                                    val isCommentHighlighted = highlightedCommentId == comment.id
+                                    val hlBg by animateColorAsState(
+                                        targetValue = if (isCommentHighlighted) Color(0x47D8BA7A) else Color.Transparent,
+                                        animationSpec = tween(durationMillis = if (isCommentHighlighted) 220 else 680),
+                                        label = "vf_comment_hl_bg",
+                                    )
+                                    val hlBorder by animateColorAsState(
+                                        targetValue = if (isCommentHighlighted) Color(0x99D8BA7A) else Color.Transparent,
+                                        animationSpec = tween(durationMillis = if (isCommentHighlighted) 220 else 680),
+                                        label = "vf_comment_hl_bd",
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 10.dp),
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(hlBg)
+                                            .border(1.dp, hlBorder, RoundedCornerShape(10.dp))
+                                            .padding(horizontal = if (isCommentHighlighted) 6.dp else 0.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Box(
@@ -2231,7 +2484,7 @@ fun VideoFeedScreen(
                                                     val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
                                                     val canDelete = viewerId != null && (isPostAuthor || (comment.authorId.isNotBlank() && viewerId == comment.authorId))
                                                     val linkKey = if (activeDrawer.clientId > 0) activeDrawer.clientId.toString() else activeDrawer.id
-                                                    val commentUrl = "https://heika.cloud/videos?start=$linkKey&comment=${comment.id}"
+                                                    val commentUrl = "https://heika.cloud/videos?start=${Uri.encode(linkKey)}&comment=${Uri.encode(comment.id)}"
                                                     Text(
                                                         "···",
                                                         fontSize = 14.sp,
@@ -2321,7 +2574,26 @@ fun VideoFeedScreen(
                                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     visibleReplies.forEach { reply ->
-                                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        val isReplyHighlighted = highlightedCommentId == reply.id
+                                                        val replyHlBg by animateColorAsState(
+                                                            targetValue = if (isReplyHighlighted) Color(0x47D8BA7A) else Color.Transparent,
+                                                            animationSpec = tween(durationMillis = if (isReplyHighlighted) 220 else 680),
+                                                            label = "vf_reply_hl_bg",
+                                                        )
+                                                        val replyHlBorder by animateColorAsState(
+                                                            targetValue = if (isReplyHighlighted) Color(0x99D8BA7A) else Color.Transparent,
+                                                            animationSpec = tween(durationMillis = if (isReplyHighlighted) 220 else 680),
+                                                            label = "vf_reply_hl_bd",
+                                                        )
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(replyHlBg)
+                                                                .border(1.dp, replyHlBorder, RoundedCornerShape(8.dp))
+                                                                .padding(horizontal = if (isReplyHighlighted) 6.dp else 0.dp, vertical = if (isReplyHighlighted) 4.dp else 0.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                        ) {
                                                             Row(
                                                                 modifier = Modifier.fillMaxWidth(),
                                                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2372,7 +2644,7 @@ fun VideoFeedScreen(
                                                                     val isPostAuthor = viewerId != null && viewerId == activeDrawer.authorId
                                                                     val canDeleteReply = viewerId != null && (isPostAuthor || (reply.authorId.isNotBlank() && viewerId == reply.authorId))
                                                                     val linkKey = if (activeDrawer.clientId > 0) activeDrawer.clientId.toString() else activeDrawer.id
-                                                                    val replyUrl = "https://heika.cloud/videos?start=$linkKey&comment=${reply.id}"
+                                                                    val replyUrl = "https://heika.cloud/videos?start=${Uri.encode(linkKey)}&comment=${Uri.encode(reply.id)}"
                                                                     Text(
                                                                         "···",
                                                                         fontSize = 13.sp,
@@ -2551,7 +2823,7 @@ fun VideoFeedScreen(
             val isPostAuthor = viewerId != null && viewerId == targetEntry.authorId
             val canDelete = viewerId != null && (isPostAuthor || (targetComment.authorId.isNotBlank() && viewerId == targetComment.authorId))
             val linkKey = if (targetEntry.clientId > 0) targetEntry.clientId.toString() else targetEntry.id
-            val commentUrl = "https://heika.cloud/videos?start=$linkKey&comment=${targetComment.id}"
+            val commentUrl = "https://heika.cloud/videos?start=${Uri.encode(linkKey)}&comment=${Uri.encode(targetComment.id)}"
             HeikaBottomSheetHost(
                 visible = true,
                 onDismiss = {
@@ -3013,7 +3285,9 @@ fun VideoFeedScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .clickable { articlePreviewGallery = fsGallery to imgIdx },
+                                            .clickable {
+                                                articlePreviewGallery = fsGallery.map { HeikaMediaItem(url = it, isVideo = false, title = fsEntry.title) } to imgIdx
+                                            },
                                     ) {
                                         AsyncImage(
                                             model = blurReq,
@@ -3244,7 +3518,9 @@ fun VideoFeedScreen(
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .clickable { articlePreviewGallery = fsGallery to imgIdx },
+                                            .clickable {
+                                                articlePreviewGallery = fsGallery.map { HeikaMediaItem(url = it, isVideo = false, title = fsEntry.title) } to imgIdx
+                                            },
                                     )
                                 }
                             }
@@ -3274,12 +3550,12 @@ fun VideoFeedScreen(
             }
         }
 
-        // 图文图片全屏缩放查看器
-        articlePreviewGallery?.let { (urls, initIdx) ->
+        // 图文图片/实况全屏缩放查看器
+        articlePreviewGallery?.let { (previewItems, initIdx) ->
             Box(Modifier.fillMaxSize().zIndex(60f)) {
-                ImagePreviewOverlay(
-                    urls = urls,
-                    initialIndex = initIdx,
+                MediaPreviewOverlay(
+                    items = previewItems,
+                    initialIndex = initIdx.coerceIn(0, previewItems.lastIndex.coerceAtLeast(0)),
                     onClose = { articlePreviewGallery = null },
                 )
             }
@@ -3596,10 +3872,229 @@ private fun MoreActionTile(
  * - 正文支持纵向滑动读完全文；滑至文末继续下滑无缝交接 VerticalPager 切下一条
  * - 保留右侧互动栏；可选「智能阅读节奏预测」轻互动浮条，绝不拦截滑动
  */
+private fun cleanArticleBodyText(body: String): String =
+    body
+        .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+        .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+        .replace(Regex("[#>*_`~]+"), "")
+        .trim()
+
+private fun cleanBodyCharCount(body: String): Int {
+    val cleaned = cleanArticleBodyText(body)
+    return cleaned.codePointCount(0, cleaned.length)
+}
+
+@Composable
+private fun PinchZoomStaticImage(
+    url: String,
+    cacheKeyPrefix: String,
+    contentDescription: String,
+    contentScale: ContentScale,
+    showInnerBlurBackdrop: Boolean,
+    resetToken: Int,
+    modifier: Modifier = Modifier,
+    onScaleChanged: (Float) -> Unit,
+    onIntrinsicRatio: (Float) -> Unit = {},
+    onTap: () -> Unit,
+    onDoubleTap: (Offset) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imageLoader = LocalHeikaImageLoader.current
+    var scale by remember(url, resetToken) { mutableFloatStateOf(1f) }
+    var offset by remember(url, resetToken) { mutableStateOf(Offset.Zero) }
+    var zoomSnapJob by remember(url, resetToken) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var stageSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentOnScaleChanged by rememberUpdatedState(onScaleChanged)
+    val currentOnIntrinsicRatio by rememberUpdatedState(onIntrinsicRatio)
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+
+    fun animateZoomTo(targetScale: Float, targetOffset: Offset = Offset.Zero) {
+        zoomSnapJob?.cancel()
+        val startScale = scale
+        val startOffset = offset
+        zoomSnapJob = scope.launch {
+            val anim = spring<Float>(dampingRatio = 0.84f, stiffness = 380f)
+            launch { animate(startScale, targetScale, animationSpec = anim) { v, _ -> scale = v } }
+            launch { animate(startOffset.x, targetOffset.x, animationSpec = anim) { v, _ -> offset = Offset(v, offset.y) } }
+            animate(startOffset.y, targetOffset.y, animationSpec = anim) { v, _ -> offset = Offset(offset.x, v) }
+            scale = targetScale
+            offset = targetOffset
+        }
+    }
+
+    LaunchedEffect(scale) {
+        currentOnScaleChanged(scale)
+    }
+    LaunchedEffect(resetToken) {
+        zoomSnapJob?.cancel()
+        scale = 1f
+        offset = Offset.Zero
+        currentOnScaleChanged(1f)
+    }
+    DisposableEffect(url) {
+        onDispose {
+            zoomSnapJob?.cancel()
+            currentOnScaleChanged(1f)
+        }
+    }
+
+    fun clampOffset(raw: Offset, s: Float): Offset {
+        if (s <= 1.02f || stageSize.width <= 0 || stageSize.height <= 0) return Offset.Zero
+        val maxX = (stageSize.width * (s - 1f)) / 2f
+        val maxY = (stageSize.height * (s - 1f)) / 2f
+        return Offset(raw.x.coerceIn(-maxX, maxX), raw.y.coerceIn(-maxY, maxY))
+    }
+
+    val blurReq = remember(url, cacheKeyPrefix, showInnerBlurBackdrop, context) {
+        if (showInnerBlurBackdrop) heikaBlurBackdropRequest(context, url, cacheKeyPrefix, "art-blur") else null
+    }
+    val fgReq = remember(url, cacheKeyPrefix, context) {
+        heikaDetailImageRequest(context, url, cacheKeyPrefix, crossfadeMs = 140)
+    }
+
+    val isZoomedNow = scale > 1.01f
+    Box(
+        modifier = modifier
+            .zIndex(if (isZoomedNow) 25f else 0f)
+            .then(if (isZoomedNow) Modifier else Modifier.clipToBounds())
+            .onSizeChanged { stageSize = it }
+            .pointerInput(url, resetToken) {
+                val slop = viewConfiguration.touchSlop
+                var lastTapMs = 0L
+                var lastTapPos = Offset.Zero
+                var pendingTapJob: kotlinx.coroutines.Job? = null
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var prevPointerCount = 1
+                    var pinchStartDist = 1f
+                    var pinchStartScale = 1f
+                    var pinchStartOffset = Offset.Zero
+                    var pinchStartCentroid = Offset.Zero
+                    var singleStartPos = down.position
+                    var singleStartOffset = offset
+                    var didMultiTouch = false
+                    var movedTooFar = false
+                    var finished = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) {
+                                finished = true
+                                break
+                            }
+                            if (pressed.size >= 2) {
+                                if (!didMultiTouch) {
+                                    didMultiTouch = true
+                                    pendingTapJob?.cancel()
+                                    pendingTapJob = null
+                                }
+                                val p0 = pressed[0].position
+                                val p1 = pressed[1].position
+                                val dist = (p1 - p0).getDistance().coerceAtLeast(1f)
+                                val centroid = (p0 + p1) / 2f
+                                if (prevPointerCount != pressed.size) {
+                                    zoomSnapJob?.cancel()
+                                    pinchStartDist = dist
+                                    pinchStartScale = scale
+                                    pinchStartOffset = offset
+                                    pinchStartCentroid = centroid
+                                    prevPointerCount = pressed.size
+                                } else {
+                                    val ratio = dist / pinchStartDist
+                                    val nextScale = (pinchStartScale * ratio).coerceIn(1f, 4f)
+                                    val pan = centroid - pinchStartCentroid
+                                    scale = nextScale
+                                    offset = clampOffset(pinchStartOffset + pan, nextScale)
+                                }
+                                ev.changes.forEach { it.consume() }
+                            } else {
+                                val p0 = pressed[0]
+                                if (prevPointerCount != 1) {
+                                    singleStartPos = p0.position
+                                    singleStartOffset = offset
+                                    prevPointerCount = 1
+                                }
+                                if (scale > 1.02f) {
+                                    val delta = p0.position - singleStartPos
+                                    if (delta.getDistance() > slop) movedTooFar = true
+                                    offset = clampOffset(singleStartOffset + delta, scale)
+                                    p0.consume()
+                                } else if (!didMultiTouch) {
+                                    if ((p0.position - down.position).getDistance() > slop) {
+                                        movedTooFar = true
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        if (scale < 1.04f && (scale != 1f || offset != Offset.Zero)) {
+                            animateZoomTo(1f, Offset.Zero)
+                        }
+                        if (finished && !didMultiTouch && !movedTooFar) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            val tapPos = down.position
+                            if (now - lastTapMs < 280L && (tapPos - lastTapPos).getDistance() < 260f) {
+                                pendingTapJob?.cancel()
+                                pendingTapJob = null
+                                lastTapMs = 0L
+                                currentOnDoubleTap(tapPos)
+                            } else {
+                                lastTapMs = now
+                                lastTapPos = tapPos
+                                pendingTapJob?.cancel()
+                                pendingTapJob = scope.launch {
+                                    delay(240L)
+                                    pendingTapJob = null
+                                    currentOnTap()
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (blurReq != null) {
+            AsyncImage(
+                model = blurReq,
+                imageLoader = imageLoader,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.24f)))
+        }
+        AsyncImage(
+            model = fgReq,
+            imageLoader = imageLoader,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            onSuccess = { res ->
+                val s = res.painter.intrinsicSize
+                if (s.width.isFinite() && s.height.isFinite() && s.width > 0f && s.height > 0f) {
+                    currentOnIntrinsicRatio(s.width / s.height)
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        )
+    }
+}
+
 @Composable
 private fun ArticleFeedCard(
     entry: HeikaVideoFeedEntry,
     isActive: Boolean,
+    isObscured: Boolean = false,
     pacePredictEnabled: Boolean,
     recentSkimCount: Int = 0,
     recentDeepCount: Int = 0,
@@ -3612,6 +4107,12 @@ private fun ArticleFeedCard(
     onToggleMute: () -> Unit,
     onDoubleTapLike: (Offset) -> Unit,
     onLike: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit = {},
+    onSlideStateChanged: (Boolean) -> Unit = {},
+    drawerProgress: Float = 0f,
+    drawerStageHeight: Dp = 0.dp,
+    drawerStageTopPad: Dp = 56.dp,
+    isDrawerOpen: Boolean = false,
     onEdgeTick: () -> Unit = {},
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
@@ -3621,13 +4122,45 @@ private fun ArticleFeedCard(
     onOpenLinkedApp: (String) -> Unit,
     onEnterFullscreen: () -> Unit = {},
     onEnterMiniWindow: () -> Unit = {},
-    onPreviewImage: (List<String>, Int) -> Unit = { _, _ -> },
+    onPreviewMedia: (List<HeikaVideoFeedMediaItem>, Int) -> Unit = { _, _ -> },
     streamAd: HeikaAdItem? = null,
     onOpenAd: (String) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    val gallery = remember(entry.id, entry.images, entry.posterUrl) {
-        entry.images.ifEmpty { listOfNotNull(entry.posterUrl) }
+    val slides = remember(entry.id, entry.mediaItems, entry.images, entry.posterUrl) {
+        val fromMedia = entry.mediaItems
+            .filter { it.kind != "video" && it.url.isNotBlank() }
+            .sortedBy { it.sortOrder }
+        if (fromMedia.isNotEmpty()) fromMedia
+        else entry.images.ifEmpty { listOfNotNull(entry.posterUrl) }.mapIndexed { idx, url ->
+            HeikaVideoFeedMediaItem(kind = "image", url = url, sortOrder = idx)
+        }
+    }
+    val cleanedBody = remember(entry.body) { cleanArticleBodyText(entry.body) }
+    val bodyCharCount = remember(cleanedBody) { cleanedBody.codePointCount(0, cleanedBody.length) }
+    val imgPager = rememberPagerState(pageCount = { slides.size.coerceAtLeast(1) })
+    var staticZoomScale by remember(entry.id) { mutableFloatStateOf(1f) }
+    var staticZoomResetToken by remember(entry.id) { mutableIntStateOf(0) }
+    var livePhotoZoomed by remember(entry.id) { mutableStateOf(false) }
+    var slideRatios by remember(entry.id) { mutableStateOf(mapOf<Int, Float>()) }
+    val isAnySlideZoomed = staticZoomScale > 1.01f || livePhotoZoomed
+    val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
+    val currentOnSlideStateChanged by rememberUpdatedState(onSlideStateChanged)
+    LaunchedEffect(imgPager.currentPage, isActive) {
+        staticZoomScale = 1f
+        staticZoomResetToken += 1
+        livePhotoZoomed = false
+    }
+    LaunchedEffect(imgPager.currentPage, slides.size, isActive) {
+        if (isActive) {
+            currentOnSlideStateChanged(slides.size <= 1 || imgPager.currentPage >= slides.lastIndex)
+        }
+    }
+    LaunchedEffect(isAnySlideZoomed) {
+        currentOnZoomChanged(isAnySlideZoomed)
+    }
+    DisposableEffect(entry.id) {
+        onDispose { currentOnZoomChanged(false) }
     }
     var dwellSec by remember(entry.id, isActive) { mutableIntStateOf(0) }
     var scrollReversals by remember(entry.id) { mutableIntStateOf(0) }
@@ -3834,68 +4367,94 @@ private fun ArticleFeedCard(
     }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isImmersiveShort = !isLandscape && slides.isNotEmpty() && bodyCharCount <= 70
+    val cardTextShadow = remember {
+        Shadow(color = Color.Black.copy(alpha = 0.58f), offset = Offset(0f, 1.5f), blurRadius = 6f)
+    }
+
+    val slideItemContent: @Composable (Int, Boolean) -> Unit = { imgIdx, showInnerBlur ->
+        val slide = slides[imgIdx]
+        val slideAspect = slide.width?.takeIf { it > 0 }?.let { w ->
+            slide.height?.takeIf { it > 0 }?.let { h -> w.toFloat() / h.toFloat() }
+        } ?: slideRatios[imgIdx]
+        if (slide.kind == "live_photo" && !slide.motionUrl.isNullOrBlank()) {
+            HeikaLivePhotoViewer(
+                coverUrl = slide.url,
+                motionUrl = slide.motionUrl,
+                modifier = Modifier.fillMaxSize(),
+                contentDescription = "${entry.title}，第 ${imgIdx + 1} 张实况动图",
+                isActive = isActive && imgPager.currentPage == imgIdx && !isObscured,
+                variant = LivePhotoViewerVariant.Inline,
+                contentScale = ContentScale.Fit,
+                motionHasAudio = slide.motionHasAudio,
+                autoLoopWithDwell = true,
+                loopDwellMs = 2000L,
+                showMuteButton = false,
+                aspectRatio = slideAspect,
+                onTapContent = { onPreviewMedia(slides, imgIdx) },
+                onZoomChanged = { zoomed ->
+                    if (imgPager.currentPage == imgIdx) livePhotoZoomed = zoomed
+                },
+            )
+        } else {
+            PinchZoomStaticImage(
+                url = slide.url,
+                cacheKeyPrefix = "vf-art-${entry.id}-$imgIdx",
+                contentDescription = entry.title,
+                contentScale = ContentScale.Fit,
+                showInnerBlurBackdrop = showInnerBlur,
+                resetToken = staticZoomResetToken,
+                modifier = Modifier.fillMaxSize(),
+                onScaleChanged = { s ->
+                    if (imgPager.currentPage == imgIdx) staticZoomScale = s
+                },
+                onIntrinsicRatio = { r ->
+                    if (slideRatios[imgIdx] == null) slideRatios = slideRatios + (imgIdx to r)
+                },
+                onTap = { onPreviewMedia(slides, imgIdx) },
+                onDoubleTap = onDoubleTapLike,
+            )
+        }
+    }
 
     val galleryBlock: @Composable (Modifier) -> Unit = { boxModifier ->
-        if (gallery.isNotEmpty()) {
-            val imgPager = rememberPagerState(pageCount = { gallery.size })
+        if (slides.isNotEmpty()) {
             val imgShape = RoundedCornerShape(16.dp)
             Box(
                 modifier = boxModifier
+                    .zIndex(if (isAnySlideZoomed) 25f else 0f)
                     .graphicsLayer {
-                        clip = true
+                        clip = !isAnySlideZoomed
                         shape = imgShape
                     }
-                    .clip(imgShape)
-                    .background(Color(0xFF141820))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.14f), imgShape),
+                    .then(
+                        if (isAnySlideZoomed) Modifier
+                        else Modifier
+                            .clip(imgShape)
+                            .background(Color(0xFF141820))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), imgShape),
+                    ),
             ) {
                 HorizontalPager(
                     state = imgPager,
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    userScrollEnabled = !isAnySlideZoomed,
+                    modifier = Modifier.fillMaxSize().then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds()),
                 ) { imgIdx ->
-                    val url = gallery[imgIdx]
-                    val artCtx = LocalContext.current
-                    val galleryBlurReq = remember(url, entry.id, imgIdx, artCtx) {
-                        heikaBlurBackdropRequest(artCtx, url, "vf-art-${entry.id}-$imgIdx", "art-blur")
-                    }
-                    val galleryFgReq = remember(url, entry.id, imgIdx, artCtx) {
-                        heikaDetailImageRequest(artCtx, url, "vf-art-${entry.id}-$imgIdx", crossfadeMs = 140)
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .clipToBounds()
-                            .clickable { onPreviewImage(gallery, imgIdx) },
-                    ) {
-                        AsyncImage(
-                            model = galleryBlurReq,
-                            imageLoader = LocalHeikaImageLoader.current,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.24f)))
-                        AsyncImage(
-                            model = galleryFgReq,
-                            imageLoader = LocalHeikaImageLoader.current,
-                            contentDescription = entry.title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    slideItemContent(imgIdx, true)
                 }
-                if (gallery.size > 1) {
+                if (slides.size > 1 && !isAnySlideZoomed) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 10.dp)
+                            .graphicsLayer { alpha = (1f - drawerProgress * 2f).coerceIn(0f, 1f) }
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color.Black.copy(alpha = 0.45f))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        repeat(gallery.size.coerceAtMost(9)) { idx ->
+                        repeat(slides.size.coerceAtMost(9)) { idx ->
                             val activeDot = imgPager.currentPage == idx
                             Box(
                                 modifier = Modifier
@@ -4000,16 +4559,9 @@ private fun ArticleFeedCard(
             modifier = colModifier,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (entry.body.isNotBlank()) {
-                val cleaned = remember(entry.body) {
-                    entry.body
-                        .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
-                        .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
-                        .replace(Regex("[#>*_`~]+"), "")
-                        .trim()
-                }
+            if (cleanedBody.isNotBlank()) {
                 Text(
-                    cleaned,
+                    cleanedBody,
                     color = Color.White.copy(alpha = 0.88f),
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
@@ -4101,19 +4653,324 @@ private fun ArticleFeedCard(
         }
     }
 
-    // 关键修复：将安全区与 clipToBounds 放在橡皮筋 translationY 外层，正文与上拉回弹绝不再穿入顶栏与状态栏。
+    if (isImmersiveShort) {
+        val cfg = LocalConfiguration.current
+        val activeCtx = LocalContext.current
+        val activeSlide = slides.getOrNull(imgPager.currentPage) ?: slides.first()
+        val firstSlide = slides.first()
+        val activeKnownRatio = activeSlide.width?.takeIf { it > 0 }?.let { w ->
+            activeSlide.height?.takeIf { it > 0 }?.let { h -> w.toFloat() / h.toFloat() }
+        } ?: slideRatios[imgPager.currentPage]
+            ?: firstSlide.width?.takeIf { it > 0 }?.let { w ->
+                firstSlide.height?.takeIf { it > 0 }?.let { h -> w.toFloat() / h.toFloat() }
+            }
+            ?: slideRatios[0]
+        val stageRatio = (activeKnownRatio ?: 1.0f).coerceIn(0.62f, 1.85f)
+        val maxStageHeight = (cfg.screenHeightDp.dp * 0.50f).coerceAtLeast(220.dp)
+        val immersiveBlurReq = remember(activeSlide.url, entry.id, imgPager.currentPage, activeCtx) {
+            heikaBlurBackdropRequest(activeCtx, activeSlide.url, "vf-imm-${entry.id}-${imgPager.currentPage}", "imm-bg-blur")
+        }
+        val relTime = remember(entry.createdAt) { formatFeedRelativeTime(entry.createdAt) }
+        val immDensity = LocalDensity.current
+        val immStatusTopDp = with(immDensity) { WindowInsets.statusBars.getTop(this).toDp() }
+        val immNavBottomDp = with(immDensity) { WindowInsets.navigationBars.getBottom(this).toDp() }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(if (isAnySlideZoomed) 25f else 0f)
+                .then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds())
+                .pointerInput(entry.id) {
+                    detectTapGestures(onDoubleTap = { offset -> onDoubleTapLike(offset) })
+                },
+        ) {
+            val fullW = maxWidth
+            val fullH = maxHeight
+            val mediaH = (fullW / stageRatio).coerceAtMost(maxStageHeight)
+            val dotsExtraH = if (slides.size > 1 && !isAnySlideZoomed) 12.5.dp else 0.dp
+            val restTopPad = immStatusTopDp + 48.dp
+            val restBottomPad = immNavBottomDp + 112.dp
+            val colTotalH = mediaH + dotsExtraH + restTopPad + restBottomPad
+            val colTop = ((fullH - colTotalH) / 2f).coerceAtLeast(0.dp)
+            val restMediaCenterY = colTop + restTopPad + mediaH / 2f
+            val targetStageTop = immStatusTopDp + drawerStageTopPad
+            val effectiveOpenStageH = if (drawerStageHeight > 1.dp) drawerStageHeight else fullH * 0.44f
+            val targetStageBottom = (effectiveOpenStageH - 8.dp).coerceAtLeast(targetStageTop + 140.dp)
+            val targetAvailH = (targetStageBottom - targetStageTop).coerceAtLeast(140.dp)
+            val targetCenterY = targetStageTop + targetAvailH / 2f
+            val targetShiftYpx = with(immDensity) { (targetCenterY - restMediaCenterY).toPx() }
+            val targetScale = (targetAvailH / mediaH.coerceAtLeast(1.dp)).coerceIn(0.68f, 1.0f)
+
+            // 柔和暗调模糊氛围背板始终全屏铺底（打开评论抽屉绝不裁切，底部平滑衔接主色模糊无生硬黑缝）
+            AsyncImage(
+                model = immersiveBlurReq,
+                imageLoader = LocalHeikaImageLoader.current,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color(0x6606080B),
+                            0.24f to Color(0x1F06080B),
+                            0.62f to Color(0x2806080B),
+                            0.84f to Color(0x7306080B),
+                            1.00f to Color(0xA606080B),
+                        ),
+                    ),
+            )
+
+            // 垂直居中无边框媒体舞台；打开评论区时仅通过 GPU graphicsLayer 平滑上移缩放，零重排、零弹跳
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .zIndex(if (isAnySlideZoomed) 25f else 0f)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(top = 48.dp, bottom = 112.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxStageHeight)
+                        .aspectRatio(stageRatio)
+                        .graphicsLayer {
+                            translationY = lerp(0f, targetShiftYpx, drawerProgress)
+                            val s = lerp(1f, targetScale, drawerProgress)
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HorizontalPager(
+                        state = imgPager,
+                        userScrollEnabled = !isAnySlideZoomed,
+                        modifier = Modifier.fillMaxSize().then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds()),
+                    ) { imgIdx ->
+                        slideItemContent(imgIdx, false)
+                    }
+                }
+                if (slides.size > 1 && !isAnySlideZoomed) {
+                    Spacer(Modifier.height(9.dp))
+                    val count = slides.size
+                    Row(
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .graphicsLayer { alpha = (1f - drawerProgress * 2f).coerceIn(0f, 1f) },
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (count <= 9) {
+                            repeat(count) { idx ->
+                                val activeDot = imgPager.currentPage == idx
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = if (activeDot) 18.dp else 7.dp, height = 3.5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (activeDot) Color.White else Color.White.copy(alpha = 0.35f)),
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.width(180.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                repeat(count.coerceAtMost(16)) { idx ->
+                                    val mappedActive = imgPager.currentPage.coerceAtMost(15) == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (mappedActive) Color.White else Color.White.copy(alpha = 0.35f)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 底部精简信息区（位于底栏上方，避让右侧互动竖栏；评论抽屉展开或缩放时平滑淡出避免遮挡）
+            AnimatedVisibility(
+                visible = !isDrawerOpen && !isAnySlideZoomed,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 82.dp, bottom = 22.dp),
+            ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "@${entry.authorName}",
+                        style = TextStyle(shadow = cardTextShadow),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (relTime.isNotBlank()) {
+                        Text(
+                            "· $relTime",
+                            style = TextStyle(shadow = cardTextShadow),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                    ) {
+                        Text(
+                            "图文",
+                            color = Color.White.copy(alpha = 0.94f),
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
+                    if (!entry.bgmUrl.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable(onClick = onToggleMute)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                if (bgmMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
+                                contentDescription = "配乐开关",
+                                tint = Color.White,
+                                modifier = Modifier.size(10.dp),
+                            )
+                            Text(
+                                entry.bgmTitle ?: "配乐",
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 72.dp),
+                            )
+                        }
+                    }
+                }
+                if (entry.title.isNotBlank()) {
+                    Text(
+                        entry.title,
+                        style = TextStyle(shadow = cardTextShadow),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (cleanedBody.isNotBlank()) {
+                    Text(
+                        cleanedBody,
+                        style = TextStyle(shadow = cardTextShadow),
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    entry.topics.take(2).forEach { topic ->
+                        Text(
+                            "#$topic",
+                            style = TextStyle(shadow = cardTextShadow),
+                            color = Color(0xFFD4AF37).copy(alpha = 0.95f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable { onOpenTopic(topic) },
+                        )
+                    }
+                    Text(
+                        "展开",
+                        style = TextStyle(shadow = cardTextShadow),
+                        color = Color.White.copy(alpha = 0.86f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(onClick = onOpenDetail),
+                    )
+                }
+            }
+            }
+
+            if (staticZoomScale > 1.04f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 56.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xCC101318))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                        .clickable { staticZoomResetToken += 1; staticZoomScale = 1f }
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
+                }
+            }
+        }
+        return
+    }
+
+    // 关键修复：将安全区与 clipToBounds 放在橡皮筋与抽屉 GPU 动画外层，正文与上拉回弹绝不再穿入顶栏与状态栏；
+    // 评论抽屉展开/收起保持恒定容器尺寸与内边距，仅通过 graphicsLayer 平滑位移缩放（零布局跳变、零弹跳）。
+    val artDensity = LocalDensity.current
+    val artStatusTopDp = with(artDensity) { WindowInsets.statusBars.getTop(this).toDp() }
+    val artBaseTopInset = if (isLandscape) 60.dp else 56.dp
+    val artRestExtraTop = if (isLandscape) 0.dp else 14.dp
+    val artShiftYpx = with(artDensity) {
+        if (isLandscape) 0f else (drawerStageTopPad - 70.dp).toPx()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(top = if (isLandscape) 60.dp else 70.dp)
+            .padding(top = artBaseTopInset)
             .navigationBarsPadding()
-            .clipToBounds()
+            .zIndex(if (isAnySlideZoomed) 25f else 0f)
+            .then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds())
             .pointerInput(entry.id) {
                 detectTapGestures(onDoubleTap = { offset -> onDoubleTapLike(offset) })
             },
     ) {
-        if (isLandscape && gallery.isNotEmpty()) {
+        if (isLandscape && slides.isNotEmpty()) {
             // 横屏双栏图文布局：左侧沉浸图集，右侧标题/摘要/标签与阅读按钮
             Row(
                 modifier = Modifier
@@ -4141,14 +4998,29 @@ private fun ArticleFeedCard(
         } else {
             val cfg = LocalConfiguration.current
             val coverHeight = ((cfg.screenWidthDp.dp - 28.dp) / 1.48f).coerceAtMost((cfg.screenHeightDp.dp * 0.36f).coerceAtLeast(180.dp))
+            val effectiveOpenStageH = if (drawerStageHeight > 1.dp) drawerStageHeight else cfg.screenHeightDp.dp * 0.44f
+            val artAvailH = (effectiveOpenStageH - artStatusTopDp - drawerStageTopPad - 8.dp).coerceAtLeast(160.dp)
+            val estHeaderAndGalleryH = if (slides.isNotEmpty()) coverHeight + 76.dp else 88.dp
+            val artTargetScale = if (slides.isNotEmpty()) {
+                (artAvailH / estHeaderAndGalleryH.coerceAtLeast(1.dp)).coerceIn(0.76f, 1.0f)
+            } else {
+                1.0f
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationY = dampedOffsetPx }
+                    .padding(top = artRestExtraTop)
+                    .graphicsLayer {
+                        val s = lerp(1f, artTargetScale, drawerProgress)
+                        translationY = dampedOffsetPx + lerp(0f, artShiftYpx, drawerProgress)
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                    }
                     .padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (gallery.isNotEmpty()) {
+                if (slides.isNotEmpty()) {
                     galleryBlock(
                         Modifier
                             .fillMaxWidth()
@@ -4161,7 +5033,10 @@ private fun ArticleFeedCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                            alpha = (1f - drawerProgress * 2.2f).coerceIn(0f, 1f)
+                        }
                         .drawWithContent {
                             drawContent()
                             val fadePx = 14.dp.toPx().coerceAtMost(size.height * 0.25f)
@@ -4182,6 +5057,20 @@ private fun ArticleFeedCard(
                 ) {
                     articleBodyBlock(Modifier.fillMaxWidth().padding(start = 14.dp, end = 78.dp, top = 6.dp, bottom = 10.dp))
                 }
+            }
+        }
+        if (staticZoomScale > 1.04f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xCC101318))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                    .clickable { staticZoomResetToken += 1; staticZoomScale = 1f }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
             }
         }
         // 极克制的边缘橡皮筋提示（仅在停稳后主动再拉拽时出现，松手才切篇）

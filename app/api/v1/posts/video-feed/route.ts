@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { context, errorResponse, rewriteStorage } from "@/lib/server/api";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
-import { loadVideoFeed, type VideoFeedItem, type VideoLinkedApp } from "@/lib/server/video-feed-loader";
+import { loadVideoFeed, type VideoFeedItem, type VideoFeedMediaItem, type VideoLinkedApp } from "@/lib/server/video-feed-loader";
 
 export const dynamic = "force-dynamic";
 
-export type { VideoFeedItem, VideoLinkedApp };
+export type { VideoFeedItem, VideoFeedMediaItem, VideoLinkedApp };
 
 export async function GET(req: NextRequest) {
   try {

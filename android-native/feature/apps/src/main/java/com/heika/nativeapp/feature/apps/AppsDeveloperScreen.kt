@@ -631,47 +631,50 @@ fun AppsDeveloperScreen(
                                     }
 
                                     if (appsListOpen) {
-                                        if (hasExternalChannels) {
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                                SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
-                                                    if (!state.busy) viewModel.checkChannelsHealth(null)
+                                        // 搜索框与「巡检外链」合并至同一行，避免按钮孤零零独占一行
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Surface(
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = p.surface2.copy(alpha = 0.8f),
+                                                border = BorderStroke(0.5.dp, p.line),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
+                                                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                                        if (appSearchQuery.isEmpty()) {
+                                                            Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
+                                                        }
+                                                        BasicTextField(
+                                                            value = appSearchQuery,
+                                                            onValueChange = { appSearchQuery = it },
+                                                            singleLine = true,
+                                                            textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
+                                                            cursorBrush = SolidColor(p.gold),
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                        )
+                                                    }
+                                                    if (appSearchQuery.isNotEmpty()) {
+                                                        Text(
+                                                            "清除",
+                                                            color = p.ink3,
+                                                            fontSize = 11.sp,
+                                                            modifier = Modifier.clickable { appSearchQuery = "" },
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-
-                                        // 应用名搜索框
-                                        Surface(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = p.surface2.copy(alpha = 0.8f),
-                                            border = BorderStroke(0.5.dp, p.line),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
-                                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                                    if (appSearchQuery.isEmpty()) {
-                                                        Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
-                                                    }
-                                                    BasicTextField(
-                                                        value = appSearchQuery,
-                                                        onValueChange = { appSearchQuery = it },
-                                                        singleLine = true,
-                                                        textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
-                                                        cursorBrush = SolidColor(p.gold),
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                    )
-                                                }
-                                                if (appSearchQuery.isNotEmpty()) {
-                                                    Text(
-                                                        "清除",
-                                                        color = p.ink3,
-                                                        fontSize = 11.sp,
-                                                        modifier = Modifier.clickable { appSearchQuery = "" },
-                                                    )
+                                            if (hasExternalChannels) {
+                                                SmallActionChip(if (state.busy) "巡检中…" else "巡检外链", color = p.ink2) {
+                                                    if (!state.busy) viewModel.checkChannelsHealth(null)
                                                 }
                                             }
                                         }
@@ -914,7 +917,12 @@ fun AppsDeveloperScreen(
                                                                 }
                                                                 if (githubUrl != null) {
                                                                     SmallActionChip("同步新版", color = p.jade) {
-                                                                        viewModel.syncGithubRelease(appTitle, githubUrl)
+                                                                        viewModel.syncGithubRelease(
+                                                                            appId = item.id,
+                                                                            appName = appTitle,
+                                                                            repoUrl = githubUrl,
+                                                                            isPublished = item.status == "published",
+                                                                        )
                                                                         expandedMoreAppId = null
                                                                     }
                                                                 }
@@ -1131,6 +1139,45 @@ fun AppsDeveloperScreen(
                         ) {
                             Text(nick, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Text("发起转让 →", color = p.gold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        state.syncedPrompt?.let { prompt ->
+            AppsGlassModal(onDismissRequest = { viewModel.dismissSyncedPrompt() }, hazeState = hazeState) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("同步成功 · 推送更新提醒", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    val verHint = if (prompt.previousVersion != null) "v${prompt.previousVersion} → v${prompt.versionName}" else "v${prompt.versionName}"
+                    Text(
+                        "《${prompt.appName}》已更新至新版（$verHint）。${if (prompt.changelogPreview.isNotBlank()) "\n\n更新摘要：${prompt.changelogPreview}" else ""}\n\n是否顺便向订阅用户推送更新提醒？",
+                        color = p.ink2,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Text(
+                            "暂不推送",
+                            color = p.ink2,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable { viewModel.dismissSyncedPrompt() }.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = p.gold,
+                            modifier = Modifier.clickable {
+                                viewModel.dismissSyncedPrompt()
+                                viewModel.pushUpdateNotice(prompt.appId, prompt.appName)
+                            },
+                        ) {
+                            Text(
+                                "立即推送",
+                                color = p.primaryInk,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            )
                         }
                     }
                 }

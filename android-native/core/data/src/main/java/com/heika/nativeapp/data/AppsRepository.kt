@@ -119,6 +119,7 @@ data class HeikaAppItem(
     val originalAuthor: String? = null,
     val originalUrl: String? = null,
     val repostCommitmentAcceptedAt: String? = null,
+    val createdAt: String? = null,
     val license: String? = null,
     val pricingType: String,
     val priceCoins: Int,
@@ -1037,8 +1038,11 @@ class AppsRepository @Inject constructor(
     suspend fun initiateTransfer(appId: String, targetUserId: String, reason: String = ""): JSONObject =
         developerAction(JSONObject().put("action", "initiate_transfer").put("appId", appId).put("targetUserId", targetUserId).put("reason", reason))
 
-    suspend fun syncGithubRelease(repoUrl: String): JSONObject =
-        developerAction(JSONObject().put("action", "sync_github_release").put("repoUrl", repoUrl))
+    suspend fun syncGithubRelease(repoUrl: String, appId: String? = null): JSONObject {
+        val payload = JSONObject().put("action", "sync_github_release").put("repoUrl", repoUrl)
+        if (!appId.isNullOrBlank()) payload.put("appId", appId)
+        return developerAction(payload)
+    }
 
     suspend fun checkChannelsHealth(appId: String? = null): JSONObject {
         val payload = JSONObject().put("action", "check_channels_health")
@@ -1289,6 +1293,7 @@ class AppsRepository @Inject constructor(
         originalAuthor = row.optString("originalAuthor").ifBlank { row.optString("original_author") }.takeIf { it.isNotBlank() && it != "null" },
         originalUrl = row.optString("originalUrl").ifBlank { row.optString("original_url") }.takeIf { it.isNotBlank() && it != "null" },
         repostCommitmentAcceptedAt = row.optString("repostCommitmentAcceptedAt").ifBlank { row.optString("repost_commitment_accepted_at") }.takeIf { it.isNotBlank() && it != "null" },
+        createdAt = row.optString("createdAt").ifBlank { row.optString("created_at") }.takeIf { it.isNotBlank() && it != "null" },
         license = row.optString("license").takeIf { it.isNotBlank() && it != "null" },
         pricingType = row.optString("pricingType", "free"),
         priceCoins = row.optInt("priceCoins"),

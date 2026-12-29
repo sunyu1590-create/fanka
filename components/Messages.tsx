@@ -1472,9 +1472,9 @@ export default function Messages({
   };
 
   const detectLink = async (value: string) => {
-    const match = value.match(/https?:\/\/[^\s]+/i);
-    if (!match) { setLinkPreview(null); return; }
-    const url = match[0].replace(/[)，。！？、]+$/, "");
+    const found = parseMessageLinkSegments(value).find((seg): seg is Extract<MessageLinkSegment, { kind: "link" }> => seg.kind === "link");
+    if (!found) { setLinkPreview(null); return; }
+    const url = found.url;
     try {
       const response = await cloudFetch(`/api/v1/share?url=${encodeURIComponent(url)}`, { cache: "no-store" });
       const json = await response.json().catch(() => null);
@@ -2528,10 +2528,25 @@ export default function Messages({
                           const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
                           if (!share) return null;
                           return <DmShareCard card={share} onOpen={(url) => {
-                            if (onOpenResource && share.resourceId) { onOpenResource(share.resourceType || "post", share.resourceId, url); return; }
+                            const targetId = share.resourceId || share.commentId || share.snapshot?.commentId || "";
+                            const targetType = share.resourceType || (share.commentId || share.commentSnippet ? "comment" : "post");
+                            if (url.startsWith("/videos?") && typeof window !== "undefined") {
+                              window.location.href = url;
+                              return;
+                            }
+                            if (onOpenResource && targetId) { onOpenResource(targetType, targetId, url); return; }
                             const trimmed = url.trim();
-                            if (!/[\u0000-\u001f\u007f\\]/.test(trimmed) && (/^https?:\/\//i.test(trimmed) || (trimmed.startsWith("/") && !trimmed.startsWith("//")))) {
-                              window.open(trimmed, "_blank", "noopener,noreferrer");
+                            if (!/[\u0000-\u001f\u007f\\]/.test(trimmed)) {
+                              if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+                                window.location.href = trimmed;
+                              } else if (/^https?:\/\//i.test(trimmed)) {
+                                const info = resolveWebInternalTarget(trimmed);
+                                if (info.isInternal) {
+                                  window.location.href = info.relativePath;
+                                } else {
+                                  window.open(guardedExternalHref(trimmed), "_blank", "noopener,noreferrer");
+                                }
+                              }
                             }
                           }} />;
                         })()}
@@ -2716,7 +2731,7 @@ export default function Messages({
                 onChange={(e) => { setDraft(e.target.value); if (e.target.value && Date.now() - typingSentAt.current > 2500) { typingSentAt.current = Date.now(); /* 正在输入为轻量事件，此处不持久化 */ } }}
                 onPaste={(event) => {
                   const text = event.clipboardData.getData("text");
-                  if (!/^https?:\/\//i.test(text.trim())) return;
+                  if (!parseMessageLinkSegments(text.trim()).some((seg) => seg.kind === "link")) return;
                   const base = event.currentTarget.value;
                   window.setTimeout(() => void detectLink(`${base}${text}`), 0);
                 }}
@@ -2892,24 +2907,70 @@ function extractWebLinks(text: string): Array<{ url: string; start: number; end:
   return out;
 }
 
-function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean; host: string } {
+const BARE_DOMAIN_TLD_LIST = "com|cloud|cn|net|org|io|app|ai|dev|co|me|cc|tv|info|biz|xyz|top|site|shop|tech|club|vip|pro|gg|so|im|link|page|live|studio|design|blog|news|store|online|space|world|fun|one|art|edu|gov|uk|us|jp|de|fr|kr|hk|tw|sg|eu|ru|ca|au";
+const BARE_DOMAIN_PART = `(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${BARE_DOMAIN_TLD_LIST})(?:\\/[^\\s<>"'\\u4e00-\\u9fa5]*)?(?![a-z0-9_-])`;
+const MESSAGE_LINK_PATTERN = new RegExp(`\\[([^\\]\\n]{1,80})\\]\\s*\\((https?:\\/\\/[^\\s)]+|${BARE_DOMAIN_PART})\\)|(https?:\\/\\/[^\\s<>"'\\u4e00-\\u9fa5]+)|(${BARE_DOMAIN_PART})`, "gi");
+const FILE_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico|heic|mp4|webm|mov|m4v|avi|mkv|mp3|wav|m4a|flac|ogg|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz|json|xml|csv|txt|md|tsx?|jsx?|mjs|cjs|css|scss|less|py|go|rs|java|kt|swift|c|cpp|h|sql|yml|yaml|toml|env|apk|ipa|exe|dmg)$/i;
+
+function normalizeDetectedUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  return `https://${trimmed}`;
+}
+
+function isValidBareDomainCandidate(body: string, index: number, raw: string): boolean {
+  if (index > 0) {
+    const prev = body[index - 1];
+    if (/[a-z0-9_@./-]/i.test(prev)) return false;
+  }
+  const hostOnly = raw.split(/[/?#]/)[0]?.toLowerCase() || "";
+  if (!hostOnly || hostOnly.includes("..")) return false;
+  if (/^(?:v)?\d+(?:\.\d+)+$/i.test(hostOnly)) return false;
+  const labels = hostOnly.split(".");
+  if (labels.length < 2) return false;
+  if (labels.every((part) => /^\d+$/.test(part))) return false;
+  if (!raw.includes("/") && FILE_EXT_RE.test(hostOnly)) return false;
+  return true;
+}
+
+function extractHeadlineFromMessage(body: string, linkDisplay: string): string {
+  const cleaned = body
+    .replace(linkDisplay, " ")
+    .replace(/https?:\/\/[^\s<>"']+/gi, " ")
+    .replace(/\[([^\]\n]{1,80})\]\s*\([^)]+\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[-—–·|:：,，;；]+|[-—–·|:：,，;；]+$/g, "")
+    .trim();
+  return cleaned ? cleaned.slice(0, 56) : "";
+}
+
+function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; siteLabel: string; fallbackTitle: string; sub: string; isInternal: boolean; host: string; relativePath: string } {
   try {
-    const u = new URL(rawUrl, typeof window !== "undefined" ? window.location.origin : "https://heika.cloud");
-    const isInternal = u.hostname === "heika.cloud" || u.hostname.endsWith(".heika.cloud") || rawUrl.startsWith("/");
+    const normalized = normalizeDetectedUrl(rawUrl);
+    const u = new URL(normalized, typeof window !== "undefined" ? window.location.origin : "https://heika.cloud");
+    const host = u.hostname.toLowerCase();
+    const isInternal = host === "heika.cloud" || host === "www.heika.cloud" || host.endsWith(".heika.cloud") || rawUrl.startsWith("/");
+    const relativePath = `${u.pathname}${u.search}${u.hash}`;
     const aiPost = u.searchParams.get("aiPost");
     const post = u.searchParams.get("post");
     const series = u.searchParams.get("series");
-    if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "AI 资源", isInternal, host: u.hostname };
-    if (series) return { type: "series", id: series, siteLabel: "黑卡 · 连载合集", fallbackTitle: "查看连载合集", sub: "连载合集", isInternal, host: u.hostname };
-    if (post) return { type: "post", id: post, siteLabel: "黑卡 · 精选作品", fallbackTitle: "查看精选作品", sub: "精选作品", isInternal, host: u.hostname };
+    const comment = u.searchParams.get("comment");
+    if (u.pathname === "/videos" && comment) {
+      return { type: "comment", id: comment, siteLabel: "黑卡 · 视频评论", fallbackTitle: "查看视频评论", sub: "视频评论", isInternal, host, relativePath };
+    }
+    if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "AI 资源", isInternal, host, relativePath };
+    if (series) return { type: "series", id: series, siteLabel: "黑卡 · 连载合集", fallbackTitle: "查看连载合集", sub: "连载合集", isInternal, host, relativePath };
+    if (post) return { type: "post", id: post, siteLabel: "黑卡 · 精选作品", fallbackTitle: "查看精选作品", sub: "精选作品", isInternal, host, relativePath };
     if (u.pathname.startsWith("/apps/")) {
       const slug = u.pathname.replace(/^\/apps\//, "").split("/")[0] || "";
-      return { type: "app", id: slug, siteLabel: "黑卡 · 应用中心", fallbackTitle: `应用 ${slug}`, sub: "应用", isInternal, host: u.hostname };
+      return { type: "app", id: slug, siteLabel: "黑卡 · 应用中心", fallbackTitle: `应用 ${slug}`, sub: "应用", isInternal, host, relativePath };
     }
-    if (isInternal) return { type: "post", id: "", siteLabel: "黑卡", fallbackTitle: "打开站内链接", sub: u.pathname + u.search, isInternal: true, host: u.hostname };
-    return { type: "external", id: "", siteLabel: u.hostname.replace(/^www\./, ""), fallbackTitle: rawUrl.replace(/^https?:\/\//, "").slice(0, 56), sub: u.hostname, isInternal: false, host: u.hostname };
+    if (isInternal) return { type: "post", id: "", siteLabel: "heika.cloud · 站内", fallbackTitle: "打开黑卡站内页面", sub: relativePath, isInternal: true, host, relativePath };
+    return { type: "external", id: "", siteLabel: host.replace(/^www\./, ""), fallbackTitle: normalized.replace(/^https?:\/\//i, "").slice(0, 56), sub: host, isInternal: false, host, relativePath };
   } catch {
-    return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false, host: "" };
+    return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false, host: "", relativePath: rawUrl };
   }
 }
 
@@ -2958,17 +3019,32 @@ function useChatLinkMeta(url: string, info: { type: string; id: string; isIntern
   return meta;
 }
 
-function ChatLinkCard({ url, label, onOpen }: { url: string; label?: string; onOpen: (url: string) => void }) {
+function ChatLinkCard({ url, label, compact = false, onOpen }: { url: string; label?: string; compact?: boolean; onOpen: (url: string) => void }) {
   const info = useMemo(() => resolveWebInternalTarget(url), [url]);
   const meta = useChatLinkMeta(url, info);
   const title = (meta?.title || label || info.fallbackTitle || url).slice(0, 64);
   const desc = (meta?.desc || "").replace(/\s+/g, " ").slice(0, 80);
   return (
-    <button type="button" className="chat-link-card" onClick={(event) => { event.stopPropagation(); onOpen(url); }}>
+    <button
+      type="button"
+      className={`chat-link-card${compact ? " is-compact" : ""}`}
+      onClick={(event) => { event.stopPropagation(); onOpen(url); }}
+      style={compact ? {
+        marginTop: 6,
+        padding: "8px 10px",
+        borderRadius: 10,
+        border: "1px solid var(--line)",
+        background: "color-mix(in srgb, var(--ink) 4%, transparent)",
+      } : undefined}
+    >
       <span className="chat-link-card-copy">
         <strong>{title}</strong>
         {desc && <span className="chat-link-card-desc">{desc}</span>}
-        <small>{info.siteLabel}</small>
+        <small style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <span>{info.siteLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span>{info.isInternal ? "站内直达" : "外部链接 ↗"}</span>
+        </small>
       </span>
       {meta?.image && (
         <img
@@ -2984,26 +3060,44 @@ function ChatLinkCard({ url, label, onOpen }: { url: string; label?: string; onO
   );
 }
 
-type MessageLinkSegment = { kind: "text"; text: string } | { kind: "link"; url: string; label: string };
+type MessageLinkSegment = { kind: "text"; text: string } | { kind: "link"; url: string; display: string; label: string };
 
 function parseMessageLinkSegments(body: string): MessageLinkSegment[] {
   const segments: MessageLinkSegment[] = [];
-  const pattern = /\[([^\]\n]{1,80})\]\s*\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"']+)/g;
+  MESSAGE_LINK_PATTERN.lastIndex = 0;
   let cursor = 0;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(body)) !== null) {
-    if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
-    let url = match[2] || match[3] || "";
-    let end = match.index + match[0].length;
-    if (!match[2]) {
-      while (url.length > 0 && /[.,)\]>;!?。，）】》]/.test(url[url.length - 1])) {
-        url = url.slice(0, -1);
-        end -= 1;
+  while ((match = MESSAGE_LINK_PATTERN.exec(body)) !== null) {
+    const mdLabel = match[1]?.trim() || "";
+    const mdUrl = match[2] || "";
+    const fullUrl = match[3] || "";
+    const bareUrl = match[4] || "";
+    let rawUrl = mdUrl || fullUrl || bareUrl;
+    let matchEnd = match.index + match[0].length;
+    if (!mdUrl) {
+      while (rawUrl.length > 0 && /[.,)\]>;!?。，）】》：；、]/.test(rawUrl[rawUrl.length - 1])) {
+        rawUrl = rawUrl.slice(0, -1);
+        matchEnd -= 1;
       }
     }
-    if (url.length >= 4) segments.push({ kind: "link", url, label: match[1]?.trim() || "" });
-    else if (match[0]) segments.push({ kind: "text", text: match[0] });
-    cursor = end;
+    if (bareUrl && !isValidBareDomainCandidate(body, match.index, rawUrl)) {
+      if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
+      segments.push({ kind: "text", text: body.slice(match.index, matchEnd) });
+      cursor = matchEnd;
+      continue;
+    }
+    if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
+    if (rawUrl.length >= 4) {
+      segments.push({
+        kind: "link",
+        url: normalizeDetectedUrl(rawUrl),
+        display: rawUrl,
+        label: mdLabel,
+      });
+    } else if (match[0]) {
+      segments.push({ kind: "text", text: match[0] });
+    }
+    cursor = matchEnd;
   }
   if (cursor < body.length) segments.push({ kind: "text", text: body.slice(cursor) });
   return segments;
@@ -3012,23 +3106,35 @@ function parseMessageLinkSegments(body: string): MessageLinkSegment[] {
 function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResource?: (type: string, id: string, url: string) => void }) {
   const segments = useMemo(() => parseMessageLinkSegments(body), [body]);
   const links = segments.filter((item): item is Extract<MessageLinkSegment, { kind: "link" }> => item.kind === "link");
+  const uniqueLinks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<Extract<MessageLinkSegment, { kind: "link" }>> = [];
+    for (const item of links) {
+      if (seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+      if (out.length >= 2) break;
+    }
+    return out;
+  }, [links]);
   const openUrl = (url: string) => {
-    const target = resolveWebInternalTarget(url);
-    if (target.isInternal && onOpenResource && target.id) {
-      onOpenResource(target.type, target.id, url);
+    const normalized = normalizeDetectedUrl(url);
+    const target = resolveWebInternalTarget(normalized);
+    if (target.isInternal && onOpenResource && target.id && target.type !== "comment") {
+      onOpenResource(target.type, target.id, target.relativePath);
       return;
     }
     if (target.isInternal && typeof window !== "undefined") {
-      window.location.href = url;
+      window.location.href = target.relativePath;
       return;
     }
-    window.open(guardedExternalHref(url), "_blank", "noopener,noreferrer");
+    window.open(guardedExternalHref(normalized), "_blank", "noopener,noreferrer");
   };
 
   if (!links.length) return <p>{body}</p>;
 
   const residualText = segments.filter((item) => item.kind === "text").map((item) => item.text).join("").trim();
-  // 整条消息就是一张链接（含 Markdown 链接）：只显示微信式卡片，不再露出裸链接。
+  // 整条消息就是一张链接（含 Markdown 链接或裸域名）：只显示微信式卡片。
   if (links.length === 1 && !residualText) {
     return (
       <div className="chat-link-wrap">
@@ -3043,12 +3149,18 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
         {segments.map((segment, index) => {
           if (segment.kind === "text") return <span key={`t-${index}`}>{segment.text}</span>;
           return (
-            <a key={`l-${index}`} href={segment.url} className="tg-rich-link" onClick={(event) => { event.preventDefault(); openUrl(segment.url); }}>
-              {segment.label || segment.url}
+            <a key={`l-${index}`} href={segment.url} className="tg-rich-link" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openUrl(segment.url); }}>
+              {segment.label || segment.display}
             </a>
           );
         })}
       </p>
+      <div className="chat-link-wrap">
+        {uniqueLinks.map((item) => {
+          const headline = item.label || extractHeadlineFromMessage(body, item.display) || undefined;
+          return <ChatLinkCard key={item.url} url={item.url} label={headline} compact onOpen={openUrl} />;
+        })}
+      </div>
     </div>
   );
 }

@@ -191,8 +191,13 @@
   justify-content: center;
   cursor: pointer;
   outline: none;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
+}
+.vf-stage.is-zoomed,
+.vf-stage.is-pinching {
+  touch-action: none;
 }
 .vf-stage:focus, .vf-stage:focus-visible, .vf-video:focus, .vf-video:focus-visible {
   outline: none;
@@ -1832,6 +1837,52 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 .vf-article-carousel::-webkit-scrollbar {
   display: none;
 }
+.vf-article-carousel.is-zoomed,
+.vf-article-carousel:has(.is-zoomed, .is-pinching) {
+  overflow: visible !important;
+  z-index: 40;
+  touch-action: none;
+}
+.vf-article-carousel.is-zoomed > :not(.is-zoomed):not(.is-pinching):not(:has(.is-zoomed, .is-pinching)),
+.vf-article-carousel:has(.is-zoomed, .is-pinching) > :not(.is-zoomed):not(.is-pinching):not(:has(.is-zoomed, .is-pinching)) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.vf-article-slide-btn.is-zoomed,
+.vf-article-slide-btn.is-pinching,
+.vf-article-slide-lp.is-zoomed,
+.vf-article-slide-lp.is-pinching,
+.vf-article-slide-lp:has(.is-zoomed, .is-pinching) {
+  overflow: visible !important;
+  z-index: 40;
+  position: relative;
+}
+.vf-slide.has-zoomed-media,
+.vf-slide:has(.is-zoomed, .is-pinching) {
+  z-index: 40;
+}
+.vf-article-stage.has-zoomed-media,
+.vf-article-stage:has(.is-zoomed, .is-pinching),
+.vf-article-gallery-wrap.has-zoomed-media,
+.vf-article-gallery-wrap:has(.is-zoomed, .is-pinching),
+.vf-immersive-center.has-zoomed-media,
+.vf-immersive-center:has(.is-zoomed, .is-pinching),
+.vf-immersive-media-frame.is-zoomed,
+.vf-immersive-media-frame.has-zoomed-media,
+.vf-immersive-media-frame:has(.is-zoomed, .is-pinching) {
+  overflow: visible !important;
+  z-index: 40;
+}
+.vf-article-stage.has-zoomed-media .vf-article-counter,
+.vf-article-stage:has(.is-zoomed, .is-pinching) .vf-article-counter,
+.vf-immersive-media-frame.is-zoomed .vf-article-counter,
+.vf-immersive-media-frame:has(.is-zoomed, .is-pinching) .vf-article-counter,
+.vf-article-gallery-wrap.has-zoomed-media .vf-article-counter,
+.vf-article-gallery-wrap:has(.is-zoomed, .is-pinching) .vf-article-counter,
+.vf-article-counter.is-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 .vf-article-slide-btn {
   flex: 0 0 100%;
   width: 100%;
@@ -1845,6 +1896,59 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   align-items: center;
   justify-content: center;
   cursor: zoom-in;
+  position: relative;
+  overflow: hidden;
+}
+.vf-zoom-slide {
+  touch-action: pan-x pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.vf-zoom-slide.is-zoomed,
+.vf-zoom-slide.is-pinching {
+  touch-action: none;
+  cursor: grab;
+}
+.vf-slide-zoom-pill {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 46;
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(16, 18, 22, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.vf-article-slide-lp {
+  flex: 0 0 100%;
+  width: 100%;
+  max-height: 39vh;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: transparent;
+}
+.vf-article-slide-lp .heika-lp {
+  width: 100%;
+  height: 100%;
+  max-height: 39vh;
+  background: transparent;
+}
+.vf-article-slide-lp .heika-lp-inline .heika-lp-poster,
+.vf-article-slide-lp .heika-lp-inline .heika-lp-video {
+  max-height: 39vh;
+  object-fit: contain;
 }
 .vf-article-img {
   width: 100%;
@@ -1854,17 +1958,176 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 }
 .vf-article-counter {
   position: absolute;
-  top: 10px;
+  bottom: 12px;
   right: 22px;
-  padding: 2px 8px;
+  padding: 2px 7px;
+  line-height: 1.2;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  background: rgba(0, 0, 0, 0.58);
+  background: rgba(0, 0, 0, 0.56);
   color: #fff;
   backdrop-filter: blur(8px);
   pointer-events: none;
+  z-index: 5;
+}
+
+/* 短图文（正文 <= 70 字）沉浸居中模式：垂直居中图集 + 图下方分段指示条 + 底部精简信息 */
+.vf-article-stage.is-immersive {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: max(68px, calc(env(safe-area-inset-top) + 56px)) 0 max(136px, calc(env(safe-area-inset-bottom) + 128px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.vf-immersive-center {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.vf-immersive-media-frame {
+  position: relative;
+  width: 100%;
+  max-height: 58dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.42);
+  overflow: hidden;
+}
+.vf-article-carousel.is-immersive {
+  max-height: 58dvh;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+}
+.vf-article-slide-btn.is-immersive,
+.vf-article-slide-lp.is-immersive {
+  max-height: 58dvh;
+}
+.vf-article-img.is-immersive {
+  max-height: 58dvh;
+}
+.vf-article-slide-lp.is-immersive .heika-lp,
+.vf-article-slide-lp.is-immersive .heika-lp-inline .heika-lp-poster,
+.vf-article-slide-lp.is-immersive .heika-lp-inline .heika-lp-video {
+  max-height: 58dvh;
+}
+.vf-immersive-media-frame .vf-article-counter {
+  top: auto;
+  bottom: 12px;
+  right: 12px;
+}
+.vf-immersive-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 9px;
+  padding: 2px 6px;
+}
+.vf-immersive-pagination button {
+  width: 10px;
+  height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  transition: width 180ms ease, background-color 180ms ease;
+}
+.vf-immersive-pagination button.is-active {
+  width: 22px;
+  background: rgba(255, 255, 255, 0.94);
+}
+.vf-immersive-scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 38%;
+  max-height: 260px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 7, 10, 0.48) 46%, rgba(5, 7, 10, 0.86) 100%);
+}
+.vf-immersive-meta {
+  position: absolute;
+  left: 14px;
+  right: 76px;
+  bottom: max(22px, calc(env(safe-area-inset-bottom) + 18px));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+}
+.vf-immersive-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.32;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  color: #fff;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.vf-immersive-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.9);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.vf-immersive-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+.vf-immersive-topics {
+  flex: 1;
+  min-width: 0;
+}
+.vf-immersive-expand-btn {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(18, 20, 26, 0.48);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 1.4;
+  cursor: pointer;
+  text-shadow: none;
+}
+.vf-immersive-expand-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+@media (min-width: 768px) {
+  .vf-article-stage.is-immersive {
+    width: min(460px, 100vw);
+  }
 }
 .vf-article-dots {
   position: absolute;
@@ -2392,6 +2655,14 @@ html[data-turbo-mode="on"] .vf-attach-bar {
     max-height: calc(100dvh - 120px);
   }
 
+  .vf-article-slide-lp,
+  .vf-article-slide-lp .heika-lp,
+  .vf-article-slide-lp .heika-lp-inline .heika-lp-poster,
+  .vf-article-slide-lp .heika-lp-inline .heika-lp-video {
+    height: 100%;
+    max-height: calc(100dvh - 120px);
+  }
+
   .vf-article-img {
     width: 100%;
     height: 100%;
@@ -2399,8 +2670,56 @@ html[data-turbo-mode="on"] .vf-attach-bar {
     object-fit: contain;
   }
 
+  .vf-article-stage.is-immersive {
+    width: min(460px, 100vw);
+    height: 100%;
+    min-height: 0;
+    max-height: calc(100dvh - 104px);
+    padding: 0 0 132px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 18px;
+    background: rgba(10, 12, 16, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56);
+    overflow: hidden;
+  }
+
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive {
+    width: min(460px, 100vw);
+  }
+
+  .vf-theater.is-article.is-immersive .vf-rail {
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+  }
+
+  .vf-immersive-media-frame {
+    max-height: min(58dvh, calc(100dvh - 280px));
+    background: transparent;
+  }
+
+  .vf-article-carousel.is-immersive,
+  .vf-article-slide-btn.is-immersive,
+  .vf-article-slide-lp.is-immersive,
+  .vf-article-img.is-immersive,
+  .vf-article-slide-lp.is-immersive .heika-lp,
+  .vf-article-slide-lp.is-immersive .heika-lp-inline .heika-lp-poster,
+  .vf-article-slide-lp.is-immersive .heika-lp-inline .heika-lp-video {
+    height: auto;
+    max-height: min(58dvh, calc(100dvh - 280px));
+  }
+
+  .vf-immersive-meta {
+    left: 16px;
+    right: 16px;
+    bottom: 18px;
+  }
+
   .vf-article-counter {
-    top: 14px;
+    top: auto;
+    bottom: 14px;
     right: 14px;
   }
 
@@ -2528,6 +2847,15 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   .vf-root.has-desktop-drawer .vf-article-img {
     max-height: 40vh;
   }
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive {
+    display: flex;
+  }
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive .vf-immersive-media-frame,
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive .vf-article-carousel,
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive .vf-article-slide-btn,
+  .vf-root.has-desktop-drawer .vf-article-stage.is-immersive .vf-article-img {
+    max-height: min(56dvh, calc(100dvh - 280px));
+  }
 }
 
 /* ==================== 移动端评论抽屉上顶缩窗（类抖音体验，< 768px） ==================== */
@@ -2590,8 +2918,27 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   }
   .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-carousel,
   .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-btn,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-lp,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-lp .heika-lp,
   .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-img {
     max-height: calc(var(--vf-drawer-stage-h, 36dvh) - 64px);
+  }
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-stage.is-immersive {
+    height: var(--vf-drawer-stage-h, 36dvh);
+    padding: max(10px, env(safe-area-inset-top)) 0 10px;
+  }
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-immersive-media-frame,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-carousel.is-immersive,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-btn.is-immersive,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-lp.is-immersive,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-slide-lp.is-immersive .heika-lp,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-img.is-immersive {
+    max-height: calc(var(--vf-drawer-stage-h, 36dvh) - 24px);
+  }
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-immersive-meta,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-immersive-scrim,
+  .vf-root.has-comment-drawer .vf-slide.is-active .vf-immersive-pagination {
+    display: none;
   }
   .vf-root.has-comment-drawer .vf-slide.is-active .vf-article-lower {
     padding: 8px 14px 8px;

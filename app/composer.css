@@ -850,3 +850,155 @@ html.is-composing .bottom-nav,html.is-composing .compose,html.is-composing .floa
   font-size: 11px;
   cursor: pointer;
 }
+
+/* Option B 9-slot mixed media & Live Photo composer controls */
+.composer-modal .composer-media-choices.has-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.composer-modal .composer-media-choices.has-three .composer-media-choice {
+  padding: 0 9px;
+  gap: 7px;
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+.composer-modal .composer-media-choices.has-three .composer-media-choice-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.composer-modal .composer-media-choices.has-three .composer-media-choice-copy strong {
+  font-size: 12px;
+}
+.composer-modal .composer-media-choices.has-three .composer-media-choice-copy small {
+  font-size: 10px;
+}
+@media (max-width: 420px) {
+  .composer-modal .composer-media-choices.has-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .composer-modal .composer-media-choices.has-three .composer-media-choice {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+    height: auto;
+    min-height: 70px;
+    padding: 8px 4px;
+    gap: 4px;
+  }
+  .composer-modal .composer-media-choices.has-three .composer-media-choice-copy {
+    justify-items: center;
+    text-align: center;
+  }
+}
+.composer-media-strip .composer-kind-badge {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(16, 18, 22, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  pointer-events: none;
+}
+.composer-media-strip .composer-kind-badge svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+.composer-live-pair-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.composer-live-pair-trigger:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--action) 42%, var(--line));
+}
+.composer-live-pair-trigger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.composer-live-pair-body {
+  display: grid;
+  gap: 14px;
+}
+.composer-live-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.composer-live-pair-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 168px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  cursor: pointer;
+}
+.composer-live-pair-slot img,
+.composer-live-pair-slot video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.composer-live-pair-slot-label {
+  position: relative;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 18, 22, 0.72);
+  color: #fff;
+  font-size: 11px;
+}
+.composer-live-pair-slot input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.detail-gallery-video {
+  position: relative;
+  width: 100%;
+  background: #050505;
+  overflow: hidden;
+}
+.detail-gallery-video video {
+  display: block;
+  width: 100%;
+  max-height: min(72vh, 820px);
+  object-fit: contain;
+  cursor: pointer;
+}

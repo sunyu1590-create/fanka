@@ -8,12 +8,26 @@ const execFileAsync = promisify(execFile);
 
 // 全局并发转码信号量：限制同时运行的 ffmpeg 软编码数量，避免多人同时上传拖垮主服务 CPU
 const MAX_CONCURRENT_TRANSCODES = Math.max(1, Math.min(2, Number(process.env.HEIKA_VIDEO_MAX_CONCURRENCY || 2)));
+const MAX_TRANSCODE_QUEUE = Math.max(1, Math.min(8, Number(process.env.HEIKA_VIDEO_MAX_QUEUE || 4)));
 const FFMPEG_THREADS = String(Math.max(1, Math.min(4, Number(process.env.HEIKA_VIDEO_THREADS || 2))));
 let activeTranscodes = 0;
 const transcodeWaiters: Array<() => void> = [];
 
+export class TranscodeQueueFullError extends Error {
+  readonly status = 503;
+  readonly code = "transcode_queue_full";
+
+  constructor(message = "当前转码队列已满，请稍后重试") {
+    super(message);
+    this.name = "TranscodeQueueFullError";
+  }
+}
+
 export async function withFfmpegSlot<T>(task: () => Promise<T>): Promise<T> {
   if (activeTranscodes >= MAX_CONCURRENT_TRANSCODES) {
+    if (transcodeWaiters.length >= MAX_TRANSCODE_QUEUE) {
+      throw new TranscodeQueueFullError();
+    }
     await new Promise<void>((resolve) => transcodeWaiters.push(resolve));
   }
   activeTranscodes += 1;
@@ -198,12 +212,14 @@ async function probeVideo(filePath: string): Promise<VideoProbe> {
       { timeout: 8000, maxBuffer: 1024 * 1024 },
     );
     const parsed = JSON.parse(stdout || "{}") as {
-      streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>;
+      streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; duration?: string }>;
       format?: { bit_rate?: string; duration?: string };
     };
     const v = parsed.streams?.find((s) => s.codec_type === "video");
     const a = parsed.streams?.find((s) => s.codec_type === "audio");
-    const dur = parsed.format?.duration ? Number(parsed.format.duration) : NaN;
+    const fmtDur = parsed.format?.duration ? Number(parsed.format.duration) : NaN;
+    const streamDur = v?.duration ? Number(v.duration) : NaN;
+    const dur = Number.isFinite(fmtDur) && fmtDur > 0 ? fmtDur : Number.isFinite(streamDur) && streamDur > 0 ? streamDur : NaN;
     return {
       codec: v?.codec_name?.toLowerCase() || null,
       audioCodec: a?.codec_name?.toLowerCase() || null,
@@ -221,8 +237,26 @@ async function probeVideo(filePath: string): Promise<VideoProbe> {
 export const MAX_COMPRESSED_VIDEO_BYTES = 40 * 1024 * 1024;
 export const MAX_RAW_VIDEO_BYTES = 200 * 1024 * 1024;
 export const MAX_APP_MOTION_MP4_BYTES = 10 * 1024 * 1024;
+export const MAX_LIVE_PHOTO_MP4_BYTES = 4 * 1024 * 1024;
+export const MAX_LIVE_PHOTO_RAW_BYTES = 30 * 1024 * 1024;
+export const MAX_LIVE_PHOTO_GIF_BYTES = 20 * 1024 * 1024;
+export const MAX_LIVE_PHOTO_DURATION_SEC = 6;
 
 export type SupportedVideoInputExt = "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" | "3gp" | "ogv" | "gif";
+
+export type LivePhotoCompressionResult = {
+  buffer: Buffer;
+  ext: "mp4";
+  mimeType: "video/mp4";
+  originalBytes: number;
+  finalBytes: number;
+  compressed: boolean;
+  width: number | null;
+  height: number | null;
+  durationMs: number;
+  hasAudio: boolean;
+  posterBuffer: Buffer | null;
+};
 
 export function computeTargetVideoBitrateKbps(durationSec: number | null | undefined, maxBytes = MAX_COMPRESSED_VIDEO_BYTES, audioKbps = 64): number {
   if (!durationSec || !Number.isFinite(durationSec) || durationSec <= 0) return 1100;
@@ -352,6 +386,177 @@ export async function compressAppMotionToMp4(
       unlink(posterPath).catch(() => undefined),
     ]);
   }
+}
+
+/**
+ * 实况动图（Live Photo）压制管线（支持 GIF / MP4 / MOV / WebM / MKV / AVI / M4V / 3GP / OGV）：
+ * - 清除全部元数据与章节（-map_metadata -1 -map_chapters -1）
+ * - 保留音轨（-map 0:v:0 -map 0:a:0? -c:a aac -b:a 64k -ac 2 -ar 44100），端侧复用视频静音偏好
+ * - 限时长 ≤6s、最长边 1080px、≤30fps、H.264 + yuv420p + faststart
+ * - 超过 4 MB 自动执行二轮强压（720px、CRF 30、1000k、AAC 48k）
+ * - 同步抽取清晰 WebP 封面帧
+ */
+export async function compressLivePhotoToMp4(
+  source: Buffer,
+  inputExt: SupportedVideoInputExt,
+  options?: { skipSlot?: boolean },
+): Promise<LivePhotoCompressionResult> {
+  const originalBytes = source.byteLength;
+  if (!(await isFfmpegAvailable())) {
+    throw new Error("服务端暂未启用转码组件，无法处理实况动图");
+  }
+  const run = async (): Promise<LivePhotoCompressionResult> => {
+    const token = crypto.randomUUID();
+    const safeExt = inputExt.replace(/[^a-z0-9]/gi, "") || "mp4";
+    const inPath = path.join(os.tmpdir(), `heika-lpin-${token}.${safeExt}`);
+    const outPath = path.join(os.tmpdir(), `heika-lpout-${token}.mp4`);
+    const posterPath = path.join(os.tmpdir(), `heika-lpposter-${token}.webp`);
+
+    const execFfmpeg = (ffmpegArgs: string[], timeout = 120_000, maxBuffer = 4 * 1024 * 1024) =>
+      execFileAsync("ffmpeg", ffmpegArgs, { timeout, maxBuffer });
+
+    try {
+      await writeFile(inPath, source);
+      const meta = await probeVideo(inPath);
+      const pass1Args = [
+        "-y",
+        "-nostdin",
+        "-threads", FFMPEG_THREADS,
+        "-protocol_whitelist", "file",
+        "-format_whitelist", FFMPEG_FORMAT_WHITELIST,
+        "-i", inPath,
+        "-t", String(MAX_LIVE_PHOTO_DURATION_SEC),
+        "-map_metadata", "-1",
+        "-map_chapters", "-1",
+        "-map", "0:v:0",
+        "-map", "0:a:0?",
+        "-vf", "scale='min(1080,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+        "-r", "30",
+        "-c:v", "libx264",
+        "-preset", "superfast",
+        "-crf", "26",
+        "-maxrate", "1800k",
+        "-bufsize", "3600k",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "64k",
+        "-ac", "2",
+        "-ar", "44100",
+        "-movflags", "+faststart",
+        outPath,
+      ];
+      await execFfmpeg(pass1Args);
+      let outBuffer = await readFile(outPath);
+
+      if (outBuffer.byteLength > MAX_LIVE_PHOTO_MP4_BYTES) {
+        const pass2Args = [
+          "-y",
+          "-nostdin",
+          "-threads", FFMPEG_THREADS,
+          "-protocol_whitelist", "file",
+          "-format_whitelist", FFMPEG_FORMAT_WHITELIST,
+          "-i", inPath,
+          "-t", String(MAX_LIVE_PHOTO_DURATION_SEC),
+          "-map_metadata", "-1",
+          "-map_chapters", "-1",
+          "-map", "0:v:0",
+          "-map", "0:a:0?",
+          "-vf", "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+          "-r", "30",
+          "-c:v", "libx264",
+          "-preset", "superfast",
+          "-crf", "30",
+          "-maxrate", "1000k",
+          "-bufsize", "2000k",
+          "-pix_fmt", "yuv420p",
+          "-c:a", "aac",
+          "-b:a", "48k",
+          "-ac", "2",
+          "-ar", "44100",
+          "-movflags", "+faststart",
+          outPath,
+        ];
+        await execFfmpeg(pass2Args);
+        outBuffer = await readFile(outPath);
+      }
+
+      const finalMeta = await probeVideo(outPath);
+      const rawDurationSec = finalMeta.durationSec ?? meta.durationSec;
+      const durationMs = rawDurationSec && Number.isFinite(rawDurationSec) && rawDurationSec > 0
+        ? Math.max(1, Math.min(MAX_LIVE_PHOTO_DURATION_SEC * 1000, Math.round(rawDurationSec * 1000)))
+        : 1000;
+      const hasAudio = finalMeta.hasAudio === true || (finalMeta.hasAudio === null && meta.hasAudio === true);
+
+      let posterBuffer: Buffer | null = null;
+      const seekSec = rawDurationSec && rawDurationSec > 0.35 ? "0.2" : "0";
+      try {
+        await execFfmpeg(
+          [
+            "-y",
+            "-nostdin",
+            "-ss", seekSec,
+            "-protocol_whitelist", "file",
+            "-format_whitelist", FFMPEG_FORMAT_WHITELIST,
+            "-i", outPath,
+            "-vframes", "1",
+            "-vf", "scale='min(1080,iw)':-2",
+            "-c:v", "libwebp",
+            "-quality", "86",
+            posterPath,
+          ],
+          15_000,
+          2 * 1024 * 1024,
+        );
+        const buf = await readFile(posterPath);
+        if (buf.byteLength > 0) posterBuffer = buf;
+      } catch {
+        try {
+          await execFfmpeg(
+            [
+              "-y",
+              "-nostdin",
+              "-ss", "0",
+              "-protocol_whitelist", "file",
+              "-format_whitelist", FFMPEG_FORMAT_WHITELIST,
+              "-i", outPath,
+              "-vframes", "1",
+              "-vf", "scale='min(1080,iw)':-2",
+              "-c:v", "libwebp",
+              "-quality", "86",
+              posterPath,
+            ],
+            15_000,
+            2 * 1024 * 1024,
+          );
+          const buf = await readFile(posterPath);
+          if (buf.byteLength > 0) posterBuffer = buf;
+        } catch {
+          posterBuffer = null;
+        }
+      }
+
+      return {
+        buffer: outBuffer,
+        ext: "mp4",
+        mimeType: "video/mp4",
+        originalBytes,
+        finalBytes: outBuffer.byteLength,
+        compressed: outBuffer.byteLength < originalBytes || inputExt !== "mp4",
+        width: finalMeta.width ?? meta.width,
+        height: finalMeta.height ?? meta.height,
+        durationMs,
+        hasAudio,
+        posterBuffer,
+      };
+    } finally {
+      await Promise.all([
+        unlink(inPath).catch(() => undefined),
+        unlink(outPath).catch(() => undefined),
+        unlink(posterPath).catch(() => undefined),
+      ]);
+    }
+  };
+  return options?.skipSlot ? run() : withFfmpegSlot(run);
 }
 
 /**

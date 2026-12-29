@@ -1,11 +1,19 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   useCuratedPrefs,
   type BlenderMixMode,
   type CuratedCoverFallback,
   type CuratedCoverMode,
 } from "@/lib/apps-curated-prefs";
+import {
+  getVideoMuteMode,
+  setVideoMuteMode,
+  subscribeMediaMuteChange,
+  type VideoMuteMode,
+} from "@/lib/media-mute-pref";
+import { Volume2 } from "lucide-react";
 import { IosSwitch } from "./apps/IosSwitch";
 import { IpCheck, IpImage, IpRefresh, IpSettingConfig, IpShield, IpSparkles, IpUndo } from "./apps/IconParkIcons";
 import { usePrefsSyncStatus } from "@/lib/user-prefs-sync";
@@ -30,13 +38,60 @@ const FALLBACK_PRESETS: { value: CuratedCoverFallback; label: string }[] = [
   { value: "custom", label: "自定义图" },
 ];
 
+const MUTE_MODES: { value: VideoMuteMode; label: string; hint: string }[] = [
+  { value: "remember", label: "记忆上次", hint: "首次进入默认静音，之后沿用上次手动切换的声音状态" },
+  { value: "always_muted", label: "默认静音", hint: "每次打开视频与实况默认静音" },
+  { value: "always_unmuted", label: "默认有声", hint: "每次打开视频与实况默认有声" },
+];
+
 export default function CuratedPlaybackSettings() {
   const { prefs, updatePrefs, reset } = useCuratedPrefs();
   const { status: syncStatus, syncNow } = usePrefsSyncStatus();
   const coverActive = prefs.cover.showCover && prefs.cover.displayMode !== "text_only";
+  const [muteMode, setMuteMode] = useState<VideoMuteMode>("remember");
+
+  useEffect(() => {
+    setMuteMode(getVideoMuteMode());
+    return subscribeMediaMuteChange(({ mode }) => setMuteMode(mode));
+  }, []);
+
+  const currentMuteHint = MUTE_MODES.find((m) => m.value === muteMode)?.hint || MUTE_MODES[0].hint;
 
   return (
     <div className="curated-settings-stack">
+      <section className="curated-card-group" aria-label="视频与实况默认声音">
+        <div className="curated-card-head">
+          <Volume2 size={15} color="var(--apps-gold)" />
+          <h2>视频与实况默认声音</h2>
+        </div>
+
+        <div className="curated-card-body">
+          <div className="curated-segment-row">
+            <span className="curated-row-title">{currentMuteHint}</span>
+            <div className="curated-segmented" role="radiogroup" aria-label="视频与实况默认声音">
+              {MUTE_MODES.map((m) => {
+                const active = muteMode === m.value;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`curated-seg-btn${active ? " active" : ""}`}
+                    onClick={() => {
+                      setMuteMode(m.value);
+                      setVideoMuteMode(m.value);
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section className="curated-card-group" aria-label="精选图片与封面">
         <div className="curated-card-head">
           <IpImage size={15} color="var(--apps-gold)" />

@@ -64,9 +64,8 @@ class WebContainerViewModel @Inject constructor(
             val ticket = runCatching {
                 auth.webSessionTicket(current.accessToken)
             }.getOrNull()
-            if (!ticket.isNullOrBlank()) {
-                WebSessionSyncTracker.lastSyncedUserId = current.userId
-            }
+            // 仅在网页端真实完成 setSession 并回传 session-synced 后才写入 lastSyncedUserId，
+            // 避免拿到票据但兑换失败/超时后后续打开永久跳过同步。
             _state.value = WebContainerState(
                 ready = true,
                 sessionJson = sessionJson,
@@ -74,6 +73,25 @@ class WebContainerViewModel @Inject constructor(
                 stage = "ready",
             )
         }
+    }
+
+    /** 网页端回传未登录或重试加载时，重新向服务端申请一张新的一次性桥接票据。 */
+    suspend fun refetchTicket(): String? {
+        WebSessionSyncTracker.lastSyncedUserId = null
+        val current = runCatching { auth.restore() }.getOrNull() ?: return null
+        val freshSessionJson = JSONObject()
+            .put("access_token", current.accessToken)
+            .put("refresh_token", current.refreshToken)
+            .put("user_id", current.userId)
+            .toString()
+        val freshTicket = runCatching { auth.webSessionTicket(current.accessToken) }.getOrNull()
+        _state.value = _state.value.copy(
+            ready = true,
+            sessionJson = freshSessionJson,
+            ticket = freshTicket,
+            stage = "ready",
+        )
+        return freshTicket
     }
 }
 

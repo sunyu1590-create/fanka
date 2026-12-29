@@ -18,8 +18,10 @@ import {
   POSTER_THEMES,
   renderStudioPosterDataUrl,
   type CreatorPosterPayload,
+  type FanMilestonePosterPayload,
   type PosterMode,
   type PosterThemeId,
+  type PostMilestonePosterPayload,
   type RecapPosterPayload,
   type StudioPosterInput,
 } from "@/lib/poster-themes";
@@ -235,6 +237,49 @@ export default function RecapPosterModal({
         }
         input = { mode: "creator", data: cData };
         caption = `我的黑卡创作回响：${cData.sentence} — heika.cloud`;
+      } else if (mode === "fan_milestone" || mode === "post_milestone") {
+        const qs = new URLSearchParams({ mode });
+        const res = await cloudFetch(`/api/v1/me/milestone-poster?${qs.toString()}`, { cache: "no-store" });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error || "里程碑海报数据加载失败");
+        const raw = (json?.data ?? json ?? {}) as Record<string, unknown>;
+        const authorObj = raw.author && typeof raw.author === "object" ? (raw.author as Record<string, unknown>) : null;
+        const postObj = raw.post && typeof raw.post === "object" ? (raw.post as Record<string, unknown>) : null;
+        const achievedRaw = typeof raw.achievedAt === "string"
+          ? raw.achievedAt
+          : typeof raw.achievedDate === "string"
+            ? raw.achievedDate
+            : new Date().toISOString();
+        if (mode === "fan_milestone") {
+          const payload: FanMilestonePosterPayload = {
+            milestoneId: typeof raw.milestoneId === "string" ? raw.milestoneId : null,
+            threshold: Number(raw.threshold) || 100,
+            badgeLabel: typeof raw.badgeLabel === "string" ? raw.badgeLabel : null,
+            followerCount: Number(raw.liveCount ?? raw.followerCount ?? raw.valueAtTrigger ?? raw.currentCount ?? raw.totalFollowers) || 0,
+            rankTier: typeof raw.rankTier === "string" ? raw.rankTier : "黑卡创作者",
+            achievedDate: achievedRaw.slice(0, 10),
+            nickname: (typeof authorObj?.nickname === "string" && authorObj.nickname) || (typeof raw.nickname === "string" && raw.nickname) || (atlasMeta.nickname || "黑卡创作者"),
+          };
+          input = { mode: "fan_milestone", data: payload };
+          caption = `我在黑卡达成「${payload.badgeLabel || `粉丝突破 ${payload.threshold}`}」里程碑 — heika.cloud`;
+        } else {
+          const rawRatio = raw.avgMultiplier ?? raw.aboveAvgRatio;
+          const payload: PostMilestonePosterPayload = {
+            milestoneId: typeof raw.milestoneId === "string" ? raw.milestoneId : null,
+            postId: (typeof postObj?.id === "string" && postObj.id) || (typeof raw.postId === "string" ? raw.postId : null),
+            postTitle: (typeof postObj?.title === "string" && postObj.title) || (typeof raw.postTitle === "string" ? raw.postTitle : "黑卡精选作品"),
+            coverUrl: (typeof postObj?.coverUrl === "string" ? postObj.coverUrl : null) ?? (typeof raw.coverUrl === "string" ? raw.coverUrl : null),
+            metric: typeof raw.metric === "string" ? raw.metric : "like",
+            threshold: Number(raw.threshold) || 100,
+            metricCount: Number(raw.liveCount ?? raw.metricCount ?? raw.valueAtTrigger ?? raw.currentCount) || 0,
+            badgeLabel: typeof raw.badgeLabel === "string" ? raw.badgeLabel : null,
+            aboveAvgRatio: typeof rawRatio === "number" && Number.isFinite(rawRatio) ? rawRatio : null,
+            achievedDate: achievedRaw.slice(0, 10),
+            nickname: (typeof authorObj?.nickname === "string" && authorObj.nickname) || (typeof raw.nickname === "string" && raw.nickname) || (atlasMeta.nickname || "黑卡创作者"),
+          };
+          input = { mode: "post_milestone", data: payload };
+          caption = `我的作品《${payload.postTitle}》达成新里程碑 — heika.cloud`;
+        }
       }
 
       if (!input) return;

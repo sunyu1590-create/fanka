@@ -85,6 +85,16 @@ class SettingsViewModel @Inject constructor(
     fun setThemeSchedule(config: com.heika.nativeapp.ui.ThemeScheduleConfig) = viewModelScope.launch { preferences.setThemeSchedule(config) }
     private val mutableCommentsEnabled = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
     val commentsEnabled = mutableCommentsEnabled.asStateFlow()
+    private val mutableCreatorIncentiveEnabled = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+    val creatorIncentiveEnabled = mutableCreatorIncentiveEnabled.asStateFlow()
+    private val mutableCreatorMilestoneEnabled = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+    val creatorMilestoneEnabled = mutableCreatorMilestoneEnabled.asStateFlow()
+    private val mutableCreatorDailyMode = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val creatorDailyMode = mutableCreatorDailyMode.asStateFlow()
+    private val mutableDailyAutoEligible = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val dailyAutoEligible = mutableDailyAutoEligible.asStateFlow()
+    private val mutableDaily30dViews = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val daily30dViews = mutableDaily30dViews.asStateFlow()
     private val mutableNotificationsLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
     val notificationsLoading = mutableNotificationsLoading.asStateFlow()
     private val mutableNotificationError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -149,6 +159,11 @@ class SettingsViewModel @Inject constructor(
                     mutableNotificationsLoading.value = false
                     mutablePrivacyLoading.value = false
                     mutableCommentsEnabled.value = null
+                    mutableCreatorIncentiveEnabled.value = null
+                    mutableCreatorMilestoneEnabled.value = null
+                    mutableCreatorDailyMode.value = null
+                    mutableDailyAutoEligible.value = false
+                    mutableDaily30dViews.value = 0
                     mutableBookmarksVisible.value = null
                     mutablePrivacyData.value = null
                     mutableNotificationError.value = null
@@ -183,6 +198,12 @@ class SettingsViewModel @Inject constructor(
             val settings = repository.notificationSettings()
             if (requestId == notificationRequestGeneration && auth.current()?.userId == userId) {
                 mutableCommentsEnabled.value = settings.optBoolean("commentsEnabled", true)
+                mutableCreatorIncentiveEnabled.value = settings.optBoolean("creatorIncentiveEnabled", true)
+                mutableCreatorMilestoneEnabled.value = settings.optBoolean("creatorMilestoneEnabled", true)
+                val rawDaily = settings.optString("creatorDailyMode", "auto").lowercase()
+                mutableCreatorDailyMode.value = rawDaily.takeIf { it in setOf("auto", "on", "off") } ?: "auto"
+                mutableDailyAutoEligible.value = settings.optBoolean("dailyAutoEligible", false)
+                mutableDaily30dViews.value = settings.optInt("daily30dViews", 0).coerceAtLeast(0)
                 notificationSettingsLoadedFor = userId
                 mutableNotificationError.value = null
             }
@@ -293,8 +314,37 @@ class SettingsViewModel @Inject constructor(
         if (auth.restore() == null) { mutableNotificationError.value = "登录后同步站内通知偏好"; return@launch }
         val previous = mutableCommentsEnabled.value ?: return@launch
         mutableCommentsEnabled.value = value
-        runCatching { repository.setCommentNotifications(value) }
+        runCatching { repository.updateNotificationSettings(commentsEnabled = value) }
             .onFailure { mutableCommentsEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+    }
+
+    fun setCreatorIncentiveEnabled(value: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (auth.restore() == null) { mutableNotificationError.value = "登录后同步站内通知偏好"; return@launch }
+        val previous = mutableCreatorIncentiveEnabled.value ?: return@launch
+        mutableCreatorIncentiveEnabled.value = value
+        runCatching { repository.updateNotificationSettings(creatorIncentiveEnabled = value) }
+            .onFailure { mutableCreatorIncentiveEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+    }
+
+    fun setCreatorMilestoneEnabled(value: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (auth.restore() == null) { mutableNotificationError.value = "登录后同步站内通知偏好"; return@launch }
+        val previous = mutableCreatorMilestoneEnabled.value ?: return@launch
+        mutableCreatorMilestoneEnabled.value = value
+        runCatching { repository.updateNotificationSettings(creatorMilestoneEnabled = value) }
+            .onFailure { mutableCreatorMilestoneEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+    }
+
+    fun setCreatorDailyMode(mode: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (auth.restore() == null) { mutableNotificationError.value = "登录后同步站内通知偏好"; return@launch }
+        val normalized = mode.lowercase().takeIf { it in setOf("auto", "on", "off") } ?: return@launch
+        val previous = mutableCreatorDailyMode.value ?: return@launch
+        mutableCreatorDailyMode.value = normalized
+        runCatching { repository.updateNotificationSettings(creatorDailyMode = normalized) }
+            .onSuccess { res ->
+                if (res.has("dailyAutoEligible")) mutableDailyAutoEligible.value = res.optBoolean("dailyAutoEligible", mutableDailyAutoEligible.value)
+                if (res.has("daily30dViews")) mutableDaily30dViews.value = res.optInt("daily30dViews", mutableDaily30dViews.value).coerceAtLeast(0)
+            }
+            .onFailure { mutableCreatorDailyMode.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
     }
 
     fun setTheme(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setTheme(value) }

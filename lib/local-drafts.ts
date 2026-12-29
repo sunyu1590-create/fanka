@@ -18,6 +18,14 @@ export type DraftImage = {
   type?: string;
   /** 已预上传到对象存储的路径：恢复草稿后发布可直接挂接，不必重传文件。 */
   storagePath?: string;
+  mediaKind?: "image" | "live_photo" | "video";
+  motionFileId?: string;
+  motionName?: string;
+  motionType?: string;
+  motionVideoPath?: string | null;
+  motionUrl?: string;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
 };
 
 export type LocalDraft = {

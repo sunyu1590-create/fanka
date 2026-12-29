@@ -27,11 +27,13 @@ import {
   renderNineUpCollageDataUrl,
   renderStudioPosterDataUrl,
   type CreatorPosterPayload,
+  type FanMilestonePosterPayload,
   type PosterCornerSticker,
   type PosterFontStyle,
   type PosterMode,
   type PosterQuoteMood,
   type PosterThemeId,
+  type PostMilestonePosterPayload,
   type RecapPosterPayload,
   type StudioPosterInput,
 } from "@/lib/poster-themes";
@@ -40,6 +42,7 @@ import { HoloCollectible } from "./HoloCollectible";
 const ImmersiveStageModal = dynamic(() => import("./ImmersiveStageModal"), { ssr: false });
 import { CrossFadeImage, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
 import SubPageShell from "./SubPageShell";
+import "./poster-studio.css";
 
 const FONT_LINKS = [
   "https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css",
@@ -71,18 +74,26 @@ type CreatorSummaryApi = {
 export default function PosterStudioPage() {
   const search = useSearchParams();
   const initialMode = (search.get("mode") as PosterMode) || "recap";
-  const initialTheme = (search.get("theme") as PosterThemeId) || "ink";
+  const initialThemeParam = search.get("theme") as PosterThemeId | null;
+  const isMilestoneInitial = initialMode === "fan_milestone" || initialMode === "post_milestone";
+  const initialTheme: PosterThemeId = initialThemeParam && POSTER_THEMES.some((t) => t.id === initialThemeParam)
+    ? initialThemeParam
+    : isMilestoneInitial ? "prism" : "ink";
   const initialPeriod = search.get("period") === "week" ? "week" : "month";
   const initialBadgeKey = search.get("badge") || "";
   const initialSticker = (search.get("sticker") as PosterCornerSticker) || "star";
+  const queryMilestoneId = search.get("milestoneId") || "";
+  const queryPostId = search.get("postId") || "";
+  const queryMetric = search.get("metric") || "";
+  const queryThreshold = search.get("threshold") || "";
 
   const [mode, setMode] = useState<PosterMode>(
-    ["recap", "achievement", "creator", "oracle", "collage", "collage9"].includes(initialMode) ? initialMode : "oracle",
+    ["recap", "achievement", "creator", "oracle", "fan_milestone", "post_milestone", "collage", "collage9"].includes(initialMode)
+      ? initialMode
+      : "oracle",
   );
   const [period, setPeriod] = useState<"week" | "month">(initialPeriod);
-  const [themeId, setThemeId] = useState<PosterThemeId>(
-    POSTER_THEMES.some((t) => t.id === initialTheme) ? initialTheme : "ink",
-  );
+  const [themeId, setThemeId] = useState<PosterThemeId>(initialTheme);
   const [fontStyle, setFontStyle] = useState<PosterFontStyle>("wenkai");
   const [quoteMood, setQuoteMood] = useState<PosterQuoteMood>("poetic");
   const [customQuote, setCustomQuote] = useState("");
@@ -107,6 +118,8 @@ export default function PosterStudioPage() {
   const [oracle, setOracle] = useState<DailyOracle | null>(null);
   const [recapCache, setRecapCache] = useState<Partial<Record<"week" | "month", RecapPosterPayload>>>({});
   const [creatorData, setCreatorData] = useState<CreatorPosterPayload | null>(null);
+  const [fanMilestoneData, setFanMilestoneData] = useState<FanMilestonePosterPayload | null>(null);
+  const [postMilestoneData, setPostMilestoneData] = useState<PostMilestonePosterPayload | null>(null);
 
   const [posterUrl, setPosterUrl] = useState("");
   const [shareCaption, setShareCaption] = useState("");
@@ -292,6 +305,76 @@ export default function PosterStudioPage() {
           },
         };
         caption = `我在黑卡点亮了印章「${badge.title}」：${badge.subtitle} — heika.cloud`;
+      } else if (mode === "fan_milestone") {
+        let mData = fanMilestoneData;
+        if (!mData) {
+          const qs = new URLSearchParams({ mode: "fan_milestone" });
+          if (queryMilestoneId) qs.set("milestoneId", queryMilestoneId);
+          if (queryThreshold) qs.set("threshold", queryThreshold);
+          const res = await cloudFetch(`/api/v1/me/milestone-poster?${qs.toString()}`, { cache: "no-store" });
+          const json = await res.json().catch(() => null);
+          if (!res.ok) throw new Error(json?.error || "粉丝里程碑数据加载失败");
+          const raw = (json?.data ?? json ?? {}) as Record<string, unknown>;
+          const authorObj = raw.author && typeof raw.author === "object" ? (raw.author as Record<string, unknown>) : null;
+          const achievedRaw = typeof raw.achievedAt === "string"
+            ? raw.achievedAt
+            : typeof raw.achievedDate === "string"
+              ? raw.achievedDate
+              : typeof raw.achieved_date === "string"
+                ? raw.achieved_date
+                : new Date().toISOString();
+          mData = {
+            milestoneId: typeof raw.milestoneId === "string" ? raw.milestoneId : (typeof raw.milestone_id === "string" ? raw.milestone_id : (queryMilestoneId || null)),
+            threshold: Number(raw.threshold ?? queryThreshold) || 100,
+            badgeLabel: typeof raw.badgeLabel === "string" ? raw.badgeLabel : (typeof raw.badge_label === "string" ? raw.badge_label : null),
+            followerCount: Number(raw.liveCount ?? raw.followerCount ?? raw.follower_count ?? raw.valueAtTrigger ?? raw.currentCount ?? raw.totalFollowers) || 0,
+            rankTier: typeof raw.rankTier === "string" ? raw.rankTier : (typeof raw.rank_tier === "string" ? raw.rank_tier : "黑卡创作者"),
+            achievedDate: achievedRaw.slice(0, 10),
+            nickname: (typeof authorObj?.nickname === "string" && authorObj.nickname) || (typeof raw.nickname === "string" && raw.nickname) || nickname,
+          };
+          setFanMilestoneData(mData);
+        }
+        input = { mode: "fan_milestone", data: mData };
+        caption = `我在黑卡达成「${mData.badgeLabel || `粉丝突破 ${mData.threshold}`}」纪念里程碑 — heika.cloud`;
+      } else if (mode === "post_milestone") {
+        let pData = postMilestoneData;
+        if (!pData) {
+          const qs = new URLSearchParams({ mode: "post_milestone" });
+          if (queryMilestoneId) qs.set("milestoneId", queryMilestoneId);
+          if (queryPostId) qs.set("postId", queryPostId);
+          if (queryMetric) qs.set("metric", queryMetric);
+          if (queryThreshold) qs.set("threshold", queryThreshold);
+          const res = await cloudFetch(`/api/v1/me/milestone-poster?${qs.toString()}`, { cache: "no-store" });
+          const json = await res.json().catch(() => null);
+          if (!res.ok) throw new Error(json?.error || "作品里程碑数据加载失败");
+          const raw = (json?.data ?? json ?? {}) as Record<string, unknown>;
+          const authorObj = raw.author && typeof raw.author === "object" ? (raw.author as Record<string, unknown>) : null;
+          const postObj = raw.post && typeof raw.post === "object" ? (raw.post as Record<string, unknown>) : null;
+          const rawRatio = raw.avgMultiplier ?? raw.aboveAvgRatio ?? raw.above_avg_ratio;
+          const achievedRaw = typeof raw.achievedAt === "string"
+            ? raw.achievedAt
+            : typeof raw.achievedDate === "string"
+              ? raw.achievedDate
+              : typeof raw.achieved_date === "string"
+                ? raw.achieved_date
+                : new Date().toISOString();
+          pData = {
+            milestoneId: typeof raw.milestoneId === "string" ? raw.milestoneId : (typeof raw.milestone_id === "string" ? raw.milestone_id : (queryMilestoneId || null)),
+            postId: (typeof postObj?.id === "string" && postObj.id) || (typeof raw.postId === "string" ? raw.postId : (typeof raw.post_id === "string" ? raw.post_id : (queryPostId || null))),
+            postTitle: (typeof postObj?.title === "string" && postObj.title) || (typeof raw.postTitle === "string" ? raw.postTitle : (typeof raw.post_title === "string" ? raw.post_title : "黑卡精选作品")),
+            coverUrl: (typeof postObj?.coverUrl === "string" ? postObj.coverUrl : null) ?? (typeof raw.coverUrl === "string" ? raw.coverUrl : (typeof raw.cover_url === "string" ? raw.cover_url : null)),
+            metric: typeof raw.metric === "string" ? raw.metric : (queryMetric || "like"),
+            threshold: Number(raw.threshold ?? queryThreshold) || 100,
+            metricCount: Number(raw.liveCount ?? raw.metricCount ?? raw.metric_count ?? raw.valueAtTrigger ?? raw.currentCount ?? raw.current_count) || 0,
+            badgeLabel: typeof raw.badgeLabel === "string" ? raw.badgeLabel : (typeof raw.badge_label === "string" ? raw.badge_label : null),
+            aboveAvgRatio: typeof rawRatio === "number" && Number.isFinite(rawRatio) ? rawRatio : null,
+            achievedDate: achievedRaw.slice(0, 10),
+            nickname: (typeof authorObj?.nickname === "string" && authorObj.nickname) || (typeof raw.nickname === "string" && raw.nickname) || nickname,
+          };
+          setPostMilestoneData(pData);
+        }
+        input = { mode: "post_milestone", data: pData };
+        caption = `我的作品《${pData.postTitle}》达成「${pData.badgeLabel || "里程碑战报"}」— heika.cloud`;
       } else {
         let cData = creatorData;
         if (!cData) {
@@ -357,6 +440,12 @@ export default function PosterStudioPage() {
     streakDays,
     recapCache,
     creatorData,
+    fanMilestoneData,
+    postMilestoneData,
+    queryMilestoneId,
+    queryPostId,
+    queryMetric,
+    queryThreshold,
   ]);
 
   useEffect(() => {
@@ -457,9 +546,11 @@ export default function PosterStudioPage() {
               type="button"
               className="ex-sub-pill-btn"
               onClick={() => setHideNumbers((v) => !v)}
+              aria-pressed={hideNumbers}
+              title="隐藏具体数字 / 仅展示徽章"
             >
               {hideNumbers ? <EyeOff size={14} /> : <Eye size={14} />}
-              <span>{hideNumbers ? "已隐" : "隐数字"}</span>
+              <span>{hideNumbers ? "仅徽章" : "隐数字"}</span>
             </button>
           ) : (
             <button type="button" className="ex-sub-pill-btn" onClick={shuffleAll}>
@@ -497,7 +588,7 @@ export default function PosterStudioPage() {
         <SpringTile index={0} className="ps-preview-col">
           <SlidingSegmentTabs
             layoutId="ps-mode-tab-pill"
-            className="ps-mode-tabs is-six"
+            className="ps-mode-tabs is-eight"
             ariaLabel="海报类型"
             activeId={mode}
             onChange={setMode}
@@ -506,6 +597,8 @@ export default function PosterStudioPage() {
               { id: "achievement", label: "成就卡" },
               { id: "creator", label: "回响" },
               { id: "oracle", label: "今日签" },
+              { id: "fan_milestone", label: "粉丝碑" },
+              { id: "post_milestone", label: "战报卡" },
               { id: "collage", label: "四宫格" },
               { id: "collage9", label: "九宫格" },
             ]}
@@ -621,6 +714,26 @@ export default function PosterStudioPage() {
             </section>
           )}
           </SmoothPanel>
+
+          {mode !== "oracle" && mode !== "collage" && mode !== "collage9" && (
+            <section className="ps-ctrl-block">
+              <div className="ps-privacy-card">
+                <div className="ps-privacy-copy">
+                  <strong>隐藏具体数字 / 仅展示徽章</strong>
+                  <small>开启后将隐去粉丝数、点赞数与倍率等具体指标</small>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={hideNumbers}
+                  className={`ps-privacy-toggle${hideNumbers ? " is-active" : ""}`}
+                  onClick={() => setHideNumbers((v) => !v)}
+                >
+                  {hideNumbers ? <EyeOff size={13} /> : <Eye size={13} />}
+                  <span>{hideNumbers ? "已隐藏" : "显示中"}</span>
+                </button>
+              </div>
+            </section>
+          )}
 
           <section className="ps-ctrl-block">
             <div className="ps-ctrl-head">

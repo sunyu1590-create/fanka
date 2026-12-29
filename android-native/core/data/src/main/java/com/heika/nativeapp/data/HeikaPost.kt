@@ -64,6 +64,9 @@ data class HeikaPost(
     val bgmDisabled: Boolean = false,
     val visibility: String = "public",
     val visibleToUserIds: List<String> = emptyList(),
+    val mediaItems: List<HeikaPostMediaItem> = emptyList(),
+    val hasLivePhoto: Boolean = false,
+    val livePhotoCount: Int = 0,
 ) {
     val isAppCard: Boolean get() = cardKind == "app" || id >= 900_000_000
     val thumbnail: String? get() = thumbnails.firstOrNull() ?: images.firstOrNull() ?: videoPoster ?: if (isAppCard) appIcon else null
@@ -87,6 +90,71 @@ data class HeikaPost(
             val imageRatio = if (imageWidth > 0.0 && imageHeight > 0.0) (imageWidth / imageHeight).toFloat() else null
             val clientId = PostIdMapping.clientId(json.opt("clientId"), json.opt("client_id"), json.opt("id"))
             val rejectionJson = json.optJSONObject("rejection")
+            val parsedMediaItems = (json.optJSONArray("mediaItems") ?: json.optJSONArray("media_items"))
+                .jsonObjects()
+                .mapNotNull { m ->
+                    val rawUrl = m.optString("url").takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+                    val rawKind = m.optString("kind", "image").lowercase().ifBlank { "image" }
+                    val thumb = (m.optString("thumbnailUrl").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("thumbnail_url").takeIf { it.isNotBlank() && it != "null" })?.toWebUrl()
+                    val retina = (m.optString("retinaUrl").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("retina_url").takeIf { it.isNotBlank() && it != "null" })?.toWebUrl()
+                    val motionUrl = (m.optString("motionUrl").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("motion_url").takeIf { it.isNotBlank() && it != "null" })?.toWebUrl()
+                    val motionDurationMs = when {
+                        m.has("motionDurationMs") && !m.isNull("motionDurationMs") -> m.optInt("motionDurationMs").takeIf { it > 0 }
+                        m.has("motion_duration_ms") && !m.isNull("motion_duration_ms") -> m.optInt("motion_duration_ms").takeIf { it > 0 }
+                        else -> null
+                    }
+                    val motionHasAudio = when {
+                        m.has("motionHasAudio") && !m.isNull("motionHasAudio") -> m.optBoolean("motionHasAudio", false)
+                        m.has("motion_has_audio") && !m.isNull("motion_has_audio") -> m.optBoolean("motion_has_audio", false)
+                        else -> false
+                    }
+                    val storagePath = m.optString("storagePath").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("path").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("storage_path").takeIf { it.isNotBlank() && it != "null" }
+                        ?: ""
+                    val motionVideoPath = m.optString("motionVideoPath").takeIf { it.isNotBlank() && it != "null" }
+                        ?: m.optString("motion_video_path").takeIf { it.isNotBlank() && it != "null" }
+                    val w = if (m.has("width") && !m.isNull("width")) m.optInt("width").takeIf { it > 0 } else null
+                    val h = if (m.has("height") && !m.isNull("height")) m.optInt("height").takeIf { it > 0 } else null
+                    val sortOrder = when {
+                        m.has("sortOrder") && !m.isNull("sortOrder") -> m.optInt("sortOrder")
+                        m.has("sort_order") && !m.isNull("sort_order") -> m.optInt("sort_order")
+                        else -> null
+                    }
+                    HeikaPostMediaItem(
+                        kind = rawKind,
+                        url = rawUrl.toWebUrl(),
+                        thumbnailUrl = thumb,
+                        retinaUrl = retina,
+                        motionUrl = motionUrl,
+                        motionDurationMs = motionDurationMs,
+                        motionHasAudio = motionHasAudio,
+                        storagePath = storagePath,
+                        motionVideoPath = motionVideoPath,
+                        width = w,
+                        height = h,
+                        sortOrder = sortOrder,
+                    )
+                }
+                .let { items ->
+                    if (items.any { it.sortOrder != null }) {
+                        items.withIndex()
+                            .sortedWith(compareBy<IndexedValue<HeikaPostMediaItem>>({ it.value.sortOrder ?: Int.MAX_VALUE }, { it.index }))
+                            .map { it.value }
+                    } else {
+                        items
+                    }
+                }
+            val computedLiveCount = parsedMediaItems.count { it.kind == "live_photo" }
+            val livePhotoCount = when {
+                json.has("livePhotoCount") && !json.isNull("livePhotoCount") -> json.optInt("livePhotoCount").coerceAtLeast(computedLiveCount)
+                json.has("live_photo_count") && !json.isNull("live_photo_count") -> json.optInt("live_photo_count").coerceAtLeast(computedLiveCount)
+                else -> computedLiveCount
+            }
+            val hasLivePhoto = json.optBoolean("hasLivePhoto", json.optBoolean("has_live_photo", livePhotoCount > 0)) || livePhotoCount > 0
             return HeikaPost(
                 // Detail API responses include both the UUID `id` and numeric `client_id`.
                 // The presentation mapper uses numeric `id`, but the raw detail row is spread
@@ -165,10 +233,28 @@ data class HeikaPost(
                 bgmDisabled = json.optBoolean("bgmDisabled", false),
                 visibility = json.optString("visibility", "public").ifBlank { "public" },
                 visibleToUserIds = json.stringList("visibleToUserIds").ifEmpty { json.stringList("visible_to_user_ids") },
+                mediaItems = parsedMediaItems,
+                hasLivePhoto = hasLivePhoto,
+                livePhotoCount = livePhotoCount,
             )
         }
     }
 }
+
+data class HeikaPostMediaItem(
+    val kind: String,
+    val url: String,
+    val thumbnailUrl: String? = null,
+    val retinaUrl: String? = null,
+    val motionUrl: String? = null,
+    val motionDurationMs: Int? = null,
+    val motionHasAudio: Boolean = false,
+    val storagePath: String = "",
+    val motionVideoPath: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val sortOrder: Int? = null,
+)
 
 data class HeikaPostBadge(val id: String, val label: String, val description: String, val color: String)
 
@@ -225,19 +311,47 @@ data class HeikaNotification(
     val imageUrl: String?,
     val actionLabel: String?,
     val actionUrl: String?,
+    val category: String = "interaction",
+    val posterMode: String? = null,
+    val posterParams: Map<String, String> = emptyMap(),
 ) {
     companion object {
+        private val CREATOR_TYPES = setOf(
+            "creator_incentive", "creator_daily", "fan_milestone", "post_milestone",
+        )
+
         private fun JSONObject.nullableString(name: String): String? {
             if (!has(name) || isNull(name)) return null
             return optString(name).takeIf(String::isNotBlank)
         }
 
+        private fun JSONObject.stringMap(name: String): Map<String, String> {
+            val obj = optJSONObject(name) ?: return emptyMap()
+            val result = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (!obj.isNull(key)) {
+                    val value = obj.opt(key)?.toString()?.trim().orEmpty()
+                    if (value.isNotEmpty() && value != "null") result[key] = value
+                }
+            }
+            return result
+        }
+
         fun from(json: JSONObject): HeikaNotification {
             val actor = json.optJSONObject("actor")
             val post = json.optJSONObject("post")
+            val type = json.optString("notification_type")
+            val derivedCategory = when {
+                type in CREATOR_TYPES -> "creator"
+                type == "system_announcement" -> "system"
+                else -> "interaction"
+            }
+            val parsedParams = json.stringMap("posterParams").ifEmpty { json.stringMap("poster_params") }
             return HeikaNotification(
                 id = json.optString("id"),
-                type = json.optString("notification_type"),
+                type = type,
                 title = json.optString("title"),
                 createdAt = json.optString("created_at"),
                 readAt = json.nullableString("read_at"),
@@ -249,8 +363,11 @@ data class HeikaNotification(
                 postId = post?.optInt("id")?.takeIf { it > 0 }?.toString(),
                 body = json.nullableString("body"),
                 imageUrl = json.nullableString("image_url")?.toWebUrl(),
-                actionLabel = json.nullableString("action_label"),
-                actionUrl = json.nullableString("action_url"),
+                actionLabel = json.nullableString("action_label") ?: json.nullableString("actionLabel"),
+                actionUrl = json.nullableString("action_url") ?: json.nullableString("actionUrl"),
+                category = json.nullableString("category") ?: derivedCategory,
+                posterMode = json.nullableString("posterMode") ?: json.nullableString("poster_mode"),
+                posterParams = parsedParams,
             )
         }
     }

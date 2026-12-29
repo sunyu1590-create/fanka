@@ -36,10 +36,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (revision) {
       if (body.status === "published") {
         const paths = Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.filter((path: unknown): path is string => typeof path === "string") : [];
-        if (paths.length) {
-          const storedMedia = await signPostMedia(db, paths, 60);
-          if (storedMedia.error || (storedMedia.data || []).length !== paths.length || storedMedia.data?.some((item) => !item.signedUrl)) {
-            throw new ApiError(409, "待审核修改中的图片或视频无法读取，请作者重新上传媒体后再提交");
+        const motionPaths = Array.isArray(revision.payload.mediaMeta)
+          ? revision.payload.mediaMeta.flatMap((entry: unknown) => {
+              const p = entry && typeof entry === "object" ? (entry as { motionVideoPath?: unknown }).motionVideoPath : null;
+              return typeof p === "string" && p.length > 0 ? [p] : [];
+            })
+          : [];
+        const checkPaths = [...new Set([...paths, ...motionPaths])];
+        if (checkPaths.length) {
+          const storedMedia = await signPostMedia(db, checkPaths, 60);
+          if (storedMedia.error || (storedMedia.data || []).length !== checkPaths.length || storedMedia.data?.some((item) => !item.signedUrl)) {
+            throw new ApiError(409, "待审核修改中的图片、实况动图或视频无法读取，请作者重新上传媒体后再提交");
           }
         }
         const { data, error } = await db.rpc("apply_post_revision", { p_post_id: postId, p_review_note: reviewNote });

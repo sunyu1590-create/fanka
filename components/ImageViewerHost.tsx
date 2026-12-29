@@ -9,12 +9,14 @@ import {
   type OpenMediaViewerPayload,
 } from "@/lib/media-viewer";
 import { formatFileSize } from "@/lib/image-compression";
+import { resolveInitialMediaMuted, setLastMediaMuted, subscribeMediaMuteChange } from "@/lib/media-mute-pref";
 import { cloudFetch } from "@/lib/cloud";
 import { emitGlobalNotice } from "./NoticeCenterProvider";
 import type { SharePayload } from "./SharePanel";
 
 const ImageEditor = dynamic(() => import("./ImageEditor"), { ssr: false });
 const SharePanel = dynamic(() => import("./SharePanel"), { ssr: false });
+const LivePhotoViewer = dynamic(() => import("./LivePhotoViewer"), { ssr: false });
 
 type ViewerState = { items: MediaViewerItem[]; index: number; group: string } | null;
 
@@ -89,8 +91,12 @@ export default function ImageViewerHost() {
     try {
       const savedW = Number(window.localStorage.getItem("heika-pip-width") || 300);
       if (Number.isFinite(savedW) && savedW >= 180 && savedW <= 560) setPipWidth(savedW);
-      if (window.localStorage.getItem("heika-video-muted") === "1") setVideoMuted(true);
     } catch { /* ignore */ }
+    setVideoMuted(resolveInitialMediaMuted());
+    return subscribeMediaMuteChange(({ muted: nextMuted }) => {
+      setVideoMuted(nextMuted);
+      if (videoRef.current) videoRef.current.muted = nextMuted;
+    });
   }, []);
 
   const applyPipWidth = useCallback((nextW: number, persist = true) => {
@@ -123,7 +129,7 @@ export default function ImageViewerHost() {
   // 视频专属自定义播放器状态
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoPlaying, setVideoPlaying] = useState(false);
-  const [videoMuted, setVideoMuted] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(true);
   const [videoLoop, setVideoLoop] = useState(false);
   const [videoRate, setVideoRate] = useState<number>(1);
   const [videoTime, setVideoTime] = useState(0);
@@ -162,10 +168,11 @@ export default function ImageViewerHost() {
   });
 
   const currentItem = viewer ? viewer.items[viewer.index] || null : null;
-  const isVideo = currentItem?.type === "video";
+  const isLivePhoto = Boolean(currentItem?.kind === "live_photo" && currentItem?.motionUrl);
+  const isVideo = !isLivePhoto && currentItem?.type === "video";
   const originalUrl = currentItem?.url || "";
-  const isEdited = !isVideo && Boolean(originalUrl && editedUrls[originalUrl]);
-  const currentUrl = originalUrl ? (isVideo ? originalUrl : editedUrls[originalUrl] || originalUrl) : "";
+  const isEdited = !isVideo && !isLivePhoto && Boolean(originalUrl && editedUrls[originalUrl]);
+  const currentUrl = originalUrl ? (isVideo || isLivePhoto ? originalUrl : editedUrls[originalUrl] || originalUrl) : "";
 
   const clearHideTimer = useCallback(() => {
     if (hideControlsTimer.current !== null) {
@@ -230,14 +237,19 @@ export default function ImageViewerHost() {
     if (videoRef.current) videoRef.current.playbackRate = videoRate;
   }, [videoRate]);
 
+  const applyVideoMuted = useCallback((next: boolean) => {
+    setVideoMuted(next);
+    if (videoRef.current) videoRef.current.muted = next;
+    setLastMediaMuted(next);
+  }, []);
+
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = videoMuted;
-    try { window.localStorage.setItem("heika-video-muted", videoMuted ? "1" : "0"); } catch { /* ignore */ }
   }, [videoMuted]);
 
   // 图片真实加载进度：流式读取字节并换算百分比，失败时退回原生 img 直连。
   useEffect(() => {
-    if (!currentUrl || editing || isVideo) return;
+    if (!currentUrl || editing || isVideo || isLivePhoto) return;
     const safeSrc = safeMediaSrc(currentUrl, true);
     if (!safeSrc) {
       setLoadPct(null);
@@ -294,7 +306,7 @@ export default function ImageViewerHost() {
       if (xhr) xhr.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [currentUrl, editing, isVideo]);
+  }, [currentUrl, editing, isVideo, isLivePhoto]);
 
   const reset = useCallback(() => {
     setScale(1);
@@ -451,7 +463,7 @@ export default function ImageViewerHost() {
         event.preventDefault();
         toggleVideoPlay();
       } else if (isVideo && (event.key === "m" || event.key === "M")) {
-        setVideoMuted((prev) => !prev);
+        applyVideoMuted(!videoMuted);
         revealControls(true);
       } else if (isVideo && (event.key === "p" || event.key === "P")) {
         setPipMode(true);
@@ -466,11 +478,11 @@ export default function ImageViewerHost() {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
     };
-  }, [viewer, editing, pipMode, actionsOpen, infoOpen, isVideo, close, step, zoomBy, reset, toggleVideoPlay, revealControls]);
+  }, [viewer, editing, pipMode, actionsOpen, infoOpen, isVideo, videoMuted, applyVideoMuted, close, step, zoomBy, reset, toggleVideoPlay, revealControls]);
 
-  // 滚轮围绕鼠标光标所在位置平滑缩放（而非仅居中缩放）
+  // 滚轮围绕鼠标光标所在位置平滑缩放（而非仅居中缩放）；Live Photo 由 LivePhotoViewer 自管缩放与拖拽
   const onWheel = (event: React.WheelEvent) => {
-    if (isVideo || pipMode) return;
+    if (isVideo || isLivePhoto || pipMode) return;
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.15 : 0.87;
     const rect = stageRef.current?.getBoundingClientRect();
@@ -500,7 +512,7 @@ export default function ImageViewerHost() {
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
-    if (isVideo) return;
+    if (isVideo || isLivePhoto) return;
     const stage = event.currentTarget as HTMLElement;
     try { stage.setPointerCapture(event.pointerId); } catch { /* ignore */ }
     suppressClickUntil.current = Date.now() + 400;
@@ -533,6 +545,7 @@ export default function ImageViewerHost() {
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
+    if (isLivePhoto) return;
     if (isVideo) {
       revealControls(true);
       return;
@@ -571,6 +584,7 @@ export default function ImageViewerHost() {
   };
 
   const onPointerCancel = (event: React.PointerEvent) => {
+    if (isVideo || isLivePhoto) return;
     pointers.current.delete(event.pointerId);
     suppressClickUntil.current = Date.now() + 400;
     if (pointers.current.size === 0) {
@@ -580,7 +594,7 @@ export default function ImageViewerHost() {
   };
 
   const onPointerEnd = (event: React.PointerEvent) => {
-    if (isVideo) return;
+    if (isVideo || isLivePhoto) return;
     const g = gesture.current;
     suppressClickUntil.current = Date.now() + 400;
     pointers.current.delete(event.pointerId);
@@ -824,7 +838,7 @@ export default function ImageViewerHost() {
 
   if (!viewer || !currentItem) return null;
 
-  if (editing && !isVideo) {
+  if (editing && !isVideo && !isLivePhoto) {
     return (
       <ImageEditor
         url={currentUrl}
@@ -868,7 +882,7 @@ export default function ImageViewerHost() {
     : 0;
   const inPip = isVideo && pipMode;
   const showUnifiedProgress =
-    (!isVideo && loadPct !== null && !imageLoaded) ||
+    (!isVideo && !isLivePhoto && loadPct !== null && !imageLoaded) ||
     (isVideo && !inPip && (!videoReady || videoWaiting) && !videoError);
   const unifiedProgressPct = isVideo ? (videoLoadPct ?? 0) : (loadPct ?? 0);
   const unifiedProgressIndeterminate = isVideo && (!videoDuration || unifiedProgressPct <= 0);
@@ -882,10 +896,10 @@ export default function ImageViewerHost() {
 
   return (
     <div
-      className={`hiv-root${isVideo ? " is-video" : ""}${inPip ? " is-pip" : ""}${pipResizing ? " is-pip-resizing" : ""}`}
+      className={`hiv-root${isVideo ? " is-video" : ""}${isLivePhoto ? " is-live-photo" : ""}${inPip ? " is-pip" : ""}${pipResizing ? " is-pip-resizing" : ""}`}
       role={inPip ? "region" : "dialog"}
       aria-modal={inPip ? undefined : "true"}
-      aria-label={inPip ? "悬浮小窗播放器" : isVideo ? "视频查看器" : "图片查看器"}
+      aria-label={inPip ? "悬浮小窗播放器" : isLivePhoto ? "实况动图查看器" : isVideo ? "视频查看器" : "图片查看器"}
       style={
         inPip
           ? {
@@ -959,7 +973,23 @@ export default function ImageViewerHost() {
           </div>
         )}
 
-        {!isVideo && safeMediaSrc(displaySrc, true) && (
+        {isLivePhoto && currentItem.motionUrl && (
+          <LivePhotoViewer
+            key={`${currentUrl}:${currentItem.motionUrl}`}
+            variant="lightbox"
+            active
+            posterUrl={safeMediaSrc(currentItem.poster || originalUrl, true) || originalUrl}
+            motionUrl={safeMediaSrc(currentItem.motionUrl, true) || currentItem.motionUrl}
+            alt={currentItem.alt || currentItem.title || "实况动图"}
+            width={currentItem.width ?? null}
+            height={currentItem.height ?? null}
+            hasAudio={currentItem.motionHasAudio}
+            durationMs={currentItem.motionDurationMs ?? null}
+            onSwipeHorizontal={canNavigate ? (dir) => step(dir === "next" ? 1 : -1) : undefined}
+          />
+        )}
+
+        {!isVideo && !isLivePhoto && safeMediaSrc(displaySrc, true) && (
           <img
             key={currentUrl}
             className={`hiv-image${imageLoaded ? " is-loaded" : ""}`}
@@ -980,7 +1010,7 @@ export default function ImageViewerHost() {
           />
         )}
 
-        {!isVideo && scale > 1.05 && (
+        {!isVideo && !isLivePhoto && scale > 1.05 && (
           <button type="button" className="hiv-zoom-pill" onClick={(event) => { event.stopPropagation(); reset(); }}>
             {Math.round(scale * 100)}% · 复位
           </button>
@@ -1126,7 +1156,7 @@ export default function ImageViewerHost() {
         return (
           <div className="hiv-info-card" role="status" onClick={(event) => event.stopPropagation()}>
             <div className="hiv-info-head">
-              <b>{isVideo ? "视频详情" : "图片详情"}</b>
+              <b>{isLivePhoto ? "实况动图详情" : isVideo ? "视频详情" : "图片详情"}</b>
               <span>{viewer.index + 1} / {viewer.items.length}</span>
             </div>
             <div className="hiv-info-group-label">画质与规格</div>
@@ -1136,6 +1166,12 @@ export default function ImageViewerHost() {
             )}
             {ratioLabel && (
               <div><strong>画幅比例</strong><span>{ratioLabel}{metaWidth > metaHeight ? "（横屏）" : metaHeight > metaWidth ? "（竖屏）" : "（方形）"}</span></div>
+            )}
+            {isLivePhoto && currentItem.motionDurationMs && currentItem.motionDurationMs > 0 && (
+              <div><strong>时长</strong><span>{(currentItem.motionDurationMs / 1000).toFixed(1)}s</span></div>
+            )}
+            {isLivePhoto && (
+              <div><strong>声音</strong><span>{currentItem.motionHasAudio === false ? "无音轨" : "有原声"}</span></div>
             )}
             {isVideo && durSec > 0 && (
               <div><strong>时长</strong><span>{formatTime(durSec)}</span></div>
@@ -1262,7 +1298,7 @@ export default function ImageViewerHost() {
             type="button"
             className="hiv-vbtn"
             aria-label={videoMuted ? "取消静音" : "静音"}
-            onClick={() => setVideoMuted((prev) => !prev)}
+            onClick={() => applyVideoMuted(!videoMuted)}
           >
             {videoMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
@@ -1287,7 +1323,7 @@ export default function ImageViewerHost() {
         <div className="hiv-actions-backdrop" onClick={() => setActionsOpen(false)} />
       )}
 
-      {!isVideo && !inPip && !actionsOpen && (
+      {!isVideo && !inPip && !actionsOpen && !isLivePhoto && (
         <button
           type="button"
           className="hiv-more"

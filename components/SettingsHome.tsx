@@ -58,7 +58,7 @@ const SETTINGS_KEYWORDS: Record<string, string> = {
   "发现页布局": "发现页 布局 瀑布流 单列 卡片单排 双列 浏览",
   "阅读模式": "阅读模式 夜间 专注 标准 护眼",
   "他人主页布局": "主页 布局 瀑布流 列表 资料页",
-  "精选内容与播放偏好": "精选 播放 视频 自动播放 Blender 偏好",
+  "精选内容与播放偏好": "精选 播放 视频 实况 live 动图 静音 声音 自动播放 Blender 偏好",
   "动效模式": "动效 动画 增强 精简 减少动态 性能",
   "动画速度": "动画 速度 快 慢 流畅",
   "固态玻璃": "玻璃 毛玻璃 模糊 透明 效果",
@@ -189,7 +189,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
               { label: "发现页布局", value: discoverLayout === "waterfall" ? "瀑布流" : "单列阅读", icon: LayoutGrid, action: () => onOpenDetail("discoverLayout") },
               { label: "阅读模式", value: ({ standard: "标准", focus: "专注", night: "夜间" } as const)[readingMode], icon: BookOpen, action: () => onOpenDetail("reading") },
               { label: "他人主页布局", value: profileLayout === "masonry" ? "大图瀑布流" : "列表", icon: UserSquare, action: () => onOpenDetail("profileLayout") },
-              { label: "精选内容与播放偏好", value: "Blender 与审核", icon: Sparkles, action: () => onOpenDetail("curatedPlayback") },
+              { label: "精选内容与播放偏好", value: "声音、Blender 与审核", icon: Sparkles, action: () => onOpenDetail("curatedPlayback") },
             ],
           },
           {

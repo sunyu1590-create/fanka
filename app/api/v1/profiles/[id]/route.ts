@@ -72,7 +72,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const pinnedAppIds = new Set(pinnedItems.filter((i) => i.type === "app").map((i) => i.id));
     const pinnedSeriesIds = new Set(pinnedItems.filter((i) => i.type === "series").map((i) => i.id));
 
-    const [details, posts, bookmarks, likes, badges, pubAppsRes, favAppsRes, savedColRes] = await Promise.all([
+    const [details, posts, bookmarks, likes, badges, pubAppsRes, favAppsRes, savedColRes, followerCountRes, followingCountRes] = await Promise.all([
       db.from("profile_attributes").select("attribute,value,is_public").eq("user_id", id).eq("is_public", true),
       admin.from("posts")
         .select(`${libraryFields},visibility,visible_to_user_ids`)
@@ -101,8 +101,10 @@ export async function GET(req: NextRequest, { params }: Params) {
       canSeeBookmarks
         ? admin.from("collection_follows").select("series_id,created_at").eq("user_id", id).order("created_at", { ascending: false }).limit(30)
         : Promise.resolve({ data: [], error: null }),
+      admin.from("creator_follows").select("follower_id", { count: "exact", head: true }).eq("creator_id", id),
+      admin.from("creator_follows").select("creator_id", { count: "exact", head: true }).eq("follower_id", id),
     ]);
-    dbError(details.error); dbError(posts.error); dbError(bookmarks.error); dbError(badges.error); dbError(likes.error);
+    dbError(details.error); dbError(posts.error); dbError(bookmarks.error); dbError(badges.error); dbError(likes.error); dbError(followerCountRes.error); dbError(followingCountRes.error);
 
     const visiblePublished = ((posts.data || []) as unknown as Array<LibraryRow & { visibility?: string; visible_to_user_ids?: string[] }>)
       .filter((row) => canViewerAccessContent({
@@ -236,6 +238,8 @@ export async function GET(req: NextRequest, { params }: Params) {
       canSeeBookmarks,
       canSeeLikes,
       badges: (badges.data || []).map((row) => ({ ...row.profile_badge_types, awardedAt: row.granted_at })),
+      followerCount: Number(followerCountRes.count || 0),
+      followingCount: Number(followingCountRes.count || 0),
       details: details.data || [],
       posts: user ? publishedItems : publishedItems.slice(0, guestPostCap),
       postsTotal: publishedItems.length,

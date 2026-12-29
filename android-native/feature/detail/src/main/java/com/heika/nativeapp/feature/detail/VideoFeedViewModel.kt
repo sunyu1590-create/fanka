@@ -113,6 +113,51 @@ class VideoFeedViewModel @Inject constructor(
                             val hlsUrl = absUrl(o.optString("hlsUrl"))
                             val posterUrl = absUrl(o.optString("posterUrl"))
                             val images = o.optJSONArray("images").toStringList().mapNotNull(::absUrl)
+                            val mediaItemsArr = o.optJSONArray("mediaItems") ?: o.optJSONArray("media_items")
+                            val parsedMediaItems = buildList {
+                                if (mediaItemsArr != null) for (m in 0 until mediaItemsArr.length()) {
+                                    val mo = mediaItemsArr.optJSONObject(m) ?: continue
+                                    val rawUrl = mo.optString("url").takeIf { it.isNotBlank() && it != "null" } ?: continue
+                                    val url = absUrl(rawUrl) ?: continue
+                                    val kind = mo.optString("kind", "image").lowercase().ifBlank { "image" }
+                                    val motionUrl = absUrl(
+                                        mo.optString("motionUrl").takeIf { it.isNotBlank() && it != "null" }
+                                            ?: mo.optString("motion_url").takeIf { it.isNotBlank() && it != "null" },
+                                    )
+                                    val motionDurationMs = when {
+                                        mo.has("motionDurationMs") && !mo.isNull("motionDurationMs") -> mo.optInt("motionDurationMs").takeIf { it > 0 }
+                                        mo.has("motion_duration_ms") && !mo.isNull("motion_duration_ms") -> mo.optInt("motion_duration_ms").takeIf { it > 0 }
+                                        else -> null
+                                    }
+                                    val motionHasAudio = when {
+                                        mo.has("motionHasAudio") && !mo.isNull("motionHasAudio") -> mo.optBoolean("motionHasAudio", false)
+                                        mo.has("motion_has_audio") && !mo.isNull("motion_has_audio") -> mo.optBoolean("motion_has_audio", false)
+                                        else -> false
+                                    }
+                                    val w = if (mo.has("width") && !mo.isNull("width")) mo.optInt("width").takeIf { it > 0 } else null
+                                    val h = if (mo.has("height") && !mo.isNull("height")) mo.optInt("height").takeIf { it > 0 } else null
+                                    val sortOrder = when {
+                                        mo.has("sortOrder") && !mo.isNull("sortOrder") -> mo.optInt("sortOrder", m)
+                                        mo.has("sort_order") && !mo.isNull("sort_order") -> mo.optInt("sort_order", m)
+                                        else -> m
+                                    }
+                                    add(
+                                        HeikaVideoFeedMediaItem(
+                                            kind = kind,
+                                            url = url,
+                                            motionUrl = motionUrl,
+                                            motionDurationMs = motionDurationMs,
+                                            motionHasAudio = motionHasAudio,
+                                            width = w,
+                                            height = h,
+                                            sortOrder = sortOrder,
+                                        ),
+                                    )
+                                }
+                            }.sortedBy { it.sortOrder }
+                            val resolvedImages = if (images.isNotEmpty()) images
+                            else parsedMediaItems.filter { it.kind != "video" }.map { it.url }
+                                .ifEmpty { listOfNotNull(posterUrl).takeIf { itemKind == "article" }.orEmpty() }
                             val bgmUrl = absUrl(o.optString("bgmUrl"))
                             val bgmTitle = o.optString("bgmTitle").takeIf { it.isNotBlank() && it != "null" }
                             val bgmDurationSec = o.optInt("bgmDurationSec", 0).takeIf { it > 0 }
@@ -172,7 +217,8 @@ class VideoFeedViewModel @Inject constructor(
                                     videoUrl = videoUrl,
                                     hlsUrl = hlsUrl,
                                     posterUrl = posterUrl,
-                                    images = if (images.isNotEmpty()) images else listOfNotNull(posterUrl).takeIf { itemKind == "article" }.orEmpty(),
+                                    images = resolvedImages,
+                                    mediaItems = parsedMediaItems,
                                     bgmUrl = bgmUrl,
                                     bgmTitle = bgmTitle,
                                     bgmDurationSec = bgmDurationSec,

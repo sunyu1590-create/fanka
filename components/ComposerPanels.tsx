@@ -277,7 +277,15 @@ export const ComposerTextEditor = memo(function ComposerTextEditor({
   </section>;
 });
 
-type Media = { id: string; url: string; status: string; progress?: number; uploadPhase?: "uploading" | "processing" };
+type Media = {
+  id: string;
+  url: string;
+  status: string;
+  progress?: number;
+  uploadPhase?: "uploading" | "processing";
+  mediaKind?: "image" | "live_photo" | "video";
+  motionUrl?: string;
+};
 export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, coverIndex, busy, onSelect, onRetry, onRemove, onMove, onAdd }: { images: Media[]; coverIndex: number; busy: boolean; onSelect: (id: string) => void; onRetry: (id: string) => void; onRemove?: (id: string) => void; onMove: (from: number, to: number) => void; onAdd: (files: FileList | null) => void }) {
   const root = useRef<HTMLDivElement>(null), dragId = useRef<string | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -316,13 +324,19 @@ export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, cov
     {images.map((image,index)=><figure key={image.id} data-composer-image={image.id} data-index={index} draggable={false} className={active===image.id?"is-dragging":""}
       onTouchStart={()=>{if(!busy)timer.current=setTimeout(()=>{dragId.current=image.id;setActive(image.id);},350);}}
       onTouchMove={()=>{if(!dragId.current&&timer.current)clearTimeout(timer.current);}}>
-      <button type="button" draggable={false} aria-label={`预览第 ${index+1} 张图片`} onClick={()=>{if(Date.now()>suppressClick.current)onSelect(image.id);}}><img src={image.url} alt={`第 ${index+1} 张图片`} draggable={false}/></button>
+      <button type="button" draggable={false} aria-label={image.mediaKind === "live_photo" ? `预览第 ${index+1} 个实况动图` : image.mediaKind === "video" ? `预览第 ${index+1} 个视频` : `预览第 ${index+1} 张图片`} onClick={()=>{if(Date.now()>suppressClick.current)onSelect(image.id);}}>
+        {(image.mediaKind === "video" && (!image.url || image.url.startsWith("blob:") || /\.(?:mp4|webm|mov|m4v|m3u8)(?:\?.*)?$/i.test(image.url))) || (image.mediaKind === "live_photo" && !image.url && Boolean(image.motionUrl))
+          ? <video src={image.motionUrl || image.url} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none" }} />
+          : <img src={image.url} alt={image.mediaKind === "live_photo" ? `第 ${index+1} 个实况动图` : `第 ${index+1} 张图片`} draggable={false}/>}
+      </button>
       {coverIndex===index&&<span className="composer-cover-badge">封面</span>}
-      {image.status==="uploading"&&<span className="composer-image-state">{image.uploadPhase === "processing" ? "服务器处理中…" : `上传 ${image.progress ?? 0}%`}<progress max={100} value={image.progress ?? 0} aria-label={`第 ${index+1} 张图片上传 ${image.progress ?? 0}%`}/></span>}
+      {image.mediaKind==="live_photo"&&<span className="composer-kind-badge is-live" aria-label="实况动图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" strokeDasharray="2.5 2.5"/><circle cx="12" cy="12" r="5.4"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>LIVE</span>}
+      {image.mediaKind==="video"&&<span className="composer-kind-badge is-video" aria-label="视频">视频</span>}
+      {image.status==="uploading"&&<span className="composer-image-state">{image.uploadPhase === "processing" ? "服务器处理中…" : `上传 ${image.progress ?? 0}%`}<progress max={100} value={image.progress ?? 0} aria-label={`第 ${index+1} 个媒体上传 ${image.progress ?? 0}%`}/></span>}
       {image.status==="failed"&&<button type="button" className="composer-image-retry" disabled={busy} onClick={()=>onRetry(image.id)}>失败 · 重试</button>}
-      {onRemove&&(image.status==="ready"||image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={image.status==="uploading"?`取消上传第 ${index+1} 张图片`:`移除第 ${index+1} 张图片`} title={image.status==="uploading"?"取消上传":"移除图片"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
+      {onRemove&&(image.status==="ready"||image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={image.status==="uploading"?`取消上传第 ${index+1} 个媒体`:`移除第 ${index+1} 个媒体`} title={image.status==="uploading"?"取消上传":"移除媒体"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
     </figure>)}
-    {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加图片</span><input type="file" accept={ANY_IMAGE_ACCEPT} multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}
+    {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加媒体</span><input type="file" accept={ANY_IMAGE_ACCEPT} multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}
   </div>;
 });
 

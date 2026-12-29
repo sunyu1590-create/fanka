@@ -9,6 +9,10 @@ export function isAudioMediaPath(path: string) {
   return /\.(?:m4a|mp3|aac|ogg|wav)$/i.test(path);
 }
 
+export function isLivePhotoMotionPath(path: string) {
+  return /-motion\.(?:mp4|mov|webm|m4v)(?:\?.*)?$/i.test(path);
+}
+
 export function mediaBucketForPath(path: string) {
   return isVideoMediaPath(path) || isAudioMediaPath(path) ? POST_VIDEO_BUCKET : POST_IMAGE_BUCKET;
 }

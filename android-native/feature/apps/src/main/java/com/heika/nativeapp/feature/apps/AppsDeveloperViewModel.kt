@@ -16,6 +16,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+data class SyncedReleasePrompt(
+    val appId: String,
+    val appName: String,
+    val versionName: String,
+    val previousVersion: String?,
+    val changelogPreview: String,
+)
+
 data class AppsDeveloperState(
     val loading: Boolean = true,
     val workspace: DeveloperWorkspaceData? = null,
@@ -28,6 +36,7 @@ data class AppsDeveloperState(
     val collectionsOpen: Boolean = false,
     val collections: List<AppCollectionItem> = emptyList(),
     val collectionsBusy: Boolean = false,
+    val syncedPrompt: SyncedReleasePrompt? = null,
     val error: String? = null,
 )
 
@@ -45,6 +54,7 @@ class AppsDeveloperViewModel @Inject constructor(
     fun setTrendRange(days: Int) = _state.update { it.copy(trendRange = days) }
     fun setEditProfileOpen(open: Boolean) = _state.update { it.copy(editProfileOpen = open) }
     fun setTransferAppId(appId: String?) = _state.update { it.copy(transferAppId = appId, transferUserQuery = "", transferSearchResults = emptyList()) }
+    fun dismissSyncedPrompt() = _state.update { it.copy(syncedPrompt = null) }
 
     fun load() {
         viewModelScope.launch(HeikaCoroutineGuard) {
@@ -71,16 +81,42 @@ class AppsDeveloperViewModel @Inject constructor(
         }
     }
 
-    fun syncGithubRelease(appName: String, repoUrl: String) {
+    fun syncGithubRelease(appId: String, appName: String, repoUrl: String, isPublished: Boolean) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update { it.copy(busy = true) }
-            runCatching { repo.syncGithubRelease(repoUrl) }
+            runCatching { repo.syncGithubRelease(repoUrl, appId) }
                 .onSuccess { res ->
                     _state.update { it.copy(busy = false) }
                     val ver = res.optString("versionName").ifBlank { "最新" }
-                    val preview = res.optString("changelog").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-                    val msg = if (preview.isNotBlank()) "《$appName》检测到 v$ver · ${preview.take(36)}" else "《$appName》检测到 GitHub 最新版本 v$ver"
-                    HeikaNoticeBus.show(msg)
+                    val prev = res.optString("previousVersion").takeIf { it.isNotBlank() && it != "null" }
+                    val updated = res.optBoolean("updated", false)
+                    val preview = res.optString("changelog")
+                        .lineSequence()
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .take(2)
+                        .joinToString(" / ")
+                        .take(96)
+                    if (updated) {
+                        val verHint = if (prev != null) "v$prev → v$ver" else "v$ver"
+                        HeikaNoticeBus.show("《$appName》已同步至新版（$verHint）")
+                        load()
+                        if (isPublished) {
+                            _state.update {
+                                it.copy(
+                                    syncedPrompt = SyncedReleasePrompt(
+                                        appId = appId,
+                                        appName = appName,
+                                        versionName = ver,
+                                        previousVersion = prev,
+                                        changelogPreview = preview,
+                                    ),
+                                )
+                            }
+                        }
+                    } else {
+                        HeikaNoticeBus.show("《$appName》当前已是最新上游版本 v$ver")
+                    }
                 }
                 .onFailure { err ->
                     _state.update { it.copy(busy = false) }

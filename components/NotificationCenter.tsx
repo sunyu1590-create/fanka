@@ -1,31 +1,98 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AtSign, Bell, BellRing, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, Reply, ShieldCheck, Sparkles, UserRound } from "lucide-react";
+import { AtSign, Award, BarChart3, Bell, BellRing, BookOpenText, Bookmark, CheckCheck, ChevronRight, Hash, Heart, MessageCircle, Reply, ShieldCheck, Sparkles, TrendingUp, UserRound, Zap } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { guardedHref } from "./MarkdownContent";
 import type { Post } from "@/lib/content";
+import "./notifications.css";
 
-type NotificationType = "creator_post" | "topic_post" | "series_post" | "series_urge" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "explore_arcade" | "like" | "bookmark";
-type Item = { id: string; notification_type: NotificationType; title: string; body?: string | null; image_url?: string | null; action_label?: string | null; action_url?: string | null; created_at: string; read_at: string | null; post_id: string | null; actor: { nickname: string; avatar_url?: string | null } | null; post: Post | null };
-type FilterKey = "all" | "unread" | "social";
+type NotificationType = "creator_post" | "topic_post" | "series_post" | "series_urge" | "comment" | "reply" | "mention" | "moderation" | "system_announcement" | "help_resolved" | "help_expiring_24h" | "help_expiring_2h" | "help_expired" | "post_rejected" | "appeal_result" | "app_linked" | "explore_arcade" | "like" | "bookmark" | "creator_incentive" | "creator_daily" | "fan_milestone" | "post_milestone";
+type NotificationCategory = "creator" | "interaction" | "system";
+type PosterParams = {
+  mode?: "fan_milestone" | "post_milestone";
+  milestoneId?: string;
+  postId?: string;
+  metric?: string;
+  threshold?: number;
+  valueAtTrigger?: number;
+  achievedAt?: string;
+  badgeLabel?: string;
+};
+type Item = {
+  id: string;
+  notification_type: NotificationType;
+  category?: NotificationCategory | null;
+  entity_id?: string | null;
+  metadata?: Record<string, unknown> | null;
+  posterMode?: "fan_milestone" | "post_milestone" | null;
+  posterParams?: PosterParams | null;
+  title: string;
+  body?: string | null;
+  image_url?: string | null;
+  action_label?: string | null;
+  actionLabel?: string | null;
+  action_url?: string | null;
+  actionUrl?: string | null;
+  created_at: string;
+  read_at: string | null;
+  post_id: string | null;
+  actor: { nickname: string; avatar_url?: string | null } | null;
+  post: Post | null;
+};
+type FilterKey = "all" | "unread" | "creator" | "social";
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "all", label: "全部" },
   { key: "unread", label: "未读" },
+  { key: "creator", label: "创作者" },
   { key: "social", label: "互动" },
 ];
 
+const CREATOR_TYPES = new Set<string>(["creator_incentive", "creator_daily", "fan_milestone", "post_milestone"]);
 const SOCIAL_TYPES = new Set(["creator_post", "topic_post", "series_post", "series_urge", "comment", "reply", "mention", "like", "bookmark", "app_linked", "explore_arcade"]);
 const MODERATION_TYPES = new Set(["moderation", "post_rejected", "appeal_result", "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired"]);
 
 function inFilter(item: Item, filter: FilterKey) {
   if (filter === "all") return true;
   if (filter === "unread") return !item.read_at;
-  return SOCIAL_TYPES.has(item.notification_type);
+  if (filter === "creator") return item.category === "creator" || CREATOR_TYPES.has(item.notification_type);
+  return item.category === "interaction" || (!CREATOR_TYPES.has(item.notification_type) && item.category !== "creator" && SOCIAL_TYPES.has(item.notification_type));
+}
+
+function buildMilestonePosterUrl(item: Item): string {
+  const direct = (item.actionUrl || item.action_url || "").trim();
+  if (direct.startsWith("/explore/poster")) {
+    return direct;
+  }
+  const meta = item.metadata && typeof item.metadata === "object" ? item.metadata : {};
+  const pp = item.posterParams || {};
+  const params = new URLSearchParams();
+  if (item.notification_type === "fan_milestone" || item.posterMode === "fan_milestone") {
+    params.set("mode", "fan_milestone");
+    const milestoneId = pp.milestoneId || (typeof meta.milestoneId === "string" ? meta.milestoneId : (typeof item.entity_id === "string" ? item.entity_id : ""));
+    if (milestoneId) params.set("milestoneId", milestoneId);
+    const threshold = pp.threshold ?? (meta.threshold !== undefined && meta.threshold !== null ? Number(meta.threshold) : undefined);
+    if (threshold && Number.isFinite(threshold)) params.set("threshold", String(threshold));
+  } else {
+    params.set("mode", "post_milestone");
+    const milestoneId = pp.milestoneId || (typeof meta.milestoneId === "string" ? meta.milestoneId : "");
+    const postId = pp.postId || (typeof meta.postId === "string" ? meta.postId : (item.post_id || ""));
+    const metric = pp.metric || (typeof meta.metric === "string" ? meta.metric : "");
+    if (milestoneId) params.set("milestoneId", milestoneId);
+    if (postId) params.set("postId", postId);
+    if (metric) params.set("metric", metric);
+    const threshold = pp.threshold ?? (meta.threshold !== undefined && meta.threshold !== null ? Number(meta.threshold) : undefined);
+    if (threshold && Number.isFinite(threshold)) params.set("threshold", String(threshold));
+  }
+  return `/explore/poster?${params.toString()}`;
 }
 
 function TypeIcon({ type }: { type: Item["notification_type"] }) {
+  if (type === "creator_incentive") return <Zap size={16} />;
+  if (type === "creator_daily") return <BarChart3 size={16} />;
+  if (type === "fan_milestone") return <Award size={16} />;
+  if (type === "post_milestone") return <TrendingUp size={16} />;
   if (type === "creator_post") return <UserRound size={17} />;
   if (type === "topic_post") return <Hash size={17} />;
   if (type === "series_post") return <BookOpenText size={17} />;
@@ -41,6 +108,10 @@ function TypeIcon({ type }: { type: Item["notification_type"] }) {
 }
 
 function typeLabel(type: Item["notification_type"]) {
+  if (type === "creator_incentive") return "创作者激励";
+  if (type === "creator_daily") return "创作者日报";
+  if (type === "fan_milestone") return "粉丝里程碑";
+  if (type === "post_milestone") return "作品里程碑";
   if (type === "system_announcement") return "官方公告";
   if (type === "creator_post") return "发布了新内容";
   if (type === "topic_post") return "话题新内容";
@@ -62,6 +133,7 @@ function typeLabel(type: Item["notification_type"]) {
 }
 
 function actorLabel(item: Item) {
+  if (CREATOR_TYPES.has(item.notification_type)) return "创作者中心";
   if (item.notification_type === "system_announcement") return "黑卡官方";
   if (item.notification_type === "explore_arcade") return "探索乐园";
   if (MODERATION_TYPES.has(item.notification_type)) return "黑卡审核";
@@ -96,7 +168,9 @@ function timeLabel(createdAt: string) {
 export default function NotificationCenter({ accountId, onLogin, onOpenPost, onOpenAction }: { accountId: string | null; onLogin: () => void; onOpenPost: (item: Item) => void; onOpenAction?: (url: string) => boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const [unread, setUnread] = useState(0);
+  const [creatorUnread, setCreatorUnread] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
+  const [creatorFetched, setCreatorFetched] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -104,19 +178,22 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selectedNotice, setSelectedNotice] = useState<Item | null>(null);
 
-  const load = useCallback(async (nextPage = 1, append = false) => {
-    if (!accountId) { setItems([]); setUnread(0); setTotal(0); setLoading(false); return; }
+  const load = useCallback(async (nextPage = 1, append = false, tab: "all" | "creator" = "all") => {
+    if (!accountId) { setItems([]); setUnread(0); setCreatorUnread(null); setTotal(0); setLoading(false); return; }
     if (append) setLoadingMore(true);
     else if (!items.length) setLoading(true);
     setError("");
     try {
-      const response = await cloudFetch(`/api/v1/notifications?page=${nextPage}&limit=20`, { cache: "no-store" });
+      const response = await cloudFetch(`/api/v1/notifications?page=${nextPage}&limit=20${tab === "creator" ? "&tab=creator" : ""}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "通知加载失败");
       const nextItems: Item[] = result.data.items || [];
-      setItems((current) => append ? [...current, ...nextItems.filter((item) => !current.some((row) => row.id === item.id))] : nextItems);
+      setItems((current) => append || tab === "creator"
+        ? [...current, ...nextItems.filter((item) => !current.some((row) => row.id === item.id))]
+        : nextItems);
       setUnread(Number(result.data.unread) || 0);
-      setTotal(Number(result.data.total) || nextItems.length);
+      if (typeof result.data.creatorUnread === "number") setCreatorUnread(result.data.creatorUnread);
+      if (tab === "all") setTotal(Number(result.data.total) || nextItems.length);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "通知加载失败");
     } finally {
@@ -124,13 +201,21 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
     }
   }, [accountId, items.length]);
 
-  useEffect(() => { void load(1, false); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [accountId]);
+  useEffect(() => { setCreatorFetched(false); void load(1, false, "all"); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [accountId]);
+
+  useEffect(() => {
+    if (filter === "creator" && accountId && !creatorFetched) {
+      setCreatorFetched(true);
+      void load(1, false, "creator");
+    }
+  }, [filter, accountId, creatorFetched, load]);
 
   const counts = useMemo(() => ({
     all: items.length,
+    creator: creatorUnread ?? items.filter((item) => inFilter(item, "creator") && !item.read_at).length,
     social: items.filter((item) => inFilter(item, "social")).length,
     unread: items.filter((item) => !item.read_at).length,
-  }), [items]);
+  }), [items, creatorUnread]);
 
   const filtered = useMemo(() => items.filter((item) => inFilter(item, filter)), [items, filter]);
   const grouped = useMemo(() => {
@@ -151,6 +236,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
       setItems((rows) => rows.map((item) => ({ ...item, read_at: item.read_at || now })));
       setSelectedNotice((current) => current ? { ...current, read_at: current.read_at || now } : current);
       setUnread(0);
+      setCreatorUnread(0);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "操作失败"); }
   };
 
@@ -160,6 +246,10 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
       setSelectedNotice(item.read_at ? item : { ...item, read_at: "pending" });
     } else if (item.notification_type === "explore_arcade") {
       runAction("/?mine=explore");
+    } else if (item.notification_type === "fan_milestone" || item.notification_type === "post_milestone") {
+      runAction(buildMilestonePosterUrl(item));
+    } else if (CREATOR_TYPES.has(item.notification_type) && (item.actionUrl || item.action_url)) {
+      runAction((item.actionUrl || item.action_url) as string);
     } else {
       onOpenPost(item);
     }
@@ -168,6 +258,9 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
         const now = new Date().toISOString();
         setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, read_at: row.read_at || now } : row));
         setUnread((count) => Math.max(0, count - 1));
+        if (CREATOR_TYPES.has(item.notification_type)) {
+          setCreatorUnread((count) => (count === null ? null : Math.max(0, count - 1)));
+        }
       }).catch(() => { /* 已读失败不阻塞打开 */ });
     }
   };
@@ -211,6 +304,7 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
           <button key={entry.key} type="button" role="tab" aria-selected={filter === entry.key} className={`nc-tab${filter === entry.key ? " active" : ""}`} onClick={() => setFilter(entry.key)}>
             {entry.label}
             {entry.key === "unread" && counts.unread > 0 ? <em>{counts.unread}</em> : null}
+            {entry.key === "creator" && counts.creator > 0 ? <em>{counts.creator}</em> : null}
           </button>
         ))}
       </div>
@@ -240,22 +334,73 @@ export default function NotificationCenter({ accountId, onLogin, onOpenPost, onO
                   const foldKey = `arc:${group.label}`;
                   const foldOpen = Boolean(expandedGroups[foldKey]);
                   const showFold = arcadeRows.length > 1 && !foldOpen;
-                  const renderRow = (item: Item) => (
-                    <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
-                      <span className="nc-icon">{item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
-                      <span className="nc-copy">
-                        <span className="nc-row-meta">
-                          <strong>{actorLabel(item)}</strong>
-                          <em className="nc-tag">{typeLabel(item.notification_type)}</em>
-                          <time>{timeLabel(item.created_at)}</time>
+                  const renderRow = (item: Item) => {
+                    const isMilestone = item.notification_type === "fan_milestone" || item.notification_type === "post_milestone";
+                    const posterCtaLabel = item.notification_type === "fan_milestone" ? "生成纪念海报" : "生成战报海报";
+                    const showBody = (item.notification_type === "system_announcement" || CREATOR_TYPES.has(item.notification_type)) && Boolean(item.body);
+                    const inner = (
+                      <>
+                        <span className="nc-icon">{item.actor?.avatar_url && !CREATOR_TYPES.has(item.notification_type) ? <img src={item.actor.avatar_url} alt="" /> : <TypeIcon type={item.notification_type} />}</span>
+                        <span className="nc-copy">
+                          <span className="nc-row-meta">
+                            <strong>{actorLabel(item)}</strong>
+                            <em className="nc-tag">{typeLabel(item.notification_type)}</em>
+                            <time>{timeLabel(item.created_at)}</time>
+                          </span>
+                          <span className="nc-title">{item.title}</span>
+                          {showBody && <span className="nc-excerpt">{item.body}</span>}
+                          {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
+                          {isMilestone && (
+                            <span className="nc-card-cta-row">
+                              <button
+                                type="button"
+                                className="nc-poster-cta"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (!item.read_at) {
+                                    void cloudRequest("/api/v1/notifications", { action: "read", id: item.id }).then(() => {
+                                      const now = new Date().toISOString();
+                                      setItems((rows) => rows.map((row) => row.id === item.id ? { ...row, read_at: row.read_at || now } : row));
+                                      setUnread((count) => Math.max(0, count - 1));
+                                    }).catch(() => { /* ignore */ });
+                                  }
+                                  runAction(buildMilestonePosterUrl(item));
+                                }}
+                              >
+                                <Award size={12} aria-hidden="true" />
+                                <span>{posterCtaLabel}</span>
+                              </button>
+                            </span>
+                          )}
                         </span>
-                        <span className="nc-title">{item.title}</span>
-                        {item.notification_type === "system_announcement" && item.body && <span className="nc-excerpt">{item.body}</span>}
-                        {item.post?.title && <span className="nc-ref">《{item.post.title}》</span>}
-                      </span>
-                      {!item.read_at && <i className="nc-dot" aria-label="未读" />}
-                    </button>
-                  );
+                        {!item.read_at && <i className="nc-dot" aria-label="未读" />}
+                      </>
+                    );
+                    if (isMilestone) {
+                      return (
+                        <div
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          className={`nc-card is-interactive type-${item.notification_type}${item.read_at ? "" : " is-unread"}`}
+                          onClick={() => open(item)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              open(item);
+                            }
+                          }}
+                        >
+                          {inner}
+                        </div>
+                      );
+                    }
+                    return (
+                      <button type="button" key={item.id} className={`nc-card type-${item.notification_type}${item.read_at ? "" : " is-unread"}`} onClick={() => open(item)}>
+                        {inner}
+                      </button>
+                    );
+                  };
                   return (
                     <>
                       {showFold ? (

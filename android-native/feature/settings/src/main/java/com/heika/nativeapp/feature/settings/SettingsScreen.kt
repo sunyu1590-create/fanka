@@ -693,6 +693,11 @@ fun SettingsDetailScreen(
     val readingProgressVisible by viewModel.readingProgressVisible.collectAsStateWithLifecycle()
     val capacity by viewModel.imageCacheMb.collectAsStateWithLifecycle()
     val comments by viewModel.commentsEnabled.collectAsStateWithLifecycle()
+    val creatorIncentive by viewModel.creatorIncentiveEnabled.collectAsStateWithLifecycle()
+    val creatorMilestone by viewModel.creatorMilestoneEnabled.collectAsStateWithLifecycle()
+    val creatorDailyMode by viewModel.creatorDailyMode.collectAsStateWithLifecycle()
+    val dailyAutoEligible by viewModel.dailyAutoEligible.collectAsStateWithLifecycle()
+    val daily30dViews by viewModel.daily30dViews.collectAsStateWithLifecycle()
     val notificationError by viewModel.notificationError.collectAsStateWithLifecycle()
     val notificationsLoading by viewModel.notificationsLoading.collectAsStateWithLifecycle()
     val cacheBytes by viewModel.cacheBytes.collectAsStateWithLifecycle()
@@ -1076,6 +1081,7 @@ fun SettingsDetailScreen(
                                 if (notificationsLoading) "正在读取网站账号偏好…" else "此开关与网站账号偏好同步",
                                 HeikaIconRes.Notifications,
                                 enabled = comments != null,
+                                showChevron = false,
                                 trailing = {
                                     com.heika.nativeapp.ui.HeikaLiquidSwitch(
                                         checked = comments == true,
@@ -1088,6 +1094,131 @@ fun SettingsDetailScreen(
                                 },
                             )
                             SettingsDivider()
+                            SettingsRow(
+                                "创作者激励通知",
+                                "流量激励池结算、倍率变更与激励活动提醒",
+                                HeikaIconRes.Sparkles,
+                                enabled = creatorIncentive != null,
+                                showChevron = false,
+                                trailing = {
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
+                                        checked = creatorIncentive == true,
+                                        enabled = creatorIncentive != null,
+                                        onCheckedChange = { value ->
+                                            viewModel.setCreatorIncentiveEnabled(value)
+                                            HeikaNoticeBus.showSelection("创作者激励通知${if (value) "已开启" else "已关闭"}")
+                                        },
+                                    )
+                                },
+                            )
+                            SettingsDivider()
+                            SettingsRow(
+                                "粉丝与作品里程碑",
+                                "粉丝突破及作品爆款纪念提醒，可一键生成海报",
+                                HeikaIconRes.Medal,
+                                enabled = creatorMilestone != null,
+                                showChevron = false,
+                                trailing = {
+                                    com.heika.nativeapp.ui.HeikaLiquidSwitch(
+                                        checked = creatorMilestone == true,
+                                        enabled = creatorMilestone != null,
+                                        onCheckedChange = { value ->
+                                            viewModel.setCreatorMilestoneEnabled(value)
+                                            HeikaNoticeBus.showSelection("里程碑通知${if (value) "已开启" else "已关闭"}")
+                                        },
+                                    )
+                                },
+                            )
+                            SettingsDivider()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (creatorDailyMode != null) .10f else .05f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            painterResource(HeikaIconRes.Content),
+                                            null,
+                                            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (creatorDailyMode != null) .92f else .35f),
+                                            modifier = Modifier.size(17.dp),
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "创作者日报",
+                                            color = if (creatorDailyMode != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        Text(
+                                            buildString {
+                                                append("近 30 天曝光 ≥ 100 或昨日 ≥ 30 自动开启；当前 $daily30dViews")
+                                                if (dailyAutoEligible) append("（已达标）")
+                                            },
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    listOf(
+                                        "auto" to "自动",
+                                        "on" to "开启",
+                                        "off" to "关闭",
+                                    ).forEach { (modeKey, modeLabel) ->
+                                        val selected = creatorDailyMode == modeKey
+                                        val enabled = creatorDailyMode != null
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                                                .border(
+                                                    width = 0.7.dp,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f) else Color.Transparent,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                )
+                                                .clickable(enabled = enabled) {
+                                                    if (creatorDailyMode != modeKey) {
+                                                        viewModel.setCreatorDailyMode(modeKey)
+                                                        HeikaNoticeBus.showSelection("创作者日报已设为「$modeLabel」")
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                modeLabel,
+                                                color = when {
+                                                    selected -> MaterialTheme.colorScheme.primary
+                                                    enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                },
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            SettingsDivider()
                             SettingsRow("通知中心", "查看站内通知与未读状态", HeikaIconRes.Notifications, onClick = onNotifications)
                         }
                     }
@@ -1099,7 +1230,7 @@ fun SettingsDetailScreen(
                             }
                         }
                     }
-                    item { SettingsHint("当前后端偏好接口仅提供评论与回复提醒；点赞、收藏和私信的独立偏好尚未接入。") }
+                    item { SettingsHint("以上偏好与网站账号实时同步；点赞、收藏与私信的独立开关将在后续版本开放。") }
                 }
                 "storage" -> {
                     item { SettingsGroupTitle("私聊内容本地保留") }

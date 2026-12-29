@@ -473,7 +473,7 @@ export default function ExploreCenterHub({
       {/* 6. Wide Bottom Duo: Creator Lounge + Sticker Calendar */}
       <div className="ea-wide-duo">
         <SpringTile index={7}>
-          <Link href="/explore/creator" className="ea-tile ea-tile-creator">
+          <Link href="/creator" className="ea-tile ea-tile-creator">
             <img
               src={SUBPAGE_ARTWORK.creatorTrophy}
               alt=""
@@ -485,10 +485,10 @@ export default function ExploreCenterHub({
             <div className="ea-tile-scrim is-amber" aria-hidden="true" />
             <div className="ea-tile-body">
               <div className="ea-tile-head">
-                <span className="ea-pill is-amber">创作回响</span>
+                <span className="ea-pill is-amber">创作者中心</span>
               </div>
-              <h3>胶片战报馆</h3>
-              <p>看谁翻开、点赞、催更了你的作品</p>
+              <h3>创作者工作台</h3>
+              <p>查看数据、粉丝来源与作品回响</p>
             </div>
             <ChevronRight size={18} className="ea-row-chevron" />
           </Link>

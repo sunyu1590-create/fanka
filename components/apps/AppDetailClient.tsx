@@ -103,6 +103,8 @@ type AppDetail = {
   sourceType?: "original" | "repost" | "fork";
   originalAuthor?: string | null;
   originalUrl?: string | null;
+  repostCommitmentAcceptedAt?: string | null;
+  createdAt?: string | null;
   iconUrl: string | null;
   coverUrl: string | null;
   screenshots: string[];
@@ -1092,6 +1094,8 @@ export default function AppDetailClient({ slug }: { slug: string }) {
                   compact
                   originalAuthor={app.originalAuthor}
                   originalUrl={app.originalUrl}
+                  signedAt={app.repostCommitmentAcceptedAt}
+                  fallbackCreatedAt={app.createdAt}
                 />
               )}
               </section>

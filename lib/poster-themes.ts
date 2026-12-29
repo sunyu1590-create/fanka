@@ -21,7 +21,15 @@ export type PosterThemeId =
   | "emerald"
   | "amber";
 
-export type PosterMode = "recap" | "achievement" | "creator" | "oracle" | "collage" | "collage9";
+export type PosterMode =
+  | "recap"
+  | "achievement"
+  | "creator"
+  | "oracle"
+  | "fan_milestone"
+  | "post_milestone"
+  | "collage"
+  | "collage9";
 export type PosterFontStyle = "wenkai" | "serif" | "sans";
 export type PosterQuoteMood = "poetic" | "warm" | "minimal";
 export type PosterCornerSticker = StickerAssetKey | "none";
@@ -348,11 +356,37 @@ export type OraclePosterPayload = {
   signNumber: string;
 };
 
+export type FanMilestonePosterPayload = {
+  milestoneId?: string | null;
+  threshold: number;
+  badgeLabel?: string | null;
+  followerCount: number;
+  rankTier?: string | null;
+  achievedDate: string;
+  nickname: string;
+};
+
+export type PostMilestonePosterPayload = {
+  milestoneId?: string | null;
+  postId?: string | null;
+  postTitle: string;
+  coverUrl?: string | null;
+  metric: string;
+  threshold: number;
+  metricCount: number;
+  badgeLabel?: string | null;
+  aboveAvgRatio?: number | null;
+  achievedDate: string;
+  nickname: string;
+};
+
 export type StudioPosterInput =
   | { mode: "recap"; data: RecapPosterPayload }
   | { mode: "achievement"; data: AchievementPosterPayload }
   | { mode: "creator"; data: CreatorPosterPayload }
-  | { mode: "oracle"; data: OraclePosterPayload };
+  | { mode: "oracle"; data: OraclePosterPayload }
+  | { mode: "fan_milestone"; data: FanMilestonePosterPayload }
+  | { mode: "post_milestone"; data: PostMilestonePosterPayload };
 
 export type StudioRenderOptions = {
   hideNumbers?: boolean;
@@ -383,6 +417,16 @@ const MOOD_POETIC_LINES: Record<PosterMode, Record<PosterQuoteMood, string>> = {
     poetic: "日子如拆信，折痕里总藏着一两句温柔提醒。",
     warm: "今天不用急着变厉害，先遇见一个新鲜念头就好。",
     minimal: "今日宜停留。",
+  },
+  fan_milestone: {
+    poetic: "每一份悄然的关注，都是时间赠予创作的回声。",
+    warm: "谢谢每一次驻足，我们一起把故事写得更长。",
+    minimal: "同行者愈众。",
+  },
+  post_milestone: {
+    poetic: "认真落笔的瞬间，终会在某个夜里被更多人看见。",
+    warm: "这份喜爱很轻，也很亮，替你存进这一页纪念。",
+    minimal: "作品已留痕。",
   },
   collage: {
     poetic: "把零碎的偏爱拼在一起，就是这一季的纪念册。",
@@ -517,6 +561,47 @@ async function loadImage(src: string, fallback?: string): Promise<HTMLImageEleme
   if (first) return first;
   if (fallback) return tryLoad(fallback);
   return null;
+}
+
+function formatMilestoneNumber(value: number): string {
+  const n = Math.max(0, Math.round(Number(value) || 0));
+  if (n >= 10000) {
+    const wan = n / 10000;
+    return Number.isInteger(wan) ? `${wan}万` : `${wan.toFixed(wan >= 10 ? 1 : 2).replace(/\.?0+$/, "")}万`;
+  }
+  return n.toLocaleString("zh-CN");
+}
+
+function postMetricLabel(metric: string): string {
+  const key = metric.trim().toLowerCase();
+  if (key === "save" || key === "saves" || key === "bookmark" || key === "bookmarks") return "收藏";
+  if (key === "view" || key === "views" || key === "read" || key === "reads") return "浏览";
+  if (key === "comment" || key === "comments") return "评论";
+  return "点赞";
+}
+
+function drawCoverRect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  const imgRatio = img.width / Math.max(1, img.height);
+  const boxRatio = w / Math.max(1, h);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.width;
+  let sh = img.height;
+  if (imgRatio > boxRatio) {
+    sw = img.height * boxRatio;
+    sx = (img.width - sw) / 2;
+  } else {
+    sh = img.width / boxRatio;
+    sy = (img.height - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
 function drawCoverImage(
@@ -727,7 +812,7 @@ export async function renderStudioPosterDataUrl(
   ctx.fillStyle = theme.bgFallback;
   ctx.fillRect(0, 0, W, H);
 
-  const [bgImg, stickerImg, badgeImg, brandLogoImg] = await Promise.all([
+  const [bgImg, stickerImg, badgeImg, postCoverImg, brandLogoImg] = await Promise.all([
     loadImage(theme.image, theme.fallbackImage),
     options?.cornerStickerUrl
       ? loadImage(options.cornerStickerUrl)
@@ -736,6 +821,9 @@ export async function renderStudioPosterDataUrl(
         : Promise.resolve(null),
     input.mode === "achievement"
       ? loadImage(getBadgeArtwork(input.data.badgeKey || "first_flip").src)
+      : Promise.resolve(null),
+    input.mode === "post_milestone" && input.data.coverUrl
+      ? loadImage(input.data.coverUrl)
       : Promise.resolve(null),
     loadHeikaBrandLogo(),
   ]);
@@ -948,6 +1036,225 @@ export async function renderStudioPosterDataUrl(
     ctx.font = `400 30px ${fontStack}`;
     ctx.textAlign = "center";
     ctx.fillText(`“${moodLine}”`, W / 2, 1146);
+    ctx.textAlign = "left";
+  } else if (input.mode === "fan_milestone") {
+    const d = input.data;
+    const goldInk = theme.isLight ? "#8A6A2F" : "#DFC181";
+    const goldStroke = theme.isLight ? "rgba(138,106,47,0.34)" : "rgba(223,193,129,0.36)";
+    const thresholdText = formatMilestoneNumber(d.threshold);
+    const badgeHeading = d.badgeLabel?.trim() || (hideNumbers ? "创作者荣誉徽章" : `粉丝突破 ${thresholdText}`);
+    const achievedLine = d.achievedDate ? `达成于 ${d.achievedDate}` : "黑卡创作者纪念";
+    const rankTierText = d.rankTier?.trim() || "黑卡创作者";
+
+    drawEditorialHeaderFooter(ctx, theme, W, H, "创作者里程碑", achievedLine, d.nickname, fontStack, stickerImg, true, brandLogoImg);
+    drawVerticalSeal(ctx, "碑记", W - 112, 224, fontStack, goldInk);
+
+    drawTitleWithAccent(ctx, theme, fontStack, badgeHeading, 92, 296, hideNumbers ? 68 : 74);
+    ctx.fillStyle = goldInk;
+    ctx.fillRect(92, 330, 96, 4);
+
+    // Swiss matte black-gold medallion centerpiece
+    const cx = W / 2;
+    const cy = 626;
+    ctx.save();
+    ctx.fillStyle = theme.panelFill;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 206, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = goldStroke;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.strokeStyle = theme.frameStroke;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 184, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = goldInk;
+    ctx.font = `600 22px ${fontStack}`;
+    ctx.fillText(hideNumbers ? "CREATOR HONOR" : "FOLLOWER MILESTONE", cx, cy - 66);
+
+    ctx.fillStyle = theme.ink;
+    if (!hideNumbers) {
+      ctx.font = `700 ${thresholdText.length > 5 ? 74 : 96}px ${fontStack}`;
+      ctx.fillText(thresholdText, cx, cy + 28);
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 26px ${fontStack}`;
+      ctx.fillText("位关注者", cx, cy + 84);
+    } else {
+      ctx.font = `700 54px ${fontStack}`;
+      ctx.fillText("徽章已点亮", cx, cy + 20);
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 26px ${fontStack}`;
+      ctx.fillText(rankTierText, cx, cy + 78);
+    }
+    ctx.restore();
+
+    // Lower Swiss metadata panel (privacy-aware)
+    ctx.save();
+    ctx.fillStyle = theme.panelFill;
+    drawRoundedRect(ctx, 92, 892, W - 184, 156, 22);
+    ctx.fill();
+    ctx.strokeStyle = goldStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (!hideNumbers) {
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 22px ${fontStack}`;
+      ctx.fillText("当前粉丝", 142, 948);
+      ctx.fillStyle = theme.ink;
+      ctx.font = `700 52px ${fontStack}`;
+      ctx.fillText(d.followerCount.toLocaleString("zh-CN"), 142, 1010);
+
+      ctx.strokeStyle = theme.panelStroke;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(W / 2, 926);
+      ctx.lineTo(W / 2, 1014);
+      ctx.stroke();
+
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 22px ${fontStack}`;
+      ctx.fillText("创作者席位", W / 2 + 48, 948);
+      ctx.fillStyle = goldInk;
+      ctx.font = `700 40px ${fontStack}`;
+      ctx.fillText(rankTierText.slice(0, 10), W / 2 + 48, 1006);
+    } else {
+      ctx.textAlign = "center";
+      ctx.fillStyle = goldInk;
+      ctx.font = `700 38px ${fontStack}`;
+      ctx.fillText(`创作者席位 · ${rankTierText}`, W / 2, 962);
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `400 24px ${fontStack}`;
+      ctx.fillText("具体数字已隐藏 · 仅展示徽章荣誉", W / 2, 1012);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = theme.inkMuted;
+    ctx.font = `400 29px ${fontStack}`;
+    ctx.textAlign = "center";
+    wrapText(ctx, `“${moodLine}”`, W - 210, 2).forEach((l, i) => ctx.fillText(l, W / 2, 1138 + i * 44));
+    ctx.textAlign = "left";
+  } else if (input.mode === "post_milestone") {
+    const d = input.data;
+    const goldInk = theme.isLight ? "#8A6A2F" : "#DFC181";
+    const goldStroke = theme.isLight ? "rgba(138,106,47,0.34)" : "rgba(223,193,129,0.36)";
+    const mLabel = postMetricLabel(d.metric);
+    const thresholdText = formatMilestoneNumber(d.threshold);
+    const badgeText = d.badgeLabel?.trim() || (hideNumbers ? `${mLabel}荣誉里程碑` : `${mLabel}破 ${thresholdText}`);
+    const achievedLine = d.achievedDate ? `达成于 ${d.achievedDate}` : "作品里程碑战报";
+
+    drawEditorialHeaderFooter(ctx, theme, W, H, "作品里程碑战报", achievedLine, d.nickname, fontStack, stickerImg, true, brandLogoImg);
+    drawVerticalSeal(ctx, "战报", W - 112, 224, fontStack, goldInk);
+
+    // Metric badge chip
+    ctx.save();
+    ctx.font = `700 28px ${fontStack}`;
+    const chipW = Math.min(W - 220, ctx.measureText(badgeText).width + 58);
+    ctx.fillStyle = theme.panelFill;
+    drawRoundedRect(ctx, 92, 212, chipW, 56, 28);
+    ctx.fill();
+    ctx.strokeStyle = goldStroke;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = goldInk;
+    ctx.fillText(badgeText, 121, 250);
+    ctx.restore();
+
+    // Post cover thumbnail frame (graceful Swiss matte fallback if missing / CORS blocked)
+    const fx = 92;
+    const fy = 296;
+    const fw = W - 184;
+    const fh = 416;
+    ctx.save();
+    drawRoundedRect(ctx, fx, fy, fw, fh, 24);
+    ctx.fillStyle = theme.panelFill;
+    ctx.fill();
+    ctx.save();
+    drawRoundedRect(ctx, fx, fy, fw, fh, 24);
+    ctx.clip();
+    if (postCoverImg && postCoverImg.naturalWidth > 0) {
+      drawCoverRect(ctx, postCoverImg, fx, fy, fw, fh);
+    } else {
+      ctx.fillStyle = theme.isLight ? "rgba(30,36,48,0.06)" : "rgba(255,255,255,0.04)";
+      ctx.fillRect(fx, fy, fw, fh);
+      ctx.strokeStyle = goldStroke;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(fx + 28, fy + 28, fw - 56, fh - 56);
+      ctx.fillStyle = goldInk;
+      ctx.font = `700 96px ${fontStack}`;
+      ctx.textAlign = "center";
+      ctx.fillText((d.postTitle || "黑卡").trim().slice(0, 1), fx + fw / 2, fy + fh / 2 + 22);
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 22px ${fontStack}`;
+      ctx.fillText("HEIKA ARCHIVE", fx + fw / 2, fy + fh / 2 + 80);
+      ctx.textAlign = "left";
+    }
+    ctx.restore();
+    drawRoundedRect(ctx, fx, fy, fw, fh, 24);
+    ctx.strokeStyle = goldStroke;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    // Post title
+    ctx.fillStyle = theme.ink;
+    ctx.font = `700 44px ${fontStack}`;
+    const titleLines = wrapText(ctx, `《${d.postTitle || "黑卡精选作品"}》`, W - 184, 2);
+    titleLines.forEach((line, i) => ctx.fillText(line, 92, 782 + i * 62));
+
+    // Metrics panel (privacy-aware)
+    ctx.save();
+    ctx.fillStyle = theme.panelFill;
+    drawRoundedRect(ctx, 92, 916, W - 184, 162, 22);
+    ctx.fill();
+    ctx.strokeStyle = goldStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (!hideNumbers) {
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 22px ${fontStack}`;
+      ctx.fillText(`累计${mLabel}`, 142, 972);
+      ctx.fillStyle = goldInk;
+      ctx.font = `700 58px ${fontStack}`;
+      ctx.fillText(d.metricCount.toLocaleString("zh-CN"), 142, 1038);
+
+      ctx.strokeStyle = theme.panelStroke;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(W / 2, 950);
+      ctx.lineTo(W / 2, 1044);
+      ctx.stroke();
+
+      const ratio = typeof d.aboveAvgRatio === "number" && Number.isFinite(d.aboveAvgRatio) && d.aboveAvgRatio > 0 ? d.aboveAvgRatio : null;
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `500 22px ${fontStack}`;
+      ctx.fillText(ratio && ratio > 1 ? "表现对比" : "里程碑节点", W / 2 + 44, 972);
+      ctx.fillStyle = theme.ink;
+      ctx.font = `700 34px ${fontStack}`;
+      const rightLabel = ratio && ratio > 1
+        ? `超越个人均值 ${ratio.toFixed(ratio >= 10 ? 0 : 1)} 倍`
+        : `${mLabel}破 ${thresholdText}`;
+      ctx.fillText(rightLabel, W / 2 + 44, 1030);
+    } else {
+      ctx.textAlign = "center";
+      ctx.fillStyle = goldInk;
+      ctx.font = `700 36px ${fontStack}`;
+      ctx.fillText(`${mLabel}荣誉战报已达成`, W / 2, 986);
+      ctx.fillStyle = theme.inkSoft;
+      ctx.font = `400 24px ${fontStack}`;
+      ctx.fillText("具体数字已隐藏 · 仅展示徽章荣誉", W / 2, 1036);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = theme.inkMuted;
+    ctx.font = `400 28px ${fontStack}`;
+    ctx.textAlign = "center";
+    wrapText(ctx, `“${moodLine}”`, W - 210, 2).forEach((l, i) => ctx.fillText(l, W / 2, 1152 + i * 44));
     ctx.textAlign = "left";
   } else {
     const d = input.data;

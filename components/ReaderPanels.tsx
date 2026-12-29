@@ -315,7 +315,7 @@ export function AuthorFollowButton({ creatorId, accountId, onNotice }: {
     fetch("/api/v1/creator-follows", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ creatorId }),
+      body: JSON.stringify({ creatorId, source: "reader" }),
     }).then(async (response) => {
       const result = response.ok ? await response.json() : null;
       if (!result?.data) throw new Error("follow failed");

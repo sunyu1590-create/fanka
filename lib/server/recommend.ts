@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getHotMap, loadConfig } from "./distribution";
+import { adminClient } from "./admin-client";
 import { plainText } from "@/lib/text";
 import { filterSeen, recordSeen } from "./dedup";
 
@@ -296,6 +297,63 @@ export async function recommendSeries(db: SupabaseClient, userId: string | null,
   };
 }
 
+/** 创作者流量激励短 TTL 缓存（60s，最多 1000 篇），确保推荐性能零回退且迁移前安全降级。 */
+const INCENTIVE_CACHE_TTL_MS = 60_000;
+const MAX_INCENTIVE_CACHE_ENTRIES = 1000;
+const incentiveCache = new Map<string, { points: number; expiresAt: number }>();
+
+async function getIncentiveBoostMap(db: SupabaseClient, postIds: string[]): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  if (postIds.length === 0) return result;
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const id of postIds) {
+    const cached = incentiveCache.get(id);
+    if (cached && cached.expiresAt > now) {
+      if (cached.points > 0) result.set(id, cached.points);
+    } else {
+      missing.push(id);
+    }
+  }
+  if (missing.length > 0) {
+    try {
+      let client: SupabaseClient = db;
+      try {
+        client = adminClient();
+      } catch {
+        client = db;
+      }
+      const { data, error } = await client
+        .from("creator_incentive_ledger")
+        .select("post_id,total_points")
+        .in("post_id", missing)
+        .eq("status", "active");
+      if (!error && data) {
+        const found = new Map<string, number>();
+        for (const row of data as Array<{ post_id: string; total_points: number | null }>) {
+          const pts = Math.max(0, Number(row.total_points || 0));
+          found.set(String(row.post_id), pts);
+        }
+        const expiresAt = now + INCENTIVE_CACHE_TTL_MS;
+        for (const id of missing) {
+          const pts = found.get(id) || 0;
+          if (incentiveCache.has(id)) incentiveCache.delete(id);
+          incentiveCache.set(id, { points: pts, expiresAt });
+          if (pts > 0) result.set(id, pts);
+        }
+        while (incentiveCache.size > MAX_INCENTIVE_CACHE_ENTRIES) {
+          const oldest = incentiveCache.keys().next().value;
+          if (oldest === undefined) break;
+          incentiveCache.delete(oldest);
+        }
+      }
+    } catch {
+      // Pre-migration or transient error: safely skip incentive boost.
+    }
+  }
+  return result;
+}
+
 /** 首页/AI 等作品型推荐：同样走统一内容池，便于后台查看分发比例。 */
 export async function recommendPosts(db: SupabaseClient, userId: string | null, surface: "discover" | "ai", limit = 12, sessionKey?: string): Promise<RecommendResult> {
   const { config } = await loadConfig(db);
@@ -308,7 +366,11 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
   if (surface === "ai") request = request.eq("channel", "ai");
   const { data } = await request;
   const rows = (data || []) as unknown as PostRow[];
-  const hot = await getHotMap(db, "post", rows.map((row) => row.id));
+  const postIds = rows.map((row) => row.id);
+  const [hot, incentiveMap] = await Promise.all([
+    getHotMap(db, "post", postIds),
+    getIncentiveBoostMap(db, postIds),
+  ]);
   const maxHot = Math.max(1, ...rows.map((row) => hot.get(row.id) || 0));
   const maxLikes = Math.max(1, ...rows.map((row) => Number(one(row.post_like_stats)?.like_count) || 0));
   const now = Date.now();
@@ -345,7 +407,10 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
       createdAt: row.created_at, chapters: 0, follows: 0, likes, hot: hot.get(row.id) || 0,
       pool, reason,
     };
-    return { item: candidate, total: Object.values(scores).reduce((sum, value) => sum + value, 0) };
+    // Lightweight capped boost for active creator incentives (raw cap 4, scaled ×0.02 => max +0.08 in normalized [0,1] score space)
+    const incentivePoints = incentiveMap.get(row.id) || 0;
+    const incentiveBoost = incentivePoints > 0 ? Math.min(4, incentivePoints / 250) * 0.02 : 0;
+    return { item: candidate, total: Object.values(scores).reduce((sum, value) => sum + value, 0) + incentiveBoost };
   }).sort((a, b) => b.total - a.total);
 
   // 去重：过滤已推荐内容 + MMR 渐进多样性重排（替代旧版硬截断循环）

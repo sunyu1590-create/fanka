@@ -374,7 +374,14 @@ fun PostDetailScreen(
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
             val item = visiblePost
-            val hasHeroImage = item.images.isNotEmpty()
+            val orderedHeroItems = remember(item.mediaItems) { item.mediaItems }
+            val hasMediaItems = orderedHeroItems.isNotEmpty()
+            val hasHeroImage = if (hasMediaItems) orderedHeroItems.any { it.kind != "video" } else item.images.isNotEmpty()
+            val firstHeroVisualUrl = remember(item.mediaItems, item.images) {
+                if (item.mediaItems.isNotEmpty()) {
+                    item.mediaItems.firstOrNull { it.kind != "video" }?.url
+                } else item.images.firstOrNull()
+            }
             // 头图渲染补偿：打开时图片下移「状态栏 + 顶栏行高」，让整个顶部条都用同图模糊延伸铺底，
             // 头图从顶栏按钮下方才开始，避免返回钮/标题胶囊直接压在画面上；
             // 上滑时图片以略快于列表的节奏渐渐上移补回顶部，滚出后自然离场。
@@ -416,7 +423,188 @@ fun PostDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // 无封面时不生成虚假的图片区，标题自然上移；正文里的真实图片仍照常展示。
-                        if (item.images.size > 1) {
+                        if (hasMediaItems) {
+                            if (orderedHeroItems.size > 1) {
+                                val pagerState = rememberPagerState(pageCount = { orderedHeroItems.size })
+                                var isLiveZoomed by remember(item.cloudId) { mutableStateOf(false) }
+                                LaunchedEffect(pagerState.currentPage) { isLiveZoomed = false }
+                                val pagedRatio = (HeikaImageRatioCache.get(item.cloudId) ?: 0.8f).coerceIn(0.62f, 1.78f)
+                                Box(Modifier.fillMaxWidth()) {
+                                    if (heroTransitionSettled && firstHeroVisualUrl != null) {
+                                        HeroImageBackdrop(
+                                            url = firstHeroVisualUrl,
+                                            thumbUrl = item.thumbnail,
+                                            postId = item.cloudId,
+                                            imageLoader = imageLoader,
+                                            topGap = heroGap,
+                                            heroShiftProvider = heroShiftProvider,
+                                            modifier = Modifier.align(Alignment.TopCenter),
+                                        )
+                                    }
+                                    Box(
+                                        Modifier.fillMaxWidth().padding(top = heroGap)
+                                            .graphicsLayer { translationY = -heroShiftProvider() },
+                                    ) {
+                                        Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                                            HorizontalPager(
+                                                state = pagerState,
+                                                userScrollEnabled = !isLiveZoomed,
+                                                modifier = Modifier.fillMaxSize(),
+                                            ) { page ->
+                                                val slide = orderedHeroItems[page]
+                                                val sharedImageModifier = if (page == 0 && slide.kind != "video" && sharedElementsEnabled) with(sharedTransitionScope) {
+                                                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
+                                                } else Modifier
+                                                when {
+                                                    slide.kind == "live_photo" && !slide.motionUrl.isNullOrBlank() -> {
+                                                        HeikaLivePhotoViewer(
+                                                            coverUrl = heikaOriginalImageUrl(slide.url),
+                                                            motionUrl = slide.motionUrl,
+                                                            modifier = Modifier.fillMaxSize().then(sharedImageModifier),
+                                                            contentDescription = "${item.title}，第 ${page + 1} 张实况动图",
+                                                            isActive = page == pagerState.currentPage && previewIndex == null,
+                                                            variant = LivePhotoViewerVariant.Inline,
+                                                            contentScale = ContentScale.Fit,
+                                                            motionHasAudio = slide.motionHasAudio,
+                                                            onTapContent = { previewIndex = page },
+                                                            onZoomChanged = { zoomed ->
+                                                                if (page == pagerState.currentPage) isLiveZoomed = zoomed
+                                                            },
+                                                        )
+                                                    }
+                                                    slide.kind == "video" -> {
+                                                        PostDetailInlineVideoPlayer(
+                                                            videoUrl = slide.url,
+                                                            posterUrl = slide.thumbnailUrl ?: item.videoPoster,
+                                                            title = item.title,
+                                                            onOpenFullscreen = { previewIndex = page },
+                                                            modifier = Modifier.fillMaxSize(),
+                                                        )
+                                                    }
+                                                    else -> {
+                                                        DetailImage(
+                                                            url = slide.url,
+                                                            thumbUrl = if (page == 0) item.thumbnail else null,
+                                                            postId = item.cloudId,
+                                                            index = page,
+                                                            contentDescription = "${item.title}，第 ${page + 1} 张",
+                                                            imageLoader = imageLoader,
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val counterShape = RoundedCornerShape(999.dp)
+                                            HeikaGlassSurface(
+                                                hazeState = if (heroTransitionSettled) hazeState else null,
+                                                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                                                    .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), counterShape),
+                                                shape = counterShape,
+                                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
+                                                drawTopHighlight = false,
+                                            ) {
+                                                Text(
+                                                    "${pagerState.currentPage + 1} / ${orderedHeroItems.size}",
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    style = androidx.compose.ui.text.TextStyle(
+                                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                                        lineHeight = 11.sp,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        fontFeatureSettings = "tnum",
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val slide = orderedHeroItems.first()
+                                val sharedImageModifier = if (slide.kind != "video" && sharedElementsEnabled) with(sharedTransitionScope) {
+                                    Modifier.heikaSharedPostImage(sharedTransitionScope, animatedVisibilityScope, item.sharedImageKey(), isDetail = true, enabled = true)
+                                } else Modifier
+                                when {
+                                    slide.kind == "live_photo" && !slide.motionUrl.isNullOrBlank() -> {
+                                        val singleRatio = remember(slide.width, slide.height, item.cloudId) {
+                                            val w = slide.width ?: 0
+                                            val h = slide.height ?: 0
+                                            if (w > 0 && h > 0) (w.toFloat() / h.toFloat()).coerceIn(0.62f, 1.78f)
+                                            else (HeikaImageRatioCache.get(item.cloudId) ?: 0.8f).coerceIn(0.62f, 1.78f)
+                                        }
+                                        Box(Modifier.fillMaxWidth()) {
+                                            if (heroTransitionSettled) {
+                                                HeroImageBackdrop(
+                                                    url = slide.url,
+                                                    thumbUrl = item.thumbnail,
+                                                    postId = item.cloudId,
+                                                    imageLoader = imageLoader,
+                                                    topGap = heroGap,
+                                                    heroShiftProvider = heroShiftProvider,
+                                                    modifier = Modifier.align(Alignment.TopCenter),
+                                                )
+                                            }
+                                            HeikaLivePhotoViewer(
+                                                coverUrl = heikaOriginalImageUrl(slide.url),
+                                                motionUrl = slide.motionUrl,
+                                                modifier = Modifier.fillMaxWidth()
+                                                    .padding(top = heroGap)
+                                                    .graphicsLayer { translationY = -heroShiftProvider() }
+                                                    .aspectRatio(singleRatio)
+                                                    .then(sharedImageModifier),
+                                                contentDescription = "${item.title}（实况动图）",
+                                                isActive = previewIndex == null,
+                                                variant = LivePhotoViewerVariant.Inline,
+                                                contentScale = ContentScale.Crop,
+                                                motionHasAudio = slide.motionHasAudio,
+                                                onTapContent = { previewIndex = 0 },
+                                            )
+                                        }
+                                    }
+                                    slide.kind == "video" -> {
+                                        Box(Modifier.fillMaxWidth().padding(top = statusBarTop + 64.dp, start = 18.dp, end = 18.dp)) {
+                                            PostDetailInlineVideoPlayer(
+                                                videoUrl = slide.url,
+                                                posterUrl = slide.thumbnailUrl ?: item.videoPoster,
+                                                title = item.title,
+                                                onOpenFullscreen = { previewIndex = 0 },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        Box(Modifier.fillMaxWidth()) {
+                                            if (heroTransitionSettled) {
+                                                HeroImageBackdrop(
+                                                    url = slide.url,
+                                                    thumbUrl = item.thumbnail,
+                                                    postId = item.cloudId,
+                                                    imageLoader = imageLoader,
+                                                    topGap = heroGap,
+                                                    heroShiftProvider = heroShiftProvider,
+                                                    modifier = Modifier.align(Alignment.TopCenter),
+                                                )
+                                            }
+                                            DetailImage(
+                                                url = slide.url,
+                                                thumbUrl = item.thumbnail,
+                                                postId = item.cloudId,
+                                                index = 0,
+                                                contentDescription = item.title,
+                                                imageLoader = imageLoader,
+                                                contentScale = ContentScale.FillWidth,
+                                                lockRatio = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                                    .padding(top = heroGap)
+                                                    .graphicsLayer { translationY = -heroShiftProvider() }
+                                                    .then(sharedImageModifier)
+                                                    .clickable { previewIndex = 0 },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (item.images.size > 1) {
                             val pagerState = rememberPagerState(pageCount = { item.images.size })
                             val pagedRatio = (HeikaImageRatioCache.get(item.cloudId) ?: 0.8f).coerceIn(0.62f, 1.78f)
                             Box(Modifier.fillMaxWidth()) {
@@ -452,16 +640,26 @@ fun PostDetailScreen(
                                             modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
                                         )
                                     }
-                                    val counterShape = RoundedCornerShape(50)
+                                    val counterShape = RoundedCornerShape(999.dp)
                                     HeikaGlassSurface(
                                         hazeState = if (heroTransitionSettled) hazeState else null,
                                         modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp)
                                             .border(.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), counterShape),
                                         shape = counterShape,
-                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp),
                                         drawTopHighlight = false,
                                     ) {
-                                        Text("${pagerState.currentPage + 1} / ${item.images.size}", color = MaterialTheme.colorScheme.onSurface, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "${pagerState.currentPage + 1} / ${item.images.size}",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            style = androidx.compose.ui.text.TextStyle(
+                                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                                lineHeight = 11.sp,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                        )
                                     }
                                 }
                                 }
@@ -768,7 +966,7 @@ fun PostDetailScreen(
                             }
                         }
                         // 视频流/带视频作品原位内嵌播放器：统一复用 FloatingVideoController 与液态玻璃控制条
-                        if (item.videos.isNotEmpty()) {
+                        if (item.videos.isNotEmpty() && item.mediaItems.none { it.kind == "video" }) {
                             PostDetailInlineVideoPlayer(
                                 videoUrl = item.videos.first(),
                                 posterUrl = item.videoPoster ?: item.images.firstOrNull(),
@@ -1321,15 +1519,46 @@ fun PostDetailScreen(
         )
     }
     previewIndex?.let { index ->
-        // 优先使用已拉取完成的完整详情原图列表，并剥离 variant=feed 缩放参数，确保点开大图加载高清原图。
-        val rawUrls = state.post?.images?.takeIf { it.isNotEmpty() } ?: visiblePost?.images.orEmpty()
-        val hdUrls = remember(rawUrls) { rawUrls.map(::heikaOriginalImageUrl) }
-        if (hdUrls.isNotEmpty()) {
-            ImagePreviewOverlay(
-                urls = hdUrls,
-                initialIndex = index.coerceIn(0, hdUrls.lastIndex),
+        val currentPost = state.post ?: visiblePost
+        val orderedMedia = currentPost?.mediaItems.orEmpty()
+        if (orderedMedia.isNotEmpty()) {
+            val previewItems = remember(orderedMedia, currentPost?.title, currentPost?.author, currentPost?.date, currentPost?.videoPoster) {
+                orderedMedia.map { m ->
+                    val isVid = m.kind == "video"
+                    val isLive = m.kind == "live_photo" && !m.motionUrl.isNullOrBlank()
+                    HeikaMediaItem(
+                        url = if (isVid) m.url else heikaOriginalImageUrl(m.url),
+                        isVideo = isVid,
+                        title = currentPost?.title.orEmpty(),
+                        posterUrl = m.thumbnailUrl ?: currentPost?.videoPoster,
+                        width = m.width,
+                        height = m.height,
+                        authorName = currentPost?.author,
+                        publishedAt = currentPost?.date,
+                        isLivePhoto = isLive,
+                        motionUrl = m.motionUrl,
+                        motionDurationMs = m.motionDurationMs,
+                        motionHasAudio = m.motionHasAudio,
+                    )
+                }
+            }
+            MediaPreviewOverlay(
+                items = previewItems,
+                initialIndex = index.coerceIn(0, previewItems.lastIndex),
                 onClose = { previewIndex = null },
+                onEnteredFloating = { previewIndex = null },
             )
+        } else {
+            // 优先使用已拉取完成的完整详情原图列表，并剥离 variant=feed 缩放参数，确保点开大图加载高清原图。
+            val rawUrls = state.post?.images?.takeIf { it.isNotEmpty() } ?: visiblePost?.images.orEmpty()
+            val hdUrls = remember(rawUrls) { rawUrls.map(::heikaOriginalImageUrl) }
+            if (hdUrls.isNotEmpty()) {
+                ImagePreviewOverlay(
+                    urls = hdUrls,
+                    initialIndex = index.coerceIn(0, hdUrls.lastIndex),
+                    onClose = { previewIndex = null },
+                )
+            }
         }
     }
     if (videoPreviewOpen) {

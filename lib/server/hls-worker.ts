@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { adminClient } from "@/lib/server/admin-client";
+import { isVideoMediaPath } from "@/lib/media-path";
 import { hasValidVideoContainerMagic, isFfmpegAvailable, transcodeFileToHls } from "@/lib/server/video-compression";
 
 export const HLS_BUCKET = "post-hls";
@@ -19,6 +20,8 @@ function parseAttemptCount(hlsError: string | null | undefined): number {
 type PendingMediaRow = {
   id: string;
   storage_path: string;
+  media_kind?: string | null;
+  is_video?: boolean | null;
   hls_status: string;
   hls_error: string | null;
   hls_updated_at: string | null;
@@ -39,12 +42,29 @@ export async function processNextHlsJob(): Promise<{ processed: boolean; mediaId
   const admin = adminClient();
   const staleBefore = new Date(Date.now() - STALE_PROCESSING_MS).toISOString();
 
-  const { data: candidates, error: qErr } = await admin
+  const primary = await admin
     .from("post_media")
-    .select("id,storage_path,hls_status,hls_error,hls_updated_at")
+    .select("id,storage_path,media_kind,is_video,hls_status,hls_error,hls_updated_at")
+    .eq("is_video", true)
+    .neq("media_kind", "live_photo")
     .or(`hls_status.eq.pending,and(hls_status.eq.processing,hls_updated_at.lt.${staleBefore})`)
     .order("hls_updated_at", { ascending: true, nullsFirst: true })
     .limit(1);
+
+  const isMissingSchemaCol = (err: { message?: string } | null) =>
+    Boolean(err?.message && /(media_kind|is_video)/i.test(err.message));
+
+  const fallback = primary.error && isMissingSchemaCol(primary.error)
+    ? await admin
+        .from("post_media")
+        .select("id,storage_path,hls_status,hls_error,hls_updated_at")
+        .or(`hls_status.eq.pending,and(hls_status.eq.processing,hls_updated_at.lt.${staleBefore})`)
+        .order("hls_updated_at", { ascending: true, nullsFirst: true })
+        .limit(1)
+    : primary;
+
+  const candidates = fallback.data as PendingMediaRow[] | null;
+  const qErr = fallback.error;
 
   if (qErr || !candidates?.length) {
     if (qErr && !/hls_status/i.test(qErr.message)) {
@@ -54,6 +74,13 @@ export async function processNextHlsJob(): Promise<{ processed: boolean; mediaId
   }
 
   const row = candidates[0] as PendingMediaRow;
+  if (row.media_kind === "live_photo" || row.is_video === false || !isVideoMediaPath(row.storage_path)) {
+    await admin
+      .from("post_media")
+      .update({ hls_status: "none", hls_error: null, hls_updated_at: new Date().toISOString() })
+      .eq("id", row.id);
+    return { processed: false };
+  }
   const nowIso = new Date().toISOString();
   const prevAttempts = row.hls_status === "processing" ? Math.max(1, parseAttemptCount(row.hls_error)) : 0;
 

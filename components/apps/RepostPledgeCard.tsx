@@ -9,15 +9,34 @@ export const REPOST_PLEDGE_ITEMS = [
   "严禁任何形式的转卖与倒卖",
 ] as const;
 
+function formatPledgeDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    const m = String(iso).match(/^(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : null;
+  }
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export default function RepostPledgeCard({
   compact = false,
   originalAuthor,
   originalUrl,
+  signedAt,
+  fallbackCreatedAt,
 }: {
   compact?: boolean;
   originalAuthor?: string | null;
   originalUrl?: string | null;
+  signedAt?: string | null;
+  fallbackCreatedAt?: string | null;
 }) {
+  const signedDate = formatPledgeDate(signedAt) || formatPledgeDate(fallbackCreatedAt);
+  const usedFallback = !formatPledgeDate(signedAt) && Boolean(formatPledgeDate(fallbackCreatedAt));
   return (
     <div
       className={`apps-repost-pledge${compact ? " is-compact" : ""}`}
@@ -45,6 +64,14 @@ export default function RepostPledgeCard({
           <li key={item}>{item}</li>
         ))}
       </ol>
+      {signedDate && (
+        <div className="apps-repost-pledge-foot">
+          <span>
+            承诺签署日期：{signedDate}
+            {usedFallback ? "（收录时间）" : ""}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

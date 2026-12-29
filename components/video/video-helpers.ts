@@ -164,6 +164,15 @@ export function predictReadingPace(samples: PaceSample[]): ReadingPace {
   return "normal";
 }
 
+export function countCleanBodyChars(body: string): number {
+  const cleaned = (body || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~]+/g, "")
+    .trim();
+  return [...cleaned].length;
+}
+
 export function plainArticleExcerpt(body: string, max = 140): string {
   const txt = (body || "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")

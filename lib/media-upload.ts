@@ -29,6 +29,48 @@ export type MediaUploadResult = {
   staged?: boolean;
 };
 
+export type PostMediaKind = "image" | "live_photo" | "video";
+
+export type PostMediaMetaInput = {
+  path: string;
+  kind: PostMediaKind;
+  motionVideoPath?: string | null;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
+};
+
+export type PostMediaItem = {
+  kind: PostMediaKind;
+  url: string;
+  thumbnailUrl?: string;
+  retinaUrl?: string;
+  motionUrl?: string;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
+  storagePath: string;
+  motionVideoPath?: string | null;
+  width?: number | null;
+  height?: number | null;
+};
+
+export type LivePhotoUploadResult = {
+  path: string;
+  thumbnail_path?: string | null;
+  retina_thumbnail_path?: string | null;
+  width?: number | null;
+  height?: number | null;
+  byte_size?: number | null;
+  mime_type?: string | null;
+  media_kind: "live_photo";
+  motion_video_path: string;
+  motion_url: string;
+  motion_duration_ms?: number | null;
+  motion_has_audio?: boolean;
+  url?: string | null;
+  staged?: boolean;
+  verified?: boolean;
+};
+
 export type MediaUploadTarget =
   | { kind: "post"; postId: string }
   | { kind: "revision"; postId: string }
@@ -64,7 +106,7 @@ export function uploadMediaFile(input: {
   uploadId: string;
   sortOrder: number;
   target: MediaUploadTarget;
-  kind?: "app_video" | "app_motion" | "post_video";
+  kind?: "app_video" | "app_motion" | "post_video" | "post_live_photo";
   onProgress?: (progress: MediaUploadProgress) => void;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -157,6 +199,124 @@ export async function uploadMediaWithRetry(
     }
   }
   throw lastError instanceof Error ? lastError : new MediaUploadError("图片上传失败", 0, true);
+}
+
+/**
+ * 实况动图上传：支持三类输入：
+ * - (a) 静态封面 `file` + 短视频 `motionFile`
+ * - (b) 动图 GIF / 动态 WebP / 短视频 `file`
+ * - (c) 未被画布剥离的原始 Motion Photo JPEG `file`
+ */
+export function uploadLivePhotoFile(input: {
+  file: File;
+  motionFile?: File;
+  token: string;
+  uploadId: string;
+  sortOrder: number;
+  target: MediaUploadTarget;
+  onProgress?: (progress: MediaUploadProgress) => void;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<LivePhotoUploadResult> {
+  const { file, motionFile, token, uploadId, sortOrder, target, onProgress, timeoutMs = 180_000, signal } = input;
+  const form = new FormData();
+  form.set("kind", "post_live_photo");
+  form.set("file", file);
+  if (motionFile) form.set("motion_file", motionFile);
+  form.set("upload_id", uploadId);
+  form.set("sort_order", String(sortOrder));
+  if (target.kind === "post") form.set("post_id", target.postId);
+  if (target.kind === "revision") form.set("revision_post_id", target.postId);
+  if (target.kind === "staging") form.set("staging", "1");
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", abort);
+      callback();
+    };
+    const abort = () => {
+      try { xhr.abort(); } catch { /* ignore */ }
+      finish(() => reject(new MediaUploadError("实况动图上传已取消", 0, false)));
+    };
+
+    xhr.open("POST", "/api/v1/media");
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.timeout = timeoutMs;
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable || event.total <= 0) return;
+      onProgress?.({ percent: Math.min(100, Math.round((event.loaded / event.total) * 100)), phase: "uploading" });
+    };
+    xhr.upload.onload = () => {
+      onProgress?.({ percent: 100, phase: "processing" });
+    };
+    xhr.onload = () => {
+      const payload = parseResponse(xhr.responseText || "{}");
+      const data = (payload.data && typeof payload.data === "object" ? payload.data : payload) as Record<string, unknown>;
+      const path = typeof data.path === "string" ? data.path : "";
+      const motionVideoPath = typeof data.motion_video_path === "string" ? data.motion_video_path : "";
+      const motionUrl = typeof data.motion_url === "string" ? data.motion_url : "";
+      if (xhr.status >= 200 && xhr.status < 300 && path && motionVideoPath) {
+        onProgress?.({ percent: 100, phase: "done" });
+        finish(() => resolve({
+          path,
+          thumbnail_path: typeof data.thumbnail_path === "string" ? data.thumbnail_path : null,
+          retina_thumbnail_path: typeof data.retina_thumbnail_path === "string" ? data.retina_thumbnail_path : null,
+          width: typeof data.width === "number" ? data.width : null,
+          height: typeof data.height === "number" ? data.height : null,
+          byte_size: typeof data.byte_size === "number" ? data.byte_size : null,
+          mime_type: typeof data.mime_type === "string" ? data.mime_type : null,
+          media_kind: "live_photo",
+          motion_video_path: motionVideoPath,
+          motion_url: motionUrl,
+          motion_duration_ms: typeof data.motion_duration_ms === "number" ? data.motion_duration_ms : null,
+          motion_has_audio: data.motion_has_audio === true,
+          url: typeof data.url === "string" ? data.url : null,
+          staged: data.staged === true,
+          verified: data.verified === true,
+        }));
+        return;
+      }
+      const errField = payload.error;
+      const errMsg = typeof errField === "string"
+        ? errField
+        : errField && typeof errField === "object" && typeof (errField as { message?: unknown }).message === "string"
+          ? String((errField as { message: string }).message)
+          : "";
+      const message = errMsg || (xhr.status === 413 ? "实况动图超过服务器大小限制" : `实况动图上传失败（${xhr.status || "网络异常"}）`);
+      finish(() => reject(new MediaUploadError(message, xhr.status, RETRYABLE_STATUS.has(xhr.status))));
+    };
+    xhr.onerror = () => finish(() => reject(new MediaUploadError("网络异常，实况动图上传未完成", 0, true)));
+    xhr.ontimeout = () => finish(() => reject(new MediaUploadError("实况动图上传超时，请检查网络后重试", 0, true)));
+    xhr.onabort = () => finish(() => reject(new MediaUploadError("实况动图上传已取消", 0, false)));
+
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    xhr.send(form);
+  });
+}
+
+/** 实况动图失败重试：仅重试网络、超时与 5xx/429。 */
+export async function uploadLivePhotoWithRetry(
+  input: Parameters<typeof uploadLivePhotoFile>[0],
+  attempts = 2,
+): Promise<LivePhotoUploadResult> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await uploadLivePhotoFile(input);
+    } catch (error) {
+      lastError = error;
+      const retryable = error instanceof MediaUploadError ? error.retryable : true;
+      if (!retryable || attempt === attempts - 1) break;
+      input.onProgress?.({ percent: 0, phase: "uploading" });
+      await new Promise((resolve) => setTimeout(resolve, 900 * (attempt + 1)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new MediaUploadError("实况动图上传失败", 0, true);
 }
 
 /**

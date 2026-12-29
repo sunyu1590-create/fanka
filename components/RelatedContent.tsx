@@ -79,7 +79,10 @@ export default function RelatedContent({ postId, onOpenPost, onOpenSeries, onOpe
   }, [postId]);
 
   if (!data) return null;
-  const nothing = !data.series && !data.sameTag.length && !data.authorPosts.length && !data.aiResources.length && !data.topics.length;
+  const authorItems = data.authorPosts.filter((item) => item.id !== postId);
+  const seenIds = new Set<string>([postId, ...authorItems.map((item) => item.id)]);
+  const sameTagItems = data.sameTag.filter((item) => !seenIds.has(item.id));
+  const nothing = !data.series && !authorItems.length && !sameTagItems.length && !data.topics.length;
   if (nothing) return null;
 
   return <section className="related-block" aria-label="关联内容">
@@ -92,9 +95,8 @@ export default function RelatedContent({ postId, onOpenPost, onOpenSeries, onOpe
         <ChevronRight size={16} />
       </button>
     </div>}
-    <Strip title="同主题作品" hint={data.sameTag[0]?.tag || ""} items={data.sameTag} onOpen={onOpenPost} />
-    <Strip title={`${data.authorPosts[0]?.author || "作者"}的其他作品`} items={data.authorPosts} onOpen={onOpenPost} />
-    <Strip title="相关 AI 资源" hint="按兴趣方向延伸" items={data.aiResources} onOpen={onOpenPost} />
+    <Strip title={`${authorItems[0]?.author || "作者"}的其他作品`} items={authorItems} onOpen={onOpenPost} />
+    <Strip title="同主题作品" hint={sameTagItems[0]?.tag || ""} items={sameTagItems} onOpen={onOpenPost} />
     {!!data.topics.length && <div className="related-group">
       <div className="related-group-head"><strong>相关话题</strong><span><BookOpen size={12} /></span></div>
       <div className="related-topics">{data.topics.map((topic) => <button key={topic.id} type="button" onClick={() => onOpenTopic(topic.name)}>#{topic.name}</button>)}</div>

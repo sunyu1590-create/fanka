@@ -89,7 +89,7 @@ async function signCover(db: ReturnType<typeof adminClient>, path: string | null
 async function resolvePost(db: ReturnType<typeof adminClient>, id: string, viewerId: string | null): Promise<SharePayload> {
   const { data: post } = await db
     .from("posts")
-    .select("id,client_id,title,body_excerpt,body,image_url,channel,content_type,status,author_id,created_at,featured_at,profiles!posts_author_id_fkey(nickname,avatar_url,role),post_media(storage_path,thumbnail_path,retina_thumbnail_path,sort_order)")
+    .select("id,client_id,title,body_excerpt,body,image_url,channel,content_type,status,author_id,created_at,featured_at,profiles!posts_author_id_fkey(nickname,avatar_url,role),post_media(storage_path,thumbnail_path,retina_thumbnail_path,media_kind,sort_order)")
     .eq("id", id)
     .maybeSingle();
 
@@ -98,7 +98,7 @@ async function resolvePost(db: ReturnType<typeof adminClient>, id: string, viewe
     id: string; client_id: number | null; title: string; body_excerpt: string | null; body: string;
     image_url: string | null; channel: string; content_type: string; status: string;
     author_id: string; profiles: { nickname: string; avatar_url: string | null; role: string } | Array<{ nickname: string; avatar_url: string | null; role: string }> | null;
-    post_media: Array<{ storage_path: string; thumbnail_path?: string | null; retina_thumbnail_path?: string | null; sort_order: number }> | null;
+    post_media: Array<{ storage_path: string; thumbnail_path?: string | null; retina_thumbnail_path?: string | null; media_kind?: string | null; sort_order: number }> | null;
   };
 
   // 访问权限：未公开内容只有作者本人可分享；管理员分享也必须走同一判定。
@@ -107,10 +107,13 @@ async function resolvePost(db: ReturnType<typeof adminClient>, id: string, viewe
   const author = first(row.profiles);
   const isAi = row.channel === "ai";
   const sortedMedia = (row.post_media ?? []).slice().sort((a, b) => a.sort_order - b.sort_order);
-  const isVideoMedia = sortedMedia.some((m) => /\.(?:mp4|webm)$/i.test(m.storage_path));
-  const isVideo = /video/i.test(row.content_type || "") || (isVideoMedia && !sortedMedia.some((m) => !/\.(?:mp4|webm)$/i.test(m.storage_path)));
-  const firstImage = sortedMedia.find((m) => !/\.(?:mp4|webm)$/i.test(m.storage_path));
-  const firstVideo = sortedMedia.find((m) => /\.(?:mp4|webm)$/i.test(m.storage_path));
+  const isFormalVideoItem = (m: { storage_path: string; media_kind?: string | null }) =>
+    m.media_kind !== "live_photo" && (m.media_kind === "video" || /\.(?:mp4|webm|mov|m4v)$/i.test(m.storage_path));
+  const isVideoMedia = sortedMedia.some(isFormalVideoItem);
+  const isVideo = /video/i.test(row.content_type || "") || (isVideoMedia && !sortedMedia.some((m) => !isFormalVideoItem(m)));
+  const firstImage = sortedMedia.find((m) => !isFormalVideoItem(m));
+  const firstVideo = sortedMedia.find(isFormalVideoItem);
+  const livePhotoCount = sortedMedia.filter((m) => m.media_kind === "live_photo").length;
   const coverPath = firstImage?.thumbnail_path || firstImage?.retina_thumbnail_path || firstImage?.storage_path || firstVideo?.thumbnail_path || firstVideo?.retina_thumbnail_path || null;
   const body = (row.body || "").replace(/\s+/g, " ").trim();
   const cover = row.image_url || (await signCover(db, coverPath));
@@ -126,8 +129,8 @@ async function resolvePost(db: ReturnType<typeof adminClient>, id: string, viewe
       cover,
       author: author?.nickname ?? null,
       authorId: row.author_id,
-      badge: isAi ? "AI 资源" : null,
-      meta: isAi ? row.content_type || null : isVideo ? "视频" : null,
+      badge: isAi ? "AI 资源" : livePhotoCount > 0 ? "实况" : null,
+      meta: isAi ? row.content_type || null : isVideo ? "视频" : livePhotoCount > 0 ? `${livePhotoCount} 张实况` : null,
       durationSec: null,
       count: null,
       verified: author?.role === "admin" || author?.role === "content_manager",

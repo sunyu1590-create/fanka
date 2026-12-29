@@ -48,11 +48,15 @@ export async function POST(req: NextRequest) {
         .select("task_key", { count: "exact", head: true })
         .eq("user_id", user!.id)
         .eq("status", "uploading")
+        .like("mime_type", "video/%")
+        .not("task_key", "like", "live_photo:%")
         .gte("updated_at", thirtyMinAgo),
       db
         .from("upload_tasks")
         .select("task_key", { count: "exact", head: true })
         .eq("user_id", user!.id)
+        .like("mime_type", "video/%")
+        .not("task_key", "like", "live_photo:%")
         .gte("started_at", oneDayAgo),
     ]);
     if ((inflightRes.count || 0) >= 3) {
@@ -105,8 +109,9 @@ export async function POST(req: NextRequest) {
 
     const clientType = typeof body.client_type === "string" ? body.client_type.slice(0, 32) : null;
     const clientVersion = typeof body.client_version === "string" ? body.client_version.slice(0, 32) : null;
-    const taskKey = typeof body.task_key === "string" && body.task_key.trim()
-      ? body.task_key.slice(0, 120)
+    const rawTaskKey = typeof body.task_key === "string" ? body.task_key.trim() : "";
+    const taskKey = rawTaskKey && !rawTaskKey.startsWith("live_photo:")
+      ? rawTaskKey.slice(0, 120)
       : `${user!.id}:${uploadId}`;
     const nowIso = new Date().toISOString();
 

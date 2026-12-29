@@ -1846,14 +1846,30 @@ private fun MessageBubble(
                         }
                     }
                 } else if (shareCard != null) {
-                    // 结构化分享：服务端快照优先，正文只作为附言展示。
+                    // 结构化分享：服务端快照优先，正文只作为附言展示；带评论信息时附加引用上下文卡。
+                    val commentContext = remember(shareCard) { resolveCommentShareContext(shareCard) }
+                    val openShareTarget: (String) -> Unit = { fallbackTarget ->
+                        if (commentContext != null) onOpenContent(commentContext.targetUrl)
+                        else onOpenContent(fallbackTarget)
+                    }
                     Column(Modifier.widthIn(max = bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         DmShareCardView(
                             share = shareCard,
                             highContrastBackdrop = customPalette != null,
                             customPalette = customPalette,
-                            onOpen = { onOpenContent(it) },
+                            onOpen = openShareTarget,
                         )
+                        if (commentContext != null) {
+                            DmCommentContextCard(
+                                context = commentContext,
+                                customPalette = customPalette,
+                                fallbackBg = background,
+                                fallbackBorder = bubbleBorderColor,
+                                titleColor = bodyTint,
+                                mutedColor = metaTint,
+                                onClick = { onOpenContent(commentContext.targetUrl) },
+                            )
+                        }
                         if (message.body.isNotBlank() && message.metadata?.optBoolean("caption_fallback") != true) {
                             Text(
                                 message.body,
@@ -2014,6 +2030,7 @@ private fun MessageBubble(
                             }
                         }
                     } else {
+                        val previewLink = remember(links) { links.distinctBy { it.url }.firstOrNull() }
                         val annotated = remember(displayBody, links, bodyTint, linkTint) {
                             buildAnnotatedString {
                                 append(displayBody)
@@ -2035,15 +2052,51 @@ private fun MessageBubble(
                                 }
                             }
                         }
-                        Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(annotated, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
-                            if (message.reactions.isNotEmpty()) {
-                                TelegramReactionsRow(
-                                    reactions = message.reactions,
-                                    accentColor = linkTint,
-                                    textColor = bodyTint,
-                                    onReaction = onReaction,
-                                )
+                        Column(
+                            modifier = Modifier.widthIn(max = bubbleMaxWidth),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(bubbleModifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(annotated, color = bodyTint, fontSize = (15f * scale).sp, lineHeight = (21f * scale).sp)
+                                if (message.reactions.isNotEmpty() && previewLink == null) {
+                                    TelegramReactionsRow(
+                                        reactions = message.reactions,
+                                        accentColor = linkTint,
+                                        textColor = bodyTint,
+                                        onReaction = onReaction,
+                                    )
+                                }
+                            }
+                            if (previewLink != null) {
+                                val rawPreviewLabel = displayBody.substring(previewLink.start, previewLink.end)
+                                val cardShape = RoundedCornerShape(12.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(cardShape)
+                                        .background(background)
+                                        .then(
+                                            if (bubbleBorderColor != null) Modifier.border(0.6.dp, bubbleBorderColor, cardShape)
+                                            else Modifier.border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f), cardShape),
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    WeChatChatLinkCard(
+                                        url = previewLink.url,
+                                        label = rawPreviewLabel,
+                                        titleColor = bodyTint,
+                                        mutedColor = metaTint,
+                                        compact = true,
+                                        onClick = { openChatUrl(previewLink.url) },
+                                    )
+                                }
+                                if (message.reactions.isNotEmpty()) {
+                                    TelegramReactionsRow(
+                                        reactions = message.reactions,
+                                        accentColor = linkTint,
+                                        textColor = bodyTint,
+                                        onReaction = onReaction,
+                                    )
+                                }
                             }
                         }
                     }
@@ -2538,10 +2591,171 @@ private fun ConversationQuickActionChip(
 
 private data class ChatLinkSpan(val url: String, val start: Int, val end: Int)
 
-private val CHAT_URL_REGEX = Regex(
-    "(?:https?://[^\\s<>\\]\"'\\u4e00-\\u9fa5]+|/(?:apps|posts|ai|series)/[^\\s<>\\]\"'\\u4e00-\\u9fa5]+|/\\?(?:post|aiPost|series)=[^\\s<>\\]\"'\\u4e00-\\u9fa5]+)",
+private data class DmCommentShareContext(
+    val commentId: String?,
+    val commentAuthor: String?,
+    val commentSnippet: String?,
+    val thumbUrl: String?,
+    val targetUrl: String,
+)
+
+private fun JSONObject.cleanShareStr(vararg keys: String): String? {
+    for (key in keys) {
+        if (!has(key) || isNull(key)) continue
+        val v = optString(key).trim()
+        if (v.isNotEmpty() && !v.equals("null", ignoreCase = true)) return v
+    }
+    return null
+}
+
+private fun resolveCommentShareContext(share: JSONObject): DmCommentShareContext? {
+    val snapshot = share.optJSONObject("snapshot") ?: JSONObject()
+    val commentId = share.cleanShareStr("commentId", "comment_id")
+        ?: snapshot.cleanShareStr("commentId", "comment_id")
+    val commentSnippet = share.cleanShareStr("commentSnippet", "comment_snippet", "commentBody", "comment_body")
+        ?: snapshot.cleanShareStr("commentSnippet", "comment_snippet", "commentBody", "comment_body")
+    if (commentId == null && commentSnippet == null) return null
+    val commentAuthor = share.cleanShareStr("commentAuthor", "comment_author")
+        ?: snapshot.cleanShareStr("commentAuthor", "comment_author")
+        ?: snapshot.cleanShareStr("author")
+    val thumbUrl = snapshot.cleanShareStr("cover", "thumb", "thumbnail")
+        ?: share.cleanShareStr("cover", "thumb", "thumbnail")
+    val rawUrl = share.cleanShareStr("url").orEmpty()
+    val resourceId = share.cleanShareStr("resourceId", "resource_id", "videoId", "video_id").orEmpty()
+    val startFromUrl = runCatching { Uri.parse(rawUrl).getQueryParameter("start") }.getOrNull()
+        ?.takeIf(String::isNotBlank)
+    val start = share.cleanShareStr("videoId", "video_id", "start") ?: startFromUrl ?: resourceId
+    val targetUrl = when {
+        rawUrl.contains("/videos", ignoreCase = true) && rawUrl.contains("start=") -> {
+            if (!commentId.isNullOrBlank() && !rawUrl.contains("comment=")) {
+                "$rawUrl&comment=${Uri.encode(commentId)}"
+            } else rawUrl
+        }
+        start.isNotBlank() && !commentId.isNullOrBlank() ->
+            "/videos?start=${Uri.encode(start)}&comment=${Uri.encode(commentId)}"
+        start.isNotBlank() ->
+            "/videos?start=${Uri.encode(start)}"
+        rawUrl.isNotBlank() -> rawUrl
+        else -> resourceId
+    }
+    if (targetUrl.isBlank()) return null
+    return DmCommentShareContext(
+        commentId = commentId,
+        commentAuthor = commentAuthor,
+        commentSnippet = commentSnippet,
+        thumbUrl = thumbUrl,
+        targetUrl = targetUrl,
+    )
+}
+
+@Composable
+private fun DmCommentContextCard(
+    context: DmCommentShareContext,
+    customPalette: com.heika.nativeapp.ui.HeikaReadingPalette?,
+    fallbackBg: Color,
+    fallbackBorder: Color?,
+    titleColor: Color,
+    mutedColor: Color,
+    onClick: () -> Unit,
+) {
+    val isDark = LocalHeikaDark.current
+    val accent = customPalette?.accent ?: if (isDark) Color(0xFFD8BB70) else Color(0xFF9A7B2F)
+    val bg = customPalette?.panel?.copy(alpha = 0.92f) ?: fallbackBg
+    val border = fallbackBorder ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    val shape = RoundedCornerShape(11.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(min = 200.dp, max = 300.dp)
+            .clip(shape)
+            .background(bg)
+            .border(0.6.dp, border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .height(34.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    context.commentAuthor?.ifBlank { "评论" } ?: "引用评论",
+                    color = accent,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text("· 定位评论", color = mutedColor, fontSize = 9.5.sp, maxLines = 1)
+            }
+            Text(
+                context.commentSnippet ?: "点击查看该条视频评论上下文",
+                color = titleColor.copy(alpha = 0.92f),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!context.thumbUrl.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(width = 38.dp, height = 48.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(Color.Black.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = context.thumbUrl,
+                    contentDescription = "视频缩略图",
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                }
+            }
+        }
+    }
+}
+
+private const val KNOWN_TLDS =
+    "com|cn|net|org|io|app|cloud|dev|ai|me|co|cc|tv|gg|xyz|top|info|biz|pro|site|club|tech|studio|design|shop|store|vip|ink|life|fun|live|blog|wiki|edu|gov"
+
+private val FILE_EXTENSION_ONLY_REGEX = Regex(
+    "\\.(?:png|jpe?g|webp|gif|svg|bmp|ico|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz|mp3|mp4|mov|wav|flac|m4a|apk|ipa|json|xml|csv|txt|md|kt|java|ts|tsx|js|jsx|py|go|rs)$",
     RegexOption.IGNORE_CASE,
 )
+
+private val CHAT_URL_REGEX = Regex(
+    "(?:https?://[^\\s<>\\]\"'\\u4e00-\\u9fa5]+" +
+        "|/(?:apps|posts|ai|series|videos)(?:/|\\?)[^\\s<>\\]\"'\\u4e00-\\u9fa5]*" +
+        "|/\\?(?:post|aiPost|series)=[^\\s<>\\]\"'\\u4e00-\\u9fa5]+" +
+        "|(?<![@.\\w/:-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:$KNOWN_TLDS)" +
+        "(?![a-z0-9_-]|\\.[a-z0-9])(?:/[^\\s<>\\]\"'\\u4e00-\\u9fa5]*)?)",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun normalizeChatUrl(raw: String): String = when {
+    raw.startsWith("http://", ignoreCase = true) -> raw
+    raw.startsWith("https://", ignoreCase = true) -> raw
+    raw.startsWith("/") -> raw
+    else -> "https://$raw"
+}
 
 private fun extractChatLinks(text: String): List<ChatLinkSpan> {
     if (text.isBlank()) return emptyList()
@@ -2552,13 +2766,22 @@ private fun extractChatLinks(text: String): List<ChatLinkSpan> {
             raw = raw.dropLast(1)
             end -= 1
         }
-        if (raw.length < 4) null else ChatLinkSpan(raw, match.range.first, end)
+        val normalized = normalizeChatUrl(raw)
+        val pathPart = runCatching { Uri.parse(normalized).path.orEmpty() }.getOrDefault("")
+        val isBareDomain = !raw.startsWith("http", ignoreCase = true) && !raw.startsWith("/")
+        when {
+            raw.length < 4 -> null
+            isBareDomain && FILE_EXTENSION_ONLY_REGEX.containsMatchIn(raw) && !raw.contains('/') -> null
+            isBareDomain && Regex("^\\d+(?:\\.\\d+)+$").matches(raw) -> null
+            pathPart.isBlank() && isBareDomain && raw.count { it == '.' } == 0 -> null
+            else -> ChatLinkSpan(normalized, match.range.first, end)
+        }
     }.toList()
 }
 
 private fun isHeikaInternalLink(url: String): Boolean {
     if (url.startsWith("/")) return true
-    val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
+    val host = runCatching { Uri.parse(normalizeChatUrl(url)).host?.lowercase() }.getOrNull().orEmpty()
     return host == "heika.cloud" || host.endsWith(".heika.cloud")
 }
 
@@ -2580,27 +2803,38 @@ private fun parseMarkdownChatLinks(body: String): Pair<String, List<ChatLinkSpan
     return out.toString() to spans
 }
 
-private fun classifyChatLink(url: String, label: String): Pair<String, String> {
-    val uri = runCatching { Uri.parse(url) }.getOrNull()
-    val isHeika = isHeikaInternalLink(url)
+private fun classifyChatLink(url: String, label: String): Triple<String, String, Boolean> {
+    val normalized = normalizeChatUrl(url)
+    val uri = runCatching { Uri.parse(normalized) }.getOrNull()
+    val isHeika = isHeikaInternalLink(normalized)
     val path = uri?.path.orEmpty()
+    val hostLabel = uri?.host?.removePrefix("www.").orEmpty()
     val siteLabel = when {
         uri?.getQueryParameter("aiPost") != null || path.startsWith("/ai") -> "黑卡 · AI 资源"
         uri?.getQueryParameter("series") != null || path.startsWith("/series") -> "黑卡 · 连载合集"
         uri?.getQueryParameter("post") != null || path.startsWith("/posts") -> "黑卡 · 精选作品"
-        path.startsWith("/apps/") -> "黑卡 · 应用中心"
-        isHeika -> "黑卡"
-        else -> uri?.host?.removePrefix("www.") ?: "网页链接"
+        path.startsWith("/apps") -> "黑卡 · 应用中心"
+        path.startsWith("/videos") -> "黑卡 · 视频"
+        isHeika -> hostLabel.ifBlank { "黑卡 HEIKA" }
+        else -> hostLabel.ifBlank { "网页链接" }
     }
-    val headline = label.trim().takeIf { it.isNotBlank() && !it.startsWith("http", ignoreCase = true) }?.take(48) ?: when {
+    val looksLikeRawUrl = label.isBlank() ||
+        label.startsWith("http", ignoreCase = true) ||
+        label.equals(url.removePrefix("https://").removePrefix("http://"), ignoreCase = true) ||
+        Regex("^[a-z0-9.-]+\\.[a-z]{2,}(?:/.*)?$", RegexOption.IGNORE_CASE).matches(label.trim())
+    val headline = label.trim().takeIf { !looksLikeRawUrl }?.take(48) ?: when {
         path.startsWith("/apps/") -> "应用 ${path.removePrefix("/apps/").substringBefore("/")}"
         uri?.getQueryParameter("series") != null -> "查看连载合集"
         uri?.getQueryParameter("aiPost") != null -> "查看 AI 资源"
         uri?.getQueryParameter("post") != null -> "查看精选作品"
+        path.startsWith("/videos") -> "打开站内视频"
         isHeika -> "打开站内内容"
-        else -> url.removePrefix("https://").removePrefix("http://").take(52)
+        else -> {
+            val cleanPath = path.takeIf { it.isNotBlank() && it != "/" }?.take(28).orEmpty()
+            (hostLabel + cleanPath).ifBlank { normalized.removePrefix("https://").removePrefix("http://") }.take(52)
+        }
     }
-    return siteLabel to headline
+    return Triple(siteLabel, headline, isHeika)
 }
 
 @Composable
@@ -2609,40 +2843,72 @@ private fun WeChatChatLinkCard(
     label: String,
     titleColor: Color,
     mutedColor: Color,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val (siteLabel, headline) = remember(url, label) { classifyChatLink(url, label) }
+    val (siteLabel, headline, isHeika) = remember(url, label) { classifyChatLink(url, label) }
     val isDark = LocalHeikaDark.current
-    val thumbBg = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+    val thumbBg = if (isDark) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
+    val badgeBg = if (isHeika) {
+        if (isDark) Color(0xFFD8BB70).copy(alpha = 0.16f) else Color(0xFF9A7B2F).copy(alpha = 0.12f)
+    } else {
+        thumbBg
+    }
+    val badgeFg = if (isHeika) {
+        if (isDark) Color(0xFFD8BB70) else Color(0xFF8C6D23)
+    } else mutedColor
     Row(
         modifier = Modifier
-            .widthIn(min = 220.dp, max = 300.dp)
+            .widthIn(min = if (compact) 196.dp else 220.dp, max = 300.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(badgeBg)
+                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                ) {
+                    Text(
+                        if (isHeika) "站内" else "外链",
+                        color = badgeFg,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    siteLabel,
+                    color = mutedColor,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             Text(
                 headline,
                 color = titleColor,
-                fontSize = 13.5.sp,
+                fontSize = if (compact) 12.5.sp else 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
+                maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 19.sp,
+                lineHeight = if (compact) 16.sp else 19.sp,
             )
-            Text(siteLabel, color = mutedColor, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(thumbBg),
+            Modifier.size(if (compact) 34.dp else 44.dp).clip(RoundedCornerShape(if (compact) 8.dp else 10.dp)).background(thumbBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                HeikaIcons.OpenExternal,
-                contentDescription = null,
-                tint = mutedColor.copy(alpha = 0.85f),
-                modifier = Modifier.size(18.dp),
+                if (isHeika) HeikaIcons.ArrowUpRight else HeikaIcons.OpenExternal,
+                contentDescription = if (isHeika) "打开站内链接" else "打开外部链接",
+                tint = badgeFg.copy(alpha = 0.90f),
+                modifier = Modifier.size(if (compact) 15.dp else 18.dp),
             )
         }
     }

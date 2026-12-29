@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostMediaItem, PostMediaKind, PostMediaMetaInput } from "@/lib/content";
 import { signPostMedia } from "./media";
 
 const isVideoMediaPath = (path: string) => /\.(?:mp4|webm|mov|m4v|m3u8)(?:\?.*)?$/i.test(path);
+const isFormalVideoRow = (item: PostMediaRow) => isVideoMediaPath(item.storage_path) || item.media_kind === "video";
+const isLivePhotoRow = (item: PostMediaRow) =>
+  !isVideoMediaPath(item.storage_path) && (item.media_kind === "live_photo" || Boolean(item.motion_video_path));
 const mediaRoute = (path: string) => `/api/v1/media?path=${encodeURIComponent(path)}&redirect=1`;
 const mediaVariantPath = (path: string, width: 480 | 960) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp)$/i);
@@ -15,6 +19,10 @@ type PostMediaRow = {
   /** 原图像素尺寸：详情页据此预留占位高度，图片到达前后不产生布局位移。 */
   width?: number | null;
   height?: number | null;
+  media_kind?: PostMediaKind | null;
+  motion_video_path?: string | null;
+  motion_duration_ms?: number | null;
+  motion_has_audio?: boolean | null;
   sort_order: number;
 };
 
@@ -56,14 +64,14 @@ export type LibraryRow = {
 };
 
 export const libraryFields =
-  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,visible_to_user_ids,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,visible_to_user_ids,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,media_kind,motion_video_path,motion_duration_ms,motion_has_audio,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 export const libraryFeedFields =
-  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
+  "id,client_id,title,body_excerpt,channel,content_type,resource_data,usage_scenarios,featured_at,view_count,cover_text,image_url,author_id,series_id,post_series(title),created_at,is_demo,status,post_kind,help_resolved_at,help_delete_at,help_expired_at,bgm_path,bgm_title,bgm_duration_sec,bgm_disabled,visibility,interest_tags!posts_tag_id_fkey(name),profiles!posts_author_id_fkey(nickname,avatar_url,bio),post_media(storage_path,thumbnail_path,retina_thumbnail_path,width,height,media_kind,motion_video_path,motion_duration_ms,motion_has_audio,sort_order),post_topics(interest_tags!post_topics_topic_id_fkey(name)),post_like_stats(like_count)";
 
 export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partial = false) {
   const media = (row.post_media || []).slice().sort((a, b) => a.sort_order - b.sort_order);
-  const imagesOnly = media.filter((item) => !isVideoMediaPath(item.storage_path));
-  const videosOnly = media.filter((item) => isVideoMediaPath(item.storage_path));
+  const imagesOnly = media.filter((item) => !isFormalVideoRow(item));
+  const videosOnly = media.filter((item) => isFormalVideoRow(item));
   const thumbnailPath = (item: PostMediaRow) => item.thumbnail_path || mediaVariantPath(item.storage_path, 480);
   const retinaPath = (item: PostMediaRow) => item.retina_thumbnail_path || mediaVariantPath(item.storage_path, 960);
   const originalUrl = (item: PostMediaRow) => mediaUrls?.get(item.storage_path) || mediaRoute(item.storage_path);
@@ -102,6 +110,79 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     ...(row.image_url ? [null] : []),
     ...imagesOnly.map((item) => item.width && item.height ? { width: Number(item.width), height: Number(item.height) } : null),
   ];
+  const mediaItems: PostMediaItem[] = [
+    ...(row.image_url ? [{
+      kind: "image" as const,
+      url: row.image_url,
+      storagePath: row.image_url,
+      motionVideoPath: null,
+      motionDurationMs: null,
+      motionHasAudio: false,
+      width: null,
+      height: null,
+    }] : []),
+    ...media.map((item): PostMediaItem => {
+      if (isFormalVideoRow(item)) {
+        const posterThumb = item.thumbnail_path ? (mediaUrls?.get(item.thumbnail_path) || mediaRoute(item.thumbnail_path)) : undefined;
+        const posterRetina = item.retina_thumbnail_path ? (mediaUrls?.get(item.retina_thumbnail_path) || mediaRoute(item.retina_thumbnail_path)) : posterThumb;
+        return {
+          kind: "video",
+          url: mediaUrls?.get(item.storage_path) || mediaRoute(item.storage_path),
+          thumbnailUrl: posterThumb,
+          retinaUrl: posterRetina,
+          storagePath: item.storage_path,
+          motionVideoPath: null,
+          motionDurationMs: null,
+          motionHasAudio: false,
+          sortOrder: item.sort_order,
+          width: item.width ? Number(item.width) : null,
+          height: item.height ? Number(item.height) : null,
+        };
+      }
+      if (isLivePhotoRow(item)) {
+        const motionVideoPath = item.motion_video_path || null;
+        return {
+          kind: "live_photo",
+          url: imageUrl(item),
+          thumbnailUrl: thumbnailUrl(item) || originalUrl(item),
+          retinaUrl: retinaUrl(item),
+          motionUrl: motionVideoPath ? (mediaUrls?.get(motionVideoPath) || mediaRoute(motionVideoPath)) : undefined,
+          motionDurationMs: typeof item.motion_duration_ms === "number" ? Number(item.motion_duration_ms) : null,
+          motionHasAudio: Boolean(item.motion_has_audio),
+          storagePath: item.storage_path,
+          motionVideoPath,
+          sortOrder: item.sort_order,
+          width: item.width ? Number(item.width) : null,
+          height: item.height ? Number(item.height) : null,
+        };
+      }
+      return {
+        kind: "image",
+        url: imageUrl(item),
+        thumbnailUrl: thumbnailUrl(item) || originalUrl(item),
+        retinaUrl: retinaUrl(item),
+        storagePath: item.storage_path,
+        motionVideoPath: null,
+        motionDurationMs: null,
+        motionHasAudio: false,
+        sortOrder: item.sort_order,
+        width: item.width ? Number(item.width) : null,
+        height: item.height ? Number(item.height) : null,
+      };
+    }),
+  ];
+  const mediaMeta: PostMediaMetaInput[] = media.map((item) => {
+    const kind: PostMediaKind = isFormalVideoRow(item) ? "video" : isLivePhotoRow(item) ? "live_photo" : "image";
+    return {
+      path: item.storage_path,
+      kind,
+      motionVideoPath: kind === "live_photo" ? (item.motion_video_path || null) : null,
+      motionDurationMs: kind === "live_photo" && typeof item.motion_duration_ms === "number" ? Number(item.motion_duration_ms) : null,
+      motionHasAudio: kind === "live_photo" ? Boolean(item.motion_has_audio) : false,
+    };
+  });
+  const livePhotoCount = mediaItems.filter((item) => item.kind === "live_photo").length;
+  const hasLivePhoto = livePhotoCount > 0;
   const firstImage = imagesOnly[0];
   const image = row.image_url || (firstImage ? imageUrl(firstImage) : undefined);
   const imageRetina = !row.image_url && firstImage ? retinaUrl(firstImage) : undefined;
@@ -126,6 +207,10 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
     thumbnailImages: thumbnailImages.length ? thumbnailImages : undefined,
     retinaImages: retinaImages.length ? retinaImages : undefined,
     imageSizes: imageSizes.some(Boolean) ? imageSizes : undefined,
+    mediaItems: mediaItems.length ? mediaItems : undefined,
+    mediaMeta: mediaMeta.length ? mediaMeta : undefined,
+    hasLivePhoto,
+    livePhotoCount,
     isPartial: partial,
     mediaResolved: !partial,
     video: videos[0],
@@ -155,8 +240,10 @@ export function present(row: LibraryRow, mediaUrls?: Map<string, string>, partia
 
 export async function presentMany(db: SupabaseClient, rows: LibraryRow[]) {
   const media = rows.flatMap((row) => row.post_media || []);
-  const originalPaths = [...new Set(media.map((item) => item.storage_path))];
-  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path)
+  const originalPaths = [...new Set(media.flatMap((item) =>
+    item.motion_video_path ? [item.storage_path, item.motion_video_path] : [item.storage_path],
+  ))];
+  const variantPaths = [...new Set(media.flatMap((item) => isFormalVideoRow(item)
     ? [item.thumbnail_path, item.retina_thumbnail_path].filter((path): path is string => Boolean(path))
     : [
       item.thumbnail_path || mediaVariantPath(item.storage_path, 480),
@@ -179,8 +266,10 @@ export async function presentMany(db: SupabaseClient, rows: LibraryRow[]) {
 
 export async function presentFeedMany(db: SupabaseClient, rows: LibraryRow[]) {
   const media = rows.flatMap((row) => row.post_media || []);
-  const originalPaths = [...new Set(media.map((item) => item.storage_path))];
-  const variantPaths = [...new Set(media.flatMap((item) => isVideoMediaPath(item.storage_path)
+  const originalPaths = [...new Set(media.flatMap((item) =>
+    item.motion_video_path ? [item.storage_path, item.motion_video_path] : [item.storage_path],
+  ))];
+  const variantPaths = [...new Set(media.flatMap((item) => isFormalVideoRow(item)
     ? [item.thumbnail_path, item.retina_thumbnail_path].filter((path): path is string => Boolean(path))
     : [
       item.thumbnail_path || mediaVariantPath(item.storage_path, 480),

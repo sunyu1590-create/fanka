@@ -59,6 +59,7 @@ import com.heika.nativeapp.ui.HeikaSeriesPreview
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaSharedSeriesCover
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSafeAsyncImage
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -273,22 +274,18 @@ private fun AiSeriesCard(
             val cover = card.coverUrl
             if (cover != null) {
                 val context = LocalContext.current
-                var failed by remember(card.id) { mutableStateOf(false) }
-                if (!failed) {
-                    val request = remember(context, cover, card.id) {
-                        heikaSmallCoverRequest(context, cover, card.id, "series-cover", crossfadeMs = 0)
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = "${card.title}封面",
-                        imageLoader = LocalHeikaImageLoader.current,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        onError = { failed = true },
-                    )
-                } else {
-                    CoverText(card)
+                val request = remember(context, cover, card.id) {
+                    heikaSmallCoverRequest(context, cover, card.id, "series-cover", crossfadeMs = 0)
                 }
+                HeikaSafeAsyncImage(
+                    model = request,
+                    contentKey = "ai-series-${card.id}-$cover",
+                    contentDescription = "${card.title}封面",
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    errorFallback = { _ -> CoverText(card) },
+                )
             } else {
                 CoverText(card)
             }
@@ -355,27 +352,25 @@ private fun AiPickCard(post: HeikaRelatedPost, onClick: () -> Unit) {
             val cover = post.cover
             if (cover != null) {
                 val context = LocalContext.current
-                var failed by remember(post.id) { mutableStateOf(false) }
-                if (!failed) {
-                    val request = remember(context, cover, post.id) {
-                        heikaSmallCoverRequest(context, cover, post.id, "ai-hot-cover")
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        imageLoader = LocalHeikaImageLoader.current,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        onError = { failed = true },
-                    )
-                } else {
-                    Icon(
-                        HeikaIcons.Sparkles,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f),
-                        modifier = Modifier.size(16.dp),
-                    )
+                val request = remember(context, cover, post.id) {
+                    heikaSmallCoverRequest(context, cover, post.id, "ai-hot-cover")
                 }
+                HeikaSafeAsyncImage(
+                    model = request,
+                    contentKey = "ai-pick-${post.id}-$cover",
+                    contentDescription = null,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    errorFallback = { _ ->
+                        Icon(
+                            HeikaIcons.Sparkles,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f),
+                            modifier = Modifier.align(Alignment.Center).size(16.dp),
+                        )
+                    },
+                )
             } else {
                 Icon(
                     HeikaIcons.Sparkles,

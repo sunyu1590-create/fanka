@@ -1,7 +1,11 @@
 export type MediaViewerItem = {
   url: string;
   type: "image" | "video";
+  kind?: "image" | "live_photo" | "video";
   poster?: string;
+  motionUrl?: string;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
   title?: string;
   alt?: string;
   width?: number;

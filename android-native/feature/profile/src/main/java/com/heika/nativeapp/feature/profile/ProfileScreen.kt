@@ -2,7 +2,9 @@
 
 package com.heika.nativeapp.feature.profile
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -83,12 +85,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.snapshotFlow
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,7 +135,14 @@ import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaPulseBlock
 import com.heika.nativeapp.ui.HeikaPulseRow
 
-private val ProfileTabs = listOf("我的作品" to "works", "我的收藏" to "bookmarks", "我的点赞" to "liked", "合集" to "collections")
+private val ProfileTabs = listOf(
+    "我的作品" to "works",
+    "我的收藏" to "bookmarks",
+    "我的点赞" to "liked",
+    "合集" to "collections",
+    "草稿箱" to "drafts",
+)
+private val PublicProfileTabs = ProfileTabs.filterNot { it.second == "drafts" }
 
 /**
  * 只在绘制时向左右各外扩 [gutter]，上报给 Lazy 的宽度仍然是槽位宽度。
@@ -161,6 +175,7 @@ fun ProfileScreen(
     onExplore: () -> Unit = {},
     onDailyTasks: () -> Unit = onExplore,
     onWelfare: () -> Unit = {},
+    onCreatorCenter: () -> Unit = {},
     onManageWorks: () -> Unit = {},
     onDrafts: () -> Unit = {},
     onCollection: (String) -> Unit = {},
@@ -193,12 +208,23 @@ fun ProfileScreen(
     var actionPost by remember { mutableStateOf<HeikaPost?>(null) }
     var actionSeries by remember { mutableStateOf<HeikaCollection?>(null) }
     var deleteWorkTarget by remember { mutableStateOf<HeikaPost?>(null) }
+    var draftSearch by rememberSaveable(userId) { mutableStateOf("") }
+    var deleteDraftTarget by remember { mutableStateOf<HeikaPost?>(null) }
     var hasResumedOnce by remember(userId) { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val worksState = rememberLazyStaggeredGridState()
     val bookmarksState = rememberLazyStaggeredGridState()
     val likedState = rememberLazyStaggeredGridState()
-    val gridState = when (selected) { "bookmarks" -> bookmarksState; "liked" -> likedState; else -> worksState }
+    val draftsState = rememberLazyStaggeredGridState()
+    val gridState = when (selected) {
+        "bookmarks" -> bookmarksState
+        "liked" -> likedState
+        "drafts" -> draftsState
+        else -> worksState
+    }
+    LaunchedEffect(state.own) {
+        if (!state.own && selected == "drafts") selected = "works"
+    }
     LaunchedEffect(userId) { viewModel.load(userId) }
     DisposableEffect(lifecycleOwner, userId, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -295,6 +321,15 @@ fun ProfileScreen(
     val orderedSeries = remember(state.mySeries, state.contentControls.pinnedItems) {
         state.mySeries.sortedBy { if (state.contentControls.isPinned("series", it.id)) 0 else 1 }
     }
+    val draftQuery = draftSearch.trim().lowercase()
+    val filteredDrafts = remember(state.drafts, draftQuery) {
+        if (draftQuery.isEmpty()) state.drafts
+        else state.drafts.filter { d ->
+            d.title.lowercase().contains(draftQuery) ||
+                d.body.lowercase().contains(draftQuery)
+        }
+    }
+    val visibleTabs = if (state.own) ProfileTabs else PublicProfileTabs
     val posts = when (selected) {
         "works" -> if (worksFilter == "apps") emptyList() else filteredWorks
         "bookmarks" -> if (favFilter == "posts") filteredBookmarks else emptyList()
@@ -356,14 +391,14 @@ fun ProfileScreen(
                 columns = StaggeredGridCells.Fixed(2), state = gridState,
                 modifier = Modifier.fillMaxSize()
                     .nestedScroll(pullConnection)
-                    .pointerInput(selected) {
+                    .pointerInput(selected, state.own) {
                     var dragDistance = 0f
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, amount -> change.consume(); dragDistance += amount },
                         onDragEnd = {
                             if (kotlin.math.abs(dragDistance) >= swipeThreshold) {
-                                val index = ProfileTabs.indexOfFirst { it.second == selected }.coerceAtLeast(0)
-                                selected = ProfileTabs[(index + if (dragDistance < 0) 1 else -1).coerceIn(ProfileTabs.indices)].second
+                                val index = visibleTabs.indexOfFirst { it.second == selected }.coerceAtLeast(0)
+                                selected = visibleTabs[(index + if (dragDistance < 0) 1 else -1).coerceIn(visibleTabs.indices)].second
                             }
                             dragDistance = 0f
                         },
@@ -547,45 +582,17 @@ fun ProfileScreen(
                                         ProfileStat(state.stats.streak.toString(), "连续探索", Modifier.weight(1f))
                                         ProfileStat(state.stats.bookmarks.toString(), "我的收藏", Modifier.weight(1f))
                                     }
-                                    // 三个轻量入口横向等宽：图标 + 名称 + 状态，不套大背景卡片（对齐网页端探索乐园 / 福利中心）。
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        QuickEntry(
-                                            icon = HeikaIcons.Content,
-                                            title = "草稿箱",
-                                            detail = if (state.drafts.isNotEmpty()) "${state.drafts.size} 篇草稿" else "暂无草稿",
-                                            modifier = Modifier.weight(1f),
-                                            onClick = onDrafts,
-                                        )
-                                        QuickEntry(
-                                            icon = HeikaIcons.Discovery,
-                                            title = "探索乐园",
-                                            detail = "图鉴 · 扭蛋",
-                                            modifier = Modifier.weight(1f),
-                                            onClick = onExplore,
-                                        )
-                                        QuickEntry(
-                                            icon = HeikaIcons.StarFilled,
-                                            title = "福利中心",
-                                            detail = "签到 · 权益",
-                                            modifier = Modifier.weight(1f),
-                                            onClick = onWelfare,
-                                        )
-                                    }
                                     ProfileAppsCard(
                                         onOpenHome = { onOpenAppsPath("/apps?app=1") },
-                                        onPublishApp = { onOpenAppsPath("/apps/developer/publish?app=1") },
-                                        onDeveloperStudio = { onOpenAppsPath("/apps/developer?app=1") },
-                                        onAcquisitions = { onOpenAppsPath("/apps/acquisitions?app=1") },
-                                        onCuratedPlayback = onOpenCuratedPlayback,
-                                        hazeState = profileHaze,
-                                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                        onWelfare = onWelfare,
+                                        onExplore = onExplore,
+                                        onCreatorCenter = onCreatorCenter,
+                                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
                                     )
                                 } else {
                                     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ProfileStat(state.posts.size.toString(), "作品", Modifier.weight(1f))
+                                        ProfileStat(state.followingCount.toString(), "关注", Modifier.weight(1f))
                                         ProfileStat(state.followerCount.toString(), "关注者", Modifier.weight(1f))
                                         if (profile.showBookmarks) ProfileStat(state.bookmarks.size.toString(), "收藏", Modifier.weight(1f))
                                     }
@@ -599,8 +606,67 @@ fun ProfileScreen(
                                 }
                                 state.notice?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                                 if (!state.own) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                                    Text(if (state.following) "已关注 · ${state.followerCount}" else "关注 · ${state.followerCount}", Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).clickable(onClick = viewModel::toggleFollow).padding(11.dp), color = MaterialTheme.colorScheme.onBackground)
-                                    Text("发私信", Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).clickable { onMessage(profile.id) }.padding(11.dp), color = MaterialTheme.colorScheme.onBackground)
+                                    val followHaptics = LocalHapticFeedback.current
+                                    val followInteraction = remember { MutableInteractionSource() }
+                                    val followPressed by followInteraction.collectIsPressedAsState()
+                                    val followBg by animateColorAsState(
+                                        targetValue = if (state.following) MaterialTheme.colorScheme.surface else Color(0xFFE53945),
+                                        animationSpec = tween(durationMillis = 200),
+                                        label = "profile_follow_bg",
+                                    )
+                                    val followTextColor by animateColorAsState(
+                                        targetValue = if (state.following) MaterialTheme.colorScheme.onBackground else Color.White,
+                                        animationSpec = tween(durationMillis = 200),
+                                        label = "profile_follow_fg",
+                                    )
+                                    val followBorder = if (state.following) {
+                                        Modifier.border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    } else {
+                                        Modifier
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heikaElasticPress(followPressed, pressedScale = 0.94f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(followBg)
+                                            .then(followBorder)
+                                            .clickable(
+                                                interactionSource = followInteraction,
+                                                indication = null,
+                                            ) {
+                                                followHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                viewModel.toggleFollow()
+                                            }
+                                            .padding(vertical = 11.dp, horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (state.following) "已关注" else "关注",
+                                            color = followTextColor,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                            .clickable { onMessage(profile.id) }
+                                            .padding(vertical = 11.dp, horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "发私信",
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -611,7 +677,13 @@ fun ProfileScreen(
                     val darkMode = LocalHeikaDark.current
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.fillMaxWidth()) {
-                            ProfileTabBar(selected, compact = true, horizontalInset = 0.dp) {
+                            ProfileTabBar(
+                                selected = selected,
+                                compact = true,
+                                horizontalInset = 0.dp,
+                                showDrafts = state.own,
+                                draftCount = state.drafts.size,
+                            ) {
                                 if (selected != it) selected = it
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.22f else 0.16f))
@@ -643,15 +715,22 @@ fun ProfileScreen(
                                         modifier = Modifier
                                             .heikaElasticPress(mgmtPressed, pressedScale = 0.94f)
                                             .clip(mgmtShape)
-                                            .background(if (darkMode) Color(0xFF1A1C21) else Color(0xFFECEAE4))
-                                            .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (darkMode) 0.28f else 0.22f), mgmtShape)
+                                            .background(if (darkMode) Color(0xFF1A1D24) else Color(0xFFF1F2F4))
+                                            .border(0.7.dp, if (darkMode) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.09f), mgmtShape)
                                             .clickable(interactionSource = mgmtInteraction, indication = null, onClick = onManageWorks)
-                                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("作品管理", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                                            Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                                            Text(
+                                                "作品管理",
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 11.sp,
+                                                lineHeight = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                            )
+                                            Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.5.dp))
                                         }
                                     }
                                 }
@@ -905,6 +984,24 @@ fun ProfileScreen(
                                 }
                             }
                         }
+
+                        if (selected == "drafts" && state.own) {
+                            Text(
+                                if (state.drafts.isNotEmpty()) "点击草稿继续编辑，草稿保存在本机或云端。共 ${state.drafts.size} 份"
+                                else "点击草稿继续编辑，草稿保存在本机或云端。",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                            )
+                            if (state.drafts.isNotEmpty()) {
+                                ProfileGlassSearchBar(
+                                    value = draftSearch,
+                                    placeholder = "按标题或正文搜索草稿",
+                                    onValueChange = { draftSearch = it },
+                                    hazeState = profileHaze,
+                                )
+                            }
+                        }
                     }
                 }
                 if (selected == "works" && worksFilter == "apps") item(span = StaggeredGridItemSpan.FullLine) {
@@ -959,7 +1056,17 @@ fun ProfileScreen(
                         )
                     }
                 }
-                if (posts.isEmpty() && selected != "collections" && !(selected == "works" && worksFilter == "apps") && !(selected == "bookmarks" && favFilter != "posts")) item(span = StaggeredGridItemSpan.FullLine) {
+                if (selected == "drafts" && state.own) item(span = StaggeredGridItemSpan.FullLine) {
+                    ProfileDraftBoxSection(
+                        drafts = filteredDrafts,
+                        totalCount = state.drafts.size,
+                        query = draftSearch.trim(),
+                        loading = state.loading,
+                        onResume = onDraft,
+                        onDelete = { deleteDraftTarget = it },
+                    )
+                }
+                if (posts.isEmpty() && selected != "collections" && selected != "drafts" && !(selected == "works" && worksFilter == "apps") && !(selected == "bookmarks" && favFilter != "posts")) item(span = StaggeredGridItemSpan.FullLine) {
                     Text(
                         when (selected) {
                             "works" -> if (worksQuery.isNotEmpty()) "没有匹配的作品。" else "还没有公开作品。"
@@ -989,6 +1096,7 @@ fun ProfileScreen(
                             animatedVisibilityScope = animatedVisibilityScope,
                             sharedElementsEnabled = sharedElementsEnabled && !isDraft,
                             isScrolling = isGridScrolling,
+                            showViews = selected == "works",
                             onMoreClick = if (state.own && selected == "works") ({
                                 if (isDraft) onDraft(post) else actionPost = post
                             }) else null,
@@ -996,25 +1104,45 @@ fun ProfileScreen(
                         if (state.own && selected == "works") {
                             val isPinned = state.contentControls.isPinned("post", post.cloudId)
                             if (isPinned || post.visibility != "public") {
+                                val badgeStyle = TextStyle(
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    fontFeatureSettings = "tnum",
+                                )
+                                val badgeShape = RoundedCornerShape(5.dp)
                                 Row(
-                                    Modifier.align(Alignment.TopEnd).padding(6.dp),
+                                    // Offset below FeedCard's own TopEnd RatingTag so corner badges never overlap.
+                                    Modifier.align(Alignment.TopEnd).padding(top = 29.dp, end = 6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     if (isPinned) {
                                         Text(
                                             "置顶",
                                             color = Color.White,
                                             fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xCC181A20)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                            style = badgeStyle,
+                                            modifier = Modifier
+                                                .clip(badgeShape)
+                                                .background(Color(0xD612141A))
+                                                .border(0.6.dp, Color.White.copy(alpha = 0.16f), badgeShape)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
                                     if (post.visibility != "public") {
                                         Text(
                                             com.heika.nativeapp.data.ContentControlsState.visibilityLabel(post.visibility),
-                                            color = Color.White,
+                                            color = Color.White.copy(alpha = 0.94f),
                                             fontSize = 9.5.sp,
-                                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xB8181A20)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                            lineHeight = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            style = badgeStyle,
+                                            modifier = Modifier
+                                                .clip(badgeShape)
+                                                .background(Color(0xCC12141A))
+                                                .border(0.6.dp, Color.White.copy(alpha = 0.14f), badgeShape)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
@@ -1022,7 +1150,8 @@ fun ProfileScreen(
                         }
                     }
                 }
-                if (state.loadingMore == when (selected) { "works" -> "own"; "bookmarks" -> "bookmarks"; else -> "liked" }) item(span = StaggeredGridItemSpan.FullLine) {
+                val loadMoreTarget = when (selected) { "works" -> "own"; "bookmarks" -> "bookmarks"; "liked" -> "liked"; else -> null }
+                if (loadMoreTarget != null && state.loadingMore == loadMoreTarget) item(span = StaggeredGridItemSpan.FullLine) {
                     HeikaPulseRow(Modifier.padding(vertical = 8.dp), height = 56.dp)
                 }
             }
@@ -1046,7 +1175,13 @@ fun ProfileScreen(
                     .zIndex(3f),
             ) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                    ProfileTabBar(selected, modifier = Modifier.fillMaxWidth(), compact = true) {
+                    ProfileTabBar(
+                        selected = selected,
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true,
+                        showDrafts = state.own,
+                        draftCount = state.drafts.size,
+                    ) {
                         if (selected != it) selected = it
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
@@ -1213,6 +1348,17 @@ fun ProfileScreen(
                 loading = state.saving,
                 onConfirm = { viewModel.deleteOwnPost(post); deleteWorkTarget = null },
                 onCancel = { deleteWorkTarget = null },
+            )
+        }
+        deleteDraftTarget?.let { draft ->
+            com.heika.nativeapp.ui.HeikaGlassDialog(
+                title = "删除这篇草稿？",
+                message = "“${draft.title.ifBlank { "未命名草稿" }}”将被删除。此操作不可撤销。",
+                confirmText = "删除",
+                destructive = true,
+                loading = state.saving,
+                onConfirm = { viewModel.deleteOwnPost(draft); deleteDraftTarget = null },
+                onCancel = { deleteDraftTarget = null },
             )
         }
         linkedAppsSheet?.let { sheet ->
@@ -1409,17 +1555,22 @@ fun ProfileScreen(
     LaunchedEffect(selected, gridState, state.own, state.hasMoreWorks, state.hasMoreBookmarks, state.hasMoreLiked, state.loadingMore) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .collect { lastVisible ->
-                val hasMore = when (selected) { "works" -> state.hasMoreWorks; "bookmarks" -> state.hasMoreBookmarks; else -> state.hasMoreLiked }
+                val (target, hasMore) = when (selected) {
+                    "works" -> "own" to state.hasMoreWorks
+                    "bookmarks" -> "bookmarks" to state.hasMoreBookmarks
+                    "liked" -> "liked" to state.hasMoreLiked
+                    else -> return@collect
+                }
                 if (state.own && hasMore && lastVisible >= gridState.layoutInfo.totalItemsCount - 4) {
-                    viewModel.loadMore(when (selected) { "works" -> "own"; "bookmarks" -> "bookmarks"; else -> "liked" })
+                    viewModel.loadMore(target)
                 }
             }
     }
 }
 
 /**
- * 个人页四个同级标签（作品 / 收藏 / 点赞 / 合集）：
- * 与网页端一致，用底部细线表示选中，不再使用大面积胶囊选中背景。
+ * 个人页同级标签（我的作品 / 我的收藏 / 我的点赞 / 合集 / 草稿箱）：
+ * 仅本人主页展示「草稿箱」，用底部细线表示选中，紧凑排版确保 360dp 屏幕单行完整显示。
  */
 @Composable
 private fun ProfileTabBar(
@@ -1427,15 +1578,19 @@ private fun ProfileTabBar(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     horizontalInset: Dp = 18.dp,
+    showDrafts: Boolean = true,
+    draftCount: Int = 0,
     onSelect: (String) -> Unit,
 ) {
+    val tabs = if (showDrafts) ProfileTabs else PublicProfileTabs
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(start = horizontalInset, end = 18.dp, top = if (compact) 0.dp else 6.dp, bottom = if (compact) 0.dp else 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
+            .padding(start = horizontalInset, end = horizontalInset, top = if (compact) 0.dp else 6.dp, bottom = if (compact) 0.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProfileTabs.forEach { (title, key) ->
+        tabs.forEach { (title, key) ->
+            val label = if (key == "drafts" && draftCount > 0) "$title $draftCount" else title
             val active = selected == key
             val tabInteraction = remember { MutableInteractionSource() }
             val tabPressed by tabInteraction.collectIsPressedAsState()
@@ -1447,9 +1602,11 @@ private fun ProfileTabBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    title,
+                    label,
                     color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Box(
@@ -1522,34 +1679,6 @@ private fun ProfileBrandHeader(
     }
 }
 
-/** 三等分快捷入口（需求 2.6）：图标 + 名称 + 状态，透明底，不套大卡片。 */
-@Composable
-private fun QuickEntry(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    detail: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(HeikaRadii.control))
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-        }
-        Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 @Composable
 private fun ProfileStat(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1610,68 +1739,70 @@ private fun SkeletonBlock(modifier: Modifier, height: androidx.compose.ui.unit.D
 @Composable
 private fun ProfileAppsCard(
     onOpenHome: () -> Unit,
-    onPublishApp: () -> Unit,
-    onDeveloperStudio: () -> Unit,
-    onAcquisitions: () -> Unit,
-    onCuratedPlayback: () -> Unit,
-    hazeState: HazeState? = null,
+    onWelfare: () -> Unit,
+    onExplore: () -> Unit,
+    onCreatorCenter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalHeikaDark.current
-    val cardShape = RoundedCornerShape(16.dp)
-    val surfaceColor = if (dark) Color(0xFF14161A) else Color(0xFFF3F2EE)
-    val borderColor = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val cardShape = RoundedCornerShape(14.dp)
+    val surfaceColor = if (dark) Color(0xFF14161D) else Color(0xFFF4F5F7)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    val iconTint = if (dark) Color(0xFFD2D6DF) else Color(0xFF333842)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
             .background(surfaceColor)
-            .border(0.8.dp, borderColor, cardShape)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .border(0.7.dp, borderColor, cardShape)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "应用中心",
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+        Text(
+            "功能卡片",
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 13.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        // 对齐网页端克制中性 2×2 按钮布局：应用中心 / 福利中心 / 探索中心 / 创作中心
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileAppsEntry(
+                label = "应用中心",
+                iconContent = { LayersGlyph(color = iconTint, modifier = Modifier.size(15.dp)) },
                 modifier = Modifier.weight(1f),
+                onClick = onOpenHome,
             )
-            val enterInteraction = remember { MutableInteractionSource() }
-            val enterPressed by enterInteraction.collectIsPressedAsState()
-            Row(
-                Modifier
-                    .heikaElasticPress(enterPressed, pressedScale = 0.94f)
-                    .clickable(interactionSource = enterInteraction, indication = null, onClick = onOpenHome)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text("进入", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Icon(HeikaIcons.Forward, contentDescription = "进入应用中心", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
-            }
-        }
-        // 严格对齐网页端克制中性 2×2 描边按钮布局（无液态玻璃、无金色底）
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileAppsEntry(icon = HeikaIcons.Upload, label = "发布应用", modifier = Modifier.weight(1f), onClick = onPublishApp)
-            ProfileAppsEntry(icon = HeikaIcons.Admin, label = "开发者工作台", modifier = Modifier.weight(1f), onClick = onDeveloperStudio)
+            ProfileAppsEntry(
+                label = "福利中心",
+                iconContent = { Icon(HeikaIcons.StarFilled, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp)) },
+                modifier = Modifier.weight(1f),
+                onClick = onWelfare,
+            )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileAppsEntry(icon = HeikaIcons.Download, label = "已获取应用", modifier = Modifier.weight(1f), onClick = onAcquisitions)
-            ProfileAppsEntry(icon = HeikaIcons.Sparkles, label = "精选播放", modifier = Modifier.weight(1f), onClick = onCuratedPlayback)
+            ProfileAppsEntry(
+                label = "探索中心",
+                iconContent = { Icon(HeikaIcons.Discovery, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp)) },
+                modifier = Modifier.weight(1f),
+                onClick = onExplore,
+            )
+            ProfileAppsEntry(
+                label = "创作中心",
+                iconContent = { BarChartGlyph(color = iconTint, modifier = Modifier.size(15.dp)) },
+                modifier = Modifier.weight(1f),
+                onClick = onCreatorCenter,
+            )
         }
     }
 }
 
 @Composable
 private fun ProfileAppsEntry(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    iconContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -1681,25 +1812,167 @@ private fun ProfileAppsEntry(
     val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
-            .height(44.dp)
+            .height(42.dp)
             .heikaElasticPress(pressed, pressedScale = 0.96f)
             .clip(shape)
-            .background(if (dark) Color(0xFF191B20) else Color(0xFFECEBE6))
-            .border(0.7.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f), shape)
+            .background(if (dark) Color(0xFF1C1F28) else Color(0xFFFFFFFF))
+            .border(0.6.dp, if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f), shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = if (dark) Color(0xFFD0D3D9) else Color(0xFF3E424A), modifier = Modifier.size(15.dp))
+        iconContent()
         Text(
             label,
-            color = if (dark) Color(0xFFF0F1F4) else Color(0xFF16181C),
+            color = if (dark) Color(0xFFF2F3F7) else Color(0xFF14171D),
             fontSize = 12.5.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
         )
+    }
+}
+
+@Composable
+private fun ProfileDraftBoxSection(
+    drafts: List<HeikaPost>,
+    totalCount: Int,
+    query: String,
+    loading: Boolean,
+    onResume: (HeikaPost) -> Unit,
+    onDelete: (HeikaPost) -> Unit,
+) {
+    if (totalCount == 0 && !loading) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 38.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                HeikaIcons.Content,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(26.dp),
+            )
+            Text("暂无草稿", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "在编辑器中保存的内容会出现在这里",
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                fontSize = 11.5.sp,
+            )
+        }
+        return
+    }
+    if (drafts.isEmpty() && query.isNotEmpty()) {
+        Text(
+            "没有匹配「$query」的草稿。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 26.dp),
+        )
+        return
+    }
+    val dark = LocalHeikaDark.current
+    val cardShape = RoundedCornerShape(12.dp)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        drafts.forEach { draft ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(0.7.dp, borderColor, cardShape)
+                    .clickable { onResume(draft) }
+                    .padding(start = 13.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        draft.title.ifBlank { "未命名草稿" },
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (draft.body.isNotBlank()) {
+                        Text(
+                            draft.body.trim(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val meta = buildList {
+                        add(if (draft.channel == "ai") "AI 内容" else "精选内容")
+                        val day = draft.date.trim().take(10)
+                        if (day.isNotBlank()) add(day)
+                    }.joinToString(" · ")
+                    Text(
+                        meta,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+                TextButton(onClick = { onDelete(draft) }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 11.5.sp)
+                }
+            }
+        }
+        if (loading) {
+            HeikaPulseRow(Modifier.padding(vertical = 4.dp), height = 56.dp)
+        }
+    }
+}
+
+@Composable
+private fun LayersGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = (w * 0.10f).coerceAtLeast(1.3f), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val top = Path().apply {
+            moveTo(w * 0.50f, h * 0.14f)
+            lineTo(w * 0.90f, h * 0.34f)
+            lineTo(w * 0.50f, h * 0.54f)
+            lineTo(w * 0.10f, h * 0.34f)
+            close()
+        }
+        val mid = Path().apply {
+            moveTo(w * 0.10f, h * 0.54f)
+            lineTo(w * 0.50f, h * 0.74f)
+            lineTo(w * 0.90f, h * 0.54f)
+        }
+        val bottom = Path().apply {
+            moveTo(w * 0.10f, h * 0.72f)
+            lineTo(w * 0.50f, h * 0.92f)
+            lineTo(w * 0.90f, h * 0.72f)
+        }
+        drawPath(top, color = color, style = stroke)
+        drawPath(mid, color = color, style = stroke)
+        drawPath(bottom, color = color, style = stroke)
+    }
+}
+
+@Composable
+private fun BarChartGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = (w * 0.11f).coerceAtLeast(1.4f)
+        drawLine(color = color, start = Offset(w * 0.18f, h * 0.86f), end = Offset(w * 0.86f, h * 0.86f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.18f, h * 0.16f), end = Offset(w * 0.18f, h * 0.86f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.39f, h * 0.68f), end = Offset(w * 0.39f, h * 0.50f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.58f, h * 0.68f), end = Offset(w * 0.58f, h * 0.28f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
+        drawLine(color = color, start = Offset(w * 0.77f, h * 0.68f), end = Offset(w * 0.77f, h * 0.42f), strokeWidth = strokeWidth, cap = StrokeCap.Round)
     }
 }
 
@@ -1724,20 +1997,27 @@ private fun ProfileSubTab(
                 label,
                 color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
             )
             Text(
                 count.toString(),
                 color = if (active) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
                 fontWeight = FontWeight.Normal,
+                style = TextStyle(
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    fontFeatureSettings = "tnum",
+                ),
             )
         }
         Box(
             Modifier
-                .padding(top = 4.dp)
+                .padding(top = 5.dp)
                 .height(2.dp)
-                .width(if (active) 26.dp else 0.dp)
+                .width(if (active) 20.dp else 0.dp)
                 .clip(RoundedCornerShape(1.dp))
                 .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent),
         )
@@ -1854,8 +2134,13 @@ private fun ProfileCreatedSeriesSection(
                                     "置顶",
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 9.5.sp,
+                                    lineHeight = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
                             }
                         }

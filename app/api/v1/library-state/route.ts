@@ -12,17 +12,19 @@ import { libraryFields, presentMany, type LibraryRow } from "@/lib/server/librar
 import { detachExplorationAd } from "@/lib/server/detach-ad";
 import { removePostAttachments } from "@/lib/server/attachment-cleanup";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostMediaItem, PostMediaKind, PostMediaMetaInput } from "@/lib/content";
 import { validateTopicNames } from "@/lib/topic-validation";
 import { cardRarityTier } from "@/lib/progression";
-import { splitPostMediaPaths } from "@/lib/media-path";
+import { isVideoMediaPath, mediaBucketForPath, splitPostMediaPaths } from "@/lib/media-path";
 import { signPostMedia } from "@/lib/server/media";
 import { postAttachments, withPostAttachments } from "@/lib/server/post-attachments";
-import { rebuildPostMedia } from "@/lib/server/media-assets";
+import { hydrateAndValidateMediaMeta, rebuildPostMedia, sanitizeMediaMetaInput } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { getReviewModeForPost } from "@/lib/server/review-modes";
 import { publishSubmissionHash } from "@/lib/server/publish-idempotency";
 import { getVideoBetaAccess } from "@/lib/server/video-beta";
 import { adminClient } from "@/lib/server/admin-client";
+import { maybeNotifyPostMilestones } from "@/lib/server/creator-notifications";
 import { isAppFlipCardId } from "@/lib/daily";
 import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
 const VALID_BGM_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|aac|ogg|wav|webm)$/i;
@@ -56,6 +58,66 @@ const mediaVariants = (path: string) => {
   const match = path.match(/^(.*\/)([^/]+)\.(?:jpg|png|webp|gif)$/i);
   return match ? [`${match[1]}${match[2]}-480.webp`, `${match[1]}${match[2]}-960.webp`] : [];
 };
+
+function buildRevisionMediaView(
+  payload: Record<string, unknown>,
+  signedUrls: Map<string, string>,
+): { images: string[]; videos: string[]; mediaMeta: PostMediaMetaInput[]; mediaItems: PostMediaItem[] } {
+  const paths = Array.isArray(payload.mediaPaths)
+    ? payload.mediaPaths.filter((p): p is string => typeof p === "string")
+    : [];
+  const rawMeta = Array.isArray(payload.mediaMeta) ? payload.mediaMeta : [];
+  const metaMap = new Map<string, PostMediaMetaInput>();
+  for (const entry of rawMeta) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const path = typeof item.path === "string" ? item.path : "";
+    if (!path) continue;
+    const kind: PostMediaKind | undefined =
+      item.kind === "image" || item.kind === "live_photo" || item.kind === "video" ? item.kind : undefined;
+    metaMap.set(path, {
+      path,
+      kind,
+      motionVideoPath: kind === "live_photo" && typeof item.motionVideoPath === "string" ? item.motionVideoPath : null,
+      motionDurationMs: kind === "live_photo" && typeof item.motionDurationMs === "number" ? item.motionDurationMs : null,
+      motionHasAudio: kind === "live_photo" ? Boolean(item.motionHasAudio) : false,
+    });
+  }
+  const coverUrl = typeof payload.coverUrl === "string" ? payload.coverUrl : null;
+  const mediaMeta: PostMediaMetaInput[] = paths.map((path) => {
+    const existing = metaMap.get(path);
+    if (existing) return existing;
+    return { path, kind: isVideoMediaPath(path) ? "video" : "image", motionVideoPath: null, motionDurationMs: null, motionHasAudio: false };
+  });
+  const mediaItems: PostMediaItem[] = [
+    ...(coverUrl ? [{ kind: "image" as const, url: coverUrl, storagePath: coverUrl, motionVideoPath: null, motionDurationMs: null, motionHasAudio: false }] : []),
+    ...mediaMeta.flatMap((meta): PostMediaItem[] => {
+      const url = signedUrls.get(meta.path);
+      if (!url) return [];
+      if (meta.kind === "video" || isVideoMediaPath(meta.path)) {
+        return [{ kind: "video", url, storagePath: meta.path, motionVideoPath: null, motionDurationMs: null, motionHasAudio: false }];
+      }
+      if (meta.kind === "live_photo" && meta.motionVideoPath) {
+        return [{
+          kind: "live_photo",
+          url,
+          motionUrl: signedUrls.get(meta.motionVideoPath),
+          motionDurationMs: meta.motionDurationMs ?? null,
+          motionHasAudio: Boolean(meta.motionHasAudio),
+          storagePath: meta.path,
+          motionVideoPath: meta.motionVideoPath,
+        }];
+      }
+      return [{ kind: "image", url, storagePath: meta.path, motionVideoPath: null, motionDurationMs: null, motionHasAudio: false }];
+    }),
+  ];
+  const images = [
+    ...(coverUrl ? [coverUrl] : []),
+    ...paths.flatMap((path) => !isVideoMediaPath(path) && signedUrls.has(path) ? [signedUrls.get(path)!] : []),
+  ];
+  const videos = paths.flatMap((path) => isVideoMediaPath(path) && signedUrls.has(path) ? [signedUrls.get(path)!] : []);
+  return { images, videos, mediaMeta, mediaItems };
+}
 async function replacePoll(db: SupabaseClient, postId: string, value: unknown) {
   if (value === undefined) return;
   const input = value && typeof value === "object" ? value as Record<string, unknown> : null;
@@ -204,7 +266,15 @@ export async function GET(req: NextRequest) {
       if (!reviewByPost.has(row.post_id)) reviewByPost.set(row.post_id, row);
     }
     const revisionRows = (revisions.data || []) as { post_id: string; payload: Record<string, unknown>; status: "pending" | "approved" | "rejected"; review_note: string | null }[];
-    const revisionPaths = [...new Set(revisionRows.flatMap((revision) => Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.filter((path): path is string => typeof path === "string") : []))];
+    const revisionPaths = [...new Set(revisionRows.flatMap((revision) => {
+      const main = Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.filter((path): path is string => typeof path === "string") : [];
+      const motion = Array.isArray(revision.payload.mediaMeta)
+        ? revision.payload.mediaMeta.flatMap((m) => m && typeof m === "object" && typeof (m as { motionVideoPath?: unknown }).motionVideoPath === "string"
+          ? [(m as { motionVideoPath: string }).motionVideoPath]
+          : [])
+        : [];
+      return [...main, ...motion];
+    }))];
     let mergedFlipState = flipState.data as Record<string, unknown> | null;
     const hasFlipObject = Boolean(mergedFlipState && typeof mergedFlipState === "object");
     const flipLocalDate = hasFlipObject
@@ -239,11 +309,7 @@ export async function GET(req: NextRequest) {
       })(),
       payload: {
         ...revision.payload,
-        images: [
-          ...(typeof revision.payload.coverUrl === "string" ? [revision.payload.coverUrl] : []),
-          ...(Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.flatMap((path) => typeof path === "string" && !/\.(?:mp4|webm)$/i.test(path) && revisionUrls.has(path) ? [revisionUrls.get(path)!] : []) : []),
-        ],
-        videos: Array.isArray(revision.payload.mediaPaths) ? revision.payload.mediaPaths.flatMap((path) => typeof path === "string" && /\.(?:mp4|webm)$/i.test(path) && revisionUrls.has(path) ? [revisionUrls.get(path)!] : []) : [],
+        ...buildRevisionMediaView(revision.payload, revisionUrls),
       },
     }]));
     const mediaPathsByPostId = new Map((own.data || [])
@@ -592,19 +658,22 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.mediaPaths)) {
         const mediaPaths = [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))];
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "草稿媒体无效；最多添加 9 张图片与 1 段视频");
+        if (mediaPaths.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "草稿媒体无效；最多添加 9 项媒体（图片、实况动图与视频混排）");
         if (splitMedia.videos.length) {
           const beta = await getVideoBetaAccess(user!.id);
           if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
         }
-        if (mediaPaths.length) {
-          const storedMedia = await signPostMedia(db, mediaPaths, 60);
+        const mediaMeta = await hydrateAndValidateMediaMeta(db, user!.id, mediaPaths, b.mediaMeta, postId);
+        const motionPaths = mediaMeta.flatMap((m) => m.kind === "live_photo" && m.motionVideoPath ? [m.motionVideoPath] : []);
+        const pathsToCheck = [...new Set([...mediaPaths, ...motionPaths])];
+        if (pathsToCheck.length) {
+          const storedMedia = await signPostMedia(db, pathsToCheck, 60);
           dbError(storedMedia.error);
-          if ((storedMedia.data || []).length !== mediaPaths.length || storedMedia.data?.some((item) => !item.signedUrl)) throw new ApiError(400, "有图片尚未同步完成，请重新上传后再保存");
+          if ((storedMedia.data || []).length !== pathsToCheck.length || storedMedia.data?.some((item) => !item.signedUrl)) throw new ApiError(400, "有媒体尚未同步完成，请重新上传后再保存");
         }
-        const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths);
+        const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths, mediaMeta);
         if (rebuilt.error) dbError(rebuilt.error);
-        if (!rebuilt.verified) throw new ApiError(409, `有图片尚未同步完成，请重新上传后再保存（缺失 ${rebuilt.missing.length} 项）`);
+        if (!rebuilt.verified) throw new ApiError(409, `有媒体尚未同步完成，请重新上传后再保存（缺失 ${rebuilt.missing.length} 项）`);
       }
       const refreshed = await db.from("posts").select(libraryFields).eq("id", postId).single();
       dbError(refreshed.error);
@@ -616,17 +685,22 @@ export async function POST(req: NextRequest) {
         : uuid(b.submissionKey, "提交编号");
       const publishMediaPaths = Array.isArray(b.mediaPaths) ? [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))] : [];
       const publishMedia = splitPostMediaPaths(publishMediaPaths);
-      if (publishMedia.videos.length > 1 || publishMedia.images.length > 9 || publishMediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) {
-        throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 张图片与 1 段视频");
+      if (publishMediaPaths.length > 9 || publishMediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) {
+        throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 项媒体（图片、实况动图与视频混排）");
       }
       if (publishMedia.videos.length) {
         const beta = await getVideoBetaAccess(user!.id);
         if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
       }
-      if (publishMediaPaths.length) {
-        const uploaded = await signPostMedia(db, publishMediaPaths, 60);
+      const publishMediaSet = new Set(publishMediaPaths);
+      const publishMotionPaths = sanitizeMediaMetaInput(b.mediaMeta, user!.id).flatMap((m) =>
+        publishMediaSet.has(m.path) && m.kind === "live_photo" && m.motionVideoPath ? [m.motionVideoPath] : [],
+      );
+      const publishPathsToCheck = [...new Set([...publishMediaPaths, ...publishMotionPaths])];
+      if (publishPathsToCheck.length) {
+        const uploaded = await signPostMedia(db, publishPathsToCheck, 60);
         if (uploaded.error) dbError(uploaded.error);
-        if ((uploaded.data || []).length !== publishMediaPaths.length || uploaded.data?.some((item) => !item.signedUrl)) {
+        if ((uploaded.data || []).length !== publishPathsToCheck.length || uploaded.data?.some((item) => !item.signedUrl)) {
           throw new ApiError(409, "图片尚未上传完成，请重试");
         }
       }
@@ -695,22 +769,25 @@ export async function POST(req: NextRequest) {
         dbError(oldMedia.error);
         const mediaPaths = Array.isArray(b.mediaPaths) ? [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))] : (oldMedia.data || []).map((item) => item.storage_path);
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片与 1 段视频");
+        if (mediaPaths.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 项媒体（图片、实况动图与视频混排）");
         if (splitMedia.videos.length) {
           const beta = await getVideoBetaAccess(user!.id);
           if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
         }
-        if (mediaPaths.length) {
-          const storedMedia = await signPostMedia(db, mediaPaths, 60);
+        const mediaMeta = await hydrateAndValidateMediaMeta(db, user!.id, mediaPaths, b.mediaMeta, existingPost.data.id);
+        const motionPaths = mediaMeta.flatMap((m) => m.kind === "live_photo" && m.motionVideoPath ? [m.motionVideoPath] : []);
+        const pathsToCheck = [...new Set([...mediaPaths, ...motionPaths])];
+        if (pathsToCheck.length) {
+          const storedMedia = await signPostMedia(db, pathsToCheck, 60);
           dbError(storedMedia.error);
-          if ((storedMedia.data || []).length !== mediaPaths.length || storedMedia.data?.some((item) => !item.signedUrl)) throw new ApiError(400, "有媒体尚未同步完成，请重新上传后再提交");
+          if ((storedMedia.data || []).length !== pathsToCheck.length || storedMedia.data?.some((item) => !item.signedUrl)) throw new ApiError(400, "有媒体尚未同步完成，请重新上传后再提交");
         }
         let coverUrl: string | null = null;
         if (typeof b.coverUrl === "string") {
           try { const url = new URL(b.coverUrl); if (["https:", "http:"].includes(url.protocol)) coverUrl = url.toString(); }
           catch { throw new ApiError(400, "封面图片地址无效"); }
         }
-        const payload = { title, body, tag: String(b.tag), topics: checkedTopics.names, seriesId, poll, mediaPaths, coverUrl, resourceData };
+        const payload = { title, body, tag: String(b.tag), topics: checkedTopics.names, seriesId, poll, mediaPaths, mediaMeta, coverUrl, resourceData };
         const revision = await db.from("post_revisions").upsert({
           post_id: existingPost.data.id, author_id: user!.id, payload, status: "pending", review_note: null,
           reviewed_at: null, reviewed_by: null, updated_at: new Date().toISOString(),
@@ -720,10 +797,10 @@ export async function POST(req: NextRequest) {
         const current = await db.from("posts").select(libraryFields).eq("id", existingPost.data.id).single();
         dbError(current.error);
         const presented = (await presentMany(db, [current.data as unknown as LibraryRow]))[0];
-        const signed = mediaPaths.length ? await signPostMedia(db, mediaPaths, 3600) : { data: [], error: null };
+        const signed = pathsToCheck.length ? await signPostMedia(db, pathsToCheck, 3600) : { data: [], error: null };
         dbError(signed.error);
         const signedByPath = new Map((signed.data || []).flatMap((item) => item.path && item.signedUrl ? [[item.path, item.signedUrl] as const] : []));
-        return { ...presented, pendingRevision: { status: revision.data.status, reviewNote: revision.data.review_note, payload: { ...payload, images: [...(coverUrl ? [coverUrl] : []), ...mediaPaths.flatMap((path) => !/\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : [])], videos: mediaPaths.flatMap((path) => /\.(?:mp4|webm)$/i.test(path) && signedByPath.has(path) ? [signedByPath.get(path)!] : []) } } };
+        return { ...presented, pendingRevision: { status: revision.data.status, reviewNote: revision.data.review_note, payload: { ...payload, ...buildRevisionMediaView(payload, signedByPath) } } };
       }
       const pubBgmPath = parseBgmPath(b.bgmPath, user!.id);
       if (pubBgmPath) await assertBgmNotTakenDown(pubBgmPath);
@@ -780,15 +857,16 @@ export async function POST(req: NextRequest) {
       if (Array.isArray(b.mediaPaths)) {
         const mediaPaths = [...new Set(b.mediaPaths.filter((path): path is string => typeof path === "string"))];
         const splitMedia = splitPostMediaPaths(mediaPaths);
-        if (splitMedia.videos.length > 1 || splitMedia.images.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes("..")))
-          throw new ApiError(400, "投稿媒体无效；一篇内容最多 9 张图片与 1 段视频");
+        if (mediaPaths.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes("..")))
+          throw new ApiError(400, "投稿媒体无效；一篇内容最多添加 9 项媒体（图片、实况动图与视频混排）");
         if (splitMedia.videos.length) {
           const beta = await getVideoBetaAccess(user!.id);
           if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
         }
-        const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths);
+        const mediaMeta = await hydrateAndValidateMediaMeta(db, user!.id, mediaPaths, b.mediaMeta, postId);
+        const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths, mediaMeta);
         if (rebuilt.error) dbError(rebuilt.error);
-        if (!rebuilt.verified) throw new ApiError(409, `图片尚未上传完成或已失效，请重新上传后再发布（缺失 ${rebuilt.missing.length} 项）`);
+        if (!rebuilt.verified) throw new ApiError(409, `媒体尚未上传完成或已失效，请重新上传后再发布（缺失 ${rebuilt.missing.length} 项）`);
       }
       const { error: publishError } = await db.from("posts").update({ status: "pending_review", updated_at: new Date().toISOString() }).eq("id", postId).eq("author_id", user!.id);
       dbError(publishError);
@@ -824,18 +902,30 @@ export async function POST(req: NextRequest) {
     const { data: post, error } = await postQuery.single();
     dbError(error);
     if (action === "delete") {
-      const media = await db.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path").eq("post_id", post!.id);
+      const media = await db.from("post_media").select("storage_path,thumbnail_path,retina_thumbnail_path,motion_video_path").eq("post_id", post!.id);
       dbError(media.error);
       const revision = await db.from("post_revisions").select("payload").eq("post_id", post!.id).maybeSingle();
       dbError(revision.error);
       const revisionPaths: string[] = Array.isArray(revision.data?.payload?.mediaPaths) ? revision.data.payload.mediaPaths.filter((path: unknown): path is string => typeof path === "string" && path.startsWith(`${user!.id}/`)) : [];
+      const revisionMotionPaths: string[] = Array.isArray(revision.data?.payload?.mediaMeta)
+        ? revision.data.payload.mediaMeta.flatMap((entry: unknown) => {
+            const p = entry && typeof entry === "object" ? (entry as { motionVideoPath?: unknown }).motionVideoPath : null;
+            return typeof p === "string" && p.startsWith(`${user!.id}/`) ? [p] : [];
+          })
+        : [];
       const paths = [...new Set([
-        ...(media.data || []).flatMap((item) => [item.storage_path, item.thumbnail_path, item.retina_thumbnail_path].filter((path): path is string => Boolean(path))),
+        ...(media.data || []).flatMap((item) => [
+          item.storage_path,
+          item.thumbnail_path,
+          item.retina_thumbnail_path,
+          item.motion_video_path && item.motion_video_path.startsWith(`${user!.id}/`) ? item.motion_video_path : null,
+        ].filter((path): path is string => Boolean(path))),
         ...revisionPaths.flatMap((path) => [path, ...mediaVariants(path)]),
+        ...revisionMotionPaths,
       ])];
       const grouped = new Map<string, string[]>();
       for (const path of paths) {
-        const bucket = /\.(?:mp4|webm)$/i.test(path) ? "post-videos" : "post-covers";
+        const bucket = mediaBucketForPath(path);
         grouped.set(bucket, [...(grouped.get(bucket) || []), path]);
       }
       const removed = await Promise.all([...grouped].map(([bucket, bucketPaths]) => db.storage.from(bucket).remove(bucketPaths)));
@@ -863,6 +953,13 @@ export async function POST(req: NextRequest) {
             .eq("user_id", user!.id)
             .eq("post_id", post!.id);
       dbError(result.error);
+      if (b.value) {
+        try {
+          await maybeNotifyPostMilestones({ admin: adminClient(), postId: post!.id, metric: "save" });
+        } catch {
+          // Milestone check failure must never break bookmarking.
+        }
+      }
       return { saved: !!b.value };
     }
     const fields: Record<string, unknown> = {
@@ -881,6 +978,13 @@ export async function POST(req: NextRequest) {
     else throw new ApiError(400, "操作无效");
     const { error: write } = await db.from("user_interactions").upsert(fields);
     dbError(write);
+    if (action === "like" && b.value) {
+      try {
+        await maybeNotifyPostMilestones({ admin: adminClient(), postId: post!.id, metric: "like" });
+      } catch {
+        // Milestone check failure must never break liking.
+      }
+    }
     return { saved: true };
   });
 }

@@ -13,7 +13,14 @@ import com.heika.nativeapp.data.AiResourceType
 import com.heika.nativeapp.data.AppsRepository
 import com.heika.nativeapp.data.HeikaApi
 import com.heika.nativeapp.data.HeikaRepository
+import com.heika.nativeapp.data.LivePhotoParseResult
 import com.heika.nativeapp.data.MediaUploadManager
+import com.heika.nativeapp.data.MotionPhotoParser
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.heika.nativeapp.data.jsonObjects
@@ -43,6 +50,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class PendingMediaKind(val apiKind: String) {
+    IMAGE("image"),
+    LIVE_PHOTO("live_photo"),
+    VIDEO("video"),
+}
+
 data class PendingImage(
     val key: String,
     val preview: Any,
@@ -56,7 +69,28 @@ data class PendingImage(
     val mime: String? = null,
     val localFilePath: String? = null,
     val uploadedBySession: Boolean = false,
-)
+    val kind: PendingMediaKind = PendingMediaKind.IMAGE,
+    val motionUrl: String? = null,
+    val motionVideoPath: String? = null,
+    val motionDurationMs: Int? = null,
+    val motionHasAudio: Boolean = false,
+    val localMotionFilePath: String? = null,
+    val motionMime: String? = null,
+    val sizeBytes: Long = 0L,
+    val posterUrl: String? = null,
+) {
+    fun toMediaMetaJson(): JSONObject? {
+        val cleanPath = path?.trim()?.takeIf(String::isNotBlank) ?: return null
+        return JSONObject()
+            .put("path", cleanPath)
+            .put("kind", kind.apiKind)
+            .apply {
+                motionVideoPath?.takeIf(String::isNotBlank)?.let { put("motionVideoPath", it) }
+                motionDurationMs?.takeIf { it > 0 }?.let { put("motionDurationMs", it) }
+                put("motionHasAudio", motionHasAudio)
+            }
+    }
+}
 
 data class PublishLinkedApp(
     val id: String,
@@ -130,6 +164,8 @@ data class PublishState(
     val bgmBusy: Boolean = false,
     val bgmProgress: Int = 0,
     val bgmError: String? = null,
+    val showBgmReminder: Boolean = false,
+    val skipBgmReminderForCurrentSubmit: Boolean = false,
 )
 
 data class PublishOutcome(
@@ -318,42 +354,53 @@ class PublishViewModel @Inject constructor(
     }
 
     fun addVideo(uri: android.net.Uri, baseUrl: String) {
-        if (mutableState.value.video?.uploading == true) {
-            HeikaNoticeBus.show("当前已有视频正在上传")
+        if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
+            val msg = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体（图片 / 实况 / 视频混排）"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             return
         }
         val uploadId = UUID.randomUUID().toString()
         val key = "vid-$uploadId"
+        val pendingItem = PendingImage(
+            key = key,
+            preview = "",
+            name = "视频文件",
+            progress = true,
+            progressPercent = 2,
+            uploadId = uploadId,
+            mime = "video/mp4",
+            kind = PendingMediaKind.VIDEO,
+        )
         mutableState.update {
             it.copy(
-                video = PendingVideo(
-                    key = key,
-                    name = "视频文件",
-                    mime = "video/mp4",
-                    sizeBytes = 0L,
-                    uploading = true,
-                    progressPercent = 2,
-                    uploadId = uploadId,
-                ),
+                images = it.images + pendingItem,
+                mediaPaths = it.images.mapNotNull(PendingImage::path),
+                video = null,
                 error = null,
             )
         }
-        videoUploadJob?.cancel()
-        videoUploadJob = viewModelScope.launch(HeikaCoroutineGuard) {
-            val copyResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        needsServerSync = true
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull()
+            if (accountId == null) {
+                mutableState.update { cur -> cur.copy(images = cur.images.filterNot { it.key == key }, error = "登录状态已失效，请重新登录") }
+                return@launch
+            }
+            val copyResult = withContext(Dispatchers.IO) {
                 runCatching {
                     val resolver = context.contentResolver
                     val mime = resolver.getType(uri)?.takeIf { it.equals("video/webm", ignoreCase = true) } ?: "video/mp4"
                     val ext = if (mime.equals("video/webm", ignoreCase = true)) "webm" else "mp4"
                     var displayName = "video.$ext"
-                    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) {
-                            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                             if (idx >= 0) c.getString(idx)?.takeIf(String::isNotBlank)?.let { displayName = it }
                         }
                     }
-                    val dir = java.io.File(context.cacheDir, "heika-video-upload").apply { mkdirs() }
-                    val dest = java.io.File(dir, "$uploadId.$ext")
+                    val dir = File(accountDraftDirectory(accountId), "videos").apply { mkdirs() }
+                    val dest = File(dir, "$uploadId.$ext")
                     val maxBytes = 200L * 1024L * 1024L
                     var total = 0L
                     resolver.openInputStream(uri)?.use { input ->
@@ -380,89 +427,107 @@ class PublishViewModel @Inject constructor(
             }
             val (fileName, mime, localFile) = copyResult.getOrElse { err ->
                 val msg = err.message ?: "无法读取所选视频"
-                mutableState.update { it.copy(video = null, error = msg) }
+                mutableState.update { cur -> cur.copy(images = cur.images.filterNot { it.key == key }, error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 return@launch
             }
-            mutableState.update {
-                it.copy(
-                    video = PendingVideo(
-                        key = key,
-                        name = fileName,
-                        mime = mime,
-                        sizeBytes = localFile.length(),
-                        uploading = true,
-                        progressPercent = 4,
-                        localFilePath = localFile.absolutePath,
-                        uploadId = uploadId,
-                    ),
+            mutableState.update { cur ->
+                cur.copy(
+                    accountId = accountId,
+                    images = cur.images.map {
+                        if (it.key == key) it.copy(
+                            name = fileName,
+                            mime = mime,
+                            sizeBytes = localFile.length(),
+                            localFilePath = localFile.absolutePath,
+                            progressPercent = 4,
+                        ) else it
+                    },
                 )
             }
-            runVideoUpload(key, uploadId, fileName, mime, localFile, baseUrl)
+            persistLocalSnapshot()
+            enqueueVideoItemUpload(key, baseUrl)
         }
     }
 
     fun retryVideoUpload(baseUrl: String) {
-        val v = mutableState.value.video ?: return
-        val localPath = v.localFilePath ?: return
-        val localFile = java.io.File(localPath)
+        val target = mutableState.value.images.firstOrNull { it.kind == PendingMediaKind.VIDEO && it.error != null } ?: return
+        enqueueVideoItemUpload(target.key, baseUrl)
+    }
+
+    private fun enqueueVideoItemUpload(key: String, baseUrl: String) {
+        val item = mutableState.value.images.firstOrNull { it.key == key } ?: return
+        val localPath = item.localFilePath ?: return
+        val localFile = File(localPath)
         if (!localFile.exists()) {
             HeikaNoticeBus.show("本地视频副本已清理，请重新选择", HeikaNoticeKind.ERROR)
             return
         }
-        val uploadId = v.uploadId ?: UUID.randomUUID().toString()
-        mutableState.update { it.copy(video = v.copy(uploading = true, progressPercent = 2, error = null)) }
-        runVideoUpload(v.key, uploadId, v.name, v.mime, localFile, baseUrl)
-    }
-
-    private fun runVideoUpload(
-        key: String,
-        uploadId: String,
-        fileName: String,
-        mime: String,
-        localFile: java.io.File,
-        baseUrl: String,
-    ) {
+        val uploadId = item.uploadId ?: UUID.randomUUID().toString()
+        mutableState.update { cur ->
+            cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 2, error = null) else it })
+        }
         uploads.enqueue(
             key = key,
             onFinalFailure = { err ->
                 val msg = err.message ?: "视频上传失败，点击重试"
                 mutableState.update { cur ->
-                    val v = cur.video
-                    if (v != null && v.key == key) cur.copy(video = v.copy(uploading = false, error = msg))
-                    else cur
+                    cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = false, error = msg) else it })
                 }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             },
         ) {
-            val data = repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
-                mutableState.update { cur ->
-                    val v = cur.video
-                    if (v != null && v.key == key) cur.copy(video = v.copy(progressPercent = pct.coerceIn(0, 100)))
-                    else cur
+            uploadPendingVideo(key, baseUrl, uploadId, item.name, item.mime ?: "video/mp4", localFile)
+        }
+    }
+
+    private suspend fun uploadPendingVideo(
+        key: String,
+        baseUrl: String,
+        uploadId: String,
+        fileName: String,
+        mime: String,
+        localFile: File,
+    ) {
+        try {
+            ensureSameAccount(mutableState.value.accountId)
+            val data = uploadSlots.withPermit {
+                repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
+                    mutableState.update { cur ->
+                        cur.copy(images = cur.images.map { if (it.key == key && it.progress) it.copy(progressPercent = pct.coerceIn(0, 100)) else it })
+                    }
                 }
             }
-            val path = data.optString("path").takeIf(String::isNotBlank)
+            val path = data.optString("path").takeIf(String::isNotBlank) ?: throw IOException("服务端未返回视频路径")
             val rawPoster = data.optString("poster_url").takeIf { it.isNotBlank() && it != "null" }
             val posterAbs = rawPoster?.let { u -> if (u.startsWith("http")) u else "${baseUrl.trimEnd('/')}$u" }
             val compressedBytes = data.optLong("byte_size", localFile.length())
             mutableState.update { cur ->
-                val v = cur.video
-                if (v != null && v.key == key) {
-                    cur.copy(
-                        video = v.copy(
-                            path = path,
-                            posterUrl = posterAbs,
-                            sizeBytes = compressedBytes,
-                            uploading = false,
-                            progressPercent = 100,
-                            error = null,
-                        ),
-                    )
-                } else cur
+                val nextImages = cur.images.map {
+                    if (it.key == key) it.copy(
+                        path = path,
+                        posterUrl = posterAbs,
+                        preview = posterAbs ?: it.preview,
+                        sizeBytes = compressedBytes,
+                        progress = false,
+                        progressPercent = null,
+                        error = null,
+                        uploadedBySession = true,
+                    ) else it
+                }
+                cur.copy(images = nextImages, mediaPaths = nextImages.mapNotNull(PendingImage::path), error = null)
             }
+            needsServerSync = true
+            persistLocalSnapshot()
             HeikaNoticeBus.show("视频上传完成", HeikaNoticeKind.SUCCESS)
             runAutoClassifyForVideo(fileName)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            val msg = error.message ?: "视频上传失败"
+            mutableState.update { cur ->
+                cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = false, progressPercent = null, error = msg) else it })
+            }
+            persistLocalSnapshot()
         }
     }
 
@@ -710,36 +775,105 @@ class PublishViewModel @Inject constructor(
         val pending = post.optJSONObject("pendingRevision")
         val pendingPayload = pending?.optJSONObject("payload")?.takeIf { pending.optString("status") == "pending" }
         val source = pendingPayload ?: post
-        val paths = source.stringList("mediaPaths")
+        val rawMediaItems = (source.optJSONArray("mediaItems") ?: source.optJSONArray("media_items")
+            ?: post.optJSONArray("mediaItems") ?: post.optJSONArray("media_items")).jsonObjects()
+        val rawMediaMeta = (source.optJSONArray("mediaMeta") ?: source.optJSONArray("media_meta")
+            ?: post.optJSONArray("mediaMeta") ?: post.optJSONArray("media_meta")).jsonObjects()
+        val itemByPath = rawMediaItems.mapNotNull { m ->
+            val p = m.optString("storagePath").ifBlank { m.optString("path").ifBlank { m.optString("storage_path") } }
+            if (p.isBlank()) null else p to m
+        }.toMap()
+        val metaByPath = rawMediaMeta.mapNotNull { m ->
+            val p = m.optString("path").ifBlank { m.optString("storagePath") }
+            if (p.isBlank()) null else p to m
+        }.toMap()
+
+        val paths = source.stringList("mediaPaths").ifEmpty {
+            rawMediaItems.mapNotNull { m ->
+                m.optString("storagePath").ifBlank { m.optString("path").ifBlank { m.optString("storage_path") } }.takeIf(String::isNotBlank)
+            }
+        }
         val previews = source.stringList("thumbnailImages").ifEmpty { source.stringList("images") }
         val originalRemotePaths = post.stringList("mediaPaths")
         val revisionMode = post.optString("status") == "published"
         val isVideoPostType = source.optString("postType").equals("video", ignoreCase = true) ||
             post.optString("postType").equals("video", ignoreCase = true)
-        val indexedPaths = paths.mapIndexed { idx, p -> idx to p }
-        val videoEntries = indexedPaths.filter { (_, p) -> isVideoPath(p) }
-        val imageEntries = indexedPaths.filterNot { (_, p) -> isVideoPath(p) }
-        val imagePaths = imageEntries.map { it.second }
-        val firstVideoPath = videoEntries.firstOrNull()?.second
-            ?: if (isVideoPostType) {
-                source.optString("videoPath").takeIf(String::isNotBlank)
-                    ?: post.optString("videoPath").takeIf(String::isNotBlank)
-            } else null
-        val videoPoster = videoEntries.firstOrNull()?.first?.let { previews.getOrNull(it) }?.takeUnless(::isVideoPath)
-            ?: source.optString("posterUrl").takeIf(String::isNotBlank)
-            ?: post.optString("posterUrl").takeIf(String::isNotBlank)
-        val restoredVideo = firstVideoPath?.let { vp ->
-            PendingVideo(
-                key = "remote:$vp",
-                name = vp.substringBefore('?').substringAfterLast('/').ifBlank { "视频" },
-                mime = inferVideoMime(vp),
-                sizeBytes = 0L,
-                path = vp,
-                posterUrl = videoPoster,
-                uploading = false,
-                progressPercent = 100,
+
+        val restoredQueue = paths.mapIndexed { origIndex, path ->
+            val mItem = itemByPath[path]
+            val mMeta = metaByPath[path]
+            val kindStr = (mItem?.optString("kind")?.takeIf(String::isNotBlank)
+                ?: mMeta?.optString("kind")?.takeIf(String::isNotBlank)
+                ?: if (isVideoPath(path)) "video" else "image").lowercase()
+            val kind = when (kindStr) {
+                "live_photo" -> PendingMediaKind.LIVE_PHOTO
+                "video" -> PendingMediaKind.VIDEO
+                else -> PendingMediaKind.IMAGE
+            }
+            val thumbUrl = mItem?.optString("thumbnailUrl")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: mItem?.optString("thumbnail_url")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: previews.getOrNull(origIndex)?.takeUnless(::isVideoPath)
+                ?: if (kind == PendingMediaKind.VIDEO) {
+                    source.optString("posterUrl").takeIf(String::isNotBlank)
+                        ?: post.optString("posterUrl").takeIf(String::isNotBlank)
+                } else null
+            val itemUrl = mItem?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
+            val motionVideoPath = mItem?.optString("motionVideoPath")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: mItem?.optString("motion_video_path")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: mMeta?.optString("motionVideoPath")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: mMeta?.optString("motion_video_path")?.takeIf { it.isNotBlank() && it != "null" }
+            val motionUrl = mItem?.optString("motionUrl")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: mItem?.optString("motion_url")?.takeIf { it.isNotBlank() && it != "null" }
+            val motionDurationMs = (mItem?.optInt("motionDurationMs", 0)?.takeIf { it > 0 }
+                ?: mItem?.optInt("motion_duration_ms", 0)?.takeIf { it > 0 }
+                ?: mMeta?.optInt("motionDurationMs", 0)?.takeIf { it > 0 }
+                ?: mMeta?.optInt("motion_duration_ms", 0)?.takeIf { it > 0 })
+            val motionHasAudio = mItem?.optBoolean("motionHasAudio", mItem.optBoolean("motion_has_audio", false))
+                ?: mMeta?.optBoolean("motionHasAudio", mMeta.optBoolean("motion_has_audio", false))
+                ?: false
+            PendingImage(
+                key = "remote:$path",
+                preview = thumbUrl ?: itemUrl ?: path,
+                name = path.substringBefore('?').substringAfterLast('/').ifBlank {
+                    when (kind) {
+                        PendingMediaKind.LIVE_PHOTO -> "实况动图"
+                        PendingMediaKind.VIDEO -> "视频"
+                        else -> "图片"
+                    }
+                },
+                path = path,
+                mime = if (kind == PendingMediaKind.VIDEO) inferVideoMime(path) else null,
+                uploadedBySession = revisionMode && path !in originalRemotePaths,
+                kind = kind,
+                motionUrl = motionUrl,
+                motionVideoPath = motionVideoPath,
+                motionDurationMs = motionDurationMs,
+                motionHasAudio = motionHasAudio,
+                posterUrl = if (kind == PendingMediaKind.VIDEO) thumbUrl else null,
             )
+        }.toMutableList()
+
+        // Legacy single-video post fallback if not present in mediaPaths
+        if (isVideoPostType && restoredQueue.none { it.kind == PendingMediaKind.VIDEO }) {
+            val legacyVp = source.optString("videoPath").takeIf(String::isNotBlank)
+                ?: post.optString("videoPath").takeIf(String::isNotBlank)
+            if (legacyVp != null && restoredQueue.size < MAX_MEDIA_ITEMS) {
+                val poster = source.optString("posterUrl").takeIf(String::isNotBlank)
+                    ?: post.optString("posterUrl").takeIf(String::isNotBlank)
+                restoredQueue.add(
+                    PendingImage(
+                        key = "remote:$legacyVp",
+                        preview = poster ?: legacyVp,
+                        name = legacyVp.substringBefore('?').substringAfterLast('/').ifBlank { "视频" },
+                        path = legacyVp,
+                        mime = inferVideoMime(legacyVp),
+                        kind = PendingMediaKind.VIDEO,
+                        posterUrl = poster,
+                    ),
+                )
+            }
         }
+        val finalQueue = restoredQueue.take(MAX_MEDIA_ITEMS)
         mutableState.update { current ->
             current.copy(
                 draftId = post.optInt("id").takeIf { it > 0 },
@@ -757,13 +891,12 @@ class PublishViewModel @Inject constructor(
                 topicText = source.optJSONArray("topics")?.let { arr -> buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }.joinToString(" ") } ?: "",
                 pollQuestion = source.optJSONObject("poll")?.optString("question").orEmpty(),
                 pollOptions = source.optJSONObject("poll")?.optJSONArray("options")?.let { arr -> buildList { for (i in 0 until arr.length()) add(arr.optString(i)) } }.orEmpty().let { if (it.size >= 2) it else listOf("", "") },
-                mediaPaths = imagePaths,
-                images = imageEntries.map { (origIndex, path) -> PendingImage(
-                    "remote:$path", previews.getOrNull(origIndex)?.takeUnless(::isVideoPath) ?: path, path.substringBefore('?').substringAfterLast('/'), path = path,
-                    uploadedBySession = revisionMode && path !in originalRemotePaths,
-                ) },
-                video = restoredVideo,
+                mediaPaths = finalQueue.mapNotNull(PendingImage::path),
+                images = finalQueue,
+                video = null,
                 stagedRemoteDeletes = emptySet(),
+                showBgmReminder = false,
+                skipBgmReminderForCurrentSubmit = false,
                 notice = if (revisionMode) "正在编辑已发布作品；提交后将按网站规则送审" else "旧草稿已导入此设备",
                 error = null,
             )
@@ -779,27 +912,71 @@ class PublishViewModel @Inject constructor(
                 val localFilePath = filePath?.let { path ->
                     runCatching { File(path).canonicalFile.takeIf { it.path.startsWith("$filesRoot/") }?.path }.getOrNull()
                 }
+                val motionPathRaw = item.optString("localMotionFilePath").takeIf(String::isNotBlank)
+                val localMotionFilePath = motionPathRaw?.let { path ->
+                    runCatching { File(path).canonicalFile.takeIf { it.path.startsWith("$filesRoot/") }?.path }.getOrNull()
+                }
                 val localFile = localFilePath?.let(::File)?.takeIf(File::isFile)
                 val path = item.optString("path").takeIf(String::isNotBlank)
-                val preview = localFile?.let { Uri.fromFile(it) }
+                val posterUrl = item.optString("posterUrl").takeIf(String::isNotBlank)
+                val preview = posterUrl
+                    ?: localFile?.let { Uri.fromFile(it) }
                     ?: path
                     ?: item.optString("preview").takeIf(String::isNotBlank)
                     ?: item.optString("name").ifBlank { "图片" }
+                val kind = when (item.optString("kind").lowercase()) {
+                    "live_photo" -> PendingMediaKind.LIVE_PHOTO
+                    "video" -> PendingMediaKind.VIDEO
+                    else -> PendingMediaKind.IMAGE
+                }
                 if (localFilePath == null && path == null && item.optString("preview").isBlank()) null else PendingImage(
-                    key = item.optString("key").ifBlank { UUID.randomUUID().toString() }, preview = preview,
-                    name = item.optString("name").ifBlank { path?.substringAfterLast('/') ?: "图片" }, path = path,
-                    uploadId = item.optString("uploadId").takeIf(String::isNotBlank), mime = item.optString("mime").takeIf(String::isNotBlank),
+                    key = item.optString("key").ifBlank { UUID.randomUUID().toString() },
+                    preview = preview,
+                    name = item.optString("name").ifBlank { path?.substringAfterLast('/') ?: "图片" },
+                    path = path,
+                    uploadId = item.optString("uploadId").takeIf(String::isNotBlank),
+                    mime = item.optString("mime").takeIf(String::isNotBlank),
                     localFilePath = localFile?.absolutePath,
                     uploadedBySession = item.optBoolean("uploadedBySession"),
+                    kind = kind,
+                    motionUrl = item.optString("motionUrl").takeIf(String::isNotBlank),
+                    motionVideoPath = item.optString("motionVideoPath").takeIf(String::isNotBlank),
+                    motionDurationMs = item.optInt("motionDurationMs", 0).takeIf { it > 0 },
+                    motionHasAudio = item.optBoolean("motionHasAudio", false),
+                    localMotionFilePath = localMotionFilePath?.let(::File)?.takeIf(File::isFile)?.absolutePath,
+                    motionMime = item.optString("motionMime").takeIf(String::isNotBlank),
+                    sizeBytes = item.optLong("sizeBytes", 0L),
+                    posterUrl = posterUrl,
                     error = when {
                         path != null -> null
-                        localFile == null && localFilePath != null -> "本机图片副本已丢失，请移除后重新选择"
+                        localFile == null && localFilePath != null -> "本机媒体副本已丢失，请移除后重新选择"
                         localFile != null -> null
                         else -> item.optString("error").takeIf(String::isNotBlank)
                     },
                 )
             }
+        }.toMutableList()
+        // Migrate any legacy single-video field into the unified 9-slot queue.
+        snapshot.optJSONObject("video")?.let { vj ->
+            val vPath = vj.optString("path").takeIf(String::isNotBlank)
+            if (vPath != null && images.size < MAX_MEDIA_ITEMS && images.none { it.path == vPath }) {
+                val poster = vj.optString("posterUrl").takeIf(String::isNotBlank)
+                images.add(
+                    PendingImage(
+                        key = vj.optString("key").ifBlank { "remote:$vPath" },
+                        preview = poster ?: vPath,
+                        name = vj.optString("name").ifBlank { vPath.substringBefore('?').substringAfterLast('/') },
+                        path = vPath,
+                        mime = vj.optString("mime").ifBlank { inferVideoMime(vPath) },
+                        sizeBytes = vj.optLong("sizeBytes", 0L),
+                        posterUrl = poster,
+                        uploadId = vj.optString("uploadId").takeIf(String::isNotBlank),
+                        kind = PendingMediaKind.VIDEO,
+                    ),
+                )
+            }
         }
+        val finalImages = images.take(MAX_MEDIA_ITEMS)
         mutableState.update { current -> current.copy(
             draftId = snapshot.optInt("draftId", -1).takeIf { it > 0 },
             draftCloudId = snapshot.optString("draftCloudId").takeIf(String::isNotBlank),
@@ -830,23 +1007,12 @@ class PublishViewModel @Inject constructor(
             outcome = snapshot.optString("outcomeStatus").takeIf(String::isNotBlank)?.let { status ->
                 PublishOutcome(status, snapshot.optString("outcomeMessage"))
             },
-            images = images, mediaPaths = images.mapNotNull(PendingImage::path),
-            video = snapshot.optJSONObject("video")?.let { vj ->
-                val vPath = vj.optString("path").takeIf(String::isNotBlank) ?: return@let null
-                PendingVideo(
-                    key = vj.optString("key").ifBlank { "remote:$vPath" },
-                    name = vj.optString("name").ifBlank { vPath.substringBefore('?').substringAfterLast('/') },
-                    mime = vj.optString("mime").ifBlank { inferVideoMime(vPath) },
-                    sizeBytes = vj.optLong("sizeBytes", 0L),
-                    path = vPath,
-                    posterUrl = vj.optString("posterUrl").takeIf(String::isNotBlank),
-                    uploading = false,
-                    progressPercent = 100,
-                    uploadId = vj.optString("uploadId").takeIf(String::isNotBlank),
-                )
-            },
+            images = finalImages, mediaPaths = finalImages.mapNotNull(PendingImage::path),
+            video = null,
             pendingDeletePaths = snapshot.optJSONArray("pendingDeletePaths")?.let { array -> buildList { for (i in 0 until array.length()) add(array.optString(i)) } }.orEmpty(),
             stagedRemoteDeletes = snapshot.optJSONArray("stagedRemoteDeletes")?.let { array -> buildSet { for (i in 0 until array.length()) array.optString(i).takeIf(String::isNotBlank)?.let(::add) } }.orEmpty(),
+            showBgmReminder = false,
+            skipBgmReminderForCurrentSubmit = false,
             notice = "已恢复本机草稿", error = null,
         ) }
         needsServerSync = snapshot.optBoolean("needsServerSync", true)
@@ -895,6 +1061,15 @@ class PublishViewModel @Inject constructor(
                 .put("preview", if (image.preview is Uri && image.preview.scheme != "file") "" else image.preview.toString())
                 .put("uploadId", image.uploadId).put("mime", image.mime)
                 .put("localFilePath", image.localFilePath).put("uploadedBySession", image.uploadedBySession)
+                .put("kind", image.kind.apiKind)
+                .put("motionUrl", image.motionUrl)
+                .put("motionVideoPath", image.motionVideoPath)
+                .put("motionDurationMs", image.motionDurationMs)
+                .put("motionHasAudio", image.motionHasAudio)
+                .put("localMotionFilePath", image.localMotionFilePath)
+                .put("motionMime", image.motionMime)
+                .put("sizeBytes", image.sizeBytes)
+                .put("posterUrl", image.posterUrl)
                 .put("error", image.error))
             }
         }
@@ -945,9 +1120,479 @@ class PublishViewModel @Inject constructor(
         return File(context.filesDir, "heika-drafts/$accountId").apply { mkdirs() }
     }
 
+    /**
+     * Picks an image from the gallery: runs [MotionPhotoParser.parse] FIRST on raw bytes!
+     * - Motion Photo or Animated GIF/WebP -> automatically uploads as Live Photo (no beta gate!).
+     * - Static image -> falls back to normal static image upload.
+     */
+    suspend fun addImageOrLivePhoto(uri: Uri) {
+        if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
+            val msg = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            return
+        }
+        val parseResult = MotionPhotoParser.parse(context, uri)
+        when (parseResult) {
+            is LivePhotoParseResult.MotionPhoto -> {
+                try {
+                    val added = enqueueSplitLivePhoto(
+                        displayName = queryDisplayName(uri) ?: "live-photo.jpg",
+                        coverFile = parseResult.coverFile,
+                        coverMime = parseResult.coverMime,
+                        motionFile = parseResult.motionFile,
+                        motionMime = parseResult.motionMime,
+                    )
+                    if (added) {
+                        HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                    }
+                } finally {
+                    MotionPhotoParser.cleanup(parseResult.coverFile)
+                    MotionPhotoParser.cleanup(parseResult.motionFile)
+                }
+            }
+            is LivePhotoParseResult.AnimatedImage -> {
+                val added = enqueueSingleLivePhotoFromUri(uri, parseResult.mime)
+                if (added) {
+                    HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                }
+            }
+            LivePhotoParseResult.NotLivePhoto -> {
+                val prepared = runCatching { prepareStaticImageFromUri(uri) }
+                prepared.onSuccess { (name, mime, bytes) ->
+                    addImage(name, mime, bytes)
+                }.onFailure { err ->
+                    reportError(err.message ?: "无法读取所选图片")
+                }
+            }
+        }
+    }
+
+    /**
+     * Explicit 「动图」 picker handler (OPEN to ALL users, no `video_beta` gate).
+     * Accepts Motion Photo JPEG, animated GIF (<= 20 MB), animated WebP, or short video (<= 6s / <= 30 MB).
+     */
+    suspend fun addLivePhotoFromMedia(uri: Uri) {
+        if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
+            val msg = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            return
+        }
+        val rawMime = context.contentResolver.getType(uri)?.lowercase().orEmpty()
+        if (rawMime.startsWith("video/")) {
+            val durationMs = readVideoDurationMs(uri)
+            if (durationMs > MAX_LIVE_DURATION_MS) {
+                val msg = "实况动图短片不能超过 6 秒（当前约 ${durationMs / 1000} 秒）"
+                mutableState.update { it.copy(error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                return
+            }
+            val added = enqueueSingleLivePhotoFromUri(uri, rawMime)
+            if (added) HeikaNoticeBus.show("正在转为实况动图…", HeikaNoticeKind.SUCCESS)
+            return
+        }
+        val parseResult = MotionPhotoParser.parse(context, uri)
+        when (parseResult) {
+            is LivePhotoParseResult.MotionPhoto -> {
+                try {
+                    val added = enqueueSplitLivePhoto(
+                        displayName = queryDisplayName(uri) ?: "live-photo.jpg",
+                        coverFile = parseResult.coverFile,
+                        coverMime = parseResult.coverMime,
+                        motionFile = parseResult.motionFile,
+                        motionMime = parseResult.motionMime,
+                    )
+                    if (added) HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                } finally {
+                    MotionPhotoParser.cleanup(parseResult.coverFile)
+                    MotionPhotoParser.cleanup(parseResult.motionFile)
+                }
+            }
+            is LivePhotoParseResult.AnimatedImage -> {
+                val added = enqueueSingleLivePhotoFromUri(uri, parseResult.mime)
+                if (added) HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+            }
+            LivePhotoParseResult.NotLivePhoto -> {
+                val msg = "未检测到动态帧，可用「静图 + 短片合成实况」"
+                mutableState.update { it.copy(notice = msg) }
+                HeikaNoticeBus.show(msg)
+            }
+        }
+    }
+
+    /**
+     * Composes a Live Photo from 1 static image + 1 short video (<= 6s / <= 30 MB). Open to ALL users.
+     */
+    suspend fun addComposedLivePhoto(coverUri: Uri, motionUri: Uri) {
+        if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
+            val msg = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            return
+        }
+        val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull()
+        if (accountId == null) {
+            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            return
+        }
+        val durationMs = readVideoDurationMs(motionUri)
+        if (durationMs > MAX_LIVE_DURATION_MS) {
+            val msg = "实况短片不能超过 6 秒（当前约 ${durationMs / 1000} 秒）"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            return
+        }
+        val preparedCover = runCatching { prepareStaticImageFromUri(coverUri) }.getOrElse { err ->
+            val msg = err.message ?: "无法读取封面图"
+            mutableState.update { it.copy(error = msg) }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            return
+        }
+        val motionMime = context.contentResolver.getType(motionUri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+        val motionExt = extFromMime(motionMime)
+        val coverExt = extFromMime(preparedCover.second)
+        val uploadId = UUID.randomUUID().toString()
+        val key = UUID.randomUUID().toString()
+        val dir = withContext(Dispatchers.IO) { File(accountDraftDirectory(accountId), "live").apply { mkdirs() } }
+        val localCover = File(dir, "${uploadId}_cover.$coverExt")
+        val localMotion = File(dir, "${uploadId}_motion.$motionExt")
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                localCover.writeBytes(preparedCover.third)
+                copyUriBounded(motionUri, localMotion, MAX_LIVE_VIDEO_BYTES)
+                true
+            }.getOrElse { err ->
+                localCover.delete()
+                localMotion.delete()
+                val msg = err.message ?: "实况文件准备失败"
+                mutableState.update { it.copy(error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                false
+            }
+        }
+        if (!ok) return
+        val item = PendingImage(
+            key = key,
+            preview = Uri.fromFile(localCover),
+            name = preparedCover.first,
+            uploadId = uploadId,
+            mime = preparedCover.second,
+            localFilePath = localCover.absolutePath,
+            kind = PendingMediaKind.LIVE_PHOTO,
+            localMotionFilePath = localMotion.absolutePath,
+            motionMime = motionMime,
+            sizeBytes = localCover.length() + localMotion.length(),
+        )
+        mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
+        needsServerSync = true
+        persistLocalSnapshot()
+        HeikaNoticeBus.show("正在合成并上传实况动图…", HeikaNoticeKind.SUCCESS)
+        uploads.enqueue(key, onFinalFailure = { err ->
+            mutableState.update { state ->
+                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
+            }
+        }) { uploadPendingLivePhoto(key) }
+    }
+
+    private suspend fun enqueueSplitLivePhoto(
+        displayName: String,
+        coverFile: File,
+        coverMime: String,
+        motionFile: File,
+        motionMime: String,
+    ): Boolean {
+        val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull() ?: run {
+            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            return false
+        }
+        val uploadId = UUID.randomUUID().toString()
+        val key = UUID.randomUUID().toString()
+        val dir = withContext(Dispatchers.IO) { File(accountDraftDirectory(accountId), "live").apply { mkdirs() } }
+        val localCover = File(dir, "${uploadId}_cover.${extFromMime(coverMime)}")
+        val localMotion = File(dir, "${uploadId}_motion.${extFromMime(motionMime)}")
+        val copied = withContext(Dispatchers.IO) {
+            runCatching {
+                coverFile.copyTo(localCover, overwrite = true)
+                motionFile.copyTo(localMotion, overwrite = true)
+                true
+            }.getOrElse {
+                localCover.delete()
+                localMotion.delete()
+                false
+            }
+        }
+        if (!copied) {
+            mutableState.update { it.copy(error = "实况动图副本保存失败") }
+            return false
+        }
+        val item = PendingImage(
+            key = key,
+            preview = Uri.fromFile(localCover),
+            name = displayName,
+            uploadId = uploadId,
+            mime = coverMime,
+            localFilePath = localCover.absolutePath,
+            kind = PendingMediaKind.LIVE_PHOTO,
+            localMotionFilePath = localMotion.absolutePath,
+            motionMime = motionMime,
+            sizeBytes = localCover.length() + localMotion.length(),
+        )
+        mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
+        needsServerSync = true
+        persistLocalSnapshot()
+        uploads.enqueue(key, onFinalFailure = { err ->
+            mutableState.update { state ->
+                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
+            }
+        }) { uploadPendingLivePhoto(key) }
+        return true
+    }
+
+    private suspend fun enqueueSingleLivePhotoFromUri(uri: Uri, mime: String): Boolean {
+        val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull() ?: run {
+            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            return false
+        }
+        val isGif = mime.equals("image/gif", ignoreCase = true)
+        val limit = if (isGif) MAX_LIVE_GIF_BYTES else MAX_LIVE_VIDEO_BYTES
+        val uploadId = UUID.randomUUID().toString()
+        val key = UUID.randomUUID().toString()
+        val ext = extFromMime(mime)
+        val displayName = queryDisplayName(uri) ?: "live.$ext"
+        val dir = withContext(Dispatchers.IO) { File(accountDraftDirectory(accountId), "live").apply { mkdirs() } }
+        val localFile = File(dir, "$uploadId.$ext")
+        val copied = withContext(Dispatchers.IO) {
+            runCatching {
+                copyUriBounded(uri, localFile, limit)
+                true
+            }.getOrElse { err ->
+                localFile.delete()
+                val msg = err.message ?: "动图读取失败"
+                mutableState.update { it.copy(error = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                false
+            }
+        }
+        if (!copied) return false
+        val item = PendingImage(
+            key = key,
+            preview = if (mime.startsWith("video/")) "" else Uri.fromFile(localFile),
+            name = displayName,
+            uploadId = uploadId,
+            mime = mime,
+            localFilePath = localFile.absolutePath,
+            kind = PendingMediaKind.LIVE_PHOTO,
+            sizeBytes = localFile.length(),
+        )
+        mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
+        needsServerSync = true
+        persistLocalSnapshot()
+        uploads.enqueue(key, onFinalFailure = { err ->
+            mutableState.update { state ->
+                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
+            }
+        }) { uploadPendingLivePhoto(key) }
+        return true
+    }
+
+    private suspend fun uploadPendingLivePhoto(key: String) {
+        val item = mutableState.value.images.firstOrNull { it.key == key } ?: return
+        mutableState.update { state ->
+            state.copy(images = state.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 2, error = null) else it })
+        }
+        try {
+            ensureSameAccount(mutableState.value.accountId)
+            val primaryFile = item.localFilePath?.let(::File) ?: throw IllegalStateException("实况本地文件不存在")
+            if (!primaryFile.isFile) throw IllegalStateException("实况本地副本已丢失，请重新选择")
+            val motionFile = item.localMotionFilePath?.let(::File)?.takeIf(File::isFile)
+            val order = mutableState.value.images.indexOfFirst { it.key == key }.coerceAtLeast(0)
+            var reported = -1
+            val result = uploadSlots.withPermit {
+                if (motionFile != null) {
+                    repository.uploadLivePhoto(
+                        coverFile = primaryFile,
+                        coverMime = item.mime ?: "image/jpeg",
+                        motionFile = motionFile,
+                        motionMime = item.motionMime ?: "video/mp4",
+                        uploadId = item.uploadId ?: UUID.randomUUID().toString(),
+                        sortOrder = order,
+                        onProgress = { pct ->
+                            val clamped = pct.coerceIn(0, 100)
+                            if (clamped != reported) {
+                                reported = clamped
+                                mutableState.update { st ->
+                                    st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    repository.uploadLivePhoto(
+                        singleFile = primaryFile,
+                        singleMime = item.mime ?: "image/gif",
+                        uploadId = item.uploadId ?: UUID.randomUUID().toString(),
+                        sortOrder = order,
+                        onProgress = { pct ->
+                            val clamped = pct.coerceIn(0, 100)
+                            if (clamped != reported) {
+                                reported = clamped
+                                mutableState.update { st ->
+                                    st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            val path = result.optString("path").takeIf(String::isNotBlank) ?: throw IllegalStateException("服务端未返回实况封面路径")
+            val motionVideoPath = result.optString("motion_video_path").takeIf { it.isNotBlank() && it != "null" }
+                ?: result.optString("motionVideoPath").takeIf { it.isNotBlank() && it != "null" }
+            val motionUrl = result.optString("motion_url").takeIf { it.isNotBlank() && it != "null" }
+                ?: result.optString("motionUrl").takeIf { it.isNotBlank() && it != "null" }
+            val coverUrl = result.optString("url").takeIf { it.isNotBlank() && it != "null" }
+            val motionDurationMs = result.optInt("motion_duration_ms", result.optInt("motionDurationMs", 0)).takeIf { it > 0 }
+            val motionHasAudio = result.optBoolean("motion_has_audio", result.optBoolean("motionHasAudio", false))
+            if (mutableState.value.images.none { it.key == key }) {
+                runCatching { repository.deleteUploadedImage(null, path) }
+                motionVideoPath?.let { flushStagedRemoteDeletes(null, setOf(it)) }
+                return
+            }
+            mutableState.update { state ->
+                val updated = state.images.map {
+                    if (it.key == key) it.copy(
+                        path = path,
+                        progress = false,
+                        progressPercent = null,
+                        error = null,
+                        preview = if (it.mime?.startsWith("video/") == true && coverUrl != null) coverUrl else Uri.fromFile(primaryFile),
+                        motionUrl = motionUrl,
+                        motionVideoPath = motionVideoPath,
+                        motionDurationMs = motionDurationMs,
+                        motionHasAudio = motionHasAudio,
+                        uploadedBySession = true,
+                    ) else it
+                }
+                state.copy(images = updated, mediaPaths = updated.mapNotNull(PendingImage::path), error = null)
+            }
+            needsServerSync = true
+            persistLocalSnapshot()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            mutableState.update { state ->
+                state.copy(
+                    images = state.images.map {
+                        if (it.key == key) it.copy(progress = false, progressPercent = null, error = error.message ?: "实况上传失败") else it
+                    },
+                    error = error.message ?: "实况上传失败",
+                )
+            }
+            persistLocalSnapshot()
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf(String::isNotBlank) else null
+        }
+    }.getOrNull()
+
+    private suspend fun readVideoDurationMs(uri: Uri): Long = withContext(Dispatchers.IO) {
+        runCatching {
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(context, uri)
+                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally {
+                mmr.release()
+            }
+        }.getOrDefault(0L)
+    }
+
+    private fun copyUriBounded(uri: Uri, dest: File, maxBytes: Long) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("无法读取所选文件")
+        input.use { stream ->
+            FileOutputStream(dest).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        dest.delete()
+                        throw IOException("文件超过 ${maxBytes / (1024L * 1024L)} MB 上限")
+                    }
+                    out.write(buf, 0, read)
+                }
+                if (total <= 0L) {
+                    dest.delete()
+                    throw IOException("所选文件为空")
+                }
+                out.fd.sync()
+            }
+        }
+    }
+
+    private suspend fun prepareStaticImageFromUri(uri: Uri): Triple<String, String, ByteArray> = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val mime = resolver.getType(uri) ?: "image/jpeg"
+        require(mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) { "仅支持 JPG、PNG、WebP、GIF 图片" }
+        val name = queryDisplayName(uri) ?: "heika-image.jpg"
+        val source = resolver.openInputStream(uri)?.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (output.size() <= 4 * 1024 * 1024) {
+                val read = stream.read(buffer, 0, minOf(buffer.size, 4 * 1024 * 1024 + 1 - output.size()))
+                if (read < 0) break
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        } ?: error("无法读取图片")
+        if (mime == "image/gif") {
+            require(source.size <= 4 * 1024 * 1024) { "GIF 超过 4 MB，请压缩后再上传" }
+            return@withContext Triple(name, "image/gif", source)
+        }
+        if (source.size <= 4 * 1024 * 1024) return@withContext Triple(name, mime, source)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
+        val bitmap = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: error("图片解码失败")
+        var result = ByteArray(0)
+        try {
+            for (quality in listOf(90, 84, 78, 72, 66)) {
+                val output = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                result = output.toByteArray()
+                if (result.size <= 4 * 1024 * 1024) break
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        require(result.size <= 4 * 1024 * 1024) { "图片压缩后仍超过 4 MB，请选择较小的图片" }
+        Triple(name.substringBeforeLast('.') + ".jpg", "image/jpeg", result)
+    }
+
+    private fun extFromMime(mime: String): String = when (mime.lowercase()) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/gif" -> "gif"
+        "video/webm" -> "webm"
+        "video/quicktime" -> "mov"
+        "video/x-m4v" -> "m4v"
+        "video/3gpp" -> "3gp"
+        "video/x-matroska" -> "mkv"
+        "video/x-msvideo" -> "avi"
+        "video/mp4" -> "mp4"
+        else -> "jpg"
+    }
+
     suspend fun addImage(name: String, mime: String, bytes: ByteArray) {
-        if (mutableState.value.images.size >= 9) {
-            mutableState.update { it.copy(error = "一篇内容最多添加 9 张图片") }
+        if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
+            mutableState.update { it.copy(error = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体") }
             return
         }
         if (bytes.size !in 1..(4 * 1024 * 1024) || mime !in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
@@ -996,11 +1641,24 @@ class PublishViewModel @Inject constructor(
     }
 
     fun retryUpload(key: String) {
-        val image = mutableState.value.images.firstOrNull { it.key == key } ?: return
-        if (image.progress || image.path != null || image.localFilePath == null || image.uploadId == null || image.mime == null) return
-        uploads.enqueue(key, onFinalFailure = { error ->
-            mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "图片上传失败，请重试") else it }) }
-        }) { uploadPendingImage(key) }
+        val item = mutableState.value.images.firstOrNull { it.key == key } ?: return
+        if (item.progress || item.path != null || item.localFilePath == null) return
+        when (item.kind) {
+            PendingMediaKind.LIVE_PHOTO -> {
+                uploads.enqueue(key, onFinalFailure = { error ->
+                    mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "实况上传失败，请重试") else it }) }
+                }) { uploadPendingLivePhoto(key) }
+            }
+            PendingMediaKind.VIDEO -> {
+                enqueueVideoItemUpload(key, com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL)
+            }
+            PendingMediaKind.IMAGE -> {
+                if (item.uploadId == null || item.mime == null) return
+                uploads.enqueue(key, onFinalFailure = { error ->
+                    mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "图片上传失败，请重试") else it }) }
+                }) { uploadPendingImage(key) }
+            }
+        }
     }
 
     suspend fun uploadInlineImage(fileName: String, mimeType: String, bytes: ByteArray): String =
@@ -1059,6 +1717,7 @@ class PublishViewModel @Inject constructor(
     fun removeImage(key: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val current = mutableState.value
         val removed = current.images.firstOrNull { it.key == key }
+        uploads.cancel(key)
         val uploadJob = uploadJobs[key]
         uploadJob?.cancel()
         val isExistingRemoteInRevision = current.revisionMode &&
@@ -1071,7 +1730,7 @@ class PublishViewModel @Inject constructor(
                 images = images,
                 mediaPaths = images.mapNotNull(PendingImage::path),
                 stagedRemoteDeletes = if (isExistingRemoteInRevision) {
-                    state.stagedRemoteDeletes + removed!!.path!!
+                    state.stagedRemoteDeletes + listOfNotNull(removed!!.path, removed.motionVideoPath)
                 } else {
                     state.stagedRemoteDeletes
                 },
@@ -1084,6 +1743,7 @@ class PublishViewModel @Inject constructor(
         uploadJob?.join()
         if (uploadJobs[key] === uploadJob) uploadJobs.remove(key)
         removed?.localFilePath?.let { path -> withContext(Dispatchers.IO) { File(path).delete() } }
+        removed?.localMotionFilePath?.let { path -> withContext(Dispatchers.IO) { File(path).delete() } }
         if (isExistingRemoteInRevision) {
             // 修订已发布作品时仅暂存待删远端路径，取消编辑不影响已发布内容。
             persistLocalSnapshot()
@@ -1099,6 +1759,11 @@ class PublishViewModel @Inject constructor(
         val canDeleteRemote = !isStagedUpload && remotePath != null && latest.draftCloudId != null &&
             (!latest.revisionMode || removed?.uploadId != null || removed?.uploadedBySession == true)
         if (isStagedUpload) runCatching { repository.deleteUploadedImage(null, remotePath!!) }
+        removed?.motionVideoPath?.trim()?.takeIf(String::isNotBlank)?.let { motionPath ->
+            if (isStagedUpload || canDeleteRemote || removed.uploadedBySession) {
+                flushStagedRemoteDeletes(latest.draftCloudId.takeIf { !isStagedUpload }, setOf(motionPath))
+            }
+        }
         if (canDeleteRemote) {
             mutableState.update { state -> state.copy(pendingDeletePaths = (state.pendingDeletePaths + remotePath!!).distinct()) }
             retryPendingDeletes()
@@ -1148,12 +1813,16 @@ class PublishViewModel @Inject constructor(
         uploadJobs.values.forEach(Job::cancel)
         uploadJobs.clear()
         val current = mutableState.value
+        current.images.forEach { uploads.cancel(it.key) }
         // Only delete app-created, unattached staging objects. Never touch gallery
         // originals, existing published media, or legacy server-owned assets.
         current.images.filter { it.uploadId != null && it.mime != null }.forEach { image ->
             val extension = when (image.mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> null }
             val stagedPath = extension?.let { ext -> current.accountId?.let { "$it/${image.uploadId}.$ext" } }
             if (stagedPath != null) runCatching { repository.deleteUploadedImage(null, stagedPath) }
+        }
+        current.images.mapNotNull { it.motionVideoPath?.trim()?.takeIf(String::isNotBlank) }.toSet().takeIf { it.isNotEmpty() }?.let { motionPaths ->
+            flushStagedRemoteDeletes(null, motionPaths)
         }
         clearLocalFiles(current.images)
         current.accountId?.let { repository.clearLocalPublishSnapshot(it, current.channel) }
@@ -1181,11 +1850,15 @@ class PublishViewModel @Inject constructor(
     private suspend fun submitContent(current: PublishState, submissionKey: String?): JSONObject {
         val topics = parseTopics(current.topicText)
         val stagedDeletes = current.stagedRemoteDeletes
-        val mergedMediaPaths = (current.mediaPaths + listOfNotNull(current.video?.path))
-            .map(String::trim)
-            .filter { it.isNotBlank() && it !in stagedDeletes }
-            .distinct()
-        val effectiveBody = if (current.body.isBlank() && current.video?.path != null && current.video.path !in stagedDeletes) current.title.trim() else current.body
+        val activeItems = current.images.filter { item ->
+            val p = item.path?.trim()
+            !p.isNullOrBlank() && p !in stagedDeletes
+        }
+        val legacyVideoPath = current.video?.path?.trim()?.takeIf { it.isNotBlank() && it !in stagedDeletes }
+        val mergedMediaPaths = (activeItems.map { it.path!!.trim() } + listOfNotNull(legacyVideoPath)).distinct()
+        val mediaMetaList = activeItems.mapNotNull { it.toMediaMetaJson() }
+        val hasReadyVideo = activeItems.any { it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO } || legacyVideoPath != null
+        val effectiveBody = if (current.body.isBlank() && hasReadyVideo) current.title.trim() else current.body
         return if (current.channel == "ai") {
             val resource = JSONObject()
             current.resourceData.forEach { (key, value) ->
@@ -1208,6 +1881,7 @@ class PublishViewModel @Inject constructor(
                 routeConfirmed = current.routeSource == "ai",
                 submissionKey = submissionKey.takeIf { current.draftCloudId.isNullOrBlank() },
                 appIds = current.linkedApps.map { it.id },
+                mediaMeta = mediaMetaList,
             )
         } else {
             val poll = if (current.pollQuestion.isNotBlank()) JSONObject()
@@ -1225,6 +1899,7 @@ class PublishViewModel @Inject constructor(
                 bgmPath = current.bgmPath,
                 bgmTitle = current.bgmTitle,
                 bgmDurationSec = current.bgmDurationSec,
+                mediaMeta = mediaMetaList,
             )
         }
     }
@@ -1361,30 +2036,66 @@ class PublishViewModel @Inject constructor(
     }
 
     /** 点击发布后直接建立前台发布会话，不再将上传任务交给全局浮窗。 */
-    fun requestPublish() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun requestPublish() = requestPublishInternal(skipBgmReminder = false)
+
+    fun dismissBgmReminder() {
+        mutableState.update { it.copy(showBgmReminder = false) }
+    }
+
+    fun confirmPublishWithoutBgm() {
+        mutableState.update { it.copy(showBgmReminder = false, skipBgmReminderForCurrentSubmit = true) }
+        requestPublishInternal(skipBgmReminder = true)
+    }
+
+    private fun shouldRemindBgm(current: PublishState): Boolean {
+        if (current.channel == "ai") return false
+        if (!current.bgmPath.isNullOrBlank() || current.bgmBusy) return false
+        val activeItems = current.images.filter { item ->
+            val p = item.path?.trim()
+            p.isNullOrBlank() || p !in current.stagedRemoteDeletes
+        }
+        val hasImageOrLive = activeItems.any {
+            it.kind == PendingMediaKind.IMAGE || it.kind == PendingMediaKind.LIVE_PHOTO
+        }
+        val hasLegacyVideo = current.video?.let { v ->
+            val vp = v.path?.trim()
+            v.uploading || (!vp.isNullOrBlank() && vp !in current.stagedRemoteDeletes) || !v.localFilePath.isNullOrBlank()
+        } == true
+        val hasFormalVideo = hasLegacyVideo || activeItems.any { it.kind == PendingMediaKind.VIDEO }
+        return hasImageOrLive && !hasFormalVideo
+    }
+
+    private fun requestPublishInternal(skipBgmReminder: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
         var current = mutableState.value
         if (current.publishing || current.saving || current.attachmentBusy) return@launch
-        val hasReadyVideo = current.video?.path != null
+        val hasReadyVideo = current.video?.path != null || current.images.any { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null }
+        val hasUploadingVideo = current.video?.uploading == true || current.images.any { it.kind == PendingMediaKind.VIDEO && it.progress }
         val problem = when {
             current.title.isBlank() -> "标题不能为空"
             current.body.isBlank() && !hasReadyVideo -> "正文内容不能为空"
-            current.video?.uploading == true -> "视频正在上传中，请稍候"
+            hasUploadingVideo -> "视频正在上传中，请稍候"
             current.category.isBlank() -> "请选择内容分类"
-            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的图片后重试"
+            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的媒体后重试"
             current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
                 (current.pollQuestion.isBlank() || current.pollOptions.map(String::trim).filter(String::isNotBlank).let { it.size < 2 || it.size > 4 }) -> "投票需要填写问题，并设置 2–4 个选项"
             else -> null
         }
         if (problem != null) { mutableState.update { it.copy(error = problem) }; return@launch }
-        mutableState.update { it.copy(publishing = true, error = null, notice = null) }
+        if (!skipBgmReminder && !current.skipBgmReminderForCurrentSubmit && shouldRemindBgm(current)) {
+            mutableState.update { it.copy(showBgmReminder = true, error = null) }
+            return@launch
+        }
+        mutableState.update { it.copy(publishing = true, showBgmReminder = false, error = null, notice = null) }
         if (!current.revisionMode) resolveRoute(current)
         current = mutableState.value
+        val routedHasReadyVideo = current.video?.path != null || current.images.any { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null }
+        val routedHasUploadingVideo = current.video?.uploading == true || current.images.any { it.kind == PendingMediaKind.VIDEO && it.progress }
         val routedProblem = when {
             current.title.isBlank() -> "标题不能为空"
-            current.body.isBlank() && current.video?.path == null -> "正文内容不能为空"
-            current.video?.uploading == true -> "视频正在上传中，请稍候"
+            current.body.isBlank() && !routedHasReadyVideo -> "正文内容不能为空"
+            routedHasUploadingVideo -> "视频正在上传中，请稍候"
             current.category.isBlank() -> "请选择内容分类"
-            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的图片后重试"
+            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的媒体后重试"
             current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
                 (current.pollQuestion.isBlank() || current.pollOptions.map(String::trim).filter(String::isNotBlank).let { it.size < 2 || it.size > 4 }) -> "投票需要填写问题，并设置 2–4 个选项"
             else -> null
@@ -1429,7 +2140,7 @@ class PublishViewModel @Inject constructor(
                     mutableState.update { it.copy(error = "标题不能为空") }
                     return@launch
                 }
-                current.body.isBlank() && current.video?.path == null -> {
+                current.body.isBlank() && current.video?.path == null && current.images.none { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null } -> {
                     mutableState.update { it.copy(error = "正文内容不能为空") }
                     return@launch
                 }
@@ -1459,7 +2170,26 @@ class PublishViewModel @Inject constructor(
                     current.images.filter { it.path == null }.forEach { image ->
                         val activeUpload = uploads.active(image.key)
                         if (activeUpload?.isActive == true) activeUpload.join()
-                        if (mutableState.value.images.firstOrNull { it.key == image.key }?.path == null) uploadPendingImage(image.key)
+                        val latestItem = mutableState.value.images.firstOrNull { it.key == image.key }
+                        if (latestItem != null && latestItem.path == null) {
+                            when (latestItem.kind) {
+                                PendingMediaKind.LIVE_PHOTO -> uploadPendingLivePhoto(latestItem.key)
+                                PendingMediaKind.VIDEO -> {
+                                    val lf = latestItem.localFilePath?.let(::File)
+                                    if (lf != null && lf.isFile) {
+                                        uploadPendingVideo(
+                                            latestItem.key,
+                                            com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL,
+                                            latestItem.uploadId ?: UUID.randomUUID().toString(),
+                                            latestItem.name,
+                                            latestItem.mime ?: "video/mp4",
+                                            lf,
+                                        )
+                                    }
+                                }
+                                PendingMediaKind.IMAGE -> uploadPendingImage(latestItem.key)
+                            }
+                        }
                     }
                 } finally {
                     reporter.cancel()
@@ -1559,7 +2289,7 @@ class PublishViewModel @Inject constructor(
 
     fun retryPublish() {
         mutableState.update { it.copy(outcome = null) }
-        requestPublish()
+        requestPublishInternal(skipBgmReminder = true)
     }
 
     fun checkPublishOutcome() = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1632,7 +2362,7 @@ class PublishViewModel @Inject constructor(
     }
 
     private fun publishFingerprint(state: PublishState): String {
-        val images = JSONArray().apply { state.images.forEach { put(JSONArray().put(it.key).put(it.name)) } }
+        val images = JSONArray().apply { state.images.forEach { put(JSONArray().put(it.key).put(it.name).put(it.kind.apiKind)) } }
         val attachments = JSONArray().apply { state.attachments.forEach { put(JSONArray().put(it.name).put(it.size).put(it.mime)) } }
         val canonical = JSONArray()
             .put(state.channel).put(state.title).put(state.body).put(state.category)
@@ -1666,7 +2396,10 @@ class PublishViewModel @Inject constructor(
             var ready = 0
             var failed = 0
             val rows = images.map { image ->
-                val size = withContext(Dispatchers.IO) { image.localFilePath?.let { File(it).length() } ?: 0L }
+                val size = withContext(Dispatchers.IO) {
+                    (image.localFilePath?.let { File(it).length() } ?: 0L) +
+                        (image.localMotionFilePath?.let { File(it).length() } ?: 0L)
+                }
                 total += size
                 when {
                     image.path != null -> { sent += size; ready += 1 }
@@ -1705,9 +2438,12 @@ class PublishViewModel @Inject constructor(
     }
 
     private suspend fun clearLocalFiles(images: List<PendingImage>) = withContext(Dispatchers.IO) {
-        images.mapNotNull(PendingImage::localFilePath).forEach { path ->
-            val file = File(path)
-            runCatching { if (file.canonicalPath.startsWith(context.filesDir.canonicalPath + "/heika-drafts/")) file.delete() }
+        val draftRoot = context.filesDir.canonicalPath + "/heika-drafts/"
+        images.forEach { item ->
+            listOfNotNull(item.localFilePath, item.localMotionFilePath).forEach { path ->
+                val file = File(path)
+                runCatching { if (file.canonicalPath.startsWith(draftRoot)) file.delete() }
+            }
         }
     }
 
@@ -1786,7 +2522,8 @@ class PublishViewModel @Inject constructor(
             runCatching {
                 val cleanPath = rawPath.substringBefore('?').substringBefore('#')
                 val fileName = cleanPath.substringAfterLast('/')
-                val uploadId = fileName.substringBeforeLast('.')
+                val rawName = fileName.substringBeforeLast('.')
+                val uploadId = rawName.removeSuffix("-motion").removeSuffix("-poster").removeSuffix("-960").removeSuffix("-480")
                 val ext = fileName.substringAfterLast('.', "").lowercase()
                 val mime = when (ext) {
                     "jpg", "jpeg" -> "image/jpeg"
@@ -1813,6 +2550,10 @@ class PublishViewModel @Inject constructor(
     private fun parseTopics(raw: String): List<String> = raw.split(Regex("[\\s,，#]+" )).map(String::trim).filter(String::isNotBlank).distinct().take(5)
 
     private companion object {
+        const val MAX_MEDIA_ITEMS = 9
+        const val MAX_LIVE_DURATION_MS = 6_500L
+        const val MAX_LIVE_VIDEO_BYTES = 30L * 1024L * 1024L
+        const val MAX_LIVE_GIF_BYTES = 20L * 1024L * 1024L
         val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mov", "m4v", "m3u8")
     }
 }

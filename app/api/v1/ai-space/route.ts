@@ -4,8 +4,9 @@ import { adminClient } from "@/lib/server/admin-client";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { attachAuthorBadges, libraryFields, presentMany, type LibraryRow } from "@/lib/server/library";
 import { AI_CONTENT_TYPES, validateAiResourceData, safeResourceLink, type AiContentType } from "@/lib/ai-resources";
-import { splitPostMediaPaths } from "@/lib/media-path";
+import { isVideoMediaPath, splitPostMediaPaths } from "@/lib/media-path";
 import { signPostMedia } from "@/lib/server/media";
+import { hydrateAndValidateMediaMeta, rebuildPostMedia } from "@/lib/server/media-assets";
 import { enqueuePostClassification, enqueuePostReview } from "@/lib/server/ai-classification-queue";
 import { getReviewModeForPost } from "@/lib/server/review-modes";
 import { cardRarityTier } from "@/lib/progression";
@@ -152,7 +153,7 @@ export async function POST(req: NextRequest) {
     dbError(typeState.error);
     if (!typeState.data?.enabled) throw new ApiError(400, "此 AI 资源类型已暂停发布");
     const usageScenarios = parseScenarios(body.usageScenarios);
-    const hasVideoPath = Array.isArray(body.mediaPaths) && body.mediaPaths.some((p) => typeof p === "string" && /\.(?:mp4|webm)$/i.test(p));
+    const hasVideoPath = Array.isArray(body.mediaPaths) && body.mediaPaths.some((p) => typeof p === "string" && isVideoMediaPath(p));
     const title = action === "submit" ? textField(body.title, "标题", 1, 80) : String(body.title || "").trim().slice(0, 80) || "新建 AI 内容";
     const content = action === "submit"
       ? (hasVideoPath ? (String(body.body ?? "").trim().slice(0, 5000) || title) : textField(body.body, "正文", 1, 5000))
@@ -182,14 +183,10 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(body.mediaPaths) && body.mediaPaths.some((path) => typeof path !== "string")) throw new ApiError(400, "媒体列表格式无效");
     const mediaPaths = Array.isArray(body.mediaPaths) ? [...new Set(body.mediaPaths.filter((path): path is string => typeof path === "string"))] : [];
     const split = splitPostMediaPaths(mediaPaths);
-    if (split.images.length > 9 || split.videos.length > 1 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "媒体无效；最多 9 张图片与 1 段视频");
+    if (mediaPaths.length > 9 || mediaPaths.some((path) => !path.startsWith(`${user!.id}/`) || path.length > 300 || path.includes(".."))) throw new ApiError(400, "媒体无效；最多添加 9 项媒体（图片、实况动图与视频混排）");
     if (split.videos.length) {
       const beta = await getVideoBetaAccess(user!.id);
       if (!beta.allowed) throw new ApiError(403, "视频发布为 Beta 灰度功能，请先申请开通或输入邀请码解锁");
-    }
-    if (action === "submit" && mediaPaths.length) {
-      const stored = await signPostMedia(db, mediaPaths, 60);
-      if (stored.error || stored.data?.length !== mediaPaths.length || stored.data.some((item) => !item.signedUrl)) throw new ApiError(409, "媒体尚未同步完成，请重试上传");
     }
     const coverUrl = body.coverUrl ? safeResourceLink(body.coverUrl) : "";
     if (body.coverUrl && !coverUrl) throw new ApiError(400, "封面链接无效");
@@ -270,10 +267,26 @@ export async function POST(req: NextRequest) {
     }
     if (current?.status === "published") {
       if (action !== "submit") throw new ApiError(409, "已发布内容的修改需要提交审核");
-      const oldMedia = Array.isArray(body.mediaPaths) ? mediaPaths : await db.from("post_media").select("storage_path").eq("post_id", current.id).order("sort_order").then((result) => {
-        dbError(result.error); return (result.data || []).map((item) => item.storage_path);
-      });
-      const payload = { title, body: content, tag: categoryName, topics: topicNames, seriesId: seriesId === undefined ? (current.series_id ?? null) : seriesId, poll: null, mediaPaths: oldMedia, coverUrl: coverUrl || null, channel: "ai", contentType, resourceData, usageScenarios: finalScenarios };
+      const oldMediaRows = Array.isArray(body.mediaPaths)
+        ? null
+        : await db.from("post_media").select("storage_path,media_kind,motion_video_path,motion_duration_ms,motion_has_audio").eq("post_id", current.id).order("sort_order").then((result) => {
+            dbError(result.error);
+            return result.data || [];
+          });
+      const oldMedia = Array.isArray(body.mediaPaths) ? mediaPaths : (oldMediaRows || []).map((item) => item.storage_path);
+      const oldMediaSet = new Set(oldMedia);
+      const revisionMediaMeta = await hydrateAndValidateMediaMeta(db, user!.id, oldMedia, body.mediaMeta, current.id);
+      const revMotionPaths = revisionMediaMeta.flatMap((m) =>
+        oldMediaSet.has(m.path) && m.kind === "live_photo" && m.motionVideoPath ? [m.motionVideoPath] : [],
+      );
+      if (oldMedia.length) {
+        const toCheck = [...new Set([...oldMedia, ...revMotionPaths])];
+        const stored = await signPostMedia(db, toCheck, 60);
+        if (stored.error || stored.data?.length !== toCheck.length || stored.data.some((item) => !item.signedUrl)) {
+          throw new ApiError(409, "媒体尚未同步完成，请重试上传");
+        }
+      }
+      const payload = { title, body: content, tag: categoryName, topics: topicNames, seriesId: seriesId === undefined ? (current.series_id ?? null) : seriesId, poll: null, mediaPaths: oldMedia, mediaMeta: revisionMediaMeta, coverUrl: coverUrl || null, channel: "ai", contentType, resourceData, usageScenarios: finalScenarios };
       const revision = await db.from("post_revisions").upsert({ post_id: current.id, author_id: user!.id, payload, status: "pending", review_note: null, reviewed_at: null, reviewed_by: null, updated_at: new Date().toISOString() }, { onConflict: "post_id" }).select("id,status,review_note").single();
       dbError(revision.error);
       if (!revision.data) throw new ApiError(500, "修改已提交但审核记录读取失败，请刷新后重试");
@@ -305,6 +318,20 @@ export async function POST(req: NextRequest) {
       };
     }
     if (current && current.status !== "draft" && current.status !== "pending_review") throw new ApiError(409, "此 AI 內容目前不可編輯");
+    const mediaPathSet = new Set(mediaPaths);
+    const hydratedMediaMeta = action === "submit"
+      ? await hydrateAndValidateMediaMeta(db, user!.id, mediaPaths, body.mediaMeta, current?.id ?? null)
+      : [];
+    if (action === "submit" && mediaPaths.length) {
+      const motionPaths = hydratedMediaMeta.flatMap((m) =>
+        mediaPathSet.has(m.path) && m.kind === "live_photo" && m.motionVideoPath ? [m.motionVideoPath] : [],
+      );
+      const toCheck = [...new Set([...mediaPaths, ...motionPaths])];
+      const stored = await signPostMedia(db, toCheck, 60);
+      if (stored.error || stored.data?.length !== toCheck.length || stored.data.some((item) => !item.signedUrl)) {
+        throw new ApiError(409, "媒体尚未同步完成，请重试上传");
+      }
+    }
     const values = { channel: "ai", content_type: contentType, resource_data: resourceData, usage_scenarios: finalScenarios, tag_id: category.data.id, title, body: content, image_url: coverUrl || null, status: action === "submit" ? "pending_review" : "draft", updated_at: new Date().toISOString(), ...(seriesId === undefined ? {} : { series_id: seriesId }), ...(suppliedSubmissionKey ? { submission_key: suppliedSubmissionKey, submission_hash: submissionHash, submission_completed_at: null } : {}) };
     let saved = current
       ? await db.from("posts").update(values).eq("id", current.id).eq("author_id", user!.id).select(libraryFields).single()
@@ -324,11 +351,9 @@ export async function POST(req: NextRequest) {
     dbError(saved.error);
     const postId = (saved.data as unknown as LibraryRow).id;
     if (action === "submit") {
-      const cleared = await db.from("post_media").delete().eq("post_id", postId); dbError(cleared.error);
-      if (mediaPaths.length) {
-        const inserted = await db.from("post_media").insert(mediaPaths.map((storage_path, sort_order) => ({ post_id: postId, storage_path, sort_order })));
-        dbError(inserted.error);
-      }
+      const rebuilt = await rebuildPostMedia(db, user!.id, postId, mediaPaths, hydratedMediaMeta);
+      if (rebuilt.error) dbError(rebuilt.error);
+      if (!rebuilt.verified) throw new ApiError(409, `媒体尚未上传完成或已失效，请重新上传后再发布（缺失 ${rebuilt.missing.length} 项）`);
       if (topicNames.length) {
         const topicRows = await db.from("interest_tags").select("id").in("name", topicNames).eq("active", true);
         dbError(topicRows.error);

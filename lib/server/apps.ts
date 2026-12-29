@@ -195,6 +195,7 @@ export function publicAppDTO(
     originalAuthor: (app.original_author as string | null) ?? null,
     originalUrl: (app.original_url as string | null) ?? null,
     repostCommitmentAcceptedAt: (app.repost_commitment_accepted_at as string | null) ?? null,
+    createdAt: (app.created_at as string | null) ?? null,
     isOpenSource: Boolean(app.is_open_source),
     license: app.license ?? null,
     pricingType: app.pricing_type || "free",

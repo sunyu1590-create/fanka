@@ -220,7 +220,7 @@ export default function PublicProfile({
     if (followBusy || isOwnProfile) return;
     setFollowBusy(true);
     try {
-      const result = await cloudRequest("/api/v1/creator-follows", { creatorId: id }) as { following: boolean; followerCount: number } | null;
+      const result = await cloudRequest("/api/v1/creator-follows", { creatorId: id, source: "profile" }) as { following: boolean; followerCount: number } | null;
       if (!result) throw new Error("登录后可以关注创作者");
       setFollowing(result.following);
       setFollowerCount(result.followerCount);

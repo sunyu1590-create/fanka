@@ -9,6 +9,10 @@ export type ShareCardData = {
   resourceType?: string;
   resourceId?: string;
   url?: string;
+  commentId?: string | null;
+  commentSnippet?: string | null;
+  commentAuthor?: string | null;
+  thumbUrl?: string | null;
   snapshot?: {
     title?: string | null;
     summary?: string | null;
@@ -18,6 +22,10 @@ export type ShareCardData = {
     meta?: string | null;
     verified?: boolean;
     count?: number | null;
+    commentId?: string | null;
+    commentSnippet?: string | null;
+    commentAuthor?: string | null;
+    thumbUrl?: string | null;
   };
 };
 
@@ -102,10 +110,16 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
     return () => { alive = false; };
   }, [card.resourceType, card.resourceId]);
   const rawTitle = text(snapshot.title, 120);
-  const title = rawTitle || "内容不可访问";
-  const unavailable = !rawTitle || !card.resourceId || live?.state === "invalid";
-  const typeLabel = TYPE_LABEL[card.resourceType ?? "post"] ?? "分享";
-  const coverSrc = safeImageSrc(snapshot.cover);
+  const rawCommentId = text(card.commentId ?? snapshot.commentId, 80);
+  const rawCommentSnippet = text(card.commentSnippet ?? snapshot.commentSnippet, 120);
+  const isCommentCard = card.resourceType === "comment" || Boolean(rawCommentId || rawCommentSnippet);
+  const commentAuthor = text(card.commentAuthor ?? snapshot.commentAuthor ?? snapshot.author, 40) || "黑卡成员";
+  const derivedCommentSnippet = rawCommentSnippet
+    || (isCommentCard && rawTitle ? rawTitle.replace(/^「[^」]+」\s*/, "").slice(0, 120) : "");
+  const title = rawTitle || (isCommentCard ? derivedCommentSnippet || "视频评论" : "内容不可访问");
+  const unavailable = (isCommentCard ? (!rawCommentId && !card.resourceId && !derivedCommentSnippet) : (!rawTitle || !card.resourceId)) || live?.state === "invalid";
+  const typeLabel = TYPE_LABEL[isCommentCard ? "comment" : (card.resourceType ?? "post")] ?? "分享";
+  const coverSrc = safeImageSrc(card.thumbUrl ?? snapshot.thumbUrl ?? snapshot.cover);
   const showCover = Boolean(coverSrc && !unavailable && !coverFailed);
   const summary = text(snapshot.summary);
   const author = text(snapshot.author, 40);
@@ -129,6 +143,63 @@ export default function DmShareCard({ card, onOpen }: { card: ShareCardData; onO
     if (onOpen) onOpen(safeUrl);
     else window.location.href = safeUrl;
   };
+
+  if (isCommentCard) {
+    return (
+      <div
+        className={`share-card share-card-comment${unavailable ? " share-card-unavailable" : ""}${showCover ? " has-cover" : ""}`}
+        role={unavailable ? undefined : "link"}
+        tabIndex={unavailable ? -1 : 0}
+        onClick={(event) => { event.stopPropagation(); open(); }}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}
+        aria-label={unavailable ? "评论不可访问" : `跳转查看 ${commentAuthor} 的评论`}
+        style={{
+          display: "flex",
+          alignItems: "stretch",
+          gap: 10,
+          padding: "9px 10px",
+          borderRadius: 12,
+          borderLeft: "2.5px solid color-mix(in srgb, var(--ink) 28%, transparent)",
+          background: "color-mix(in srgb, var(--ink) 4%, transparent)",
+          cursor: unavailable ? "default" : "pointer",
+        }}
+      >
+        <span className="share-card-copy" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+          <small style={{ fontSize: 10.5, opacity: 0.78, display: "flex", alignItems: "center", gap: 4 }}>
+            <strong style={{ fontSize: 11, fontWeight: 600 }}>@{commentAuthor}</strong>
+            <span>· 评论{summary ? ` · ${summary}` : ""}</span>
+          </small>
+          <span
+            style={{
+              fontSize: 12.5,
+              lineHeight: 1.45,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+              whiteSpace: "normal",
+              color: "var(--ink)",
+            }}
+          >
+            {derivedCommentSnippet || title}
+          </span>
+          <small style={{ fontSize: 10, opacity: 0.68 }}>
+            点击直达原视频评论
+            {!unavailable && <ExternalLink size={9} style={{ marginLeft: 3, verticalAlign: "middle" }} />}
+          </small>
+        </span>
+        {showCover && coverSrc && (
+          <img
+            src={coverSrc}
+            alt=""
+            loading="lazy"
+            onError={() => setCoverFailed(true)}
+            style={{ width: 52, height: 68, flex: "none", borderRadius: 8, objectFit: "cover" }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

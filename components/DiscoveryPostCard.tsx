@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { ArrowRight, Heart, MoreHorizontal, Play, Star } from "lucide-react";
+import { ArrowRight, Eye, Heart, MoreHorizontal, Play, Star } from "lucide-react";
 import type { Post } from "@/lib/content";
 import { markdownToText } from "./MarkdownContent";
 import { ProfileBadgeMarks } from "./ProfileBadgeList";
 import CardCover from "./CardCover";
+import "./live-photo.css";
 
 type DiscoveryPostCardProps = {
   post: Post;
@@ -18,12 +19,22 @@ type DiscoveryPostCardProps = {
   onPointerDown?: (sourceElement: HTMLElement) => void;
   priority?: boolean;
   showLike?: boolean;
+  showViews?: boolean;
   statusLabel?: string;
   /** Null marks a private draft that opens the composer rather than a public route. */
   href?: string | null;
   /** When supplied (e.g. profile "我的作品"), replaces corner arrow with a "更多" button. */
   onMore?: () => void;
 };
+
+function formatExposureCount(count: number): string {
+  const value = Math.max(0, Math.floor(count));
+  if (value >= 10000) {
+    const wan = value / 10000;
+    return `${wan >= 100 ? Math.round(wan) : Number(wan.toFixed(1))}万`;
+  }
+  return String(value);
+}
 
 export default function DiscoveryPostCard({
   post,
@@ -36,6 +47,7 @@ export default function DiscoveryPostCard({
   onPointerDown,
   priority = false,
   showLike = true,
+  showViews = false,
   statusLabel,
   href,
   onMore,
@@ -48,27 +60,42 @@ export default function DiscoveryPostCard({
   const size = post.imageSizes?.[0];
 
   const hasVideo = Boolean(post.video || post.videos?.[0]);
-  /** 精选专区严格保护：分类标签（左上）+ 评分标识（右上），通过 overlay 注入 CardCover */
+  const liveMeta = post as Post & { hasLivePhoto?: boolean; mediaItems?: { kind?: string }[] };
+  const hasLivePhoto = Boolean(liveMeta.hasLivePhoto || liveMeta.mediaItems?.some((item) => item?.kind === "live_photo"));
+  const hasVisual = Boolean(post.image || post.images?.[0] || post.videoPoster || post.video || post.videos?.[0]);
+  /** 精选专区严格保护：分类标签（左上）+ 评分标识（右上），有实况时在左下角叠加静默哑光 LIVE 标识 */
   const featuredOverlay = (
-    <span className="discovery-cover-labels" aria-hidden="true">
-      <span
-        className="discovery-glass-label discovery-category-label"
-        title={post.tag}
-      >
-        {post.tag}
+    <>
+      <span className="discovery-cover-labels" aria-hidden="true">
+        <span
+          className="discovery-glass-label discovery-category-label"
+          title={post.tag}
+        >
+          {post.tag}
+        </span>
+        <span
+          className="discovery-glass-label discovery-rating-label"
+          title={
+            rating?.count
+              ? `社区评分 ${rating.average.toFixed(1)}，${rating.count} 人评分`
+              : "待评级"
+          }
+        >
+          {hasVideo ? <Play size={10} fill="currentColor" aria-hidden="true" /> : <Star size={11} aria-hidden="true" />}
+          {hasVideo ? "视频" : rating?.count ? rating.average.toFixed(1) : "待评级"}
+        </span>
       </span>
-      <span
-        className="discovery-glass-label discovery-rating-label"
-        title={
-          rating?.count
-            ? `社区评分 ${rating.average.toFixed(1)}，${rating.count} 人评分`
-            : "待评级"
-        }
-      >
-        {hasVideo ? <Play size={10} fill="currentColor" aria-hidden="true" /> : <Star size={11} aria-hidden="true" />}
-        {hasVideo ? "视频" : rating?.count ? rating.average.toFixed(1) : "待评级"}
-      </span>
-    </span>
+      {hasLivePhoto && hasVisual ? (
+        <span className="discovery-live-badge" style={{ position: "absolute", left: 8, bottom: 8, zIndex: 2, pointerEvents: "none" }} aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+            <circle cx="12" cy="12" r="9.2" strokeDasharray="2.4 2.4" strokeOpacity="0.9" />
+            <circle cx="12" cy="12" r="5.6" />
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+          </svg>
+          LIVE
+        </span>
+      ) : null}
+    </>
   );
 
   const handleOpen = useCallback(
@@ -77,8 +104,6 @@ export default function DiscoveryPostCard({
     },
     [onOpen]
   );
-
-  const hasVisual = Boolean(post.image || post.images?.[0] || post.videoPoster || post.video || post.videos?.[0]);
 
   return (
     <article
@@ -144,27 +169,39 @@ export default function DiscoveryPostCard({
             </span>
           )}
           <span className="discovery-post-actions">
-            {showLike && <button
-              type="button"
-              className={`discovery-like${liked ? " is-liked" : ""}`}
-              aria-label={liked ? "取消点赞" : "点赞"}
-              aria-pressed={liked}
-              disabled={likeBusy}
-              onClick={onLike}
-            >
-              <Heart
-                size={15}
-                fill={liked ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
-            </button>}
-            {typeof post.likeCount === "number" && (
+            {showViews ? (
               <span
-                className="discovery-like-count"
-                aria-label={`${post.likeCount} 个赞`}
+                className="discovery-like-count discovery-view-count"
+                aria-label={`${Math.max(0, Math.floor(post.viewCount ?? 0))} 次曝光`}
               >
-                {post.likeCount}
+                <Eye size={13} aria-hidden="true" />
+                {formatExposureCount(post.viewCount ?? 0)}
               </span>
+            ) : (
+              <>
+                {showLike && <button
+                  type="button"
+                  className={`discovery-like${liked ? " is-liked" : ""}`}
+                  aria-label={liked ? "取消点赞" : "点赞"}
+                  aria-pressed={liked}
+                  disabled={likeBusy}
+                  onClick={onLike}
+                >
+                  <Heart
+                    size={15}
+                    fill={liked ? "currentColor" : "none"}
+                    aria-hidden="true"
+                  />
+                </button>}
+                {typeof post.likeCount === "number" && (
+                  <span
+                    className="discovery-like-count"
+                    aria-label={`${post.likeCount} 个赞`}
+                  >
+                    {post.likeCount}
+                  </span>
+                )}
+              </>
             )}
             {statusLabel && <span className="discovery-card-status">{statusLabel}</span>}
             {onMore ? <button

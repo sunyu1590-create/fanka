@@ -261,8 +261,10 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/library-state", method = "POST", body = body.toString(), authenticated = true)
     }
 
-    suspend fun loadNotifications(): JSONObject = withContext(Dispatchers.IO) {
-        request("/api/v1/notifications?limit=30", authenticated = true) as? JSONObject ?: JSONObject()
+    suspend fun loadNotifications(tab: String = "all"): JSONObject = withContext(Dispatchers.IO) {
+        val normalizedTab = tab.trim().lowercase().takeIf { it in setOf("all", "creator", "interaction") } ?: "all"
+        val query = if (normalizedTab == "all") "limit=30" else "limit=30&tab=${encode(normalizedTab)}"
+        request("/api/v1/notifications?$query", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
     suspend fun cachedNotifications(userId: String): JSONObject? = withContext(Dispatchers.IO) {
@@ -277,13 +279,49 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/settings/notifications", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun setCommentNotifications(enabled: Boolean): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun updateNotificationSettings(
+        commentsEnabled: Boolean? = null,
+        creatorIncentiveEnabled: Boolean? = null,
+        creatorMilestoneEnabled: Boolean? = null,
+        creatorDailyMode: String? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            commentsEnabled?.let { put("commentsEnabled", it) }
+            creatorIncentiveEnabled?.let { put("creatorIncentiveEnabled", it) }
+            creatorMilestoneEnabled?.let { put("creatorMilestoneEnabled", it) }
+            creatorDailyMode?.let { put("creatorDailyMode", it) }
+        }
         request(
             "/api/v1/settings/notifications",
             method = "PATCH",
-            body = JSONObject().put("commentsEnabled", enabled).toString(),
+            body = body.toString(),
             authenticated = true,
         ) as? JSONObject ?: JSONObject()
+    }
+
+    suspend fun setCommentNotifications(enabled: Boolean): JSONObject =
+        updateNotificationSettings(commentsEnabled = enabled)
+
+    suspend fun fetchMilestonePoster(
+        mode: String,
+        milestoneId: String? = null,
+        postId: String? = null,
+        metric: String? = null,
+        threshold: Int? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val normalizedMode = when (mode.trim().lowercase()) {
+            "post", "post_milestone" -> "post_milestone"
+            else -> "fan_milestone"
+        }
+        val validMilestoneId = milestoneId?.trim()?.takeIf { isUuid(it) }
+        val params = buildList {
+            add("mode=${encode(normalizedMode)}")
+            validMilestoneId?.let { add("milestoneId=${encode(it)}") }
+            postId?.takeIf(String::isNotBlank)?.let { add("postId=${encode(it)}") }
+            metric?.takeIf(String::isNotBlank)?.let { add("metric=${encode(it)}") }
+            threshold?.takeIf { it > 0 }?.let { add("threshold=$it") }
+        }.joinToString("&")
+        request("/api/v1/me/milestone-poster?$params", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
     suspend fun markNotification(id: String? = null, all: Boolean = false) = withContext(Dispatchers.IO) {
@@ -1469,6 +1507,7 @@ class HeikaRepository @Inject constructor(
         routeConfirmed: Boolean = false,
         submissionKey: String? = null,
         appIds: List<String> = emptyList(),
+        mediaMeta: List<JSONObject> = emptyList(),
     ): JSONObject = withContext(Dispatchers.IO) {
         require(action == "draft" || action == "submit") { "AI 内容操作无效" }
         require(contentType in aiResourceTypes) { "AI 内容类型无效" }
@@ -1477,6 +1516,7 @@ class HeikaRepository @Inject constructor(
             .put("contentType", contentType).put("resourceData", resourceData)
             .put("usageScenarios", JSONArray(usageScenarios)).put("topics", JSONArray(topics)).put("mediaPaths", JSONArray(mediaPaths))
             .put("attachments", JSONArray(attachments)).put("routeConfirmed", routeConfirmed)
+        if (mediaMeta.isNotEmpty()) payload.put("mediaMeta", JSONArray(mediaMeta))
         if (appIds.isNotEmpty()) payload.put("appIds", JSONArray(appIds))
         submissionKey?.takeIf(String::isNotBlank)?.let { require(isUuid(it)) { "提交编号无效" }; payload.put("submissionKey", it) }
         id?.takeIf(String::isNotBlank)?.let {
@@ -1813,14 +1853,42 @@ class HeikaRepository @Inject constructor(
         cache.put(NativeCacheKeys.conversationSettings(userId, conversationId), value.toString())
     }
 
-    suspend fun createOrUpdateDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String> = emptyList(), mediaPaths: List<String> = emptyList()): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun createOrUpdateDraft(
+        id: Int? = null,
+        title: String,
+        body: String,
+        tag: String,
+        topics: List<String> = emptyList(),
+        mediaPaths: List<String> = emptyList(),
+        mediaMeta: List<JSONObject> = emptyList(),
+    ): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("action", "draft").put("title", title).put("body", body).put("tag", tag).put("topics", JSONArray(topics)).put("mediaPaths", JSONArray(mediaPaths))
+        if (mediaMeta.isNotEmpty()) payload.put("mediaMeta", JSONArray(mediaMeta))
         id?.let { payload.put("id", it) }
         request("/api/v1/library-state", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun publishDraft(id: Int? = null, title: String, body: String, tag: String, topics: List<String>, mediaPaths: List<String>, attachments: List<JSONObject> = emptyList(), seriesId: String? = null, routeConfirmed: Boolean = false, submissionKey: String? = null, postKind: String = "normal", poll: JSONObject? = null, appIds: List<String> = emptyList(), bgmPath: String? = null, bgmTitle: String? = null, bgmDurationSec: Int? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun publishDraft(
+        id: Int? = null,
+        title: String,
+        body: String,
+        tag: String,
+        topics: List<String>,
+        mediaPaths: List<String>,
+        attachments: List<JSONObject> = emptyList(),
+        seriesId: String? = null,
+        routeConfirmed: Boolean = false,
+        submissionKey: String? = null,
+        postKind: String = "normal",
+        poll: JSONObject? = null,
+        appIds: List<String> = emptyList(),
+        bgmPath: String? = null,
+        bgmTitle: String? = null,
+        bgmDurationSec: Int? = null,
+        mediaMeta: List<JSONObject> = emptyList(),
+    ): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("action", "publish").put("title", title).put("body", body).put("tag", tag).put("topics", JSONArray(topics)).put("mediaPaths", JSONArray(mediaPaths)).put("attachments", JSONArray(attachments)).put("routeConfirmed", routeConfirmed)
+        if (mediaMeta.isNotEmpty()) payload.put("mediaMeta", JSONArray(mediaMeta))
         if (postKind == "help") payload.put("postKind", "help")
         poll?.let { payload.put("poll", it) }
         if (appIds.isNotEmpty()) payload.put("appIds", JSONArray(appIds))
@@ -1976,6 +2044,99 @@ class HeikaRepository @Inject constructor(
     suspend fun explorationCandidates(): List<HeikaPost> = withContext(Dispatchers.IO) {
         val payload = request("/api/demo/cards?mode=discover&limit=24", includeSession = true) as? JSONObject ?: JSONObject()
         payload.optJSONArray("items").jsonObjects().map(HeikaPost::from).filter { it.cloudId.isNotBlank() && it.id > 0 }
+    }
+
+    /**
+     * Uploads a Live Photo (实况动图) to `POST /api/v1/media` with `kind = "post_live_photo"`.
+     * Open to all authenticated users (no `video_beta` gate).
+     *
+     * Accepts either:
+     * (a) [coverFile] + [motionFile] (static cover + short video), OR
+     * (b) [singleFile] (GIF <= 20 MB, animated WebP, Motion Photo JPEG, or short video <= 30 MB).
+     */
+    suspend fun uploadLivePhoto(
+        coverFile: File? = null,
+        coverMime: String? = null,
+        motionFile: File? = null,
+        motionMime: String? = null,
+        singleFile: File? = null,
+        singleMime: String? = null,
+        uploadId: String,
+        sortOrder: Int,
+        onProgress: (Int) -> Unit = {},
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val maxVideoBytes = 30L * 1024L * 1024L
+        val maxGifBytes = 20L * 1024L * 1024L
+        val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("kind", "post_live_photo")
+            .addFormDataPart("staging", "1")
+            .addFormDataPart("upload_id", uploadId)
+            .addFormDataPart("sort_order", sortOrder.toString())
+            .addFormDataPart("task_key", "android:live:$uploadId")
+            .addFormDataPart("client_type", "android")
+            .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
+
+        if (singleFile != null) {
+            val safeMime = (singleMime?.takeIf(String::isNotBlank) ?: "application/octet-stream").toMediaType()
+            val isGif = safeMime.toString().equals("image/gif", ignoreCase = true)
+            val limit = if (isGif) maxGifBytes else maxVideoBytes
+            require(singleFile.isFile && singleFile.length() in 1L..limit) {
+                if (isGif) "GIF 动图不能超过 20 MB" else "实况动图文件不能超过 30 MB"
+            }
+            builder.addFormDataPart("file", singleFile.name, singleFile.asRequestBody(safeMime))
+        } else {
+            require(coverFile != null && coverFile.isFile && coverFile.length() > 0L) { "缺少实况封面图" }
+            require(motionFile != null && motionFile.isFile && motionFile.length() in 1L..maxVideoBytes) {
+                "实况短片不能超过 30 MB"
+            }
+            val safeCoverMime = (coverMime?.takeIf(String::isNotBlank) ?: "image/jpeg").toMediaType()
+            val safeMotionMime = (motionMime?.takeIf(String::isNotBlank) ?: "video/mp4").toMediaType()
+            builder.addFormDataPart("file", coverFile.name, coverFile.asRequestBody(safeCoverMime))
+            builder.addFormDataPart("motion_file", motionFile.name, motionFile.asRequestBody(safeMotionMime))
+        }
+
+        val requestBody = builder.build()
+        val progressBody = object : RequestBody() {
+            override fun contentType() = requestBody.contentType()
+            override fun contentLength() = requestBody.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                val total = contentLength()
+                var written = 0L
+                var lastPct = -1
+                var lastAt = 0L
+                val counting = object : ForwardingSink(sink) {
+                    override fun write(source: Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        if (total > 0L) {
+                            val pct = ((written * 100L) / total).toInt().coerceIn(0, 100)
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (pct != lastPct && (pct == 100 || now - lastAt >= 100L || pct - lastPct >= 2)) {
+                                lastPct = pct
+                                lastAt = now
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                }.buffer()
+                requestBody.writeTo(counting)
+                counting.flush()
+            }
+        }
+        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val req = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media")
+            .header("Authorization", "Bearer $token")
+            .post(progressBody)
+            .build()
+        videoUploadClient.newCall(req).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "实况动图上传失败（${resp.code}）" })
+            }
+            (root.opt("data") as? JSONObject) ?: root
+        }
     }
 
     suspend fun uploadImage(postId: String?, uploadId: String, fileName: String, mimeType: String, bytes: ByteArray, sortOrder: Int, revisionMode: Boolean = false, onProgress: (Int) -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
@@ -2515,6 +2676,114 @@ class HeikaRepository @Inject constructor(
             )
         }
         Unit
+    }
+
+    /** 创作者中心：拉取总览、作品、粉丝、激励及雷达诊断数据。未登录或 401 返回 null。 */
+    suspend fun creatorAnalytics(
+        days: Int,
+        filter: String,
+        sort: String,
+        query: String,
+    ): JSONObject? = withContext(Dispatchers.IO) {
+        if (auth.current() == null) return@withContext null
+        val safeDays = when (days) {
+            30 -> 30
+            90 -> 90
+            else -> 7
+        }
+        val params = buildList {
+            add("days=$safeDays")
+            add("filter=${encode(filter.trim().ifBlank { "all" })}")
+            add("sort=${encode(sort.trim().ifBlank { "newest" })}")
+            add("q=${encode(query.trim())}")
+        }.joinToString("&")
+        try {
+            request("/api/v1/creator/analytics?$params", authenticated = true) as? JSONObject
+        } catch (error: IOException) {
+            if (isUnauthorizedError(error)) null else throw error
+        }
+    }
+
+    /** 创作者中心：创作灵感四分类（events / topics / trending / fans）。 */
+    suspend fun creatorInspiration(tab: String): JSONObject? = withContext(Dispatchers.IO) {
+        val safeTab = when (tab.trim().lowercase()) {
+            "topics", "trending", "fans" -> tab.trim().lowercase()
+            else -> "events"
+        }
+        request("/api/v1/creator/inspiration?tab=${encode(safeTab)}", includeSession = true) as? JSONObject
+    }
+
+    /** 创作者中心：账号健康检测报告。未登录或 401 返回 null。 */
+    suspend fun creatorCheck(): JSONObject? = withContext(Dispatchers.IO) {
+        if (auth.current() == null) return@withContext null
+        try {
+            request("/api/v1/creator/check", authenticated = true) as? JSONObject
+        } catch (error: IOException) {
+            if (isUnauthorizedError(error)) null else throw error
+        }
+    }
+
+    /** 创作者中心：发布前预检。 */
+    suspend fun creatorPrecheck(
+        title: String,
+        body: String,
+        topic: String,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val tags = JSONArray().apply {
+            val cleanTopic = topic.trim().removePrefix("#").trim()
+            if (cleanTopic.isNotBlank()) put(cleanTopic)
+        }
+        val payload = JSONObject()
+            .put("title", title.trim())
+            .put("body", body.trim())
+            .put("tags", tags)
+            .put("hasCover", false)
+            .put("isVideo", false)
+        request(
+            "/api/v1/creator/check",
+            method = "POST",
+            body = payload.toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 创作者中心：领取周任务激励。 */
+    suspend fun claimCreatorMission(missionKey: String): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("missionKey", missionKey.trim())
+        request(
+            "/api/v1/creator-center",
+            method = "POST",
+            body = payload.toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 创作者中心：领取激励池里程碑权益。 */
+    suspend fun claimCreatorPerk(perkKey: String): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("perkKey", perkKey.trim())
+        request(
+            "/api/v1/creator/perks/claim",
+            method = "POST",
+            body = payload.toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 创作者中心：使用连更保护卡。 */
+    suspend fun protectCreatorStreak(): JSONObject = withContext(Dispatchers.IO) {
+        request(
+            "/api/v1/creator/streak/protect",
+            method = "POST",
+            body = "{}",
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    private fun isUnauthorizedError(error: IOException): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("HTTP 401") ||
+            message.contains("请先登录") ||
+            message.contains("登录状态已失效")
     }
 
     private fun publishSnapshotKey(userId: String, channel: String) = if (channel == "ai") "native-publish:ai:$userId" else "native-publish:$userId"

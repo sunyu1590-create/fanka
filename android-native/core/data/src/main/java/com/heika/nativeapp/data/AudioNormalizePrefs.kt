@@ -33,6 +33,9 @@ object AudioNormalizePrefs {
     @Volatile
     private var muteModeFlow: MutableStateFlow<String>? = null
 
+    @Volatile
+    private var lastMutedFlow: MutableStateFlow<Boolean>? = null
+
     private fun ensureFlow(context: Context): MutableStateFlow<Boolean> {
         stateFlow?.let { return it }
         return synchronized(lock) {
@@ -87,11 +90,21 @@ object AudioNormalizePrefs {
         ensureMuteModeFlow(appContext).value = normalized
     }
 
-    fun getVideoLastMuted(context: Context): Boolean {
-        val appContext = context.applicationContext
-        return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_VIDEO_LAST_MUTED, false)
+    private fun ensureLastMutedFlow(context: Context): MutableStateFlow<Boolean> {
+        lastMutedFlow?.let { return it }
+        return synchronized(lock) {
+            lastMutedFlow ?: run {
+                val appContext = context.applicationContext
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val initial = prefs.getBoolean(KEY_VIDEO_LAST_MUTED, true)
+                MutableStateFlow(initial).also { lastMutedFlow = it }
+            }
+        }
     }
+
+    fun lastMutedFlow(context: Context): StateFlow<Boolean> = ensureLastMutedFlow(context).asStateFlow()
+
+    fun getVideoLastMuted(context: Context): Boolean = ensureLastMutedFlow(context).value
 
     fun setVideoLastMuted(context: Context, muted: Boolean) {
         val appContext = context.applicationContext
@@ -99,6 +112,7 @@ object AudioNormalizePrefs {
             .edit()
             .putBoolean(KEY_VIDEO_LAST_MUTED, muted)
             .apply()
+        ensureLastMutedFlow(appContext).value = muted
     }
 
     fun resolveInitialVideoMuted(context: Context): Boolean = when (getVideoMuteMode(context)) {

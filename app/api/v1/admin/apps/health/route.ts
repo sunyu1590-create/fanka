@@ -5,11 +5,16 @@ import { adminClient } from "@/lib/server/admin-client";
 import { parseGithubRepoUrl } from "@/lib/server/apps-repost-ai";
 import { safeFetch, SafeFetchError } from "@/lib/server/safe-fetch";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
+import {
+  isNewerUpstreamVersion,
+  isSafeGithubSlugPart,
+  normalizeUpstreamVersion,
+  syncAppUpstreamVersion,
+} from "@/lib/server/apps-upstream-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const SAFE_GH_PART_RE = /^[A-Za-z0-9_.-]+$/;
 const BLOCKED_FETCH_CODES = new Set([
   "invalid_url",
   "invalid_protocol",
@@ -17,10 +22,6 @@ const BLOCKED_FETCH_CODES = new Set([
   "blocked_host",
   "blocked_ip",
 ]);
-
-function isSafeGithubSlugPart(part: string): boolean {
-  return Boolean(part && part !== "." && part !== ".." && SAFE_GH_PART_RE.test(part));
-}
 
 type ReleaseCheckRow = {
   appId: string;
@@ -50,60 +51,7 @@ type LinkHealthRow = {
 };
 
 function normalizeVer(v: string | null | undefined) {
-  return String(v || "").trim().replace(/^v/i, "");
-}
-
-function extractSemverTuple(raw: string | null | undefined): number[] | null {
-  const s = String(raw || "").trim();
-  if (!s) return null;
-  // 剥离如 langchain-core==1.9.6、desktop_v2.0.21、@scope/pkg@1.2.3、release-1.2.3 等前缀
-  const tail = s.includes("==")
-    ? s.slice(s.lastIndexOf("==") + 2)
-    : s.includes("@")
-      ? s.slice(s.lastIndexOf("@") + 1)
-      : s;
-  const match = tail.match(/(?:^|[^0-9])v?(\d+(?:\.\d+){1,3})(?=$|[^0-9])/i);
-  if (!match) return null;
-  const nums = match[1].split(".").map((n) => Number.parseInt(n, 10));
-  return nums.every((n) => Number.isFinite(n)) ? nums : null;
-}
-
-function compareTuples(a: number[], b: number[]): number {
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i++) {
-    const av = a[i] ?? 0;
-    const bv = b[i] ?? 0;
-    if (av !== bv) return av > bv ? 1 : -1;
-  }
-  return 0;
-}
-
-function isNewerUpstreamVersion(
-  currentRaw: string | null | undefined,
-  latestRaw: string | null | undefined,
-  checkMode: "release" | "tag" | "commit",
-): boolean {
-  const cur = normalizeVer(currentRaw);
-  const lat = normalizeVer(latestRaw);
-  if (!lat) return false;
-  if (!cur) return true;
-  if (cur.toLowerCase() === lat.toLowerCase()) return false;
-
-  if (checkMode === "commit") {
-    const curRoll = cur.match(/rolling-(\d{4}\.\d{2}\.\d{2})/);
-    const latRoll = lat.match(/rolling-(\d{4}\.\d{2}\.\d{2})/);
-    if (curRoll && latRoll) return latRoll[1] > curRoll[1];
-    return true;
-  }
-
-  const curTuple = extractSemverTuple(cur);
-  const latTuple = extractSemverTuple(lat);
-  if (curTuple && latTuple) {
-    const cmp = compareTuples(latTuple, curTuple);
-    // 上游严格大于当前版本才算有新版（如 0.1.18-nightly vs 0.1.17 不会误报；1.9.6 vs langchain-core==1.9.6 不会误报）
-    return cmp > 0;
-  }
-  return cur.toLowerCase() !== lat.toLowerCase();
+  return normalizeUpstreamVersion(v);
 }
 
 async function mapWithConcurrency<T, R>(
@@ -388,102 +336,30 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const headers: Record<string, string> = {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "HEIKA-Apps-Monitor/1.0",
-      };
-      const ghToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-      if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
-
       const results = await mapWithConcurrency(apps || [], 4, async (app) => {
-        const parsed = parseGithubRepoUrl(String(app.original_url || "")) || channelRepoByApp.get(String(app.id))?.parsed;
-        if (!parsed) return { appId: String(app.id), slug: String(app.slug), ok: false, error: "未绑定 GitHub 仓库" };
-        if (!isSafeGithubSlugPart(parsed.owner) || !isSafeGithubSlugPart(parsed.repo)) {
-          return { appId: String(app.id), slug: String(app.slug), ok: false, error: "仓库名称非法" };
+        const repoUrl = String(app.original_url || "").includes("github.com/")
+          ? String(app.original_url)
+          : channelRepoByApp.get(String(app.id))?.url || "";
+        if (!repoUrl) {
+          return { appId: String(app.id), slug: String(app.slug), ok: false, error: "未绑定 GitHub 仓库" };
         }
-        const repoSlug = `${parsed.owner}/${parsed.repo}`;
-        const encSlug = `${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
-        let versionName = "";
-        let changelog = "";
-        let releaseUrl = `https://github.com/${encSlug}/releases`;
-        try {
-          const res = await fetch(`https://api.github.com/repos/${encSlug}/releases/latest`, {
-            headers,
-            signal: AbortSignal.timeout(6000),
-            cache: "no-store",
-          });
-          if (res.ok) {
-            const rel = (await res.json()) as { tag_name?: string; name?: string; body?: string; html_url?: string };
-            versionName = normalizeVer(rel.tag_name || rel.name || "");
-            changelog = String(rel.body || "").trim().slice(0, 1800) || `同步自 GitHub 上游发布 ${versionName}`;
-            if (rel.html_url) releaseUrl = rel.html_url;
-          } else if (res.status === 404) {
-            const tagRes = await fetch(`https://api.github.com/repos/${encSlug}/tags?per_page=1`, {
-              headers,
-              signal: AbortSignal.timeout(4500),
-              cache: "no-store",
-            }).catch(() => null);
-            if (tagRes && tagRes.ok) {
-              const tags = (await tagRes.json()) as { name?: string }[];
-              versionName = normalizeVer(tags?.[0]?.name || "");
-              changelog = `同步自 GitHub 标签 ${versionName}`;
-              releaseUrl = `https://github.com/${encSlug}/tags`;
-            }
-            if (!versionName) {
-              const commitRes = await fetch(`https://api.github.com/repos/${encSlug}/commits?per_page=1`, {
-                headers,
-                signal: AbortSignal.timeout(4500),
-                cache: "no-store",
-              }).catch(() => null);
-              if (commitRes && commitRes.ok) {
-                const commits = (await commitRes.json()) as { html_url?: string; commit?: { message?: string; committer?: { date?: string } } }[];
-                const latestCommit = commits?.[0];
-                const commitDate = latestCommit?.commit?.committer?.date?.slice(0, 10) || "";
-                if (commitDate) {
-                  versionName = `rolling-${commitDate.replace(/-/g, ".")}`;
-                  const msg = String(latestCommit?.commit?.message || "").split("\n")[0].trim().slice(0, 200);
-                  changelog = msg ? `滚动更新：${msg}` : `同步自 GitHub 滚动提交 ${commitDate}`;
-                  if (latestCommit?.html_url) releaseUrl = latestCommit.html_url;
-                }
-              }
-            }
-          } else {
-            return { appId: String(app.id), slug: String(app.slug), ok: false, error: `GitHub HTTP ${res.status}` };
-          }
-          if (!versionName) return { appId: String(app.id), slug: String(app.slug), ok: false, error: "未获取到上游版本" };
-
-          const { data: exVer } = await admin
-            .from("app_versions")
-            .select("id")
-            .eq("app_id", app.id)
-            .eq("version_name", versionName)
-            .maybeSingle();
-
-          await admin.from("app_versions").update({ is_latest: false }).eq("app_id", app.id).eq("is_latest", true);
-          if (exVer?.id) {
-            await admin.from("app_versions").update({ changelog, is_latest: true }).eq("id", exVer.id);
-          } else {
-            await admin.from("app_versions").insert({
-              app_id: app.id,
-              version_name: versionName,
-              changelog,
-              is_latest: true,
-            });
-          }
-
-          await admin.from("apps").update({ updated_at: new Date().toISOString() }).eq("id", app.id);
-          await admin.from("app_audit_events").insert({
-            actor_id: user.id,
-            target_type: "app",
-            target_id: app.id,
-            action: "upstream_release_synced",
-            reason: `同步上游版本 ${versionName} (${repoSlug})`,
-          });
-
-          return { appId: String(app.id), slug: String(app.slug), ok: true, versionName, htmlUrl: releaseUrl };
-        } catch (err) {
-          return { appId: String(app.id), slug: String(app.slug), ok: false, error: err instanceof Error ? err.message : "同步失败" };
-        }
+        const synced = await syncAppUpstreamVersion(admin, {
+          appId: String(app.id),
+          slug: String(app.slug),
+          repoUrl,
+          actorId: user.id,
+          auditReasonPrefix: "管理员同步上游版本",
+          invalidateCache: false,
+        });
+        if (!synced.ok) return synced;
+        return {
+          appId: synced.appId,
+          slug: synced.slug,
+          ok: true,
+          updated: synced.updated,
+          versionName: synced.versionName,
+          htmlUrl: synced.htmlUrl,
+        };
       });
 
       const synced = results.filter((r) => r.ok).length;

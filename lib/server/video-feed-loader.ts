@@ -12,6 +12,17 @@ export type VideoLinkedApp = {
   pricingType?: string;
 };
 
+export type VideoFeedMediaItem = {
+  kind: "image" | "live_photo" | "video";
+  url: string;
+  motionUrl?: string | null;
+  motionDurationMs?: number | null;
+  motionHasAudio?: boolean;
+  width?: number | null;
+  height?: number | null;
+  sortOrder?: number;
+};
+
 export type VideoFeedItem = {
   id: string;
   itemKind?: "video" | "article";
@@ -24,6 +35,7 @@ export type VideoFeedItem = {
   hlsStatus?: string;
   posterUrl: string | null;
   images?: string[];
+  mediaItems?: VideoFeedMediaItem[];
   bgmUrl?: string | null;
   bgmTitle?: string | null;
   bgmDurationSec?: number | null;
@@ -124,6 +136,61 @@ function interleaveByRatio<T>(videos: T[], articles: T[], videoRatioPct: number,
     }
   }
   return out;
+}
+
+type ArticleMediaRow = {
+  post_id: string;
+  storage_path: string;
+  thumbnail_path: string | null;
+  media_kind?: string | null;
+  motion_video_path?: string | null;
+  motion_duration_ms?: number | null;
+  motion_has_audio?: boolean | null;
+  width?: number | null;
+  height?: number | null;
+  sort_order?: number;
+};
+
+const ARTICLE_MEDIA_EXTENDED_FIELDS = "post_id,storage_path,thumbnail_path,media_kind,motion_video_path,motion_duration_ms,motion_has_audio,width,height,sort_order";
+const ARTICLE_MEDIA_BASE_FIELDS = "post_id,storage_path,thumbnail_path,sort_order";
+const ARTICLE_MEDIA_OPTIONAL_COLS = ["media_kind", "motion_video_path", "motion_duration_ms", "motion_has_audio", "width", "height"] as const;
+
+function isVideoMediaPath(path: string): boolean {
+  return /\.(?:mp4|webm|mov|m4v|m3u8)(?:\?.*)?$/i.test(path);
+}
+
+async function queryArticleMediaChunk(
+  admin: ReturnType<typeof adminClient>,
+  chunk: readonly string[],
+): Promise<ArticleMediaRow[]> {
+  const primary = await admin
+    .from("post_media")
+    .select(ARTICLE_MEDIA_EXTENDED_FIELDS)
+    .in("post_id", chunk)
+    .not("storage_path", "ilike", "%.mp4")
+    .not("storage_path", "ilike", "%.webm")
+    .not("storage_path", "ilike", "%.mov")
+    .not("storage_path", "ilike", "%.m4v")
+    .order("sort_order", { ascending: true })
+    .limit(200);
+
+  if (!primary.error) {
+    return (primary.data || []) as ArticleMediaRow[];
+  }
+  if (!ARTICLE_MEDIA_OPTIONAL_COLS.some((col) => isMissingColumnError(primary.error, col))) {
+    return [];
+  }
+  const fallback = await admin
+    .from("post_media")
+    .select(ARTICLE_MEDIA_BASE_FIELDS)
+    .in("post_id", chunk)
+    .not("storage_path", "ilike", "%.mp4")
+    .not("storage_path", "ilike", "%.webm")
+    .not("storage_path", "ilike", "%.mov")
+    .not("storage_path", "ilike", "%.m4v")
+    .order("sort_order", { ascending: true })
+    .limit(200);
+  return (fallback.data || []) as ArticleMediaRow[];
 }
 
 async function queryVideoMediaRows(
@@ -423,20 +490,7 @@ async function fetchVideoFeedUncached(params: {
   // 3a. 聚合关联信息（全量分块 <= 100，评论/收藏走 RPC 单次聚合计数）
   const [articleMediaResults, topicResults, linkResults, stats, myLikeResults, mySaveResults, myFollowResults, earlySignRes] = await Promise.all([
     articleChunks.length
-      ? Promise.all(
-          articleChunks.map((chunk) =>
-            admin
-              .from("post_media")
-              .select("post_id,storage_path,thumbnail_path,sort_order")
-              .in("post_id", chunk)
-              .not("storage_path", "ilike", "%.mp4")
-              .not("storage_path", "ilike", "%.webm")
-              .not("storage_path", "ilike", "%.mov")
-              .not("storage_path", "ilike", "%.m4v")
-              .order("sort_order", { ascending: true })
-              .limit(200),
-          ),
-        )
+      ? Promise.all(articleChunks.map((chunk) => queryArticleMediaChunk(admin, chunk)))
       : Promise.resolve([]),
     Promise.all(
       loadedChunks.map((chunk) =>
@@ -465,9 +519,25 @@ async function fetchVideoFeedUncached(params: {
   ]);
 
   const articleImgRows = articleMediaResults
-    .flatMap((res) => (res.data || []) as Array<{ post_id: string; storage_path: string; thumbnail_path: string | null; sort_order?: number }>)
+    .flat()
+    .filter((row) => row.storage_path && !isVideoMediaPath(row.storage_path) && row.media_kind !== "video")
     .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
-  const articleSignPaths = [...new Set(articleImgRows.map((r) => r.storage_path).filter(Boolean))];
+  const getValidMotionPath = (row: ArticleMediaRow): string | null => {
+    if (isVideoMediaPath(row.storage_path) || row.media_kind === "video") return null;
+    const isLive = row.media_kind === "live_photo";
+    if (!isLive || typeof row.motion_video_path !== "string") return null;
+    const trimmed = row.motion_video_path.trim();
+    if (!trimmed || trimmed === row.storage_path) return null;
+    return trimmed;
+  };
+  const articleSignPaths = [
+    ...new Set(
+      articleImgRows.flatMap((r) => {
+        const motionPath = getValidMotionPath(r);
+        return motionPath ? [r.storage_path, motionPath] : [r.storage_path];
+      }),
+    ),
+  ];
 
   type LinkedAppRef = { id?: string; slug?: string; status?: string; pricing_type?: string; public_revision_id?: string | null };
   const linkRows = linkResults
@@ -500,11 +570,40 @@ async function fetchVideoFeedUncached(params: {
   }
 
   const articleImagesByPost = new Map<string, string[]>();
+  const articleMediaItemsByPost = new Map<string, VideoFeedMediaItem[]>();
   for (const row of articleImgRows) {
     const list = articleImagesByPost.get(row.post_id) || [];
+    const mediaList = articleMediaItemsByPost.get(row.post_id) || [];
     const u = signedUrlMap.get(row.storage_path) || `/api/v1/media?path=${encodeURIComponent(row.storage_path)}&redirect=1`;
     if (list.length < 9) list.push(u);
+    if (mediaList.length < 9) {
+      const motionPath = getValidMotionPath(row);
+      if (motionPath) {
+        mediaList.push({
+          kind: "live_photo",
+          url: u,
+          motionUrl: signedUrlMap.get(motionPath) || `/api/v1/media?path=${encodeURIComponent(motionPath)}&redirect=1`,
+          motionDurationMs: typeof row.motion_duration_ms === "number" ? Number(row.motion_duration_ms) : null,
+          motionHasAudio: Boolean(row.motion_has_audio),
+          width: row.width ? Number(row.width) : null,
+          height: row.height ? Number(row.height) : null,
+          sortOrder: typeof row.sort_order === "number" ? row.sort_order : undefined,
+        });
+      } else {
+        mediaList.push({
+          kind: "image",
+          url: u,
+          motionUrl: null,
+          motionDurationMs: null,
+          motionHasAudio: false,
+          width: row.width ? Number(row.width) : null,
+          height: row.height ? Number(row.height) : null,
+          sortOrder: typeof row.sort_order === "number" ? row.sort_order : undefined,
+        });
+      }
+    }
     articleImagesByPost.set(row.post_id, list);
+    articleMediaItemsByPost.set(row.post_id, mediaList);
   }
 
   const likedSet = new Set<string>(
@@ -566,12 +665,36 @@ async function fetchVideoFeedUncached(params: {
       ...(typeof p.image_url === "string" && p.image_url ? [p.image_url] : []),
       ...(articleImagesByPost.get(pid) || []),
     ];
+    const articleMediaItems: VideoFeedMediaItem[] = [
+      ...(typeof p.image_url === "string" && p.image_url
+        ? [{
+            kind: "image" as const,
+            url: p.image_url,
+            motionUrl: null,
+            motionDurationMs: null,
+            motionHasAudio: false,
+            width: null,
+            height: null,
+          }]
+        : []),
+      ...(articleMediaItemsByPost.get(pid) || []),
+    ];
     const posterUrl = itemKind === "video" && vid
       ? (vid.posterPath ? (signedUrlMap.get(vid.posterPath) || `/api/v1/media?path=${encodeURIComponent(vid.posterPath)}&redirect=1`) : (p.image_url || null))
       : (articleImgs[0] || null);
     const videoUrl = itemKind === "video" && vid
       ? (signedUrlMap.get(vid.path) || `/api/v1/media?path=${encodeURIComponent(vid.path)}&redirect=1`)
       : "";
+    const videoMediaItems: VideoFeedMediaItem[] | undefined = itemKind === "video" && videoUrl
+      ? [{
+          kind: "video",
+          url: videoUrl,
+          motionUrl: null,
+          motionDurationMs: null,
+          motionHasAudio: false,
+          sortOrder: 0,
+        }]
+      : undefined;
     const hlsReady = itemKind === "video" && Boolean(vid && vid.hlsStatus === "ready" && vid.hlsManifestPath);
     const hlsUrl = hlsReady && vid ? buildHlsUrl(vid.hlsManifestPath) : null;
     const bgmUrl = p.bgm_path && !p.bgm_disabled
@@ -590,6 +713,7 @@ async function fetchVideoFeedUncached(params: {
       hlsStatus: itemKind === "video" && vid ? vid.hlsStatus : undefined,
       posterUrl,
       images: itemKind === "article" ? articleImgs : undefined,
+      mediaItems: itemKind === "article" ? articleMediaItems : videoMediaItems,
       bgmUrl,
       bgmTitle: bgmUrl ? (p.bgm_title || "背景音乐") : null,
       bgmDurationSec: bgmUrl ? (p.bgm_duration_sec ?? null) : null,

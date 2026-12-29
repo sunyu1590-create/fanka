@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,8 +67,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +107,7 @@ import com.heika.nativeapp.ui.BrandHeader
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.HeikaSafeAsyncImage
 import com.heika.nativeapp.ui.RecentOpenedPost
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaSolidBadgeSurface
@@ -1298,6 +1307,7 @@ fun FeedCard(
     sharedElementsEnabled: Boolean = false,
     isScrolling: Boolean = false,
     onMoreClick: (() -> Unit)? = null,
+    showViews: Boolean = false,
 ) {
     val image = post.thumbnail
     val titleScale = LocalHeikaTitleTextScale.current
@@ -1313,8 +1323,6 @@ fun FeedCard(
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (dark) .55f else .95f), FeedCardShape),
     ) {
         if (image != null) {
-            var imageFailed by remember(image, post.cloudId) { mutableStateOf(false) }
-            var imageRetry by remember(image, post.cloudId) { mutableStateOf(0) }
             // 性能优化：单次会话内锁定卡片宽高比（getOrLockFeedRatio），
             // 即使图片解码回填真实比例供详情页与下次打开使用，列表回滚重建时也绝不改高，彻底消除瀑布流反弹跳动。
             val stableRatio = remember(post.cloudId, post.imageRatio) {
@@ -1337,47 +1345,64 @@ fun FeedCard(
                     .background(MaterialTheme.colorScheme.surfaceVariant).aspectRatio(stableRatio),
             ) {
                 val context = LocalContext.current
-                val request = remember(image, post.cloudId, imageRetry) {
+                val request = remember(image, post.cloudId) {
                     heikaThumbnailRequest(context, image, post.cloudId, "feed-thumb", maxWidth = 480, maxHeight = 720, crossfadeMs = 0)
                 }
-                Box(
-                    Modifier.fillMaxSize().then(sharedImageModifier),
-                ) {
-                    AsyncImage(
-                        request,
-                        contentDescription = post.title,
-                        imageLoader = LocalHeikaImageLoader.current,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        onError = { imageFailed = true },
-                        onSuccess = { result ->
-                            if (imageFailed) imageFailed = false
-                            val size = result.painter.intrinsicSize
-                            if (size.width.isFinite() && size.height.isFinite() && size.width > 0f && size.height > 0f) {
-                                HeikaImageRatioCache.remember(post.cloudId, size.width, size.height)
-                            }
-                        },
-                    )
-                    if (imageFailed) {
+                HeikaSafeAsyncImage(
+                    model = request,
+                    contentKey = "feed-card-${post.cloudId}-$image",
+                    contentDescription = post.title,
+                    imageLoader = LocalHeikaImageLoader.current,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().then(sharedImageModifier),
+                    onSuccessSize = { w, h ->
+                        HeikaImageRatioCache.remember(post.cloudId, w, h)
+                    },
+                    errorFallback = { onRetry ->
                         Text(
                             "图片暂不可用",
                             Modifier.align(Alignment.Center).clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .58f))
-                                .clickable { imageRetry++; imageFailed = false }
+                                .clickable(onClick = onRetry)
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                             color = Color.White.copy(alpha = .9f),
                             fontSize = 10.sp,
                         )
-                    }
-                }
-                HeikaSolidBadgeSurface(
-                    hazeState = null,
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
-                    shape = RoundedCornerShape(HeikaRadii.categoryTag),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.5.dp),
+                    },
+                )
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(post.tag, color = MaterialTheme.colorScheme.onSurface, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        HeikaSolidBadgeSurface(
+                            hazeState = null,
+                            modifier = Modifier.weight(1f, fill = false),
+                            shape = RoundedCornerShape(HeikaRadii.categoryTag),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                post.tag,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                style = androidx.compose.ui.text.TextStyle(
+                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (post.hasLivePhoto) {
+                            FeedLiveBadge()
+                        }
+                    }
+                    RatingTag(post, hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
                 }
-                RatingTag(post, Modifier.align(Alignment.TopEnd).padding(5.dp), hazeState = null, contentColor = MaterialTheme.colorScheme.onSurface)
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
                         .background(FeedTitleScrimBrush)
@@ -1427,13 +1452,36 @@ fun FeedCard(
                     Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(12.5.dp))
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(end = 2.dp),
-            ) {
-                Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
-                Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f), fontSize = 10.5.sp)
+            if (showViews) {
+                val views = post.viewCount.coerceAtLeast(0)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .padding(end = 2.dp)
+                        .semantics { contentDescription = "$views 次曝光" },
+                ) {
+                    ExposureEyeIcon(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
+                        modifier = Modifier.size(13.5.dp),
+                    )
+                    Text(
+                        formatExposureCount(views),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(end = 2.dp),
+                ) {
+                    Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
+                    Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f), fontSize = 10.5.sp)
+                }
             }
             if (onMoreClick != null) {
                 Box(
@@ -1470,8 +1518,96 @@ fun FeedCard(
     }
 }
 
+@Composable
+private fun FeedLiveBadge() {
+    val dark = com.heika.nativeapp.ui.LocalHeikaDark.current
+    val badgeBg = if (dark) Color(0xB814161B) else Color.White.copy(alpha = 0.88f)
+    val badgeBorder = if (dark) Color.White.copy(alpha = 0.24f) else Color.Black.copy(alpha = 0.12f)
+    val badgeFg = if (dark) Color.White else Color(0xFF1C1C1E)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(badgeBg)
+            .border(0.6.dp, badgeBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 5.5.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Canvas(modifier = Modifier.size(9.5.dp)) {
+            val c = center
+            val r = size.minDimension / 2f
+            drawCircle(
+                color = badgeFg.copy(alpha = 0.55f),
+                radius = r * 0.92f,
+                center = c,
+                style = Stroke(width = 0.9.dp.toPx()),
+            )
+            drawCircle(
+                color = badgeFg.copy(alpha = 0.85f),
+                radius = r * 0.55f,
+                center = c,
+                style = Stroke(width = 0.9.dp.toPx()),
+            )
+            drawCircle(
+                color = badgeFg,
+                radius = r * 0.22f,
+                center = c,
+            )
+        }
+        Text(
+            text = "LIVE",
+            color = badgeFg,
+            fontSize = 8.5.sp,
+            lineHeight = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.4.sp,
+            style = androidx.compose.ui.text.TextStyle(
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+private fun formatExposureCount(count: Int): String {
+    val value = count.coerceAtLeast(0)
+    if (value >= 10_000) {
+        val wan = value / 10_000.0
+        return if (wan >= 100.0) {
+            "${kotlin.math.round(wan).toInt()}万"
+        } else {
+            val rounded = kotlin.math.round(wan * 10.0) / 10.0
+            val text = if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
+            "${text}万"
+        }
+    }
+    return value.toString()
+}
+
+@Composable
+private fun ExposureEyeIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = (h * 0.11f).coerceAtLeast(1.2f)
+        val path = Path().apply {
+            moveTo(w * 0.08f, h * 0.5f)
+            quadraticTo(w * 0.5f, h * 0.06f, w * 0.92f, h * 0.5f)
+            quadraticTo(w * 0.5f, h * 0.94f, w * 0.08f, h * 0.5f)
+            close()
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawCircle(color = color, radius = h * 0.145f, center = Offset(w * 0.5f, h * 0.5f))
+    }
+}
+
 private val FeedRatingShape = RoundedCornerShape(HeikaRadii.ratingTag)
-private val FeedRatingPadding = PaddingValues(horizontal = 5.dp, vertical = 2.5.dp)
+private val FeedRatingPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
 
 @Composable
 private fun RatingTag(
@@ -1496,8 +1632,11 @@ private fun RatingTag(
                 label,
                 color = contentColor,
                 fontSize = 8.5.sp,
-                lineHeight = 11.sp,
+                lineHeight = 10.sp,
                 fontWeight = FontWeight.Medium,
+                style = androidx.compose.ui.text.TextStyle(
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                ),
                 maxLines = 1,
                 softWrap = false,
             )
