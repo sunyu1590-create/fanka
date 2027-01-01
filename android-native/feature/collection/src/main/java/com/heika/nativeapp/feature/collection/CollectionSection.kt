@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.collection
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,13 +75,13 @@ fun AuthorCollectionsSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("合集", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("${state.items.size} 个", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            Text(HeikaLocale.t("合集"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("${state.items.size} 个"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
             Row(
                 Modifier.clip(RoundedCornerShape(999.dp)).background(MaterialTheme.colorScheme.surface),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                listOf(false to "紧凑", true to "卡片").forEach { (isCard, label) ->
+                listOf(false to HeikaLocale.t("紧凑"), true to HeikaLocale.t("卡片")).forEach { (isCard, label) ->
                     val active = cardView == isCard
                     Text(
                         label,
@@ -105,7 +106,7 @@ fun AuthorCollectionsSection(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-                        Text("新建", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("新建"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -175,11 +176,11 @@ private fun CollectionRow(collection: HeikaCollection, card: Boolean, onClick: (
                 Text(collection.description, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = if (card) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                "${collection.kindLabel} · ${collection.publishedCount} 篇 · ${if (collection.awaitingReview) "待审" else collection.statusLabel}",
+                HeikaLocale.t("${collection.kindLabel} · ${collection.publishedCount} 篇 · ${if (collection.awaitingReview) "待审" else collection.statusLabel}"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .85f),
                 fontSize = 10.sp,
             )
         }
-        Icon(HeikaIcons.Forward, contentDescription = "管理合集", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+        Icon(HeikaIcons.Forward, contentDescription = HeikaLocale.t("管理合集"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
     }
 }

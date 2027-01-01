@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.collection
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.HeikaChapter
@@ -35,7 +36,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
 
     fun load(id: String, force: Boolean = false) {
         if (id.isBlank()) {
-            mutableState.value = CollectionState(loading = false, error = "合集不存在")
+            mutableState.value = CollectionState(loading = false, error = HeikaLocale.t("合集不存在"))
             return
         }
         if (!force && loadedId == id && mutableState.value.collection != null && mutableState.value.error == null) return
@@ -47,7 +48,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
                 .onSuccess { collection -> mutableState.value = CollectionState(collection = collection, loading = false) }
                 .onFailure { error ->
                     mutableState.update {
-                        it.copy(loading = false, error = error.message ?: "合集加载失败")
+                        it.copy(loading = false, error = error.message ?: HeikaLocale.t("合集加载失败"))
                     }
                 }
         }
@@ -65,7 +66,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
             mutableState.update {
                 it.copy(
                     busy = false,
-                    notice = result.getOrNull() ?: result.exceptionOrNull()?.message ?: "操作失败",
+                    notice = result.getOrNull() ?: result.exceptionOrNull()?.message ?: HeikaLocale.t("操作失败"),
                 )
             }
             loadedId?.let { id -> load(id, force = true) }
@@ -104,7 +105,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
         if (mutableState.value.cachingOffline) return
         val targets = collection.chapters.filter { it.published }
         if (targets.isEmpty()) {
-            mutableState.update { it.copy(notice = "暂无可离线缓存的已发布章节") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("暂无可离线缓存的已发布章节")) }
             return
         }
         mutableState.update { it.copy(cachingOffline = true) }
@@ -116,7 +117,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
             mutableState.update {
                 it.copy(
                     cachingOffline = false,
-                    notice = if (ok > 0) "已离线缓存 $ok/${targets.size} 章，断网可读" else "离线缓存失败，请检查网络",
+                    notice = if (ok > 0) HeikaLocale.t("已离线缓存 $ok/${targets.size} 章，断网可读") else HeikaLocale.t("离线缓存失败，请检查网络"),
                 )
             }
         }
@@ -136,7 +137,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
     fun addWorks(postIds: List<String>) {
         val collection = mutableState.value.collection ?: return
         if (postIds.isEmpty()) {
-            mutableState.update { it.copy(notice = "请选择要加入合集的作品") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("请选择要加入合集的作品")) }
             return
         }
         mutate {
@@ -178,7 +179,7 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
     ) {
         val collection = mutableState.value.collection
         if (title.trim().length < 2) {
-            mutableState.update { it.copy(notice = "合集名称至少 2 个字") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("合集名称至少 2 个字")) }
             return
         }
         mutate {
@@ -201,11 +202,11 @@ class CollectionViewModel @Inject constructor(private val repository: HeikaRepos
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.deleteCollection(collection.id) }
                 .onSuccess {
-                    mutableState.update { it.copy(notice = "合集已删除，其中作品已保留") }
+                    mutableState.update { it.copy(notice = HeikaLocale.t("合集已删除，其中作品已保留")) }
                     onDeleted()
                 }
                 .onFailure { error ->
-                    mutableState.update { it.copy(notice = error.message ?: "删除失败") }
+                    mutableState.update { it.copy(notice = error.message ?: HeikaLocale.t("删除失败")) }
                 }
         }
     }

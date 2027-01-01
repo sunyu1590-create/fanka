@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, GraduationCap, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, GraduationCap, Loader2, Lock, RotateCcw, Sparkles } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
+import { MEMBERSHIP_PAUSE_MESSAGE, MEMBERSHIP_PAUSE_TITLE, MEMBERSHIP_SERVICE_PAUSED } from "@/lib/membership-plans";
 
 /**
  * 学生见面活动：21 道题（题目与选项随机打乱）→ 80% 通过 → 填学校/学号/姓名 → 自动赠 3 个月 Pro。
@@ -33,7 +34,11 @@ export default function StudentProgramPage() {
 
   const load = useCallback(async () => {
     try {
-      const data = await cloudRequest("/api/v1/membership/student", { action: "status" }) as Status;
+      const data = await cloudRequest("/api/v1/membership/student", { action: "status" }) as Status | null;
+      if (!data) {
+        setStatus(null);
+        return;
+      }
       setStatus(data);
       if (data.verification) setPhase("done");
     } catch (cause) {
@@ -44,6 +49,7 @@ export default function StudentProgramPage() {
   useEffect(() => { void load(); }, [load]);
 
   const start = async () => {
+    if (MEMBERSHIP_SERVICE_PAUSED) return;
     setBusy(true); setError("");
     try {
       const data = await cloudRequest("/api/v1/membership/student", { action: "start" }) as { questions: Question[] };
@@ -56,6 +62,7 @@ export default function StudentProgramPage() {
   };
 
   const submit = async () => {
+    if (MEMBERSHIP_SERVICE_PAUSED) return;
     setBusy(true); setError("");
     try {
       const data = await cloudRequest("/api/v1/membership/student", { action: "submit", answers }) as { score: number; total: number; rate: number; passed: boolean; attemptsLeft: number };
@@ -68,6 +75,7 @@ export default function StudentProgramPage() {
   };
 
   const apply = async () => {
+    if (MEMBERSHIP_SERVICE_PAUSED) return;
     setBusy(true); setError("");
     try {
       await cloudRequest("/api/v1/membership/student", { action: "apply", school, studentNo, realName });
@@ -90,6 +98,16 @@ export default function StudentProgramPage() {
           <h1>学生专享 · 赠 3 个月 Pro</h1>
         </header>
 
+        {MEMBERSHIP_SERVICE_PAUSED && (
+          <div className="heika-membership-pause-banner is-block" role="status">
+            <Lock size={16} aria-hidden="true" />
+            <div>
+              <strong>{MEMBERSHIP_PAUSE_TITLE}</strong>
+              <p>{MEMBERSHIP_PAUSE_MESSAGE}</p>
+            </div>
+          </div>
+        )}
+
         {phase === "intro" && (
           <section className="student-program-card">
             <ol className="student-program-steps">
@@ -103,9 +121,9 @@ export default function StudentProgramPage() {
               <p className="student-program-remaining">剩余机会：{status ? status.attemptsLeft : "—"} / {status?.maxAttempts ?? 3}</p>
             )}
             {error ? <p className="student-program-error" role="alert">{error}</p> : null}
-            <button type="button" className="student-program-start" disabled={busy || !status?.eligible} onClick={() => void start()}>
-              {busy ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}
-              {status?.eligible ? "开始答题" : "当前不可参加"}
+            <button type="button" className={`student-program-start${MEMBERSHIP_SERVICE_PAUSED ? " is-paused-locked" : ""}`} disabled={MEMBERSHIP_SERVICE_PAUSED || busy || !status?.eligible} aria-disabled={MEMBERSHIP_SERVICE_PAUSED || undefined} onClick={() => void start()}>
+              {MEMBERSHIP_SERVICE_PAUSED ? <Lock size={15} /> : busy ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}
+              {MEMBERSHIP_SERVICE_PAUSED ? "暂停参加" : status?.eligible ? "开始答题" : "当前不可参加"}
             </button>
           </section>
         )}
@@ -129,8 +147,8 @@ export default function StudentProgramPage() {
               </div>
             ))}
             {error ? <p className="student-program-error" role="alert">{error}</p> : null}
-            <button type="button" className="student-program-start" disabled={busy || answeredCount < questions.length} onClick={() => void submit()}>
-              {busy ? "提交中…" : "交卷"}
+            <button type="button" className={`student-program-start${MEMBERSHIP_SERVICE_PAUSED ? " is-paused-locked" : ""}`} disabled={MEMBERSHIP_SERVICE_PAUSED || busy || answeredCount < questions.length} onClick={() => void submit()}>
+              {MEMBERSHIP_SERVICE_PAUSED ? "暂停提交" : busy ? "提交中…" : "交卷"}
             </button>
           </section>
         )}
@@ -148,15 +166,15 @@ export default function StudentProgramPage() {
                 <label className="student-program-field"><span>学号</span><input value={studentNo} onChange={(event) => setStudentNo(event.target.value)} placeholder="你的学号" /></label>
                 <label className="student-program-field"><span>姓名</span><input value={realName} onChange={(event) => setRealName(event.target.value)} placeholder="你的姓名" /></label>
                 {error ? <p className="student-program-error" role="alert">{error}</p> : null}
-                <button type="button" className="student-program-start" disabled={busy || !school || !studentNo || !realName} onClick={() => void apply()}>
-                  {busy ? "发放中…" : "提交并领取会员"}
+                <button type="button" className={`student-program-start${MEMBERSHIP_SERVICE_PAUSED ? " is-paused-locked" : ""}`} disabled={MEMBERSHIP_SERVICE_PAUSED || busy || !school || !studentNo || !realName} onClick={() => void apply()}>
+                  {MEMBERSHIP_SERVICE_PAUSED ? "暂停领取" : busy ? "发放中…" : "提交并领取会员"}
                 </button>
               </>
             ) : (
               <>
                 <p className="student-program-hint">剩余机会：{result.attemptsLeft} 次</p>
-                <button type="button" className="student-program-start" disabled={busy || result.attemptsLeft <= 0} onClick={() => { setResult(null); void start(); }}>
-                  <RotateCcw size={15} />再试一次
+                <button type="button" className={`student-program-start${MEMBERSHIP_SERVICE_PAUSED ? " is-paused-locked" : ""}`} disabled={MEMBERSHIP_SERVICE_PAUSED || busy || result.attemptsLeft <= 0} onClick={() => { setResult(null); void start(); }}>
+                  <RotateCcw size={15} />{MEMBERSHIP_SERVICE_PAUSED ? "暂停参加" : "再试一次"}
                 </button>
                 {result.attemptsLeft <= 0 ? <p className="student-program-hint">机会已用完，如果确有特殊情况，可以到客服中心联系我们。</p> : null}
               </>

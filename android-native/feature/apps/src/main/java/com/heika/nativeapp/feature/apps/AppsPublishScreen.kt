@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,7 +114,7 @@ fun AppsPublishScreen(
                     compressNote = note,
                 )
             } else {
-                HeikaNoticeBus.show("图片读取或压缩失败，请更换其他图片")
+                HeikaNoticeBus.show(HeikaLocale.t("图片读取或压缩失败，请更换其他图片"))
             }
         }
     }
@@ -148,7 +149,7 @@ fun AppsPublishScreen(
                         compressNote = note,
                     )
                 } else {
-                    HeikaNoticeBus.show("素材读取或压缩失败，请更换其他图片/视频")
+                    HeikaNoticeBus.show(HeikaLocale.t("素材读取或压缩失败，请更换其他图片/视频"))
                 }
             }
         }
@@ -201,10 +202,10 @@ fun AppsPublishScreen(
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("开发者：${state.developerName}", color = p.ink3, fontSize = 12.sp)
-                        Text("发布或修订应用", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(HeikaLocale.t("开发者：${state.developerName}"), color = p.ink3, fontSize = 12.sp)
+                        Text(HeikaLocale.t("发布或修订应用"), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "支持分步引导与一页全览两种创作视图，实时展示卡片效果与 100 分自动预审体检。",
+                            HeikaLocale.t("支持分步引导与一页全览两种创作视图，实时展示卡片效果与 100 分自动预审体检。"),
                             color = p.ink2,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
@@ -221,7 +222,7 @@ fun AppsPublishScreen(
                                 .weight(1f)
                                 .clickable {
                                     showNativeUnavailableDialog = true
-                                    HeikaNoticeBus.show("原生发布当前暂不可用，请使用网页端发布")
+                                    HeikaNoticeBus.show(HeikaLocale.t("原生发布当前暂不可用，请使用网页端发布"))
                                 },
                             shape = RoundedCornerShape(12.dp),
                             color = p.surface2.copy(alpha = 0.72f),
@@ -252,16 +253,16 @@ fun AppsPublishScreen(
                                         border = BorderStroke(0.5.dp, p.lineStrong),
                                     ) {
                                         Text(
-                                            "暂不可用",
+                                            HeikaLocale.t("暂不可用"),
                                             color = p.ink3,
                                             fontSize = 10.sp,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
-                                Text("原生发布", color = p.ink2, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("原生发布"), color = p.ink2, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "App 端原生编辑暂已停用，推荐使用网页端",
+                                    HeikaLocale.t("App 端原生编辑暂已停用，推荐使用网页端"),
                                     color = p.ink3,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
@@ -307,7 +308,7 @@ fun AppsPublishScreen(
                                         border = BorderStroke(0.5.dp, p.goldLine),
                                     ) {
                                         Text(
-                                            if (state.syncingDraftToWeb) "同步中…" else "推荐",
+                                            if (state.syncingDraftToWeb) HeikaLocale.t("同步中…") else "推荐",
                                             color = p.gold,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -315,9 +316,9 @@ fun AppsPublishScreen(
                                         )
                                     }
                                 }
-                                Text("网页端发布", color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("网页端发布"), color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "功能完整，支持视频上传、AI 提示词与草稿同步",
+                                    HeikaLocale.t("功能完整，支持视频上传、AI 提示词与草稿同步"),
                                     color = p.ink2,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
@@ -330,8 +331,8 @@ fun AppsPublishScreen(
                     item {
                         ChooserActionCard(
                             icon = HeikaIcons.Edit,
-                            title = "继续云端草稿：${state.localDraftName}",
-                            subtitle = "上次编辑于 ${state.localDraftTime.ifBlank { "刚刚" }} · 同步至网页端继续编辑",
+                            title = HeikaLocale.t("继续云端草稿：${state.localDraftName}"),
+                            subtitle = HeikaLocale.t("上次编辑于 ${state.localDraftTime.ifBlank { "刚刚" }} · 同步至网页端继续编辑"),
                             onClick = {
                                 if (!state.syncingDraftToWeb) {
                                     viewModel.prepareWebPublish(
@@ -347,8 +348,8 @@ fun AppsPublishScreen(
                 item {
                     ChooserActionCard(
                         icon = HeikaIcons.Sparkles,
-                        title = "网页端体验示范模板",
-                        subtitle = "前往网页端一键预填标准字段结构，快速了解上架规范",
+                        title = HeikaLocale.t("网页端体验示范模板"),
+                        subtitle = HeikaLocale.t("前往网页端一键预填标准字段结构，快速了解上架规范"),
                         onClick = {
                             if (!state.syncingDraftToWeb) {
                                 viewModel.prepareWebPublish(
@@ -374,7 +375,7 @@ fun AppsPublishScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("修订已有应用", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("修订已有应用"), color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     Text("${state.existingApps.size}", color = p.ink3, fontSize = 12.sp)
                                 }
                                 state.existingApps.forEachIndexed { idx, app ->
@@ -391,7 +392,7 @@ fun AppsPublishScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(app.latestRevision?.name ?: app.slug, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                            Text("${app.status} · 修订 #${app.latestRevision?.revisionNumber ?: 1}", color = p.ink3, fontSize = 11.sp)
+                                            Text(HeikaLocale.t("${app.status} · 修订 #${app.latestRevision?.revisionNumber ?: 1}"), color = p.ink3, fontSize = 11.sp)
                                         }
                                         Icon(HeikaIcons.Forward, contentDescription = null, tint = p.ink3, modifier = Modifier.size(16.dp))
                                     }
@@ -416,10 +417,10 @@ fun AppsPublishScreen(
                     containerColor = p.surface,
                     titleContentColor = p.ink,
                     textContentColor = p.ink2,
-                    title = { Text("原生发布暂不可用", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
+                    title = { Text(HeikaLocale.t("原生发布暂不可用"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp) },
                     text = {
                         Text(
-                            "为保证封面、演示视频与审核规范体验一致，App 端原生发布入口暂时停用。推荐直接前往网页端发布，本机草稿将自动实时同步。",
+                            HeikaLocale.t("为保证封面、演示视频与审核规范体验一致，App 端原生发布入口暂时停用。推荐直接前往网页端发布，本机草稿将自动实时同步。"),
                             fontSize = 13.5.sp,
                             lineHeight = 20.sp,
                         )
@@ -435,12 +436,12 @@ fun AppsPublishScreen(
                                 )
                             },
                         ) {
-                            Text("前往网页端发布", color = p.gold, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("前往网页端发布"), color = p.gold, fontWeight = FontWeight.SemiBold)
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { showNativeUnavailableDialog = false }) {
-                            Text("知道了", color = p.ink3)
+                            Text(HeikaLocale.t("知道了"), color = p.ink3)
                         }
                     },
                 )
@@ -469,7 +470,7 @@ fun AppsPublishScreen(
                 // Step 1: 定位
                 if (showStep1) {
                     item {
-                        PublishSectionCard(title = "作品定位与基础信息") {
+                        PublishSectionCard(title = HeikaLocale.t("作品定位与基础信息")) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = p.gold.copy(alpha = 0.08f),
@@ -489,8 +490,8 @@ fun AppsPublishScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("智能链接识别自动填表", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(if (isGithubInput) "GitHub 仓库" else "官网 / GitHub", color = p.ink3, fontSize = 10.5.sp)
+                                        Text(HeikaLocale.t("智能链接识别自动填表"), color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (isGithubInput) HeikaLocale.t("GitHub 仓库") else HeikaLocale.t("官网 / GitHub"), color = p.ink3, fontSize = 10.5.sp)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -500,7 +501,7 @@ fun AppsPublishScreen(
                                         OutlinedTextField(
                                             value = state.githubRepoUrl,
                                             onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
-                                            placeholder = { Text("粘贴官网 URL 或 GitHub 仓库链接", fontSize = 12.sp) },
+                                            placeholder = { Text(HeikaLocale.t("粘贴官网 URL 或 GitHub 仓库链接"), fontSize = 12.sp) },
                                             singleLine = true,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -522,7 +523,7 @@ fun AppsPublishScreen(
                                     }
                                     if (state.iconCandidates.isNotEmpty()) {
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text("检测到候选图标（点选设为应用图标）", color = p.ink3, fontSize = 10.5.sp)
+                                            Text(HeikaLocale.t("检测到候选图标（点选设为应用图标）"), color = p.ink3, fontSize = 10.5.sp)
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 itemsIndexed(state.iconCandidates) { idx, candidateUrl ->
                                                     val selected = state.iconUrl == candidateUrl
@@ -542,7 +543,7 @@ fun AppsPublishScreen(
                                                         AsyncImage(
                                                             model = candidateUrl,
                                                             imageLoader = LocalHeikaImageLoader.current,
-                                                            contentDescription = "候选图标 ${idx + 1}",
+                                                            contentDescription = HeikaLocale.t("候选图标 ${idx + 1}"),
                                                             contentScale = ContentScale.Crop,
                                                             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
                                                         )
@@ -564,14 +565,14 @@ fun AppsPublishScreen(
                                                 modifier = Modifier.clickable { ghUseAi = !ghUseAi },
                                             ) {
                                                 Text(
-                                                    if (ghUseAi) "DeepSeek 精编 · 开" else "DeepSeek 精编 · 关",
+                                                    if (ghUseAi) HeikaLocale.t("DeepSeek 精编 · 开") else "DeepSeek 精编 · 关",
                                                     color = if (ghUseAi) p.gold else p.ink3,
                                                     fontSize = 10.5.sp,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                                 )
                                             }
                                         } else {
-                                            Text("仅填充当前为空的字段，不覆盖手填内容", color = p.ink3, fontSize = 10.5.sp)
+                                            Text(HeikaLocale.t("仅填充当前为空的字段，不覆盖手填内容"), color = p.ink3, fontSize = 10.5.sp)
                                         }
                                         state.lastImageCompressInfo?.let { info ->
                                             Spacer(Modifier.weight(1f))
@@ -580,24 +581,24 @@ fun AppsPublishScreen(
                                     }
                                 }
                             }
-                            PublishFieldLabel("应用名称")
+                            PublishFieldLabel(HeikaLocale.t("应用名称"))
                             OutlinedTextField(
                                 value = state.name,
                                 onValueChange = { v -> viewModel.update { it.copy(name = v) } },
-                                placeholder = { Text("输入应用名称", fontSize = 13.sp) },
+                                placeholder = { Text(HeikaLocale.t("输入应用名称"), fontSize = 13.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            PublishFieldLabel("一句话亮点")
+                            PublishFieldLabel(HeikaLocale.t("一句话亮点"))
                             OutlinedTextField(
                                 value = state.tagline,
                                 onValueChange = { v -> viewModel.update { it.copy(tagline = v) } },
-                                placeholder = { Text("简明概括核心价值", fontSize = 13.sp) },
+                                placeholder = { Text(HeikaLocale.t("简明概括核心价值"), fontSize = 13.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            PublishFieldLabel("所属分类")
-                            val activeCatName = state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "暂不指定"
+                            PublishFieldLabel(HeikaLocale.t("所属分类"))
+                            val activeCatName = state.categories.firstOrNull { it.id == state.categoryId }?.name ?: HeikaLocale.t("暂不指定")
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = p.surface2,
@@ -631,10 +632,10 @@ fun AppsPublishScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PublishFieldLabel("应用标签")
+                                PublishFieldLabel(HeikaLocale.t("应用标签"))
                                 Text("${state.tags.size} / 6", color = p.ink3, fontSize = 11.sp)
                             }
-                            val presetTags = listOf("效率工具", "AI 助手", "本地优先", "开源免费", "设计创作", "开发者工具", "跨平台", "隐私友好")
+                            val presetTags = listOf(HeikaLocale.t("效率工具"), HeikaLocale.t("AI 助手"), HeikaLocale.t("本地优先"), HeikaLocale.t("开源免费"), HeikaLocale.t("设计创作"), HeikaLocale.t("开发者工具"), HeikaLocale.t("跨平台"), HeikaLocale.t("隐私友好"))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 presetTags.forEach { tag ->
                                     val selected = tag in state.tags
@@ -654,7 +655,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = customTagInput,
                                     onValueChange = { if (it.length <= 16) customTagInput = it },
-                                    placeholder = { Text("输入自定义短标签", fontSize = 12.sp) },
+                                    placeholder = { Text(HeikaLocale.t("输入自定义短标签"), fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -670,13 +671,13 @@ fun AppsPublishScreen(
                                         }
                                     },
                                 ) {
-                                    Text("+ 添加", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                                    Text(HeikaLocale.t("+ 添加"), color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
                                 }
                             }
 
-                            PublishFieldLabel("开源与协议模式")
+                            PublishFieldLabel(HeikaLocale.t("开源与协议模式"))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("closed" to "闭源", "osi" to "主流开源协议", "custom" to "自定义开源").forEach { (mode, label) ->
+                                listOf("closed" to HeikaLocale.t("闭源"), "osi" to HeikaLocale.t("主流开源协议"), "custom" to HeikaLocale.t("自定义开源")).forEach { (mode, label) ->
                                     AppFilterPill(label, state.openSourceMode == mode, modifier = Modifier.weight(1f)) {
                                         viewModel.update { it.copy(openSourceMode = mode) }
                                     }
@@ -686,7 +687,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = state.license,
                                     onValueChange = { v -> viewModel.update { it.copy(license = v) } },
-                                    label = { Text("开源许可证", fontSize = 12.sp) },
+                                    label = { Text(HeikaLocale.t("开源许可证"), fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
@@ -698,8 +699,8 @@ fun AppsPublishScreen(
                 // Step 2: 视觉
                 if (showStep2) {
                     item {
-                        PublishSectionCard(title = "视觉封面与详情呈现") {
-                            PublishFieldLabel("应用图标（支持拖拽图片）")
+                        PublishSectionCard(title = HeikaLocale.t("视觉封面与详情呈现")) {
+                            PublishFieldLabel(HeikaLocale.t("应用图标（支持拖拽图片）"))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = p.surface2,
@@ -731,7 +732,7 @@ fun AppsPublishScreen(
                                 }
                             }
 
-                            PublishFieldLabel("封面图（推荐 16:9）")
+                            PublishFieldLabel(HeikaLocale.t("封面图（推荐 16:9）"))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = p.surface2,
@@ -751,7 +752,7 @@ fun AppsPublishScreen(
                                             AsyncImage(
                                                 model = state.coverUrl,
                                                 imageLoader = LocalHeikaImageLoader.current,
-                                                contentDescription = "封面图",
+                                                contentDescription = HeikaLocale.t("封面图"),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
@@ -783,7 +784,7 @@ fun AppsPublishScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PublishFieldLabel("多图展示")
+                                PublishFieldLabel(HeikaLocale.t("多图展示"))
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("${state.screenshots.size} / 8", color = p.ink3, fontSize = 11.sp)
                                     Surface(
@@ -795,7 +796,7 @@ fun AppsPublishScreen(
                                             pickShotMedia.launch(arrayOf("image/*", "video/*"))
                                         },
                                     ) {
-                                        Text("↑ 选图/动图/视频", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        Text(HeikaLocale.t("↑ 选图/动图/视频"), color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                     }
                                 }
                             }
@@ -817,7 +818,7 @@ fun AppsPublishScreen(
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(HeikaIcons.Add, contentDescription = null, tint = p.ink3, modifier = Modifier.size(20.dp))
-                                        Text("支持图片、GIF 动图或短视频（最多 8 项，自动压缩转码）", color = p.ink3, fontSize = 12.sp)
+                                        Text(HeikaLocale.t("支持图片、GIF 动图或短视频（最多 8 项，自动压缩转码）"), color = p.ink3, fontSize = 12.sp)
                                     }
                                 }
                             } else {
@@ -835,7 +836,7 @@ fun AppsPublishScreen(
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Text(
-                                                        "动图 #${idx + 1}",
+                                                        HeikaLocale.t("动图 #${idx + 1}"),
                                                         color = Color.White,
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.SemiBold,
@@ -866,7 +867,7 @@ fun AppsPublishScreen(
                                                     },
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                Icon(HeikaIcons.Close, contentDescription = "删除", tint = Color.White, modifier = Modifier.size(12.dp))
+                                                Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("删除"), tint = Color.White, modifier = Modifier.size(12.dp))
                                             }
                                         }
                                     }
@@ -878,22 +879,22 @@ fun AppsPublishScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PublishFieldLabel("功能说明与使用场景 (Markdown)")
+                                PublishFieldLabel(HeikaLocale.t("功能说明与使用场景 (Markdown)"))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("${state.description.length} 字", color = p.ink3, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
-                                    AppFilterPill("写作", descMode == "write") { descMode = "write" }
-                                    AppFilterPill("预览", descMode == "preview") { descMode = "preview" }
+                                    Text(HeikaLocale.t("${state.description.length} 字"), color = p.ink3, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                                    AppFilterPill(HeikaLocale.t("写作"), descMode == "write") { descMode = "write" }
+                                    AppFilterPill(HeikaLocale.t("预览"), descMode == "preview") { descMode = "preview" }
                                 }
                             }
                             if (descMode == "write") {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     val tools = listOf(
-                                        "粗体" to "**强调内容**",
-                                        "小标题" to "\n## 小标题\n",
-                                        "列表" to "\n- 特性要点",
+                                        "粗体" to HeikaLocale.t("**强调内容**"),
+                                        "小标题" to HeikaLocale.t("\n## 小标题\n"),
+                                        "列表" to HeikaLocale.t("\n- 特性要点"),
                                         "代码" to "`code`",
-                                        "链接" to "[链接说明](https://)",
-                                        "插入结构模板" to "\n## 核心工作流\n- \n\n## 适用人群\n- ",
+                                        "链接" to HeikaLocale.t("[链接说明](https://)"),
+                                        "插入结构模板" to HeikaLocale.t("\n## 核心工作流\n- \n\n## 适用人群\n- "),
                                     )
                                     itemsIndexed(tools) { _, (label, snippet) ->
                                         Surface(
@@ -911,7 +912,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = state.description,
                                     onValueChange = { v -> viewModel.update { it.copy(description = v) } },
-                                    placeholder = { Text("介绍核心工作流、适用人群、安装方式与设计亮点（支持 Markdown）", fontSize = 12.sp) },
+                                    placeholder = { Text(HeikaLocale.t("介绍核心工作流、适用人群、安装方式与设计亮点（支持 Markdown）"), fontSize = 12.sp) },
                                     minLines = 4,
                                     maxLines = 8,
                                     modifier = Modifier.fillMaxWidth(),
@@ -925,7 +926,7 @@ fun AppsPublishScreen(
                                 ) {
                                     Box(modifier = Modifier.padding(12.dp)) {
                                         if (state.description.isBlank()) {
-                                            Text("暂无内容可预览", color = p.ink3, fontSize = 12.sp)
+                                            Text(HeikaLocale.t("暂无内容可预览"), color = p.ink3, fontSize = 12.sp)
                                         } else {
                                             HeikaMarkdown(source = state.description, modifier = Modifier.fillMaxWidth())
                                         }
@@ -938,7 +939,7 @@ fun AppsPublishScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PublishFieldLabel("亮点清单")
+                                PublishFieldLabel(HeikaLocale.t("亮点清单"))
                                 Text("${state.features.size} / 12", color = p.ink3, fontSize = 11.sp)
                             }
                             state.features.forEachIndexed { idx, feat ->
@@ -949,7 +950,7 @@ fun AppsPublishScreen(
                                 ) {
                                     Text("✓ $feat", color = p.ink, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                                     Text(
-                                        "删除",
+                                        HeikaLocale.t("删除"),
                                         color = p.danger,
                                         fontSize = 11.sp,
                                         modifier = Modifier.clickable {
@@ -966,7 +967,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = featureInput,
                                     onValueChange = { featureInput = it },
-                                    placeholder = { Text("添加一条核心亮点", fontSize = 12.sp) },
+                                    placeholder = { Text(HeikaLocale.t("添加一条核心亮点"), fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -982,15 +983,15 @@ fun AppsPublishScreen(
                                         }
                                     },
                                 ) {
-                                    Text("+ 添加", color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
+                                    Text(HeikaLocale.t("+ 添加"), color = p.ink, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
                                 }
                             }
 
-                            PublishFieldLabel("隐私与权限说明")
+                            PublishFieldLabel(HeikaLocale.t("隐私与权限说明"))
                             OutlinedTextField(
                                 value = state.privacySummary,
                                 onValueChange = { v -> viewModel.update { it.copy(privacySummary = v) } },
-                                placeholder = { Text("例如：所有笔记与配置均保存在本地设备，不上传云端", fontSize = 12.sp) },
+                                placeholder = { Text(HeikaLocale.t("例如：所有笔记与配置均保存在本地设备，不上传云端"), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -1001,21 +1002,21 @@ fun AppsPublishScreen(
                 // Step 3: 渠道
                 if (showStep3) {
                     item {
-                        PublishSectionCard(title = "分发渠道与版本配置") {
+                        PublishSectionCard(title = HeikaLocale.t("分发渠道与版本配置")) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PublishFieldLabel("选择分发渠道")
-                                Text("已选 ${state.channels.size} 项", color = p.ink3, fontSize = 11.sp)
+                                PublishFieldLabel(HeikaLocale.t("选择分发渠道"))
+                                Text(HeikaLocale.t("已选 ${state.channels.size} 项"), color = p.ink3, fontSize = 11.sp)
                             }
                             val channelDefs = listOf(
-                                "web_app" to "Web 在线应用",
-                                "github" to "GitHub 仓库",
-                                "official_site" to "官方网站下载",
-                                "miniprogram" to "微信小程序",
-                                "agent_platform" to "Agent 平台",
+                                "web_app" to HeikaLocale.t("Web 在线应用"),
+                                "github" to HeikaLocale.t("GitHub 仓库"),
+                                "official_site" to HeikaLocale.t("官方网站下载"),
+                                "miniprogram" to HeikaLocale.t("微信小程序"),
+                                "agent_platform" to HeikaLocale.t("Agent 平台"),
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 channelDefs.forEach { (type, label) ->
@@ -1049,7 +1050,7 @@ fun AppsPublishScreen(
                                             Text(defaultChannelLabel(ch.type), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             Icon(
                                                 HeikaIcons.Close,
-                                                contentDescription = "移除渠道",
+                                                contentDescription = HeikaLocale.t("移除渠道"),
                                                 tint = p.ink3,
                                                 modifier = Modifier
                                                     .size(16.dp)
@@ -1065,7 +1066,7 @@ fun AppsPublishScreen(
                                                     s.copy(channels = s.channels.mapIndexed { i, item -> if (i == idx) item.copy(label = v) else item })
                                                 }
                                             },
-                                            placeholder = { Text("渠道展示名称", fontSize = 12.sp) },
+                                            placeholder = { Text(HeikaLocale.t("渠道展示名称"), fontSize = 12.sp) },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth(),
                                         )
@@ -1084,7 +1085,7 @@ fun AppsPublishScreen(
                                 }
                             }
 
-                            PublishFieldLabel("版本号与 GitHub 一键同步")
+                            PublishFieldLabel(HeikaLocale.t("版本号与 GitHub 一键同步"))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1093,7 +1094,7 @@ fun AppsPublishScreen(
                                 OutlinedTextField(
                                     value = state.githubRepoUrl,
                                     onValueChange = { v -> viewModel.update { it.copy(githubRepoUrl = v) } },
-                                    placeholder = { Text("GitHub 仓库地址", fontSize = 12.sp) },
+                                    placeholder = { Text(HeikaLocale.t("GitHub 仓库地址"), fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1104,7 +1105,7 @@ fun AppsPublishScreen(
                                     modifier = Modifier.clickable(enabled = !state.syncingGithub) { viewModel.syncGithubRelease() },
                                 ) {
                                     Text(
-                                        text = if (state.syncingGithub) "同步中..." else "同步 Release",
+                                        text = if (state.syncingGithub) HeikaLocale.t("同步中...") else "同步 Release",
                                         color = p.ink,
                                         fontSize = 11.5.sp,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1114,35 +1115,35 @@ fun AppsPublishScreen(
                             OutlinedTextField(
                                 value = state.versionName,
                                 onValueChange = { v -> viewModel.update { it.copy(versionName = v) } },
-                                label = { Text("版本号", fontSize = 12.sp) },
+                                label = { Text(HeikaLocale.t("版本号"), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
                                 value = state.targetPlatforms,
                                 onValueChange = { v -> viewModel.update { it.copy(targetPlatforms = v) } },
-                                label = { Text("适用平台", fontSize = 12.sp) },
+                                label = { Text(HeikaLocale.t("适用平台"), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
                                 value = state.minOs,
                                 onValueChange = { v -> viewModel.update { it.copy(minOs = v) } },
-                                label = { Text("最低系统（可选）", fontSize = 12.sp) },
+                                label = { Text(HeikaLocale.t("最低系统（可选）"), fontSize = 12.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
                                 value = state.changelog,
                                 onValueChange = { v -> viewModel.update { it.copy(changelog = v) } },
-                                label = { Text("更新日志", fontSize = 12.sp) },
-                                placeholder = { Text("简述本次新增或修复内容", fontSize = 12.sp) },
+                                label = { Text(HeikaLocale.t("更新日志"), fontSize = 12.sp) },
+                                placeholder = { Text(HeikaLocale.t("简述本次新增或修复内容"), fontSize = 12.sp) },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
-                            PublishFieldLabel("定价模式")
+                            PublishFieldLabel(HeikaLocale.t("定价模式"))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = p.surface2,
@@ -1155,17 +1156,17 @@ fun AppsPublishScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(if (state.pricingType == "paid") "黑卡币付费获取" else "免费获取", color = p.ink, fontSize = 13.sp)
+                                    Text(if (state.pricingType == "paid") HeikaLocale.t("黑卡币付费获取") else HeikaLocale.t("免费获取"), color = p.ink, fontSize = 13.sp)
                                     Text(if (pricingExpanded) "▴" else "▾", color = p.ink3, fontSize = 12.sp)
                                 }
                             }
                             if (pricingExpanded) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AppFilterPill("免费获取", state.pricingType == "free") {
+                                    AppFilterPill(HeikaLocale.t("免费获取"), state.pricingType == "free") {
                                         viewModel.update { it.copy(pricingType = "free", priceCoins = 0) }
                                         pricingExpanded = false
                                     }
-                                    AppFilterPill("黑卡币付费", state.pricingType == "paid") {
+                                    AppFilterPill(HeikaLocale.t("黑卡币付费"), state.pricingType == "paid") {
                                         viewModel.update { it.copy(pricingType = "paid", priceCoins = it.priceCoins.coerceAtLeast(10)) }
                                         pricingExpanded = false
                                     }
@@ -1178,13 +1179,13 @@ fun AppsPublishScreen(
                                         val parsed = v.filter { it.isDigit() }.toIntOrNull() ?: 0
                                         viewModel.update { it.copy(priceCoins = parsed) }
                                     },
-                                    label = { Text("所需黑卡币", fontSize = 12.sp) },
+                                    label = { Text(HeikaLocale.t("所需黑卡币"), fontSize = 12.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
 
-                            PublishFieldLabel("演示视频地址（选填，mp4/webm 或 B站/YouTube 链接）")
+                            PublishFieldLabel(HeikaLocale.t("演示视频地址（选填，mp4/webm 或 B站/YouTube 链接）"))
                             OutlinedTextField(
                                 value = state.videoUrl,
                                 onValueChange = { v -> viewModel.update { it.copy(videoUrl = v) } },
@@ -1193,7 +1194,7 @@ fun AppsPublishScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
-                            PublishFieldLabel("黑卡托管安装包（选填，≤ 100MB）")
+                            PublishFieldLabel(HeikaLocale.t("黑卡托管安装包（选填，≤ 100MB）"))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = p.surface2,
@@ -1230,11 +1231,11 @@ fun AppsPublishScreen(
                     }
                     item {
                         PublishSectionCard(
-                            title = "自动预审规则体检",
+                            title = HeikaLocale.t("自动预审规则体检"),
                             trailing = {
                                 val failCount = precheckItems.count { it.status == "fail" }
                                 val badgeColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
-                                AppTier3Badge("$precheckScore 分 · $failCount 项待修", accent = badgeColor)
+                                AppTier3Badge(HeikaLocale.t("$precheckScore 分 · $failCount 项待修"), accent = badgeColor)
                             },
                         ) {
                             precheckItems.forEach { item ->
@@ -1263,17 +1264,17 @@ fun AppsPublishScreen(
                     }
                     item {
                         val validChannels = state.channels.count { it.url.trim().startsWith("http") } + if (state.packageFileId != null) 1 else 0
-                        PublishSectionCard(title = "提交前核对") {
-                            SummaryRow("应用定位", "${state.name.ifBlank { "未填写" }} · ${state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "独立应用"}")
-                            SummaryRow("开源协议", if (state.isOpenSource) state.license else "闭源")
-                            SummaryRow("标签与亮点", "标签 ${state.tags.size} 个 · 亮点 ${state.features.size} 条")
-                            SummaryRow("视觉素材", "图标 ${if (state.iconUrl.isNullOrBlank()) "未传" else "已传"} · 封面 ${if (state.coverUrl.isNullOrBlank()) "未传" else "已传"} · 展示图 ${state.screenshots.size} 张")
-                            SummaryRow("渠道与版本", "有效渠道 $validChannels 个 · v${state.versionName}")
+                        PublishSectionCard(title = HeikaLocale.t("提交前核对")) {
+                            SummaryRow(HeikaLocale.t("应用定位"), HeikaLocale.t("${state.name.ifBlank { "未填写" }} · ${state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "独立应用"}"))
+                            SummaryRow(HeikaLocale.t("开源协议"), if (state.isOpenSource) state.license else "闭源")
+                            SummaryRow(HeikaLocale.t("标签与亮点"), HeikaLocale.t("标签 ${state.tags.size} 个 · 亮点 ${state.features.size} 条"))
+                            SummaryRow(HeikaLocale.t("视觉素材"), HeikaLocale.t("图标 ${if (state.iconUrl.isNullOrBlank()) "未传" else "已传"} · 封面 ${if (state.coverUrl.isNullOrBlank()) "未传" else "已传"} · 展示图 ${state.screenshots.size} 张"))
+                            SummaryRow(HeikaLocale.t("渠道与版本"), HeikaLocale.t("有效渠道 $validChannels 个 · v${state.versionName}"))
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QuickJumpChip("去填名称") { viewModel.update { it.copy(viewMode = "step", currentStep = 1) } }
-                                QuickJumpChip("去传图片") { viewModel.update { it.copy(viewMode = "step", currentStep = 2) } }
-                                QuickJumpChip("去配渠道") { viewModel.update { it.copy(viewMode = "step", currentStep = 3) } }
+                                QuickJumpChip(HeikaLocale.t("去填名称")) { viewModel.update { it.copy(viewMode = "step", currentStep = 1) } }
+                                QuickJumpChip(HeikaLocale.t("去传图片")) { viewModel.update { it.copy(viewMode = "step", currentStep = 2) } }
+                                QuickJumpChip(HeikaLocale.t("去配渠道")) { viewModel.update { it.copy(viewMode = "step", currentStep = 3) } }
                             }
                         }
                     }
@@ -1323,10 +1324,10 @@ fun AppsPublishScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("应用卡片实时预览", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(HeikaLocale.t("应用卡片实时预览"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             Icon(
                                 HeikaIcons.Close,
-                                contentDescription = "关闭",
+                                contentDescription = HeikaLocale.t("关闭"),
                                 tint = p.ink2,
                                 modifier = Modifier
                                     .size(18.dp)
@@ -1357,9 +1358,9 @@ private fun PublishChooserTopBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HeikaLiquidGlassIconButton(onClick = onBack, hazeState = hazeState, size = 38.dp, tintAlpha = if (p.dark) 0.30f else 0.46f, glassEnabled = glassEnabled) {
-            Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(18.dp))
+            Icon(HeikaIcons.Back, contentDescription = HeikaLocale.t("返回"), tint = p.ink, modifier = Modifier.size(18.dp))
         }
-        Text("发布应用", color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(HeikaLocale.t("发布应用"), color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1396,7 +1397,7 @@ private fun PublishWizardTopBar(
                 glassEnabled = glassEnabled,
                 modifier = Modifier.align(Alignment.CenterStart),
             ) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = p.ink, modifier = Modifier.size(17.dp))
+                Icon(HeikaIcons.Back, contentDescription = HeikaLocale.t("返回"), tint = p.ink, modifier = Modifier.size(17.dp))
             }
             HeikaLiquidGlassBox(
                 hazeState = hazeState,
@@ -1413,7 +1414,7 @@ private fun PublishWizardTopBar(
                 shadowElevation = 5.dp,
                 rimWidth = 0.7.dp,
             ) {
-                Text("发布应用", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(HeikaLocale.t("发布应用"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             HeikaLiquidGlassBox(
                 hazeState = hazeState,
@@ -1430,13 +1431,13 @@ private fun PublishWizardTopBar(
                 shadowElevation = 5.dp,
                 rimWidth = 0.7.dp,
             ) {
-                Text("预览", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("预览"), color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
 
         var controlsExpanded by rememberSaveable { mutableStateOf(false) }
-        val stepLabels = listOf(1 to "定位", 2 to "视觉", 3 to "渠道", 4 to "提交")
-        val currentLabel = stepLabels.firstOrNull { it.first == currentStep }?.second ?: "定位"
+        val stepLabels = listOf(1 to HeikaLocale.t("定位"), 2 to HeikaLocale.t("视觉"), 3 to HeikaLocale.t("渠道"), 4 to HeikaLocale.t("提交"))
+        val currentLabel = stepLabels.firstOrNull { it.first == currentStep }?.second ?: HeikaLocale.t("定位")
         val scoreColor = if (precheckScore >= 90) p.jade else if (precheckScore >= 70) p.gold else p.danger
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1467,7 +1468,7 @@ private fun PublishWizardTopBar(
                 },
             ) {
                 Text(
-                    text = "预审 $precheckScore 分",
+                    text = HeikaLocale.t("预审 $precheckScore 分"),
                     color = scoreColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1483,8 +1484,8 @@ private fun PublishWizardTopBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PublishTopChip("分步", viewMode == "step") { onToggleViewMode("step") }
-                    PublishTopChip("全览", viewMode == "all") { onToggleViewMode("all") }
+                    PublishTopChip(HeikaLocale.t("分步"), viewMode == "step") { onToggleViewMode("step") }
+                    PublishTopChip(HeikaLocale.t("全览"), viewMode == "all") { onToggleViewMode("all") }
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -1495,7 +1496,7 @@ private fun PublishWizardTopBar(
                         controlsExpanded = false
                     },
                 ) {
-                    Text("填入示例", color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                    Text(HeikaLocale.t("填入示例"), color = p.ink, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
         }
@@ -1620,7 +1621,7 @@ private fun PublishBottomGlassBar(
                     modifier = Modifier.clickable(enabled = currentStep > 1, onClick = onPrev),
                 ) {
                     Text(
-                        "上一步",
+                        HeikaLocale.t("上一步"),
                         color = if (currentStep > 1) p.ink else p.ink3,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
@@ -1633,7 +1634,7 @@ private fun PublishBottomGlassBar(
                     modifier = Modifier.clickable(enabled = currentStep < 4, onClick = onNext),
                 ) {
                     Text(
-                        "下一步",
+                        HeikaLocale.t("下一步"),
                         color = if (currentStep < 4) p.ink else p.ink3,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
@@ -1647,7 +1648,7 @@ private fun PublishBottomGlassBar(
                 modifier = Modifier.clickable(enabled = !saving, onClick = onSaveDraft),
             ) {
                 Text(
-                    "存草稿",
+                    HeikaLocale.t("存草稿"),
                     color = p.ink,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
@@ -1663,7 +1664,7 @@ private fun PublishBottomGlassBar(
             ) {
                 Box(modifier = Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (saving) "提交中..." else "提交审核",
+                        text = if (saving) HeikaLocale.t("提交中...") else HeikaLocale.t("提交审核"),
                         color = Color(0xFF0B0C0F),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -1701,7 +1702,7 @@ private fun PublishPreviewCard(
                 AsyncImage(
                     model = activeUrl,
                     imageLoader = LocalHeikaImageLoader.current,
-                    contentDescription = "应用截图预览",
+                    contentDescription = HeikaLocale.t("应用截图预览"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1754,16 +1755,16 @@ private fun PublishPreviewCard(
                 ) {
                     AppSquircleIcon(state.iconUrl, state.name.ifBlank { "未" }, size = 48.dp, cornerRadius = 12.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(state.name.ifBlank { "未命名应用" }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(state.name.ifBlank { HeikaLocale.t("未命名应用") }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(state.developerName, color = p.ink3, fontSize = 12.sp)
                     }
-                    AppTier3Badge("获取", accent = p.gold)
+                    AppTier3Badge(HeikaLocale.t("获取"), accent = p.gold)
                 }
-                Text(state.tagline.ifBlank { "一句话亮点" }, color = p.ink2, fontSize = 12.5.sp)
+                Text(state.tagline.ifBlank { HeikaLocale.t("一句话亮点") }, color = p.ink2, fontSize = 12.5.sp)
                 HorizontalDivider(color = p.line, thickness = 0.5.dp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
-                        state.categories.firstOrNull { it.id == state.categoryId }?.name ?: "独立应用",
+                        state.categories.firstOrNull { it.id == state.categoryId }?.name ?: HeikaLocale.t("独立应用"),
                         color = p.ink3,
                         fontSize = 11.5.sp,
                     )

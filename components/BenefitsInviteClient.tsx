@@ -156,8 +156,8 @@ export default function BenefitsInviteClient() {
     setBusy(true);
     try {
       const res = (await cloudRequest("/api/v1/welfare", {
-        method: "POST",
-        body: JSON.stringify({ action: "bind_referral", referralCode: code }),
+        action: "bind_referral",
+        referralCode: code,
       })) as {
         grantedCoins?: number;
         grantedProDays?: number;

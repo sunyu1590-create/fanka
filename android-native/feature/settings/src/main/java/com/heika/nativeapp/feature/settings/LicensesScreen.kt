@@ -371,6 +371,66 @@ private val OPEN_SOURCE_ENTRIES = listOf(
         rawLicenseTitle = "OPPO Sans 4.0 Fonts License Agreement",
     ),
     OpenSourceEntry(
+        id = "lxgw-wenkai",
+        name = "霞鹜文楷 / LXGW WenKai",
+        version = "On-Demand",
+        author = "LXGW (落霞孤鹜)",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（楷体 · 全能阅读），仅按需云端下载至本地，不随 APK 打包。",
+        url = "https://github.com/lxgw/LxgwWenKai",
+    ),
+    OpenSourceEntry(
+        id = "zhuque-fangsong",
+        name = "朱雀仿宋 / Zhuque Fangsong",
+        version = "On-Demand",
+        author = "TrionesType",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（宋体 · 民国活字），仅按需云端下载至本地，不随 APK 打包。",
+        url = "https://github.com/TrionesType/zhuque",
+    ),
+    OpenSourceEntry(
+        id = "zhi-mang-xing",
+        name = "钟齐志莽行书 / Zhi Mang Xing",
+        version = "On-Demand",
+        author = "Wei Huang / Zhongqi",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（连笔体 · 潇洒行草），推荐仅标题使用；按需云端下载，不随 APK 打包。",
+        url = "https://github.com/google/fonts/tree/main/ofl/zhimangxing",
+    ),
+    OpenSourceEntry(
+        id = "ma-shan-zheng",
+        name = "马善政楷书 / Ma Shan Zheng",
+        version = "On-Demand",
+        author = "Zheng Ma",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（书法体 · 刚劲毛笔），推荐仅标题使用；按需云端下载，不随 APK 打包。",
+        url = "https://github.com/google/fonts/tree/main/ofl/mashanzheng",
+    ),
+    OpenSourceEntry(
+        id = "smiley-sans",
+        name = "得意黑 / Smiley Sans",
+        version = "On-Demand",
+        author = "atelier-anchor",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（艺术体 · 潮酷斜体），推荐仅标题使用；按需云端下载，不随 APK 打包。",
+        url = "https://github.com/atelier-anchor/smiley-sans",
+    ),
+    OpenSourceEntry(
+        id = "yozai",
+        name = "悠哉字体 / Yozai Font",
+        version = "On-Demand",
+        author = "LXGW (落霞孤鹜)",
+        license = "SIL OFL 1.1",
+        category = LicenseCategory.FONTS_PROTOCOLS,
+        usage = "可选云端艺术字体（手写体 · 钢笔手账），仅按需云端下载至本地，不随 APK 打包。",
+        url = "https://github.com/lxgw/yozai-font",
+    ),
+    OpenSourceEntry(
         id = "apache-2-0",
         name = "Apache License 2.0",
         version = "January 2004",
@@ -507,7 +567,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                         ) {
                             SummaryPill("${OPEN_SOURCE_ENTRIES.size} 项组件", gold, goldTint, goldStroke, Modifier.weight(1f))
                             SummaryPill("Apache 2.0", onBg.copy(alpha = 0.85f), raisedBg, hairline, Modifier.weight(1f))
-                            SummaryPill("MIT / ISC", onBg.copy(alpha = 0.85f), raisedBg, hairline, Modifier.weight(1f))
+                            SummaryPill("MIT / ISC / OFL", onBg.copy(alpha = 0.85f), raisedBg, hairline, Modifier.weight(1f))
                         }
                     }
                 }
@@ -543,7 +603,7 @@ fun LicensesScreen(onBack: () -> Unit) {
                                 value = query,
                                 onValueChange = { query = it },
                                 singleLine = true,
-                                textStyle = TextStyle(color = onBg, fontSize = 13.sp),
+                                textStyle = TextStyle(color = onBg, fontSize = 13.sp, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                 cursorBrush = SolidColor(gold),
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -869,7 +929,11 @@ fun LicensesScreen(onBack: () -> Unit) {
                     }
                 } else {
                     Text(
-                        text = "本项为设计/交互规范致谢（${entry.license}），点击上方「访问主页」查看完整许可声明。",
+                        text = if (entry.license == "SIL OFL 1.1") {
+                            "本字体遵循 SIL OFL 1.1 开源协议，仅在用户主动选择后按需下载，不随 APK 打包。点击上方「访问主页」查看官方仓库与完整许可声明。"
+                        } else {
+                            "本项为设计/交互规范致谢（${entry.license}），点击上方「访问主页」查看完整许可声明。"
+                        },
                         color = muted,
                         fontSize = 11.5.sp,
                         lineHeight = 17.sp,

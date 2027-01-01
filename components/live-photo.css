@@ -13,7 +13,16 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
   touch-action: pan-y;
+}
+
+.heika-lp *,
+.heika-lp *:focus,
+.heika-lp *:active {
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
 }
 
 .heika-lp-lightbox {
@@ -160,10 +169,10 @@
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 20px;
-  min-height: 20px;
-  padding: 0 7px 0 5px;
+  gap: 5px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 9px 0 7px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
@@ -171,7 +180,7 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: rgba(255, 255, 255, 0.94);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.03em;
   line-height: 1;
@@ -214,6 +223,48 @@
   animation: heika-lp-badge-shimmer 650ms ease-out 1;
 }
 
+.heika-lp-badge.is-ready-flash {
+  background: rgba(24, 27, 32, 0.72);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.heika-lp-badge.is-ready-flash::after {
+  animation: heika-lp-badge-shimmer 680ms ease-out 1;
+}
+
+.heika-lp-badge.is-ready-flash .heika-lp-ring-outer {
+  animation: heika-lp-ring-tick-outer 520ms ease-out 1;
+}
+
+.heika-lp-badge.is-ready-flash .heika-lp-ring-mid {
+  animation: heika-lp-ring-tick-mid 520ms ease-out 1;
+}
+
+.heika-lp-progress {
+  display: inline-block;
+  max-width: 34px;
+  overflow: hidden;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.9;
+  transition: opacity 200ms ease, max-width 220ms ease, margin 220ms ease;
+}
+
+.heika-lp-progress.is-fade-out {
+  opacity: 0;
+  max-width: 0;
+  margin-left: -4px;
+}
+
+.heika-lp-buffering-hint {
+  z-index: 4;
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes heika-lp-badge-shimmer {
   0% {
     opacity: 0;
@@ -233,15 +284,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 11px;
-  height: 11px;
+  width: 12.5px;
+  height: 12.5px;
   flex: none;
   border-radius: 999px;
 }
 
 .heika-lp-ring-icon svg {
-  width: 11px;
-  height: 11px;
+  width: 12.5px;
+  height: 12.5px;
   display: block;
 }
 
@@ -510,16 +561,17 @@
 .discovery-live-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  height: 24px;
   min-height: 24px;
-  padding: 0 8px 0 6px;
+  padding: 0 9px 0 7px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 999px;
   background: rgba(18, 21, 24, 0.86);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: rgba(255, 255, 255, 0.96);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1;
@@ -527,8 +579,8 @@
 }
 
 .discovery-live-badge svg {
-  width: 12px;
-  height: 12px;
+  width: 13.5px;
+  height: 13.5px;
   flex: none;
 }
 
@@ -556,9 +608,15 @@
   .heika-lp.is-playing .heika-lp-ring-mid,
   .heika-lp.is-playing .heika-lp-badge::after,
   .heika-lp-badge.is-playing::after,
+  .heika-lp-badge.is-ready-flash::after,
+  .heika-lp-badge.is-ready-flash .heika-lp-ring-outer,
+  .heika-lp-badge.is-ready-flash .heika-lp-ring-mid,
   .heika-lp-hint,
   .heika-lp-error-hint {
     animation: none !important;
+  }
+  .heika-lp-progress {
+    transition: none !important;
   }
   .heika-lp-badge::after {
     display: none;

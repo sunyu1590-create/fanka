@@ -6,6 +6,7 @@ import { cloudRequest } from "@/lib/cloud";
 import { QUICK_EXPIRY_DAYS, defaultBatchExpiryInputValue, isFutureExpiry, localInputToISO, quickExpiryInputValue } from "@/lib/membership-batch-expiry";
 import ChoiceSelect from "./ChoiceSelect";
 import AdminMembershipExtras from "./AdminMembershipExtras";
+import AdminAlipayOrders from "./AdminAlipayOrders";
 import { fmtNum , useAdminToastSync } from "./admin/AdminUIKit";
 
 type Batch = { id: string; label: string; tier: string; duration_days: number; quantity: number; active: boolean; expires_at: string | null; unused: number; redeemed: number; disabled: number; codes: { id: string; status: string }[] };
@@ -128,6 +129,8 @@ export default function AdminMembership() {
         );
       })()}
 
+      <AdminAlipayOrders onNotify={(message, isError) => { if (isError) { setError(message); setNotice(""); } else { setNotice(message); setError(""); } }} />
+
       <section className="membership-admin-panel"><h2>每日附件额度</h2><p className="membership-admin-muted">独立于每日翻卡次数，按账号和北京时间自然日计算。推荐初始值：Free 20、Plus 23、Pro 26。</p><div className="attachment-quota-editors">{data?.plans.map((plan) => <AttachmentAllowanceEditor key={plan.tier} plan={plan} onSaved={(message) => { setNotice(message); void load(); }}/>)}</div></section>
 
       <section className="membership-admin-panel"><h2><KeyRound size={16}/> 生成激活码批次</h2><form className="membership-admin-form" onSubmit={(event) => void createBatch(event)}>
@@ -148,10 +151,12 @@ export default function AdminMembership() {
       <section className="membership-admin-panel"><h2><Search size={16}/> 查询与调整会员</h2><form className="membership-admin-user-search" onSubmit={(event) => void searchUsers(event)}><input value={userQuery} onChange={(event) => setUserQuery(event.target.value)} placeholder="昵称或完整用户 ID" minLength={2}/><button type="submit" disabled={searchBusy}><Search size={14}/>{searchBusy ? "查询中" : "查询"}</button></form>
         {users.map((account) => <MemberRow key={account.id} account={account} onDone={() => { setNotice("会员状态已更新并记录管理员操作日志。"); void load(); void refreshUsers(); }}/>)}</section>
 
-      <section className="membership-admin-panel"><h2><UserRoundCog size={16}/> 爱发电订单人工核验</h2><p className="membership-admin-order-warning"><ShieldCheck size={15}/>当前未配置爱发电官方 API/Webhook 凭证。订单需要管理员先在爱发电后台核对订单和付款，再登记并人工确认；不会将未经核验的 Webhook 或用户自报订单当作已支付。</p>
+      <details className="membership-admin-panel ap-alipay-legacy-fold">
+        <summary className="ap-alipay-legacy-summary"><UserRoundCog size={16}/> 历史爱发电记录（已下线 · {(data?.orders || []).length} 条）</summary>
+        <p className="membership-admin-order-warning" style={{ marginTop: 12 }}><ShieldCheck size={15}/>前台已移除爱发电支付入口并切换为支付宝直付；以下仅保留历史爱发电订单登记与核验记录。</p>
         <form className="membership-admin-form" onSubmit={(event) => void createOrder(event)}><label>爱发电订单号<input required minLength={4} maxLength={120} value={orderId} onChange={(event) => setOrderId(event.target.value)}/></label><label>用户 ID<input required value={orderUser} onChange={(event) => setOrderUser(event.target.value)} placeholder="UUID"/></label><label>会员档位<ChoiceSelect label="订单会员档位" value={orderTier} onChange={(value) => { setOrderTier(value); const plan=data?.plans.find((item)=>item.tier===value); if(plan){setOrderAmount(String(plan.price_cents));setOrderDays(String(plan.duration_days || 30));} }} options={[{value:"plus",label:"Plus"},{value:"pro",label:"Pro"}]}/></label><label>权益期限（方案配置）<input type="number" readOnly value={orderPlan?.duration_days || orderDays}/></label><label>方案金额（分）<input type="number" readOnly value={orderPlan?.price_cents ?? orderAmount}/></label><label>平台用户标识（可选）<input value={providerRef} onChange={(event) => setProviderRef(event.target.value)} maxLength={120}/></label><button type="submit" disabled={busy || !orderPlan}>登记待核验订单</button></form>
         <div className="membership-admin-results">{(data?.orders || []).map((order) => <details className="membership-admin-order" key={order.id}><summary><strong>{order.provider_order_id}</strong><span>{tierName(order.tier)} · ¥{(order.amount_cents/100).toFixed(2)} · {order.status === "verified" ? "已核验" : order.status === "pending" ? "待核验" : order.status === "invalid" ? "已标记异常" : order.status === "refunded" ? "已退款" : "状态未知"}</span></summary><small>用户 {order.user_id} · {order.duration_days} 天 · {new Date(order.created_at).toLocaleString("zh-CN")}{order.failure_reason ? ` · ${order.failure_reason}` : ""}</small>{order.status === "pending" && <OrderVerifyForm order={order} onDone={(verified) => { setNotice(verified ? "订单核验完成，会员权益已原子写入。" : "订单已标记为异常，没有发放会员权益。"); void load(); }}/>}</details>)}</div>
-      </section>
+      </details>
 
       <section className="membership-admin-panel"><h2>卡密批次与库存</h2><form className="membership-admin-user-search" onSubmit={(event) => void disableEnteredCode(event)}><input value={codeToDisable} onChange={(event) => setCodeToDisable(event.target.value.toUpperCase())} placeholder="粘贴需要停用的未兑换卡密" aria-label="待停用卡密"/><button type="submit" disabled={busy || !codeToDisable.trim()}>停用卡密</button></form>{(data?.batches || []).length ? data!.batches.map((batch) => <details className="membership-admin-batch" key={batch.id}><summary><strong>{batch.label}</strong><span>{tierName(batch.tier)} · {batch.unused} 未兑换 · {batch.redeemed} 已兑换 · {batch.disabled} 已停用</span></summary><small>{batch.duration_days} 天 · 共 {batch.quantity} 个 · {batch.active ? "批次可兑换" : "批次已停用"}{batch.expires_at ? ` · 截止 ${new Date(batch.expires_at).toLocaleDateString("zh-CN")}` : ""}</small><button type="button" onClick={() => void setBatchActive(batch)}>{batch.active ? "停用整个批次" : "恢复批次"}</button><div className="membership-admin-code-list">{batch.codes.map((code) => <div key={code.id}><span>{code.status === "unused" ? "未兑换" : code.status === "redeemed" ? "已兑换" : "已停用"}<small>{code.id}</small></span>{code.status === "unused" && <button type="button" onClick={() => void disableCode(code.id)}>停用</button>}</div>)}</div></details>) : <p className="membership-admin-muted">还没有卡密批次。</p>}</section>
       <AdminMembershipExtras />

@@ -543,7 +543,8 @@
 }
 
 .admin-review-detail-head > div {
-  flex: 1 1 220px;
+  flex: 0 0 auto;
+  width: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -773,3 +774,242 @@
   font-size: 11.5px;
   padding: 4px 10px;
 }
+
+/* ============================================================================
+ * 审核应用 v2：紧凑顶部批量栏 + 清晰三态决策栏 + 危险操作收纳 + 裂图识别
+ * ============================================================================ */
+.admin-review-stat-clickable {
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.admin-review-stat-clickable:hover {
+  border-color: rgba(200, 168, 107, 0.45);
+  background: rgba(200, 168, 107, 0.06);
+}
+
+.admin-review-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--surface, #13151A);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.09));
+}
+
+.admin-review-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  color: var(--ink, #f2f3f5);
+}
+
+.admin-review-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-review-head-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.admin-review-head-quick-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.admin-review-gh-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  color: #D4B572;
+  background: rgba(200, 168, 107, 0.12);
+  border: 1px solid rgba(200, 168, 107, 0.3);
+  text-decoration: none;
+}
+
+.admin-review-gh-badge:hover {
+  background: rgba(200, 168, 107, 0.2);
+}
+
+.admin-review-danger-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.admin-review-more-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: color-mix(in srgb, var(--ink, #fff) 4%, transparent);
+  color: var(--muted, #94A3B8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.admin-review-more-btn:hover {
+  color: var(--ink, #fff);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.admin-review-danger-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #1A1D24;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+  display: grid;
+  gap: 4px;
+}
+
+.admin-review-danger-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #F87171;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-review-danger-item small {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(248, 113, 113, 0.72);
+}
+
+.admin-review-danger-item:hover {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.admin-precheck-collapsible {
+  padding: 10px 14px !important;
+  margin-bottom: 0 !important;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink, #fff) 3%, transparent);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08)) !important;
+}
+
+.admin-precheck-summary-meta {
+  font-size: 12px;
+  color: var(--muted, #94A3B8);
+  font-weight: 450;
+}
+
+.admin-review-decision-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.admin-review-decision-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-review-decision-btns > button {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  flex: 0 0 auto !important;
+}
+
+.admin-review-kbd-hint {
+  font-size: 11.5px;
+  color: var(--muted, #94A3B8);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.78;
+}
+
+.admin-review-kbd-hint kbd {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink, #f2f3f5);
+}
+
+.admin-review-thumb.is-broken {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  text-align: center;
+}
+
+.admin-review-broken-msg {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #F87171;
+  line-height: 1.3;
+}
+
+.admin-review-broken-sub {
+  font-size: 10.5px;
+  color: var(--muted, #94A3B8);
+}
+
+@media (max-width: 767px) {
+  .admin-review-kbd-hint {
+    display: none;
+  }
+  .admin-review-decision-btns {
+    width: 100%;
+  }
+  .admin-review-decision-btns > button {
+    flex: 1 1 auto !important;
+  }
+}
+

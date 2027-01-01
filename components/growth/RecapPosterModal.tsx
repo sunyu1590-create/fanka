@@ -12,6 +12,7 @@ import {
   Shuffle,
   X,
 } from "lucide-react";
+import { buildChildHref, registerBackLayer } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { AchievementView, DailyOracle } from "@/lib/growth";
 import {
@@ -100,6 +101,22 @@ export default function RecapPosterModal({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const offBack = registerBackLayer(() => {
+      onClose();
+      return true;
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      offBack();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -546,7 +563,7 @@ export default function RecapPosterModal({
               </button>
             </footer>
             <Link
-              href={`/explore/poster?mode=${mode}&theme=${themeId}${mode === "recap" ? `&period=${period}` : ""}`}
+              href={buildChildHref(`/explore/poster?mode=${mode}&theme=${themeId}${mode === "recap" ? `&period=${period}` : ""}`)}
               onClick={onClose}
               style={{
                 display: "block",

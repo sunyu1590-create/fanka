@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { Post } from "@/lib/content";
 import type { DailyOracle, WeeklyChallengeItem } from "@/lib/growth";
@@ -207,7 +208,7 @@ export default function ExploreCenterHub({
               </span>
               <div className="ea-hero-actions-right">
                 <ExploreInboxBell unreadHint={arcadeMeta?.inboxUnread || 0} />
-                <Link href="/explore/poster?mode=recap&theme=ink" className="ea-poster-pill">
+                <Link href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/?mine=explore")} className="ea-poster-pill">
                   <Sparkles size={14} />
                   <span>海报工坊</span>
                 </Link>
@@ -235,19 +236,19 @@ export default function ExploreCenterHub({
             <div className="ea-hero-stats" aria-label="探索概览">
               {explorationStatsReady ? (
                 <>
-                  <Link href="/explore/footprint" className="ea-stat-link">
+                  <Link href={buildChildHref("/explore/footprint", "/?mine=explore")} className="ea-stat-link">
                     <strong><NumberTicker value={explorationTotal} /></strong>
                     <span>累计翻卡</span>
                   </Link>
-                  <Link href="/explore/goals" className="ea-stat-link">
+                  <Link href={buildChildHref("/explore/goals", "/?mine=explore")} className="ea-stat-link">
                     <strong><NumberTicker value={explorationStreak} /></strong>
                     <span>连续探索</span>
                   </Link>
-                  <Link href="/explore/poster?mode=recap&theme=ink" className="ea-stat-link">
+                  <Link href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/?mine=explore")} className="ea-stat-link">
                     <strong><NumberTicker value={recentSevenDayCount} /></strong>
                     <span>近 7 天</span>
                   </Link>
-                  <Link href="/atlas" className="ea-stat-link">
+                  <Link href={buildChildHref("/atlas", "/?mine=explore")} className="ea-stat-link">
                     <strong>{unlockedCount ?? "—"}</strong>
                     <span>已亮印章</span>
                   </Link>
@@ -264,7 +265,7 @@ export default function ExploreCenterHub({
 
       {/* 2. Featured Bento Tile: 3D Blind-Box Stamp Gallery (/atlas) */}
       <SpringTile index={1}>
-        <Link href="/atlas" className="ea-tile ea-tile-atlas" aria-label="进入闪卡陈列馆与图鉴">
+        <Link href={buildChildHref("/atlas", "/?mine=explore")} className="ea-tile ea-tile-atlas" aria-label="进入闪卡陈列馆与图鉴">
           <img
             src="/images/explore/explore-atlas-entry.webp"
             alt=""
@@ -299,7 +300,7 @@ export default function ExploreCenterHub({
 
       {/* 3. NEW Featured Candy Gacha Machine Tile (/explore/gacha) */}
       <SpringTile index={2}>
-        <Link href="/explore/gacha" className="ea-tile ea-tile-gacha" aria-label="进入每日盲盒扭蛋机">
+        <Link href={buildChildHref("/explore/gacha", "/?mine=explore")} className="ea-tile ea-tile-gacha" aria-label="进入每日盲盒扭蛋机">
           <img
             src={V4_SCENE_ARTWORK.gachaHero}
             alt=""
@@ -326,7 +327,7 @@ export default function ExploreCenterHub({
       {/* 4. Playful 2x2 Bento Arcade Grid */}
       <div className="ea-bento-grid" aria-label="探索玩法房间">
         <SpringTile index={3}>
-          <Link href="/explore/oracle" className="ea-tile ea-tile-oracle">
+          <Link href={buildChildHref("/explore/oracle", "/?mine=explore")} className="ea-tile ea-tile-oracle">
             <img
               src={SUBPAGE_ARTWORK.oracleClosed}
               alt=""
@@ -349,7 +350,7 @@ export default function ExploreCenterHub({
         </SpringTile>
 
         <SpringTile index={4}>
-          <Link href="/explore/goals" className="ea-tile ea-tile-goals">
+          <Link href={buildChildHref("/explore/goals", "/?mine=explore")} className="ea-tile ea-tile-goals">
             <img
               src={SUBPAGE_ARTWORK.goalsHero}
               alt=""
@@ -374,7 +375,7 @@ export default function ExploreCenterHub({
         </SpringTile>
 
         <SpringTile index={5}>
-          <Link href="/explore/friends" className="ea-tile ea-tile-friends">
+          <Link href={buildChildHref("/explore/friends", "/?mine=explore")} className="ea-tile ea-tile-friends">
             <img
               src={SUBPAGE_ARTWORK.friendsBackPink}
               alt=""
@@ -397,7 +398,7 @@ export default function ExploreCenterHub({
         </SpringTile>
 
         <SpringTile index={6}>
-          <Link href="/explore/chain" className="ea-tile ea-tile-chain">
+          <Link href={buildChildHref("/explore/chain", "/?mine=explore")} className="ea-tile ea-tile-chain">
             <img
               src={SUBPAGE_ARTWORK.chainHero}
               alt=""
@@ -423,21 +424,21 @@ export default function ExploreCenterHub({
       {/* 5. New V6 Life Trio: Pet Room + Blind-Box Room + Year Preview */}
       <div className="ea-trio-grid" aria-label="养成与装扮房间">
         <SpringTile index={7}>
-          <Link href="/explore/pet" className="ea-tile ea-tile-mini is-pink">
+          <Link href={buildChildHref("/explore/pet", "/?mine=explore")} className="ea-tile ea-tile-mini is-pink">
             <SafeStickerImg src="/images/explore/pets/mochi-baby.webp" alt="萌宠小屋" className="ea-mini-3d" />
             <h3>萌宠小屋</h3>
             <p>5 只宠物进化旅行寄信</p>
           </Link>
         </SpringTile>
         <SpringTile index={8}>
-          <Link href="/explore/room" className="ea-tile ea-tile-mini is-amber">
+          <Link href={buildChildHref("/explore/room", "/?mine=explore")} className="ea-tile ea-tile-mini is-amber">
             <SafeStickerImg src="/images/explore/room/furn-sofa.webp" alt="我的小屋" className="ea-mini-3d" />
             <h3>盲盒小屋</h3>
             <p>自由装修与好友串门抱抱</p>
           </Link>
         </SpringTile>
         <SpringTile index={9}>
-          <Link href="/explore/year" className="ea-tile ea-tile-mini is-sky">
+          <Link href={buildChildHref("/explore/year", "/?mine=explore")} className="ea-tile ea-tile-mini is-sky">
             <SafeStickerImg src="/images/explore/props/prop-trophy.webp" alt="年度足迹" className="ea-mini-3d" />
             <h3>年度足迹</h3>
             <p>段位总结与九格海报</p>
@@ -448,21 +449,21 @@ export default function ExploreCenterHub({
       {/* 6. Interactive Trio: Scrapbook Wall + Flipbook Diary + Drift Bottles */}
       <div className="ea-trio-grid" aria-label="手账与互动房间">
         <SpringTile index={10}>
-          <Link href="/explore/scrapbook" className="ea-tile ea-tile-mini is-amber">
+          <Link href={buildChildHref("/explore/scrapbook", "/?mine=explore")} className="ea-tile ea-tile-mini is-amber">
             <SafeStickerImg src={UI_3D_ICON.quill} alt="" className="ea-mini-3d" />
             <h3>桌面手账墙</h3>
             <p>拖拽盲盒与贴纸自由摆拍</p>
           </Link>
         </SpringTile>
         <SpringTile index={11}>
-          <Link href="/explore/book" className="ea-tile ea-tile-mini is-mint">
+          <Link href={buildChildHref("/explore/book", "/?mine=explore")} className="ea-tile ea-tile-mini is-mint">
             <SafeStickerImg src={UI_3D_ICON.calendar} alt="" className="ea-mini-3d" />
             <h3>翻页手账书</h3>
             <p>21 日签 · 每日趣味题</p>
           </Link>
         </SpringTile>
         <SpringTile index={12}>
-          <Link href="/explore/bottles" className="ea-tile ea-tile-mini is-sky">
+          <Link href={buildChildHref("/explore/bottles", "/?mine=explore")} className="ea-tile ea-tile-mini is-sky">
             <SafeStickerImg src={UI_3D_ICON.cloud} alt="" className="ea-mini-3d" />
             <h3>灵感漂流瓶</h3>
             <p>匿名回信与夸夸信箱</p>
@@ -473,7 +474,7 @@ export default function ExploreCenterHub({
       {/* 6. Wide Bottom Duo: Creator Lounge + Sticker Calendar */}
       <div className="ea-wide-duo">
         <SpringTile index={7}>
-          <Link href="/creator" className="ea-tile ea-tile-creator">
+          <Link href={buildChildHref("/creator", "/?mine=explore")} className="ea-tile ea-tile-creator">
             <img
               src={SUBPAGE_ARTWORK.creatorTrophy}
               alt=""
@@ -495,7 +496,7 @@ export default function ExploreCenterHub({
         </SpringTile>
 
         <SpringTile index={8}>
-          <Link href="/explore/footprint" className="ea-tile ea-tile-footprint">
+          <Link href={buildChildHref("/explore/footprint", "/?mine=explore")} className="ea-tile ea-tile-footprint">
             <div className="ea-tile-body">
               <div className="ea-tile-head">
                 <span className="ea-pill is-sky">近 28 天 · {activeDayCount} 天点亮</span>

@@ -7,6 +7,7 @@ import { applyAudioNormalize } from "./audioNormalize";
 export type HlsVideoPlayerProps = {
   item: VideoFeedItem;
   active: boolean;
+  paused?: boolean;
   preloadMode: "auto" | "metadata" | "none";
   muted: boolean;
   loop: boolean;
@@ -15,6 +16,7 @@ export type HlsVideoPlayerProps = {
   getSavedPosition?: (id: string) => number | null;
   onEnded: () => void;
   onResumeToast?: (sec: number) => void;
+  onAutoplayBlocked?: () => void;
   registerRef: (el: HTMLVideoElement | null) => void;
 };
 
@@ -25,6 +27,7 @@ export type HlsVideoPlayerProps = {
 export const HlsVideoPlayer = memo(function HlsVideoPlayer({
   item,
   active,
+  paused = false,
   preloadMode,
   muted,
   loop,
@@ -33,14 +36,34 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
   getSavedPosition,
   onEnded,
   onResumeToast,
+  onAutoplayBlocked,
   registerRef,
 }: HlsVideoPlayerProps) {
   const localRef = useRef<HTMLVideoElement | null>(null);
   const resumedRef = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const onAutoplayBlockedRef = useRef(onAutoplayBlocked);
+  onAutoplayBlockedRef.current = onAutoplayBlocked;
   const [forceMp4, setForceMp4] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
+
+  const attemptAutoplay = useCallback((video: HTMLVideoElement | null) => {
+    if (!video || !activeRef.current || pausedRef.current || !video.paused) return;
+    video.muted = mutedRef.current;
+    void video.play().catch((err: unknown) => {
+      const errName = (err as { name?: string } | null)?.name;
+      if (errName === "NotAllowedError" && !video.muted) {
+        video.muted = true;
+        onAutoplayBlockedRef.current?.();
+        void video.play().catch(() => {});
+      }
+    });
+  }, []);
 
   const setRef = useCallback(
     (el: HTMLVideoElement | null) => {
@@ -65,12 +88,14 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
       if (video.getAttribute("src") !== item.videoUrl) {
         video.src = item.videoUrl;
       }
+      attemptAutoplay(video);
       return;
     }
 
     // iOS Safari / macOS Safari 原生支持 HLS
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = hlsUrl;
+      attemptAutoplay(video);
       const onNativeErr = () => setForceMp4(true);
       video.addEventListener("error", onNativeErr, { once: true });
       return () => video.removeEventListener("error", onNativeErr);
@@ -95,6 +120,9 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
           startLevel: -1,
         });
         hlsInstance = hls;
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          attemptAutoplay(localRef.current);
+        });
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (!data?.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -164,6 +192,7 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
     <video
       ref={setRef}
       poster={item.posterUrl || undefined}
+      autoPlay={active && !paused}
       playsInline
       loop={loop}
       muted={muted}
@@ -184,7 +213,10 @@ export const HlsVideoPlayer = memo(function HlsVideoPlayer({
         }
       }}
       onLoadedData={() => setHasFrame(true)}
-      onCanPlay={() => setHasFrame(true)}
+      onCanPlay={(e) => {
+        setHasFrame(true);
+        attemptAutoplay(e.currentTarget);
+      }}
       onPlay={() => {
         if (active && localRef.current) {
           applyAudioNormalize(localRef.current, normalizeAudio);

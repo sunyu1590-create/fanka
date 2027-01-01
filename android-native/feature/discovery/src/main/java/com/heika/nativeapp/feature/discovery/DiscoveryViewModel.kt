@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.discovery
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import com.heika.nativeapp.auth.AuthRepository
@@ -145,7 +146,7 @@ class DiscoveryViewModel @Inject constructor(
                     )
                 }
             }.onFailure { error ->
-                mutableState.update { it.copy(catalogLoading = false, catalogError = error.message ?: "筛选项目暂不可用") }
+                mutableState.update { it.copy(catalogLoading = false, catalogError = error.message ?: HeikaLocale.t("筛选项目暂不可用")) }
             }
         }
     }
@@ -237,7 +238,7 @@ class AiResourceCatalogViewModel @Inject constructor(private val repository: Hei
         mutableState.update { it.copy(loading = true, error = null) }
         runCatching { repository.loadAiResourceTypes() }
             .onSuccess { items -> mutableState.value = AiResourceCatalogState(items = items, loading = false) }
-            .onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "AI 资源暂不可用") } }
+            .onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("AI 资源暂不可用")) } }
     }
 }
 

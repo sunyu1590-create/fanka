@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -60,7 +61,7 @@ fun HeikaAvatar(
             val request = remember(context, imageUrl) { heikaAvatarRequest(context, imageUrl) }
             AsyncImage(
                 model = request,
-                contentDescription = contentDescription ?: "$label 头像",
+                contentDescription = contentDescription ?: HeikaLocale.t("$label 头像"),
                 contentScale = ContentScale.Crop,
                 imageLoader = LocalHeikaImageLoader.current,
                 modifier = Modifier.fillMaxSize(),

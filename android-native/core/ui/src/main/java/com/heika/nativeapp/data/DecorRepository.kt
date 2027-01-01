@@ -152,10 +152,10 @@ class DecorRepository @Inject constructor(
             localDirty = false
             true
         } catch (cause: IOException) {
-            _lastError.value = cause.message ?: "装扮同步失败"
+            _lastError.value = cause.message ?: HeikaLocale.t("装扮同步失败")
             false
         } catch (cause: Exception) {
-            _lastError.value = cause.message ?: "装扮同步失败"
+            _lastError.value = cause.message ?: HeikaLocale.t("装扮同步失败")
             false
         }
     }
@@ -212,7 +212,7 @@ class DecorRepository @Inject constructor(
             }
             true
         } catch (cause: Exception) {
-            _lastError.value = cause.message ?: "装扮保存失败"
+            _lastError.value = cause.message ?: HeikaLocale.t("装扮保存失败")
             false
         }
     }
@@ -228,7 +228,7 @@ class DecorRepository @Inject constructor(
         val response = api.get(url, token)
         if (!response.isSuccessful) {
             response.errorBody()?.close()
-            throw IOException("主题列表加载失败（HTTP ${response.code()}）")
+            throw IOException(HeikaLocale.t("主题列表加载失败（HTTP ${response.code()}）"))
         }
         val raw = response.body()?.use { it.string() }.orEmpty()
         val root = JSONObject(raw)
@@ -244,11 +244,11 @@ class DecorRepository @Inject constructor(
             node.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: fallback
         return DecorThemeItem(
             id = node.optString("id"),
-            title = safe("title", "未命名主题"),
+            title = safe("title", HeikaLocale.t("未命名主题")),
             description = safe("description"),
             origin = safe("origin"),
             kind = safe("kind", "bundle"),
-            authorName = safe("authorName", "黑卡官方"),
+            authorName = safe("authorName", HeikaLocale.t("黑卡官方")),
             status = safe("status", "approved"),
             tags = tags,
             config = node.optJSONObject("config") ?: JSONObject(),
@@ -321,7 +321,7 @@ class DecorRepository @Inject constructor(
         }
         val root = JSONObject(raw)
         return parseTheme(root.optJSONObject("data") ?: root)
-            ?: throw IOException("投稿结果无法解析")
+            ?: throw IOException(HeikaLocale.t("投稿结果无法解析"))
     }
 
     /** 上传装扮资源（icon / card-back / content-image / publish-icon），返回公网地址。 */
@@ -340,6 +340,6 @@ class DecorRepository @Inject constructor(
         }
         val root = JSONObject(raw)
         return (root.optJSONObject("data") ?: root).optString("url")
-            .takeIf { it.isNotBlank() } ?: throw IOException("上传结果缺少资源地址")
+            .takeIf { it.isNotBlank() } ?: throw IOException(HeikaLocale.t("上传结果缺少资源地址"))
     }
 }

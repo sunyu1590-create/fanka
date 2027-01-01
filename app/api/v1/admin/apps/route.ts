@@ -5,6 +5,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
 import { invalidateCachePrefix } from "@/lib/server/ttl-cache";
 import { getAppPlatformSettings } from "@/lib/server/apps";
+import { syncPromotedGithubCacheByApp } from "@/lib/server/github-live";
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 import { dispatchUserInboxNotice } from "@/lib/server/inbox-notices";
 import {
@@ -162,6 +163,17 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    let githubTodoCount = 0;
+    try {
+      const { count } = await admin
+        .from("github_repo_cache")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "todo_promote");
+      githubTodoCount = Number(count || 0);
+    } catch {
+      githubTodoCount = 0;
+    }
+
     return {
       pendingRevisions: (pendingRevs.data || []).map((rev: Record<string, unknown>) => {
         const pubId = (rev.apps as { public_revision_id?: string } | null)?.public_revision_id;
@@ -200,6 +212,7 @@ export async function GET(req: NextRequest) {
         quarantinedFileCount: (quarantinedFiles.data || []).length,
         openReportCount: (reports.data || []).length,
         pendingTransferCount: transferDisputes.filter((t) => t.status === "pending_admin").length,
+        githubTodoCount,
       },
     };
   });
@@ -247,6 +260,7 @@ export async function PATCH(req: NextRequest) {
           });
         }
         if (appInfo?.owner_user_id) {
+          void syncPromotedGithubCacheByApp(String(revInfo.app_id));
           await dispatchUserInboxNotice(admin, {
             userId: String(appInfo.owner_user_id),
             actorId: user.id,
@@ -295,6 +309,7 @@ export async function PATCH(req: NextRequest) {
         const { data: revInfo } = await admin.from("app_revisions").select("app_id,name,revision_number").eq("id", revisionId).maybeSingle();
         if (revInfo?.app_id) {
           await admin.from("apps").update({ deleted_at: null, status: "published", updated_at: new Date().toISOString() }).eq("id", revInfo.app_id);
+          void syncPromotedGithubCacheByApp(String(revInfo.app_id));
           await notifyAppOwnerInbox(admin, String(revInfo.app_id), user.id, {
             title: `应用审核通过：《${String(revInfo.name || "你的应用").slice(0, 40)}》已上架`,
             body: `你提交的应用《${String(revInfo.name || "你的应用")}》（修订 #${revInfo.revision_number || 1}）已通过审核并正式上架 HEIKA APPS 应用中心。${note ? `\n\n审核备注：${note}` : ""}`,

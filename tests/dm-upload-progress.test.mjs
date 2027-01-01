@@ -53,6 +53,17 @@ test("私聊存储桶放开全类型文件（修复上传失败）", () => {
   const upload = read("app/api/v1/messages/upload/route.ts");
   // 后缀白名单已移除：任意后缀均可上传
   assert.doesNotMatch(upload, /DM_ALLOWED_EXTENSIONS/);
+  // 旧版 multipart 路由限制为 50MB，防 Node OOM
+  assert.match(upload, /LEGACY_MAX_BYTES = 50 \* 1024 \* 1024/);
+  assert.match(upload, /content-length/);
   // 会员等级大小上限仍由服务端把关
   assert.match(upload, /policy\.maxBytes/);
+
+  const directUpload = read("lib/dm-upload.ts");
+  assert.match(directUpload, /export async function uploadDmFileDirect/);
+  assert.match(directUpload, /\/api\/v1\/messages\/upload\/init/);
+  assert.match(directUpload, /\/api\/v1\/messages\/upload\/commit/);
+  assert.match(directUpload, /x-upsert/);
+  assert.match(directUpload, /onXhr/);
+  assert.match(directUpload, /上传已取消/);
 });

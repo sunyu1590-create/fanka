@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,7 +105,7 @@ fun HeikaAdCard(
                         SponsoredBadge(ad.isSponsored)
                     }
                     Text(
-                        ad.appTagline ?: ad.body ?: "精选推荐",
+                        ad.appTagline ?: ad.body ?: HeikaLocale.t("精选推荐"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp,
                         maxLines = 1,
@@ -116,7 +117,7 @@ fun HeikaAdCard(
                     }
                 }
                 Text(
-                    "查看",
+                    HeikaLocale.t("查看"),
                     color = MaterialTheme.colorScheme.background,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -176,7 +177,7 @@ fun HeikaAdCard(
 @Composable
 private fun SponsoredBadge(isSponsored: Boolean) {
     Text(
-        if (isSponsored) "推广" else "公告",
+        if (isSponsored) HeikaLocale.t("推广") else HeikaLocale.t("公告"),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontSize = 9.5.sp,
         fontWeight = FontWeight.Medium,

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { Sparkles, X } from "lucide-react";
 import type { AchievementView } from "@/lib/growth";
+import { buildChildHref, registerBackLayer } from "@/lib/nav-token";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import { getBadgeArtwork } from "@/lib/badge-assets";
 import { GrowthSealIcon, CandySticker } from "./GrowthSealIcon";
@@ -33,11 +34,16 @@ export default function AchievementUnlockModal({
       return;
     }
     const raf = requestAnimationFrame(() => setEntered(true));
+    const offBack = registerBackLayer(() => {
+      onClose();
+      return true;
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      offBack();
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
     };
@@ -148,7 +154,7 @@ export default function AchievementUnlockModal({
               <div className="growth-unlock-actions">
                 {achievement.unlocked ? (
                   <Link
-                    href={`/explore/poster?mode=achievement&badge=${achievement.key}&theme=ink`}
+                    href={buildChildHref(`/explore/poster?mode=achievement&badge=${achievement.key}&theme=ink`)}
                     className="growth-btn-primary"
                     onClick={onClose}
                   >

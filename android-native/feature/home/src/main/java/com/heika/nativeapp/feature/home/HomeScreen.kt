@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.home
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
@@ -242,12 +243,12 @@ fun HomeScreen(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("本次探索", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("本次探索"), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.weight(1f))
                             // 额度每 24 小时自动刷新，文案不再写「今日」，并直接给出到期时间。
                             val cycleHint = if (state.cycleHoursLeft > 0) " · ${state.cycleHoursLeft} 小时后刷新" else ""
                             Text(
-                                if (state.remaining > 0) "还可翻开 ${state.remaining} 张$cycleHint" else "本周期已完成$cycleHint",
+                                if (state.remaining > 0) HeikaLocale.t("还可翻开 ${state.remaining} 张$cycleHint") else "本周期已完成$cycleHint",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text("  $openedCount / ${state.allowance}", color = HeikaPalette.Gold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -275,7 +276,7 @@ fun HomeScreen(
                                 shadowElevation = 3.dp,
                             ) {
                                 Text(
-                                    "图鉴",
+                                    HeikaLocale.t("图鉴"),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
@@ -291,7 +292,7 @@ fun HomeScreen(
                             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 HeikaPulseLine(height = 13.dp, widthFraction = 0.72f)
                                 HeikaPulseLine(height = 11.dp, widthFraction = 0.48f)
-                                Text("正在恢复本次卡片", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(HeikaLocale.t("正在恢复本次卡片"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                     }
@@ -413,9 +414,9 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(HeikaIcons.Sparkles, contentDescription = null, tint = Color(0xFFD4AF37), modifier = Modifier.size(16.dp))
-                    Text("幸运加成", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("幸运加成"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text("+${state.luckyRewardAmount}", color = Color(0xFFD4AF37), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("今日翻卡次数", color = Color.White.copy(alpha = 0.72f), fontSize = 11.5.sp)
+                    Text(HeikaLocale.t("今日翻卡次数"), color = Color.White.copy(alpha = 0.72f), fontSize = 11.5.sp)
                 }
             }
         }
@@ -622,7 +623,7 @@ private fun FlipPreviewOverlay(
             size = 40.dp,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
         ) {
-            Icon(HeikaIcons.Close, contentDescription = "关闭", tint = Color.White.copy(alpha = .92f), modifier = Modifier.size(20.dp))
+            Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = Color.White.copy(alpha = .92f), modifier = Modifier.size(20.dp))
         }
         Box(
             Modifier.align(Alignment.Center)
@@ -714,8 +715,8 @@ private fun FlipPreviewOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("卡片稀有度", color = Color.White.copy(alpha = .74f), fontSize = 10.sp, letterSpacing = 1.2.sp)
-                    Text(if (tier == "ordinary") "N" else if (tier == "pending") "待评" else tier, color = HeikaPalette.Gold, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                    Text(HeikaLocale.t("卡片稀有度"), color = Color.White.copy(alpha = .74f), fontSize = 10.sp, letterSpacing = 1.2.sp)
+                    Text(if (tier == "ordinary") "N" else if (tier == "pending") HeikaLocale.t("待评") else tier, color = HeikaPalette.Gold, fontSize = 36.sp, fontWeight = FontWeight.Bold)
                     Text(rarityLabel(tier), color = Color.White.copy(alpha = .9f), fontSize = 11.sp)
                 }
             }
@@ -748,7 +749,7 @@ private fun PreviewCardBack(
             if (error != null) {
                 Text(error, color = Color(0xFFE6A49A), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             } else if (!canConfirm) {
-                Text("本周期翻卡次数已用完", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
+                Text(HeikaLocale.t("本周期翻卡次数已用完"), color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
             }
             val flipInteraction = remember { MutableInteractionSource() }
             val flipPressed by flipInteraction.collectIsPressedAsState()
@@ -774,7 +775,7 @@ private fun PreviewCardBack(
             ) {
                 if (opening) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = cardPalette.actionText)
                 else Text(
-                    if (error != null) "重试翻开" else "确认翻开",
+                    if (error != null) HeikaLocale.t("重试翻开") else HeikaLocale.t("确认翻开"),
                     color = if (!opening && canConfirm) cardPalette.actionText else cardPalette.actionText.copy(alpha = 0.55f),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -847,7 +848,7 @@ private fun PreviewCardFront(
                         Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("黑卡", color = contentPalette.titleColor.copy(alpha = .92f), fontSize = 26.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("黑卡"), color = contentPalette.titleColor.copy(alpha = .92f), fontSize = 26.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Medium)
                         Text("H E I K A", Modifier.padding(top = 6.dp), color = contentPalette.hintColor.copy(alpha = .85f), fontSize = 11.sp, letterSpacing = 3.2.sp)
                     }
                 }
@@ -876,7 +877,7 @@ private fun PreviewCardFront(
                     shadowElevation = 0.dp,
                 ) {
                     Text(
-                        "应用",
+                        HeikaLocale.t("应用"),
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -893,16 +894,16 @@ private fun PreviewCardFront(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (isApp) (post?.tag?.ifBlank { "应用" } ?: "应用") else (post?.tag ?: "黑卡内容"),
+                        if (isApp) (post?.tag?.ifBlank { HeikaLocale.t("应用") } ?: HeikaLocale.t("应用")) else (post?.tag ?: HeikaLocale.t("黑卡内容")),
                         tagSharedModifier,
-                        style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                        style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White.copy(alpha = 0.88f),
                         fontSize = 11.sp,
                     )
                     if (isApp && post?.appIsOpenSource == true) {
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "开源",
+                            HeikaLocale.t("开源"),
                             color = Color(0xFFD8BB70),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -923,15 +924,15 @@ private fun PreviewCardFront(
                             }
                         } else if (isApp && (post?.appAcquisitionCount ?: 0) > 0) {
                             Text(
-                                "${post?.appAcquisitionCount} 获取",
-                                style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                                HeikaLocale.t("${post?.appAcquisitionCount} 获取"),
+                                style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                 color = Color.White.copy(alpha = 0.82f),
                                 fontSize = 10.5.sp,
                             )
                         } else {
                             Text(
-                                if (isApp) "新应用" else "待评级",
-                                style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                                if (isApp) HeikaLocale.t("新应用") else HeikaLocale.t("待评级"),
+                                style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 10.5.sp,
                             )
@@ -952,8 +953,8 @@ private fun PreviewCardFront(
                         )
                     }
                     Text(
-                        post?.title ?: "正在恢复卡片内容",
-                        style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                        post?.title ?: HeikaLocale.t("正在恢复卡片内容"),
+                        style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White,
                         fontSize = 17.5.sp * titleScale,
                         lineHeight = 23.sp * titleScale,
@@ -964,13 +965,13 @@ private fun PreviewCardFront(
                     )
                 }
                 val previewExcerpt = remember(post?.cloudId, post?.aiSummary, post?.body, post?.appTagline, post?.title, isApp) {
-                    if (isApp) post?.appTagline?.takeIf(String::isNotBlank) ?: "黑卡应用中心推荐"
+                    if (isApp) post?.appTagline?.takeIf(String::isNotBlank) ?: HeikaLocale.t("黑卡应用中心推荐")
                     else flipCardExcerpt(post).ifBlank { post?.author ?: "HEIKA" }
                 }
                 Text(
                     previewExcerpt,
                     authorSharedModifier,
-                    style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                    style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                     color = Color.White.copy(alpha = 0.80f),
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -1004,7 +1005,7 @@ private fun PreviewCardFront(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         Text(
-                            if (isApp) "查看应用" else "确认查看",
+                            if (isApp) HeikaLocale.t("查看应用") else HeikaLocale.t("确认查看"),
                             color = Color(0xFF101216),
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1174,10 +1175,10 @@ fun CardBack(number: Int, preview: Boolean = false) {
         }
         if (!preview) Text(number.toString().padStart(2, '0'), Modifier.align(Alignment.TopStart).padding(18.dp), color = palette.numberColor, fontSize = 14.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("黑卡", color = if (preview) palette.numberColor else palette.numberColor, fontSize = if (preview) 40.sp else 18.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
+            Text(HeikaLocale.t("黑卡"), color = if (preview) palette.numberColor else palette.numberColor, fontSize = if (preview) 40.sp else 18.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
             Text("H E I K A", Modifier.padding(top = if (preview) 6.dp else 0.dp), color = palette.hintColor, fontSize = if (preview) 10.sp else 18.sp, letterSpacing = if (preview) 2.3.sp else 1.5.sp)
         }
-        if (!preview) Text("轻触翻开", Modifier.align(Alignment.BottomStart).padding(18.dp), color = palette.hintColor, fontSize = 12.sp, letterSpacing = 1.1.sp)
+        if (!preview) Text(HeikaLocale.t("轻触翻开"), Modifier.align(Alignment.BottomStart).padding(18.dp), color = palette.hintColor, fontSize = 12.sp, letterSpacing = 1.1.sp)
     }
 }
 
@@ -1216,7 +1217,7 @@ private fun CardFront(
                     },
                     errorFallback = { onRetry ->
                         Text(
-                            "图片暂不可用",
+                            HeikaLocale.t("图片暂不可用"),
                             Modifier.align(Alignment.Center)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(Color.Black.copy(alpha = .58f))
@@ -1259,7 +1260,7 @@ private fun CardFront(
             }
             // 没有封面时用标题色自然填充，保证文字仍然可读。
             Column(Modifier.align(Alignment.Center).padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("黑卡", color = contentPalette.titleColor.copy(alpha = .92f), fontSize = 20.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("黑卡"), color = contentPalette.titleColor.copy(alpha = .92f), fontSize = 20.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Medium)
                 Text("H E I K A", Modifier.padding(top = 4.dp), color = contentPalette.hintColor, fontSize = 11.sp, letterSpacing = 2.4.sp)
             }
         }
@@ -1273,7 +1274,7 @@ private fun CardFront(
                 shadowElevation = 0.dp,
             ) {
                 Text(
-                    "应用",
+                    HeikaLocale.t("应用"),
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1283,9 +1284,9 @@ private fun CardFront(
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (isApp) (post?.tag?.ifBlank { "应用" } ?: "应用") else (post?.tag ?: "黑卡内容"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = .86f), fontSize = 10.sp, maxLines = 1)
+                Text(if (isApp) (post?.tag?.ifBlank { HeikaLocale.t("应用") } ?: HeikaLocale.t("应用")) else (post?.tag ?: HeikaLocale.t("黑卡内容")), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily), color = Color.White.copy(alpha = .86f), fontSize = 10.sp, maxLines = 1)
                 if (isApp && post?.appIsOpenSource == true) {
-                    Text("开源", color = Color(0xFFD8BB70), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    Text(HeikaLocale.t("开源"), color = Color(0xFFD8BB70), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 4.dp, vertical = 1.dp))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1298,7 +1299,7 @@ private fun CardFront(
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     )
                 }
-                Text(post?.title ?: "已翻开的卡片", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.5.sp * titleScale, lineHeight = 21.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(post?.title ?: HeikaLocale.t("已翻开的卡片"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily), color = Color.White, fontSize = 15.5.sp * titleScale, lineHeight = 21.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             val cardExcerpt = remember(post?.cloudId, post?.aiSummary, post?.body, post?.appTagline, post?.title, isApp) {
                 if (isApp) post?.appTagline?.trim().orEmpty() else flipCardExcerpt(post)
@@ -1306,7 +1307,7 @@ private fun CardFront(
             if (cardExcerpt.isNotBlank()) {
                 Text(
                     cardExcerpt,
-                    style = androidx.compose.ui.text.TextStyle(shadow = photoShadow),
+                    style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                     color = Color.White.copy(alpha = 0.80f),
                     fontSize = 10.5.sp,
                     lineHeight = 14.5.sp,
@@ -1324,16 +1325,16 @@ private fun CardFront(
                         Text(String.format(java.util.Locale.US, "%.1f", post.ratingAverage), color = HeikaPalette.Gold, fontSize = 11.sp)
                     }
                 } else if (isApp && (post?.appAcquisitionCount ?: 0) > 0) {
-                    Text("${post?.appAcquisitionCount} 获取", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.82f), fontSize = 10.sp)
+                    Text(HeikaLocale.t("${post?.appAcquisitionCount} 获取"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily), color = Color.White.copy(alpha = 0.82f), fontSize = 10.sp)
                 } else if (post != null && post.rarityTier in setOf("ordinary", "S", "SS", "SSS")) {
                     Text(rarityLabel(post.rarityTier), color = HeikaPalette.Gold, fontSize = 10.sp)
                 } else {
-                    Text(if (isApp) "新应用" else "待评级", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
+                    Text(if (isApp) HeikaLocale.t("新应用") else HeikaLocale.t("待评级"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily), color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
                 }
-                Text(if (isApp) "查看应用 ↗" else "阅读 ↗", style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp)
+                Text(if (isApp) HeikaLocale.t("查看应用 ↗") else HeikaLocale.t("阅读 ↗"), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily), color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp)
             }
         }
-        if (post == null) Text("内容已记录", Modifier.align(Alignment.TopStart).padding(12.dp), color = Color.White, fontSize = 10.sp)
+        if (post == null) Text(HeikaLocale.t("内容已记录"), Modifier.align(Alignment.TopStart).padding(12.dp), color = Color.White, fontSize = 10.sp)
     }
 }
 
@@ -1353,9 +1354,9 @@ private fun flipCardExcerpt(post: HeikaPost?): String {
 }
 
 private fun rarityLabel(tier: String): String = when (tier) {
-    "ordinary" -> "普通黑卡"
+    "ordinary" -> HeikaLocale.t("普通黑卡")
     "S", "SS", "SSS" -> tier
-    else -> "评分形成中"
+    else -> HeikaLocale.t("评分形成中")
 }
 
 @Composable
@@ -1371,7 +1372,7 @@ private fun NoticeLine(text: String, isError: Boolean, onRetry: (() -> Unit)? = 
     ) {
         Text(text, Modifier.weight(1f), color = if (isError) errFg else MaterialTheme.colorScheme.primary, fontSize = 11.sp)
         if (onRetry != null) androidx.compose.material3.IconButton(onClick = onRetry, modifier = Modifier.size(30.dp)) {
-            Icon(HeikaIcons.Retry, contentDescription = "重试", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+            Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("重试"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
         }
     }
 }

@@ -4,6 +4,7 @@ export const APP_HISTORY_ENTRY_KEY = "heikaHistoryEntry";
 export type AppPageHistorySnapshot = {
   tab: string;
   settingsDetail: string | null;
+  settingsCenter?: string | null;
   settingsReturnTab: string;
   settingsPersonalOpen: boolean;
   secondaryReturnTab: string;

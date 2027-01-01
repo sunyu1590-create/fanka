@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.notifications
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
@@ -198,11 +199,11 @@ private fun buildPosterData(json: JSONObject, req: MilestonePosterRequest): Mile
     val metricKey = json.optClean("metric") ?: req.metric
     val metricLabel = json.optClean("metricLabel", "metric_label")
         ?: when (metricKey) {
-            "followers" -> "粉丝关注"
-            "like", "likes" -> "作品点赞"
-            "save", "bookmarks", "saves" -> "作品收藏"
-            "views" -> "累计阅读"
-            "comments" -> "累计评论"
+            "followers" -> HeikaLocale.t("粉丝关注")
+            "like", "likes" -> HeikaLocale.t("作品点赞")
+            "save", "bookmarks", "saves" -> HeikaLocale.t("作品收藏")
+            "views" -> HeikaLocale.t("累计阅读")
+            "comments" -> HeikaLocale.t("累计评论")
             else -> if (isPost) "作品热度" else "粉丝关注"
         }
     val metricValue = json.optClean("displayValue", "display_value", "formattedValue")
@@ -290,7 +291,7 @@ class MilestonePosterViewModel @Inject constructor(
                     mutableState.value = UiState(
                         loading = false,
                         data = fallback,
-                        error = err.message?.substringAfter("：")?.takeIf(String::isNotBlank) ?: "海报详情同步失败，已使用本地摘要预览",
+                        error = err.message?.substringAfter("：")?.takeIf(String::isNotBlank) ?: HeikaLocale.t("海报详情同步失败，已使用本地摘要预览"),
                     )
                 }
         }
@@ -345,9 +346,9 @@ fun CreatorMilestonePosterSheet(
             val saved = saveMilestonePosterToGallery(context, posterData, hideNumbers)
             saving = false
             if (saved) {
-                HeikaNoticeBus.show("已保存至相册（Pictures/HEIKA）", HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(HeikaLocale.t("已保存至相册（Pictures/HEIKA）"), HeikaNoticeKind.SUCCESS)
             } else {
-                HeikaNoticeBus.show("保存相册失败，请稍后重试", HeikaNoticeKind.ERROR)
+                HeikaNoticeBus.show(HeikaLocale.t("保存相册失败，请稍后重试"), HeikaNoticeKind.ERROR)
             }
         }
     }
@@ -356,7 +357,7 @@ fun CreatorMilestonePosterSheet(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) executeSave()
-        else HeikaNoticeBus.show("需要存储权限才能保存海报到相册", HeikaNoticeKind.WARNING)
+        else HeikaNoticeBus.show(HeikaLocale.t("需要存储权限才能保存海报到相册"), HeikaNoticeKind.WARNING)
     }
 
     ModalBottomSheet(
@@ -390,13 +391,13 @@ fun CreatorMilestonePosterSheet(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        if (posterData.mode == "post_milestone") "作品战报海报" else "里程碑纪念海报",
+                        if (posterData.mode == "post_milestone") HeikaLocale.t("作品战报海报") else "里程碑纪念海报",
                         color = POSTER_TEXT,
                         fontSize = 16.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Swiss 黑金典藏版 · 1080×1440 高清导出",
+                        HeikaLocale.t("Swiss 黑金典藏版 · 1080×1440 高清导出"),
                         color = POSTER_MUTED,
                         fontSize = 11.sp,
                     )
@@ -409,7 +410,7 @@ fun CreatorMilestonePosterSheet(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Close, contentDescription = "关闭", tint = POSTER_MUTED, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = POSTER_MUTED, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -471,7 +472,7 @@ fun CreatorMilestonePosterSheet(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "重试",
+                        HeikaLocale.t("重试"),
                         color = POSTER_GOLD,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -500,13 +501,13 @@ fun CreatorMilestonePosterSheet(
                     Icon(HeikaIcons.Shield, contentDescription = null, tint = POSTER_GOLD, modifier = Modifier.size(18.dp))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "隐藏具体数字 / 仅展示徽章",
+                            HeikaLocale.t("隐藏具体数字 / 仅展示徽章"),
                             color = POSTER_TEXT,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            if (hideNumbers) "已开启：海报与导出图片仅展示成就徽章" else "开启后可保护账号隐私，隐藏具体粉丝或曝光数值",
+                            if (hideNumbers) HeikaLocale.t("已开启：海报与导出图片仅展示成就徽章") else HeikaLocale.t("开启后可保护账号隐私，隐藏具体粉丝或曝光数值"),
                             color = POSTER_MUTED,
                             fontSize = 10.5.sp,
                         )
@@ -545,11 +546,11 @@ fun CreatorMilestonePosterSheet(
                         if (saving) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF0A0B0E))
                             Spacer(Modifier.width(7.dp))
-                            Text("导出中…", color = Color(0xFF0A0B0E), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("导出中…"), color = Color(0xFF0A0B0E), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         } else {
                             Icon(HeikaIcons.Download, contentDescription = null, tint = Color(0xFF0A0B0E), modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("保存相册", color = Color(0xFF0A0B0E), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("保存相册"), color = Color(0xFF0A0B0E), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -586,7 +587,7 @@ fun CreatorMilestonePosterSheet(
                     ) {
                         Icon(HeikaIcons.Share, contentDescription = null, tint = Color(0xFF14110A), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("站内分享", color = Color(0xFF14110A), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("站内分享"), color = Color(0xFF14110A), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -620,7 +621,7 @@ private fun MilestonePosterPreview(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(POSTER_GOLD))
-                    Text("HEIKA · 黑卡", color = POSTER_TEXT, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                    Text(HeikaLocale.t("HEIKA · 黑卡"), color = POSTER_TEXT, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
                 }
                 Box(
                     modifier = Modifier
@@ -691,7 +692,7 @@ private fun MilestonePosterPreview(
                             textAlign = TextAlign.Center,
                         )
                         Text(
-                            text = "成就认证 · 数字已隐去",
+                            text = HeikaLocale.t("成就认证 · 数字已隐去"),
                             color = POSTER_MUTED,
                             fontSize = 10.5.sp,
                         )
@@ -772,7 +773,7 @@ private fun MilestonePosterPreview(
                         }
                     }
                     Text(
-                        text = if (loading) "同步中…" else "heika.cloud",
+                        text = if (loading) HeikaLocale.t("同步中…") else "heika.cloud",
                         color = POSTER_GOLD.copy(alpha = 0.85f),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
@@ -888,7 +889,7 @@ private fun renderMilestonePosterBitmap(
     paint.textSize = 32f
     paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     paint.letterSpacing = 0.14f
-    canvas.drawText("HEIKA · 黑卡", 154f, 157f, paint)
+    canvas.drawText(HeikaLocale.t("HEIKA · 黑卡"), 154f, 157f, paint)
 
     paint.letterSpacing = 0.08f
     paint.textSize = 22f
@@ -975,7 +976,7 @@ private fun renderMilestonePosterBitmap(
         paint.color = mutedColor
         paint.textSize = 28f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        canvas.drawText("成就认证 · 具体数字已隐去", w / 2f, cursorY, paint)
+        canvas.drawText(HeikaLocale.t("成就认证 · 具体数字已隐去"), w / 2f, cursorY, paint)
     } else {
         paint.color = whiteColor
         paint.textSize = 124f

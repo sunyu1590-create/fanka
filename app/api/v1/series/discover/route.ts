@@ -47,6 +47,33 @@ export async function GET(req: NextRequest) {
 
     const updated = [...cards].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 8);
     const recommendation = await recommendSeries(db, user?.id || null, 8);
+    const recommended = recommendation.items.map((item) => {
+      const matched = byId.get(item.id);
+      if (matched) {
+        return { ...matched, pool: item.pool, reason: item.reason };
+      }
+      return {
+        id: item.id,
+        title: item.title,
+        description: item.excerpt || "",
+        coverUrl: item.cover || null,
+        kind: item.kind,
+        channel: item.channel,
+        categoryId: item.tagId ?? null,
+        categoryName: item.tag ?? null,
+        status: "active",
+        createdAt: item.createdAt,
+        updatedAt: item.createdAt,
+        author: item.authorId
+          ? { id: item.authorId, nickname: item.authorName || "创作者", avatarUrl: item.authorAvatar || null }
+          : null,
+        chapters: item.chapters ?? 0,
+        followCount: item.follows ?? 0,
+        hot: item.hot ?? 0,
+        pool: item.pool,
+        reason: item.reason,
+      };
+    });
 
     // 全部合集：筛选 + 排序 + 分页
     const filtered = cards
@@ -75,7 +102,7 @@ export async function GET(req: NextRequest) {
       trendingBasis: hasHotSignal ? "interaction" : "bookmarks",
       continueReading,
       updated,
-      recommended: recommendation.items,
+      recommended,
       recommendedMeta: { coldStart: recommendation.coldStart, profile: recommendation.profile },
       all,
       categories,

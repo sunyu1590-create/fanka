@@ -5,6 +5,8 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
+import { buildChildHref, getRecordedParentEdge, registerBackLayer, runTopBackLayer } from "@/lib/nav-token";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
@@ -27,7 +29,6 @@ import { getCategory3dIcon, UI_3D_ICON, V4_SCENE_ARTWORK } from "@/lib/explore-i
 import { installNativeBridge, reportNativePageState, subscribeNativeEvent } from "@/lib/native-bridge";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
-import { registerExploreBackHandler, runTopExploreBackHandler } from "./explore-nav";
 import { CandySticker, GrowthSealIcon, SmilingStarSeal } from "./GrowthSealIcon";
 const AchievementUnlockModal = dynamic(() => import("./AchievementUnlockModal"), { ssr: false });
 import { NumberTicker, SparkleHalo, SpringTile } from "./MotionArcade";
@@ -221,7 +222,17 @@ export default function AtlasClient() {
     if (isNative) reportNativePageState("/atlas");
     const unsub = isNative
       ? subscribeNativeEvent("system.back", () => {
-          if (runTopExploreBackHandler()) return true;
+          if (runTopBackLayer()) return true;
+          if (typeof window !== "undefined" && window.location.pathname !== "/") {
+            const params = new URLSearchParams(window.location.search);
+            const launchedAsNativeRoot =
+              params.get("app") === "1" &&
+              !params.get("from") &&
+              !getRecordedParentEdge(window.location.pathname);
+            if (launchedAsNativeRoot) return false;
+            goBack(router, "/?mine=explore", { dir: "pop", skipLayers: true });
+            return true;
+          }
           return false;
         })
       : () => {};
@@ -229,11 +240,11 @@ export default function AtlasClient() {
       unsub();
       uninstall();
     };
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (!rareDrawerOpen && !activeCategory && !selectedAchievement) return;
-    return registerExploreBackHandler(() => {
+    return registerBackLayer(() => {
       if (selectedAchievement) {
         setSelectedAchievement(null);
         return true;
@@ -251,20 +262,19 @@ export default function AtlasClient() {
   }, [rareDrawerOpen, activeCategory, selectedAchievement]);
 
   const handleAtlasBack = () => {
-    if (runTopExploreBackHandler()) return;
-    goBack(router, "/?mine=explore");
+    goBack(router, "/?mine=explore", { dir: "pop" });
   };
 
   return (
     <main className={`growth-atlas-page${inNativeShell ? " is-native-shell" : ""}`}>
-      <div className="growth-atlas-shell">
+      <HeikaPageMotion variant="push" className="growth-atlas-shell">
         <nav className={`growth-atlas-nav${inNativeShell ? " is-compact" : ""}`} aria-label="图鉴导航">
           <button type="button" className="growth-nav-back" onClick={handleAtlasBack}>
             <ArrowLeft size={16} />
             <span>返回</span>
           </button>
           <span className="growth-nav-kicker">闪卡陈列馆</span>
-          <Link href="/explore/poster?mode=recap&theme=ink" className="growth-nav-poster-btn">
+          <Link href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/atlas")} className="growth-nav-poster-btn">
             <Sparkles size={14} />
             <span>生成海报</span>
           </Link>
@@ -336,11 +346,11 @@ export default function AtlasClient() {
               <div className="growth-hero-actions">
                 {data?.signedIn ? (
                   <>
-                    <Link href="/explore/poster?mode=recap&theme=ink" className="growth-btn-primary">
+                    <Link href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/atlas")} className="growth-btn-primary">
                       <Sparkles size={15} />
                       <span>海报工坊</span>
                     </Link>
-                    <Link href="/explore/gacha" className="growth-btn-ghost">
+                    <Link href={buildChildHref("/explore/gacha", "/atlas")} className="growth-btn-ghost">
                       <span>每日扭蛋机</span>
                       <ArrowUpRight size={15} />
                     </Link>
@@ -365,13 +375,13 @@ export default function AtlasClient() {
 
         {/* 4 Clickable KPI Cards with real 3D icons & NumberTicker! */}
         <section className="growth-kpi-grid" aria-label="核心探索数据">
-          <Link href="/explore/footprint" className="growth-kpi-card is-interactive">
+          <Link href={buildChildHref("/explore/footprint", "/atlas")} className="growth-kpi-card is-interactive">
             <img src={UI_3D_ICON.calendar} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">累计翻开</span>
             <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.totalOpened ?? 0} />}</strong>
             <small>{data?.stats.activeDays ?? 0} 个探索日 ›</small>
           </Link>
-          <Link href="/explore/goals" className="growth-kpi-card is-coral is-interactive">
+          <Link href={buildChildHref("/explore/goals", "/atlas")} className="growth-kpi-card is-coral is-interactive">
             <img src={UI_3D_ICON.fire} alt="" className="kpi-3d-icon" />
             <span className="growth-kpi-label">连续探索</span>
             <strong>{loading && !data ? "—" : <NumberTicker value={data?.stats.currentStreak ?? 0} suffix=" 天" />}</strong>
@@ -781,7 +791,7 @@ export default function AtlasClient() {
                       <GrowthSealIcon icon={item.icon} size={30} />
                     </span>
                     <Link
-                      href={`/explore/poster?mode=recap&theme=ink`}
+                      href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/atlas")}
                       className="atlas-timeline-card is-interactive"
                     >
                       <div className="atlas-timeline-meta">
@@ -803,7 +813,7 @@ export default function AtlasClient() {
             )}
           </div>
         </section>
-      </div>
+      </HeikaPageMotion>
 
       {/* Category Stamp Drawer */}
       {activeCategory && (

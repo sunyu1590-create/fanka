@@ -15,15 +15,47 @@ import { adminClient } from "./admin-client";
  * - 通过后签发一次性 ticket，发邮箱验证码时原子核销，未过验证一律拒绝。
  */
 
-export const CAPTCHA_TTL_SECONDS = 300;
-export const CAPTCHA_TICKET_TTL_SECONDS = 300;
+export const CAPTCHA_TTL_SECONDS = 180;
+export const CAPTCHA_TICKET_TTL_SECONDS = 240;
 export const CAPTCHA_MAX_ATTEMPTS = 3;
 /** 落点容差（归一化坐标，1 表示整幅宽度） */
-export const CAPTCHA_TOLERANCE = 0.035;
+export const CAPTCHA_TOLERANCE = 0.032;
 /** 轨迹最少采样点 */
-export const CAPTCHA_MIN_TRACE_POINTS = 8;
+export const CAPTCHA_MIN_TRACE_POINTS = 6;
 /** 轨迹最短耗时（毫秒），挡瞬移 */
-export const CAPTCHA_MIN_TRACE_MS = 250;
+export const CAPTCHA_MIN_TRACE_MS = 220;
+/** 轨迹最长耗时（毫秒），挡长时间回放 */
+export const CAPTCHA_MAX_TRACE_MS = 25_000;
+/** 单 IP 每分钟最多拉取挑战次数 */
+const CAPTCHA_IP_CHALLENGE_LIMIT_PER_MIN = 12;
+/** 单 IP 10 分钟内累计失败次数阈值（触发防爆破冷却） */
+const CAPTCHA_IP_FAIL_WINDOW_MS = 10 * 60_000;
+const CAPTCHA_IP_FAIL_MAX = 12;
+
+/** 内存级 IP 连续失败窗口计数（防高频爆破，配合 DB 次数校验双保险） */
+const ipFailBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function recordIpFail(ip: string) {
+  const now = Date.now();
+  const cur = ipFailBuckets.get(ip);
+  if (!cur || cur.resetAt <= now) {
+    ipFailBuckets.set(ip, { count: 1, resetAt: now + CAPTCHA_IP_FAIL_WINDOW_MS });
+  } else {
+    cur.count += 1;
+  }
+  if (ipFailBuckets.size > 4096) {
+    for (const [k, v] of ipFailBuckets) {
+      if (v.resetAt <= now) ipFailBuckets.delete(k);
+    }
+  }
+}
+
+function assertIpNotLocked(ip: string) {
+  const cur = ipFailBuckets.get(ip);
+  if (cur && cur.resetAt > Date.now() && cur.count >= CAPTCHA_IP_FAIL_MAX) {
+    throw new ApiError(429, "验证失败次数过多，请 10 分钟后再试");
+  }
+}
 
 /** 黑卡品牌视觉素材（public/captcha 下），用于滑块拼图背景。 */
 export const CAPTCHA_BACKGROUNDS = [
@@ -57,7 +89,7 @@ export type CaptchaChallenge = {
   expiresAt: string;
 };
 
-export type CaptchaTracePoint = { t: number; x: number };
+export type CaptchaTracePoint = { t: number; x: number; y?: number };
 
 function randomBetween(min: number, max: number) {
   return min + (randomInt(0, 1_000_000) / 1_000_000) * (max - min);
@@ -74,8 +106,40 @@ export function buildCaptchaScene() {
   return { background: pick.url, word: pick.word };
 }
 
+/** 生成异形拼图轮廓路径（带随机方向凹凸耳，提高边缘检测与模板匹配难度） */
+function buildJigsawPath(size: number, topTab: 1 | -1, rightTab: 1 | -1): string {
+  const r = Math.max(4, Math.round(size * 0.14));
+  const tabR = Math.max(4, Math.round(size * 0.13));
+  const pad = tabR + 2;
+  const x0 = pad;
+  const y0 = pad;
+  const w = size - pad * 2;
+  const h = size - pad * 2;
+  const mx = x0 + w / 2;
+  const my = y0 + h / 2;
+  const tSign = topTab;
+  const rSign = rightTab;
+
+  return [
+    `M ${x0 + r} ${y0}`,
+    `L ${mx - tabR} ${y0}`,
+    `C ${mx - tabR} ${y0 - tabR * 1.15 * tSign}, ${mx + tabR} ${y0 - tabR * 1.15 * tSign}, ${mx + tabR} ${y0}`,
+    `L ${x0 + w - r} ${y0}`,
+    `Q ${x0 + w} ${y0}, ${x0 + w} ${y0 + r}`,
+    `L ${x0 + w} ${my - tabR}`,
+    `C ${x0 + w + tabR * 1.15 * rSign} ${my - tabR}, ${x0 + w + tabR * 1.15 * rSign} ${my + tabR}, ${x0 + w} ${my + tabR}`,
+    `L ${x0 + w} ${y0 + h - r}`,
+    `Q ${x0 + w} ${y0 + h}, ${x0 + w - r} ${y0 + h}`,
+    `L ${x0 + r} ${y0 + h}`,
+    `Q ${x0} ${y0 + h}, ${x0} ${y0 + h - r}`,
+    `L ${x0} ${y0 + r}`,
+    `Q ${x0} ${y0}, ${x0 + r} ${y0}`,
+    "Z",
+  ].join(" ");
+}
+
 /**
- * 在服务端生成带缺口背景图与独立拼图块（不向客户端泄露 answerX）。
+ * 在服务端生成带异形缺口与干扰轮廓的背景图 + 独立拼图块（不向客户端泄露 answerX）。
  */
 async function renderPuzzleImages({
   backgroundUrl,
@@ -95,28 +159,73 @@ async function renderPuzzleImages({
   const rel = backgroundUrl.replace(/^\/+/, "");
   const filePath = path.join(process.cwd(), "public", rel);
 
-  const piecePx = Math.max(16, Math.round(pieceSize * width));
+  const piecePx = Math.max(24, Math.round(pieceSize * width));
   const holeLeft = Math.min(width - piecePx, Math.max(0, Math.round(answerX * width)));
   const holeTop = Math.min(height - piecePx, Math.max(0, Math.round(pieceY * height)));
+  const topTab: 1 | -1 = randomInt(0, 2) === 0 ? 1 : -1;
+  const rightTab: 1 | -1 = randomInt(0, 2) === 0 ? 1 : -1;
+  const pathD = buildJigsawPath(piecePx, topTab, rightTab);
 
+  // 轻微随机亮度/饱和度扰动，防止基于已知底图库的像素差分爆破
+  const brightness = round(randomBetween(0.92, 1.08), 3);
+  const saturation = round(randomBetween(0.9, 1.12), 3);
   const baseBuffer = await sharp(filePath)
     .resize(width, height, { fit: "cover" })
+    .modulate({ brightness, saturation })
     .toBuffer();
 
-  const pieceBuffer = await sharp(baseBuffer)
+  // 用异形 SVG 蒙版裁剪出真正透明边缘的拼图块
+  const maskSvg = Buffer.from(
+    `<svg width="${piecePx}" height="${piecePx}" xmlns="http://www.w3.org/2000/svg">`
+    + `<path d="${pathD}" fill="#ffffff"/>`
+    + `</svg>`,
+  );
+  const borderSvg = Buffer.from(
+    `<svg width="${piecePx}" height="${piecePx}" xmlns="http://www.w3.org/2000/svg">`
+    + `<path d="${pathD}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="1.6"/>`
+    + `<path d="${pathD}" fill="none" stroke="rgba(232,180,100,0.65)" stroke-width="0.9"/>`
+    + `</svg>`,
+  );
+
+  const rawCrop = await sharp(baseBuffer)
     .extract({ left: holeLeft, top: holeTop, width: piecePx, height: piecePx })
+    .ensureAlpha()
+    .toBuffer();
+
+  const maskedPiece = await sharp(rawCrop)
+    .composite([{ input: maskSvg, blend: "dest-in" }])
+    .png()
+    .toBuffer();
+
+  const pieceBuffer = await sharp(maskedPiece)
+    .composite([{ input: borderSvg, blend: "over" }])
     .png()
     .toBuffer();
 
   const holeOverlaySvg = Buffer.from(
     `<svg width="${piecePx}" height="${piecePx}" xmlns="http://www.w3.org/2000/svg">`
-    + `<rect x="0.75" y="0.75" width="${piecePx - 1.5}" height="${piecePx - 1.5}" rx="6" ry="6"`
-    + ` fill="rgba(8,12,20,0.68)" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"/>`
+    + `<path d="${pathD}" fill="rgba(6,8,14,0.72)" stroke="rgba(255,255,255,0.52)" stroke-width="1.4"/>`
     + `</svg>`,
   );
 
+  // 低透明度干扰轮廓（放在与真实缺口保持距离的位置，干扰自动化边缘检测，肉眼清晰可辨）
+  const decoyXRatio = answerX > 0.65 ? randomBetween(0.24, 0.42) : randomBetween(0.72, 0.85);
+  const decoyLeft = Math.min(width - piecePx, Math.max(0, Math.round(decoyXRatio * width)));
+  const decoyTop = Math.min(height - piecePx, Math.max(0, holeTop + randomInt(-10, 11)));
+  const decoySvg = Buffer.from(
+    `<svg width="${piecePx}" height="${piecePx}" xmlns="http://www.w3.org/2000/svg">`
+    + `<path d="${pathD}" fill="rgba(8,10,16,0.18)" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>`
+    + `</svg>`,
+  );
+
+  const composites: Array<{ input: Buffer; left: number; top: number }> = [];
+  if (Math.abs(decoyLeft - holeLeft) > piecePx * 1.15) {
+    composites.push({ input: decoySvg, left: decoyLeft, top: decoyTop });
+  }
+  composites.push({ input: holeOverlaySvg, left: holeLeft, top: holeTop });
+
   const bgWithHoleBuffer = await sharp(baseBuffer)
-    .composite([{ input: holeOverlaySvg, left: holeLeft, top: holeTop }])
+    .composite(composites)
     .jpeg({ quality: 82 })
     .toBuffer();
 
@@ -130,21 +239,25 @@ async function renderPuzzleImages({
 export async function createCaptchaChallenge(purpose: string, ip?: string | null): Promise<CaptchaChallenge> {
   const db = adminClient();
   const safeIp = (ip || "").trim() || "unknown";
-  // 每 IP 每分钟最多 20 个挑战，避免被刷 challenge 接口
+  assertIpNotLocked(safeIp);
+
+  // 每 IP 每分钟最多 12 个挑战，避免被刷 challenge 接口
   const { count } = await db
     .from("captcha_challenges")
     .select("id", { count: "exact", head: true })
     .eq("request_ip", safeIp)
     .gte("created_at", new Date(Date.now() - 60_000).toISOString());
-  if ((count || 0) >= 20) throw new ApiError(429, "操作过于频繁，请稍后再试");
+  if ((count || 0) >= CAPTCHA_IP_CHALLENGE_LIMIT_PER_MIN) {
+    throw new ApiError(429, "操作过于频繁，请稍后再试");
+  }
 
   const width = 320;
   const height = 160;
   const scene = buildCaptchaScene();
-  const pieceSize = 0.14;
-  const pieceY = round(randomBetween(0.28, 0.62));
+  const pieceSize = round(randomBetween(0.15, 0.175), 3);
+  const pieceY = round(randomBetween(0.22, 0.56));
   // 缺口留出拼图块可通过的横向范围（仅存服务端，不下发前端）
-  const answerX = round(randomBetween(0.56, 0.86));
+  const answerX = round(randomBetween(0.46, 0.80));
   const pieceX = 0;
   const expiresAt = new Date(Date.now() + CAPTCHA_TTL_SECONDS * 1000).toISOString();
 
@@ -196,7 +309,7 @@ export async function createCaptchaChallenge(purpose: string, ip?: string | null
 }
 
 /**
- * 轨迹是否像真人拖动（强制时间戳单调不减，且终点 x 与提交坐标合理对齐）。
+ * 轨迹是否像真人拖动（强制时间戳单调不减、合理耗时、速度非绝对匀速、终点对齐）。
  * 自动兼容像素坐标系（Web CaptchaSlider: 0..canvasWidth）与归一化坐标系（0..1）。
  */
 export function isPlausibleTrace(
@@ -215,10 +328,13 @@ export function isPlausibleTrace(
     return false;
   }
   const duration = lastT - firstT;
-  if (!Number.isFinite(duration) || duration < CAPTCHA_MIN_TRACE_MS) return false;
+  if (!Number.isFinite(duration) || duration < CAPTCHA_MIN_TRACE_MS || duration > CAPTCHA_MAX_TRACE_MS) {
+    return false;
+  }
 
   let maxJump = 0;
   let maxTraceX = Math.abs(firstX);
+  const velocities: number[] = [];
   for (let index = 1; index < trace.length; index += 1) {
     const prevT = Number(trace[index - 1]?.t);
     const currT = Number(trace[index]?.t);
@@ -228,39 +344,61 @@ export function isPlausibleTrace(
       return false;
     }
     if (currT < prevT) return false;
-    const jump = Math.abs(currX - prevX);
+    const dt = currT - prevT;
+    const dx = currX - prevX;
+    const jump = Math.abs(dx);
     if (jump > maxJump) maxJump = jump;
     const absX = Math.abs(currX);
     if (absX > maxTraceX) maxTraceX = absX;
+    if (dt > 0) velocities.push(dx / dt);
   }
 
   const isPixelScale = maxTraceX > 1.5;
   const safeWidth = Math.max(1, canvasWidth);
   if (typeof submittedX === "number" && Number.isFinite(submittedX)) {
     const normalizedLastX = isPixelScale ? lastX / safeWidth : lastX;
-    if (Math.abs(normalizedLastX - submittedX) > 0.12) return false;
+    if (Math.abs(normalizedLastX - submittedX) > 0.08) return false;
   }
 
   const total = Math.abs(lastX - firstX);
-  const minTotal = isPixelScale ? 0.02 * safeWidth : 0.02;
-  if (total > minTotal && maxJump / total > 0.6) return false;
+  const minTotal = isPixelScale ? 0.04 * safeWidth : 0.04;
+  if (total < minTotal) return false;
+  if (maxJump / total > 0.55) return false;
+
+  // 采样点足够多时，拦截绝对匀速的纯线性脚本轨迹
+  if (velocities.length >= 10) {
+    const mean = velocities.reduce((a, b) => a + b, 0) / velocities.length;
+    const variance = velocities.reduce((acc, v) => acc + (v - mean) ** 2, 0) / velocities.length;
+    const std = Math.sqrt(variance);
+    if (Math.abs(mean) > 1e-6 && std / Math.abs(mean) < 0.025) {
+      return false;
+    }
+  }
   return true;
 }
 
-/** 校验拼图答案，原子更新状态并签发一次性 ticket。 */
+/** 校验拼图答案，核查同 IP 绑定、防爆破冷却、原子更新状态并签发一次性 ticket。 */
 export async function verifyCaptchaChallenge(
   challengeId: string,
   x: number,
   trace: CaptchaTracePoint[],
+  ip?: string | null,
 ): Promise<{ ticket: string; expiresAt: string }> {
+  const safeIp = (ip || "").trim() || "unknown";
+  assertIpNotLocked(safeIp);
+
   const db = adminClient();
   const { data: challenge, error } = await db
     .from("captcha_challenges")
-    .select("id, answer_x, attempts, solved, expires_at, ticket_expires_at, payload")
+    .select("id, answer_x, attempts, solved, expires_at, ticket_expires_at, payload, request_ip")
     .eq("id", challengeId)
     .maybeSingle();
   if (error) throw new ApiError(503, "人机验证服务暂不可用，请稍后重试");
   if (!challenge) throw new ApiError(400, "验证已失效，请重新拖动");
+  if (challenge.request_ip && safeIp !== "unknown" && challenge.request_ip !== safeIp) {
+    recordIpFail(safeIp);
+    throw new ApiError(403, "验证环境发生变化，请刷新重试");
+  }
   if (challenge.solved) throw new ApiError(400, "该验证已使用，请刷新后重试");
   if (new Date(challenge.expires_at).getTime() < Date.now()) throw new ApiError(400, "验证已过期，请刷新后重试");
   if ((challenge.attempts || 0) >= CAPTCHA_MAX_ATTEMPTS) throw new ApiError(429, "失败次数过多，请刷新验证");
@@ -270,6 +408,7 @@ export async function verifyCaptchaChallenge(
   const distance = Math.abs(normalized - Number(challenge.answer_x));
   const plausible = isPlausibleTrace(trace, normalized, canvasWidth);
   if (!Number.isFinite(normalized) || distance > CAPTCHA_TOLERANCE || !plausible) {
+    recordIpFail(safeIp);
     const rpcRes = await db.rpc("increment_captcha_attempt", { p_id: challenge.id, p_max: CAPTCHA_MAX_ATTEMPTS });
     if (rpcRes.error) {
       const currentAttempts = Number(challenge.attempts || 0);
@@ -289,7 +428,7 @@ export async function verifyCaptchaChallenge(
     ) {
       throw new ApiError(429, "失败次数过多，请刷新验证");
     }
-    throw new ApiError(400, plausible ? "没有对准缺口，请重试" : "操作太快或不像真人滑动，请重试");
+    throw new ApiError(400, plausible ? "没有对准缺口，请重试" : "滑动速度异常，请重新拖动");
   }
 
   const ticket = randomUUID();

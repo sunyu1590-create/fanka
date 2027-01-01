@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.collection
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.HeikaCollection
@@ -46,10 +47,10 @@ class CollectionListViewModel @Inject constructor(private val repository: HeikaR
             runCatching {
                 repository.saveCollection(null, title.trim(), description.trim(), coverUrl, kind, "community", status)
             }.onSuccess { created ->
-                mutableState.update { it.copy(saving = false, items = listOf(created) + it.items, notice = "合集已创建，审核通过后公开展示") }
+                mutableState.update { it.copy(saving = false, items = listOf(created) + it.items, notice = HeikaLocale.t("合集已创建，审核通过后公开展示")) }
                 onCreated(created)
             }.onFailure { error ->
-                mutableState.update { it.copy(saving = false, notice = error.message ?: "合集创建失败") }
+                mutableState.update { it.copy(saving = false, notice = error.message ?: HeikaLocale.t("合集创建失败")) }
             }
         }
     }

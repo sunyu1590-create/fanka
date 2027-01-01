@@ -482,12 +482,13 @@ function serviceOf(cmd) {
   if (!cmd) return null;
   if (cmd.includes("ai-task-worker")) return { key: "ai-worker", label: "AI 任务 Worker", tone: "violet" };
   if (cmd.includes("metrics-agent")) return { key: "metrics", label: "监控采集器", tone: "blue" };
+  // Must check storage before generic server.js and postgrest before postgres
+  if (cmd.includes("dist/start/server.js") || cmd.includes("storage-api") || cmd.includes("storage/server")) return { key: "storage", label: "对象存储服务", tone: "cyan" };
   if (cmd.includes("next-server") || cmd.includes("next start") || /(^|\s)server\.js(\s|$)/.test(cmd)) return { key: "web", label: "Web / API 服务", tone: "emerald" };
   if (/(^|\/)caddy(\s|$)/.test(cmd)) return { key: "caddy", label: "反向代理", tone: "blue" };
-  if (cmd.includes("postgres")) return { key: "database", label: "数据库", tone: "gold" };
   if (cmd.includes("postgrest")) return { key: "rest", label: "数据 API", tone: "blue" };
-  if (cmd.includes("storage-api") || cmd.includes("storage/server")) return { key: "storage", label: "对象存储服务", tone: "cyan" };
-  if (cmd.includes("gotrue") || cmd.includes("auth-service")) return { key: "auth", label: "认证服务", tone: "amber" };
+  if (cmd.includes("postgres")) return { key: "database", label: "数据库", tone: "gold" };
+  if (/^auth$/.test(cmd) || /(^|\/)auth(\s|$)/.test(cmd) || cmd.includes("gotrue") || cmd.includes("auth-service")) return { key: "auth", label: "认证服务", tone: "amber" };
   if (cmd.includes("realtime")) return { key: "realtime", label: "实时服务", tone: "violet" };
   if (cmd.includes("ai-task")) return { key: "ai-worker", label: "AI 任务 Worker", tone: "violet" };
   return null;

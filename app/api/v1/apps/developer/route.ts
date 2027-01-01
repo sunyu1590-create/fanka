@@ -5,6 +5,7 @@ import { validateSafeExternalUrl, validateSafeMediaUrl } from "@/lib/server/apps
 import { checkAppTransferEligibility, completeAppTransfer, notifyAppSubscribers, notifyTransferEvent } from "@/lib/server/app-transfers";
 import { fetchGithubUpstreamRelease, syncAppUpstreamVersion } from "@/lib/server/apps-upstream-sync";
 import { checkDuplicateApp, parseGithubRepoUrl, runRepostPipeline, aiSummarizeChangelog, checkAndConsumeAiQuota, generateVisualPrompts, generateColdStartPostDraft } from "@/lib/server/apps-repost-ai";
+import { buildAppGrowthHub, handleCheckinAppBoost, handleClaimAppIncentive, handleSubmitAppTopic, handleUseAppBoostCard } from "@/lib/server/apps-growth-hub";
 import { safeFetch } from "@/lib/server/safe-fetch";
 
 export const dynamic = "force-dynamic";
@@ -151,7 +152,7 @@ export async function GET(req: NextRequest) {
     }
     const { dev, role } = access;
 
-    const [myAppsRes, myStoreProductsRes, storeCreatorRes, membersRes, healthSettingRes, verifySettingRes, subsRowsRes] = await Promise.all([
+    const [myAppsRes, myStoreProductsRes, storeCreatorRes, membersRes, healthSettingRes, verifySettingRes, subsRowsRes, incentivesSettingRes, boostSettingRes, topicsSettingRes] = await Promise.all([
       admin.from("apps").select("*").eq("developer_id", dev.id).is("deleted_at", null).order("updated_at", { ascending: false }),
       // 只读读取本人在受保护商城中的商品，供应用关联映射
       admin.from("store_products").select("id,title,price_points,status,kind").eq("creator_id", user!.id).order("created_at", { ascending: false }).limit(50),
@@ -160,6 +161,9 @@ export async function GET(req: NextRequest) {
       admin.from("app_platform_settings").select("value").eq("key", `dev_channel_health:${dev.id}`).maybeSingle(),
       admin.from("app_platform_settings").select("value").eq("key", "dev_verify_requests").maybeSingle(),
       admin.from("app_platform_settings").select("value").like("key", "app_update_subs:%").limit(500),
+      admin.from("app_platform_settings").select("value").eq("key", `dev_app_incentives:${dev.id}`).maybeSingle(),
+      admin.from("app_platform_settings").select("value").eq("key", `dev_app_boost:${dev.id}`).maybeSingle(),
+      admin.from("app_platform_settings").select("value").eq("key", `dev_app_topics:${dev.id}`).maybeSingle(),
     ]);
     dbError(myAppsRes.error);
     const myApps = myAppsRes.data || [];
@@ -167,9 +171,9 @@ export async function GET(req: NextRequest) {
 
     const [revsRes, versRes, chRes, prodLinksRes, filesRes, tagLinksRes, reportsRes] = appIds.length
       ? await Promise.all([
-          admin.from("app_revisions").select("*").in("app_id", appIds).order("revision_number", { ascending: false }),
-          admin.from("app_versions").select("*").in("app_id", appIds).order("version_code", { ascending: false }),
-          admin.from("app_channels").select("*").in("app_id", appIds).order("priority"),
+          admin.from("app_revisions").select("*").in("app_id", appIds).order("revision_number", { ascending: false }).limit(5000),
+          admin.from("app_versions").select("*").in("app_id", appIds).order("version_code", { ascending: false }).limit(5000),
+          admin.from("app_channels").select("*").in("app_id", appIds).order("priority").limit(5000),
           admin.from("app_product_links").select("app_id,product_id,entitlement_key,active").in("app_id", appIds).eq("active", true),
           admin.from("app_files").select("id,app_id,file_name,size_bytes,sha256,scan_status,recalled,created_at").in("app_id", appIds).order("created_at", { ascending: false }),
           admin.from("app_tag_links").select("app_id,app_tags(name)").in("app_id", appIds),
@@ -188,10 +192,42 @@ export async function GET(req: NextRequest) {
       storageQuotaBytes: 2 * 1024 * 1024 * 1024,
     };
 
+    const humanizeSlug = (slug: string) =>
+      slug
+        .replace(/-[a-z0-9]{5}$/i, "")
+        .replace(/[-_]+/g, " ")
+        .trim() || slug;
+
+    // For accounts with hundreds of apps (e.g. 600+), PostgREST's 1000-row cap can truncate
+    // app_revisions when querying all history at once. Fetch public_revision_id rows in chunks
+    // so every published app always gets its true name and icon.
+    const publicRevIds = [...new Set(myApps.map((a) => String(a.public_revision_id || "")).filter(Boolean))];
+    const publicRevById = new Map<string, { name?: string | null; icon_url?: string | null }>();
+    const CHUNK = 150;
+    for (let i = 0; i < publicRevIds.length; i += CHUNK) {
+      const slice = publicRevIds.slice(i, i + CHUNK);
+      const { data: chunkRevs } = await admin
+        .from("app_revisions")
+        .select("id,name,icon_url")
+        .in("id", slice);
+      for (const rv of chunkRevs || []) {
+        publicRevById.set(String(rv.id), {
+          name: typeof rv.name === "string" ? rv.name : null,
+          icon_url: typeof rv.icon_url === "string" ? rv.icon_url : null,
+        });
+      }
+    }
+
     const appNameMap = new Map<string, string>();
+    const appIconMap = new Map<string, string | null>();
     for (const a of myApps) {
-      const latest = (revsRes.data || []).find((r) => r.app_id === a.id);
-      appNameMap.set(a.id, String(latest?.name || a.slug));
+      const pubRev = a.public_revision_id ? publicRevById.get(String(a.public_revision_id)) : null;
+      const appRevs = (revsRes.data || []).filter((r) => r.app_id === a.id);
+      const preferred = appRevs.find((r) => r.status === "approved" && String(r.name || "").trim()) || appRevs[0];
+      const cleanName = String(pubRev?.name || preferred?.name || "").trim();
+      const cleanIcon = pubRev?.icon_url || (preferred?.icon_url ? String(preferred.icon_url) : null);
+      appNameMap.set(a.id, cleanName || humanizeSlug(String(a.slug || "")));
+      appIconMap.set(a.id, cleanIcon || null);
     }
 
     const reviewNotifications = (revsRes.data || [])
@@ -274,23 +310,46 @@ export async function GET(req: NextRequest) {
     const verificationRequest = verifyItems.find((x) => String(x.developerId || "") === String(dev.id)) || null;
     const channelHealth = ((healthSettingRes.data?.value as { map?: Record<string, unknown> } | null)?.map) || {};
 
-    const versionSummary = myApps.slice(0, 6).map((a) => {
-      const vers = (versRes.data || []).filter((v) => v.app_id === a.id && v.status !== "recalled");
-      return {
-        appId: String(a.id),
-        appName: appNameMap.get(String(a.id)) || String(a.slug),
-        latestVersion: vers[0]?.version_name ? String(vers[0].version_name) : "1.0.0",
-        versionCount: vers.length,
-        acquisitions: Number(a.acquisition_count || 0),
-        views: Number(a.view_count || 0),
-      };
-    });
+    const versionSummary = [...myApps]
+      .sort((a, b) => {
+        const acqDiff = Number(b.acquisition_count || 0) - Number(a.acquisition_count || 0);
+        if (acqDiff !== 0) return acqDiff;
+        const viewDiff = Number(b.view_count || 0) - Number(a.view_count || 0);
+        if (viewDiff !== 0) return viewDiff;
+        return Date.parse(String(b.updated_at || "")) - Date.parse(String(a.updated_at || ""));
+      })
+      .map((a) => {
+        const vers = (versRes.data || []).filter((v) => v.app_id === a.id && v.status !== "recalled");
+        const latestVer = vers[0]?.version_name ? String(vers[0].version_name) : "1.0.0";
+        return {
+          appId: String(a.id),
+          slug: String(a.slug || ""),
+          appName: appNameMap.get(String(a.id)) || humanizeSlug(String(a.slug || "")),
+          iconUrl: appIconMap.get(String(a.id)) || null,
+          status: String(a.status || "draft"),
+          latestVersion: latestVer,
+          versionCount: Math.max(vers.length, a.status === "published" ? 1 : 0),
+          acquisitions: Number(a.acquisition_count || 0),
+          views: Number(a.view_count || 0),
+        };
+      });
 
     const transfers = await enrichTransfers(transferRows);
     const disputeReports = (reportsRes.data || []).map((rp: Record<string, unknown>) => ({
       ...rp,
       appName: appNameMap.get(String(rp.app_id)) || "应用",
     }));
+
+    const growthHub = buildAppGrowthHub({
+      dev,
+      myApps: myApps as Array<Record<string, unknown>>,
+      appNameMap,
+      appIconMap,
+      stats,
+      incentivesRaw: incentivesSettingRes.data?.value,
+      boostRaw: boostSettingRes.data?.value,
+      topicsRaw: topicsSettingRes.data?.value,
+    });
 
     return {
       userProfile,
@@ -305,6 +364,7 @@ export async function GET(req: NextRequest) {
       subscriberCounts,
       myStoreProducts: myStoreProductsRes.data || [],
       storeEarnings: storeCreatorRes.data || null,
+      growthHub,
       apps: myApps.map((a) => ({
         ...a,
         revisions: (revsRes.data || []).filter((r) => r.app_id === a.id),
@@ -1546,6 +1606,36 @@ export async function POST(req: NextRequest) {
       });
       dbError(error);
       return { verificationRequest: entry };
+    }
+
+    if (action === "claim_app_incentive") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access) throw new ApiError(403, "请先入驻应用开发者");
+      const incentiveId = textField(body.incentiveId, "激励任务", 2, 60);
+      return await handleClaimAppIncentive({ admin, userId: user!.id, dev: access.dev, incentiveId });
+    }
+
+    if (action === "checkin_app_boost") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access) throw new ApiError(403, "请先入驻应用开发者");
+      return await handleCheckinAppBoost({ admin, userId: user!.id, dev: access.dev });
+    }
+
+    if (action === "use_app_boost_card") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role === "viewer") throw new ApiError(403, "当前权限无法使用助推卡");
+      const appId = uuid(body.appId, "应用 ID");
+      const cardType = typeof body.cardType === "string" ? body.cardType : "discovery";
+      return await handleUseAppBoostCard({ admin, userId: user!.id, dev: access.dev, appId, cardType });
+    }
+
+    if (action === "submit_app_topic") {
+      const access = await resolveDeveloperAccess(admin, user!.id);
+      if (!access || access.role === "viewer") throw new ApiError(403, "当前权限无法投稿专题");
+      const appId = uuid(body.appId, "应用 ID");
+      const topicId = textField(body.topicId, "专题标识", 2, 60);
+      const note = typeof body.note === "string" ? body.note : "";
+      return await handleSubmitAppTopic({ admin, userId: user!.id, dev: access.dev, appId, topicId, note });
     }
 
     throw new ApiError(400, "不支持的开发者操作");

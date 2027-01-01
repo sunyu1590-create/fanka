@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -108,7 +109,7 @@ fun HeikaVideoControlBar(
                 } else {
                     Icon(
                         imageVector = HeikaIcons.Play,
-                        contentDescription = "播放",
+                        contentDescription = HeikaLocale.t("播放"),
                         tint = Color.White,
                         modifier = Modifier.size(iconSize),
                     )
@@ -171,7 +172,7 @@ fun HeikaVideoControlBar(
             ) {
                 Icon(
                     imageVector = if (isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                    contentDescription = if (isMuted) "取消静音" else "静音",
+                    contentDescription = if (isMuted) HeikaLocale.t("取消静音") else HeikaLocale.t("静音"),
                     tint = Color.White,
                     modifier = Modifier.size(iconSize),
                 )
@@ -202,7 +203,7 @@ fun HeikaVideoControlBar(
                 ) {
                     Icon(
                         imageVector = HeikaIcons.More,
-                        contentDescription = "更多操作",
+                        contentDescription = HeikaLocale.t("更多操作"),
                         tint = Color.White,
                         modifier = Modifier.size(iconSize),
                     )

@@ -1,15 +1,18 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowClockwise,
   ArrowLeft,
   CaretRight,
+  ChatCenteredText,
   Check,
   CheckCircle,
   Copy,
   DotsThree,
+  FileText,
+  Flag,
   GearSix,
   HardDrive,
   House,
@@ -28,10 +31,11 @@ import {
   type AdminIcon,
 } from "./AdminIcons";
 import { notify as dispatchNotify } from "@/lib/notify";
+import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { startRealtime, stopRealtime } from "@/lib/admin-live";
 import LiveIndicator, { LiveCount } from "./LiveIndicator";
-import { tabOfSection, type AdminTab } from "@/lib/admin-navigation";
-import CommandPalette, { type CommandItem } from "../apps/CommandPalette";
+import { hasSectionAccess, tabOfSection, visibleTabsForRole, type AdminTab } from "@/lib/admin-navigation";
+import type { StaffRole } from "@/lib/server/require-permission";
 import { AreaTrend, type ChartPoint } from "./AdminCharts";
 import "@/app/admin-pro.css";
 
@@ -71,7 +75,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
     { title: "告警", items: ["alerts", "alert-rules"] },
   ],
   review: [
-    { title: "应用与内容审核", items: ["apps-center", "videos", "ai-review", "content", "decor-review"] },
+    { title: "应用与内容审核", items: ["apps-center", "videos", "ai-review", "content", "decor-review", "audio-consents"] },
     { title: "质量与策略", items: ["review-stats", "review-policy"] },
     { title: "通信安全", items: ["comm-center", "comm-events", "comm-shares", "comm-accounts"] },
     { title: "超级处置", items: ["super-center", "super-cases", "super-policy", "super-appeals", "super-audit"] },
@@ -84,7 +88,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   ],
   business: [
     { title: "用户", items: ["users", "community-access"] },
-    { title: "社区治理", items: ["reports", "messages", "appeals", "comments"] },
+    { title: "社区治理", items: ["reports", "messages", "feedback-admin", "appeals", "comments"] },
     { title: "版本发布", items: ["app-download"] },
   ],
   "business-ops": [
@@ -96,7 +100,7 @@ export const ADMIN_HUB_GROUPS: Record<Exclude<AdminTab, "overview">, Array<{ tit
   ],
   media: [
     { title: "资源", items: ["storage", "trash"] },
-    { title: "传输与封面", items: ["media-service", "cover-templates", "audio-consents"] },
+    { title: "传输与封面", items: ["media-service", "cover-templates"] },
   ],
   logs: [
     { title: "日志与审计", items: ["access-logs", "audit"] },
@@ -178,6 +182,7 @@ export const ADMIN_TITLES: Record<string, string> = {
   cost: "运营成本",
   reports: "内容举报",
   messages: "私信举报",
+  "feedback-admin": "反馈管理",
   appeals: "申诉处理",
   comments: "评论管理",
   keywords: "关键词规则",
@@ -224,6 +229,302 @@ export function titleOf(section: string): string {
   return ADMIN_TITLES[section] || "控制中心";
 }
 
+export function filterHubGroupsForRole(role?: StaffRole | string) {
+  const effectiveRole = role || "admin";
+  const filtered = {} as Record<Exclude<AdminTab, "overview">, Array<{ title: string; items: string[] }>>;
+  for (const key of Object.keys(ADMIN_HUB_GROUPS) as Array<Exclude<AdminTab, "overview">>) {
+    filtered[key] = ADMIN_HUB_GROUPS[key]
+      .map((grp) => ({
+        title: grp.title,
+        items: grp.items.filter((item) => hasSectionAccess(effectiveRole, item)),
+      }))
+      .filter((grp) => grp.items.length > 0);
+  }
+  return filtered;
+}
+
+type AdminBadgeCounts = {
+  reports: number;
+  messageReports: number;
+  feedback: number;
+  submissions: number;
+  aiFlaggedComments: number;
+  total: number;
+};
+
+type AdminSearchItem = {
+  kind: "post" | "comment" | "user" | "feedback" | "service";
+  id: string;
+  title: string;
+  subtitle: string;
+  section: string;
+  query?: string;
+};
+
+type PaletteEntry = {
+  id: string;
+  label: string;
+  hint: string;
+  group: string;
+  icon: AdminIcon;
+  onSelect: () => void;
+  searchItem?: AdminSearchItem;
+};
+
+const SEARCH_KIND_META: Record<AdminSearchItem["kind"], { label: string; icon: AdminIcon }> = {
+  post: { label: "作品", icon: FileText },
+  comment: { label: "评论", icon: ChatCenteredText },
+  user: { label: "用户", icon: Users },
+  feedback: { label: "反馈", icon: Flag },
+  service: { label: "服务", icon: Pulse },
+};
+
+const SEARCH_FOCUS_STORAGE_KEY = "heika-admin-search-focus";
+
+function formatBadgeNum(value: number): string {
+  if (value > 99) return "99+";
+  return String(value);
+}
+
+function AdminBadgePill({ value, tone = "red" }: { value: number; tone?: "red" | "gold" }) {
+  if (!value || value <= 0) return null;
+  return (
+    <span className={`ap-badge-pill is-${tone}`} aria-label={`${value} 项待处理`}>
+      {formatBadgeNum(value)}
+    </span>
+  );
+}
+
+function AdminCommandPalette({
+  open,
+  role,
+  moduleEntries,
+  onClose,
+  onNavigate,
+}: {
+  open: boolean;
+  role: string;
+  moduleEntries: PaletteEntry[];
+  onClose: () => void;
+  onNavigate: (section: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeElRef = useRef<HTMLButtonElement | null>(null);
+  const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [remoteItems, setRemoteItems] = useState<AdminSearchItem[]>([]);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setRemoteItems([]);
+      setSearching(false);
+      setSearchError("");
+      setActiveIdx(0);
+      return;
+    }
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setRemoteItems([]);
+      setSearching(false);
+      setSearchError("");
+      return;
+    }
+    const ctrl = new AbortController();
+    setSearching(true);
+    setSearchError("");
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await cloudFetch(`/api/v1/admin/search?q=${encodeURIComponent(trimmed)}`, {
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+        if (ctrl.signal.aborted) return;
+        if (!res.ok) {
+          setRemoteItems([]);
+          setSearchError("跨实体检索暂不可用");
+          return;
+        }
+        const json = await res.json().catch(() => ({}));
+        const payload = (json?.data ?? json) as { items?: AdminSearchItem[] };
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        setRemoteItems(items.filter((item) => item && item.section && hasSectionAccess(role, item.section)));
+      } catch (err) {
+        if (ctrl.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setRemoteItems([]);
+        setSearchError("跨实体检索失败");
+      } finally {
+        if (!ctrl.signal.aborted) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [open, query, role]);
+
+  const combined = useMemo<PaletteEntry[]>(() => {
+    const q = query.trim().toLowerCase();
+    const filteredModules = q
+      ? moduleEntries.filter((item) =>
+        item.label.toLowerCase().includes(q)
+        || item.hint.toLowerCase().includes(q)
+        || item.group.toLowerCase().includes(q))
+      : moduleEntries;
+
+    const entityBuckets = new Map<AdminSearchItem["kind"], AdminSearchItem[]>();
+    for (const item of remoteItems) {
+      const list = entityBuckets.get(item.kind) || [];
+      list.push(item);
+      entityBuckets.set(item.kind, list);
+    }
+
+    const entityEntries: PaletteEntry[] = [];
+    for (const kind of ["post", "comment", "user", "feedback", "service"] as const) {
+      const list = entityBuckets.get(kind);
+      if (!list?.length) continue;
+      const meta = SEARCH_KIND_META[kind];
+      for (const item of list) {
+        entityEntries.push({
+          id: `ent-${kind}-${item.id}`,
+          label: item.title || `${meta.label} #${item.id}`,
+          hint: item.subtitle || `${titleOf(item.section)}`,
+          group: `${meta.label}检索结果`,
+          icon: meta.icon,
+          searchItem: item,
+          onSelect: () => {
+            try {
+              window.sessionStorage.setItem(SEARCH_FOCUS_STORAGE_KEY, JSON.stringify(item));
+            } catch {
+              /* ignore storage quota/privacy errors */
+            }
+            onNavigate(item.section);
+            window.dispatchEvent(new CustomEvent("heika:admin-search-focus", { detail: item }));
+          },
+        });
+      }
+    }
+
+    return [...entityEntries, ...filteredModules];
+  }, [query, moduleEntries, remoteItems, onNavigate]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [combined.length, query]);
+
+  useEffect(() => {
+    activeElRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeIdx]);
+
+  const runEntry = useCallback((entry: PaletteEntry) => {
+    onClose();
+    entry.onSelect();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIdx((i) => (combined.length ? (i + 1) % combined.length : 0));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIdx((i) => (combined.length ? (i - 1 + combined.length) % combined.length : 0));
+      } else if (e.key === "Enter" && combined[activeIdx]) {
+        e.preventDefault();
+        runEntry(combined[activeIdx]);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, combined, activeIdx, onClose, runEntry]);
+
+  if (!open) return null;
+
+  return (
+    <div className="ap-cmdk-backdrop" role="dialog" aria-modal="true" aria-label="后台全局搜索" onClick={onClose}>
+      <div className="ap-cmdk-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-cmdk-input-row">
+          <MagnifyingGlass size={16} aria-hidden="true" />
+          <input
+            ref={inputRef}
+            className="ap-cmdk-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索模块、作品 /p/N、评论、用户、反馈或服务（如 caddy）…"
+            aria-label="输入搜索词或模块名"
+          />
+          {searching ? <span className="ap-cmdk-status">检索中…</span> : null}
+          <button type="button" className="ap-cmdk-close" onClick={onClose} aria-label="关闭搜索面板">
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="ap-cmdk-list" role="listbox">
+          {searchError ? <div className="ap-cmdk-warn">{searchError}</div> : null}
+          {combined.length === 0 ? (
+            <div className="ap-cmdk-empty">
+              {searching ? "正在检索后台数据…" : query.trim().length >= 2 ? "未找到匹配的模块或实体记录" : "未找到匹配的后台模块"}
+            </div>
+          ) : (
+            combined.map((entry, idx) => {
+              const prevGroup = idx > 0 ? combined[idx - 1].group : null;
+              const showGroup = entry.group !== prevGroup;
+              const active = idx === activeIdx;
+              const Icon = entry.icon;
+              return (
+                <div key={entry.id}>
+                  {showGroup ? <div className="ap-cmdk-group">{entry.group}</div> : null}
+                  <button
+                    ref={active ? activeElRef : null}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={`ap-cmdk-item${active ? " is-active" : ""}`}
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => runEntry(entry)}
+                  >
+                    <span className={`ap-cmdk-icon${entry.searchItem ? " is-entity" : ""}`} aria-hidden="true">
+                      <Icon size={15} />
+                    </span>
+                    <span className="ap-cmdk-copy">
+                      <strong>{entry.label}</strong>
+                      <small>{entry.hint}</small>
+                    </span>
+                    {entry.searchItem ? <span className="ap-cmdk-target">{titleOf(entry.searchItem.section)}</span> : null}
+                    <CaretRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="ap-cmdk-foot">
+          <span>输入 ≥2 字自动跨实体检索</span>
+          <span className="ap-cmdk-kbds">
+            <kbd>↑↓</kbd> 选择
+            <kbd>↵</kbd> 跳转
+            <kbd>ESC</kbd> 关闭
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function useNarrowViewport() {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -255,7 +556,7 @@ export function AdminTopbarActions({ children }: { children: ReactNode }) {
 /** Admin Pro 主壳层：桌面粘性瑞士窄侧栏 + 48px 面包屑顶栏 + 移动不透明底栏。 */
 export function AdminShell({
   section,
-  role: _role,
+  role = "admin",
   counts,
   onNavigate,
   onBack,
@@ -265,7 +566,7 @@ export function AdminShell({
   children,
 }: {
   section: string;
-  role: string;
+  role?: StaffRole | string;
   counts?: Partial<Record<string, number>>;
   onNavigate: (section: string) => void;
   onBack: () => void;
@@ -274,15 +575,85 @@ export function AdminShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const effectiveRole = role || "admin";
   const tab = tabOfSection(section);
-  const isHub = section !== "overview" && Boolean(ADMIN_HUB_GROUPS[tab as Exclude<AdminTab, "overview">]) && section === tab;
+  const filteredHubGroups = useMemo(() => filterHubGroupsForRole(effectiveRole), [effectiveRole]);
+  const visibleTabSet = useMemo(() => new Set<AdminTab>(visibleTabsForRole(effectiveRole)), [effectiveRole]);
+  const visibleNav = useMemo(() => ADMIN_NAV.filter((item) => visibleTabSet.has(item.key)), [visibleTabSet]);
+  const visiblePinned = useMemo(() => PINNED_WORKBENCHES.filter((item) => hasSectionAccess(effectiveRole, item.key)), [effectiveRole]);
+  const isHub = section !== "overview" && Boolean(filteredHubGroups[tab as Exclude<AdminTab, "overview">]) && section === tab;
   const isOverview = section === "overview";
   const narrow = useNarrowViewport();
   const [moreNavOpen, setMoreNavOpen] = useState(false);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [expandedTabs, setExpandedTabs] = useState<Record<string, boolean>>(() => ({ [tab]: true }));
+  const [badgeCounts, setBadgeCounts] = useState<AdminBadgeCounts | null>(null);
   const title = titleOf(section);
+
+  const loadBadges = useCallback(async () => {
+    try {
+      const res = await cloudRequest("/api/v1/admin/badge-counts") as Partial<AdminBadgeCounts> | null;
+      if (res && typeof res === "object") {
+        const reports = Number(res.reports) || 0;
+        const messageReports = Number(res.messageReports) || 0;
+        const feedback = Number(res.feedback) || 0;
+        const submissions = Number(res.submissions) || 0;
+        const aiFlaggedComments = Number(res.aiFlaggedComments) || 0;
+        setBadgeCounts({
+          reports,
+          messageReports,
+          feedback,
+          submissions,
+          aiFlaggedComments,
+          total: Number(res.total) || (reports + messageReports + feedback + submissions + aiFlaggedComments),
+        });
+      }
+    } catch {
+      /* ignore silent badge refresh failures */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBadges();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadBadges();
+    }, 45_000);
+    const onDirty = () => { void loadBadges(); };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadBadges();
+    };
+    window.addEventListener("heika:admin-badges-dirty", onDirty);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("heika:admin-badges-dirty", onDirty);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadBadges]);
+
+  const tabBadges = useMemo(() => {
+    const businessTotal = badgeCounts
+      ? badgeCounts.reports + badgeCounts.messageReports + badgeCounts.feedback
+      : (counts?.reports || 0);
+    const reviewTotal = badgeCounts
+      ? badgeCounts.submissions + badgeCounts.aiFlaggedComments
+      : (counts?.review || 0);
+    return {
+      business: businessTotal,
+      review: reviewTotal,
+      support: counts?.support || 0,
+    };
+  }, [badgeCounts, counts?.reports, counts?.review, counts?.support]);
+
+  const subItemBadge = (key: string): { value: number; tone: "red" | "gold" } => {
+    if (key === "reports") return { value: badgeCounts ? badgeCounts.reports : (counts?.reports || 0), tone: "red" };
+    if (key === "messages") return { value: badgeCounts ? badgeCounts.messageReports : 0, tone: "red" };
+    if (key === "feedback-admin") return { value: badgeCounts ? badgeCounts.feedback : 0, tone: "gold" };
+    if (key === "content") return { value: badgeCounts ? badgeCounts.submissions : (counts?.content || 0), tone: "gold" };
+    if (key === "ai-review") return { value: badgeCounts ? badgeCounts.aiFlaggedComments : 0, tone: "gold" };
+    return { value: counts?.[key] || 0, tone: "red" };
+  };
 
   useEffect(() => {
     if (tab !== "overview" && !PINNED_KEYS.has(section)) {
@@ -311,28 +682,30 @@ export function AdminShell({
     };
   }, []);
 
-  const allCommands = useMemo<CommandItem[]>(() => {
-    const items: CommandItem[] = [
-      { id: "adm-overview", label: "控制中心总览", hint: "资源指标、待处理事项与服务状态", group: "快捷跳转", icon: "home", onSelect: () => onNavigate("overview") },
-      { id: "adm-nexus", label: "HEIKA Nexus 全域控台", hint: "实时数字孪生与拓扑", group: "快捷跳转", icon: "discover", onSelect: () => onNavigate("nexus") },
+  const allCommands = useMemo<PaletteEntry[]>(() => {
+    const items: PaletteEntry[] = [
+      { id: "adm-overview", label: "控制中心总览", hint: "资源指标、待处理事项与服务状态", group: "快捷跳转", icon: House, onSelect: () => onNavigate("overview") },
     ];
-    for (const nav of ADMIN_NAV) {
+    if (hasSectionAccess(effectiveRole, "nexus")) {
+      items.push({ id: "adm-nexus", label: "HEIKA Nexus 全域控台", hint: "实时数字孪生与拓扑", group: "快捷跳转", icon: Planet, onSelect: () => onNavigate("nexus") });
+    }
+    for (const nav of visibleNav) {
       if (nav.key === "overview") continue;
-      for (const grp of ADMIN_HUB_GROUPS[nav.key]) {
+      for (const grp of filteredHubGroups[nav.key]) {
         for (const key of grp.items) {
           items.push({
             id: `adm-${key}`,
             label: titleOf(key),
             hint: `${nav.label} · ${grp.title}`,
             group: nav.label,
-            icon: "admin",
+            icon: nav.icon,
             onSelect: () => onNavigate(key),
           });
         }
       }
     }
     return items;
-  }, [onNavigate]);
+  }, [onNavigate, effectiveRole, visibleNav, filteredHubGroups]);
 
   const goBack = () => {
     if (isOverview) { onBack(); return; }
@@ -340,10 +713,258 @@ export function AdminShell({
     onNavigate(tab);
   };
 
-  const tabMeta = ADMIN_NAV.find((n) => n.key === tab);
+  const tabMeta = visibleNav.find((n) => n.key === tab) || ADMIN_NAV.find((n) => n.key === tab);
 
   return (
     <section className="admin-shell" aria-label="HEIKA 控制中心">
+      <style>{`
+        .admin-shell .ap-badge-pill {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 18px;
+          height: 17px;
+          padding: 0 5px;
+          border-radius: 999px;
+          font-family: var(--ap-font-mono);
+          font-size: 10px;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          line-height: 1;
+          white-space: nowrap;
+          flex: none;
+        }
+        .admin-shell .ap-badge-pill.is-red {
+          background: rgba(239, 68, 68, 0.16);
+          border: 1px solid rgba(239, 68, 68, 0.38);
+          color: var(--ap-bad-text, #f87171);
+        }
+        .admin-shell .ap-badge-pill.is-gold {
+          background: rgba(212, 180, 117, 0.16);
+          border: 1px solid rgba(212, 180, 117, 0.4);
+          color: #e6c989;
+        }
+        [data-theme="light"] .admin-shell .ap-badge-pill.is-gold {
+          background: rgba(180, 134, 48, 0.14);
+          border-color: rgba(180, 134, 48, 0.34);
+          color: #8a641d;
+        }
+        .admin-shell .ab-bottomnav button {
+          position: relative !important;
+        }
+        .admin-shell .ab-bottomnav-badge {
+          position: absolute;
+          top: 3px;
+          right: calc(50% - 22px);
+          min-width: 16px;
+          height: 15px;
+          padding: 0 4px;
+          border-radius: 999px;
+          font-family: var(--ap-font-mono);
+          font-size: 9.5px;
+          font-weight: 700;
+          line-height: 15px;
+          text-align: center;
+          font-variant-numeric: tabular-nums;
+          color: #fff;
+          background: #ef4444;
+          border: 1.5px solid var(--ap-rail);
+          pointer-events: none;
+        }
+        .admin-shell .ab-bottomnav-badge.is-gold {
+          background: #b98d35;
+          color: #fff;
+        }
+        .admin-shell .ap-cmdk-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 1200;
+          background: rgba(8, 9, 12, 0.64);
+          backdrop-filter: blur(10px);
+          -webkit-backdrop-filter: blur(10px);
+          display: flex;
+          align-items: flex-start;
+          justify-content: center;
+          padding: min(13vh, 96px) 14px 20px;
+          overscroll-behavior: contain;
+        }
+        [data-theme="light"] .admin-shell .ap-cmdk-backdrop {
+          background: rgba(15, 23, 42, 0.34);
+        }
+        .admin-shell .ap-cmdk-dialog {
+          width: 100%;
+          max-width: 580px;
+          border-radius: 14px;
+          background: var(--ap-surface);
+          border: 1px solid var(--ap-line-strong);
+          box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+        }
+        .admin-shell .ap-cmdk-input-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 12px 14px;
+          border-bottom: 1px solid var(--ap-line);
+          color: var(--ap-ink-3);
+        }
+        .admin-shell .ap-cmdk-input {
+          flex: 1;
+          min-width: 0;
+          border: 0;
+          outline: none;
+          background: transparent;
+          color: var(--ap-ink);
+          font-size: 13.5px;
+          font-family: inherit;
+        }
+        .admin-shell .ap-cmdk-input:focus-visible { outline: none; }
+        .admin-shell .ap-cmdk-input::placeholder { color: var(--ap-ink-3); }
+        .admin-shell .ap-cmdk-status {
+          font-size: 11px;
+          color: #d4b475;
+          white-space: nowrap;
+        }
+        .admin-shell .ap-cmdk-close {
+          width: 26px;
+          height: 26px;
+          border-radius: 6px;
+          border: 1px solid var(--ap-line);
+          background: transparent;
+          color: var(--ap-ink-3);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex: none;
+        }
+        .admin-shell .ap-cmdk-close:hover {
+          color: var(--ap-ink);
+          border-color: var(--ap-line-strong);
+        }
+        .admin-shell .ap-cmdk-list {
+          max-height: min(60vh, 430px);
+          overflow-y: auto;
+          padding: 6px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .admin-shell .ap-cmdk-group {
+          font-size: 10.5px;
+          font-weight: 600;
+          letter-spacing: 0.04em;
+          color: var(--ap-ink-3);
+          padding: 8px 10px 3px;
+        }
+        .admin-shell .ap-cmdk-item {
+          width: 100%;
+          border: 0;
+          background: transparent;
+          color: var(--ap-ink-2);
+          border-radius: 8px;
+          padding: 8px 10px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          text-align: left;
+          transition: background-color 110ms ease, color 110ms ease;
+        }
+        .admin-shell .ap-cmdk-item.is-active,
+        .admin-shell .ap-cmdk-item:hover {
+          background: var(--ap-active);
+          color: var(--ap-ink);
+        }
+        .admin-shell .ap-cmdk-icon {
+          width: 28px;
+          height: 28px;
+          border-radius: 7px;
+          border: 1px solid var(--ap-line);
+          background: var(--ap-surface-2);
+          color: var(--ap-ink-2);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex: none;
+        }
+        .admin-shell .ap-cmdk-icon.is-entity {
+          border-color: rgba(212, 180, 117, 0.36);
+          color: #d4b475;
+          background: rgba(212, 180, 117, 0.08);
+        }
+        .admin-shell .ap-cmdk-copy {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 1px;
+        }
+        .admin-shell .ap-cmdk-copy strong {
+          font-size: 12.5px;
+          font-weight: 560;
+          color: var(--ap-ink);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .admin-shell .ap-cmdk-copy small {
+          font-size: 11px;
+          color: var(--ap-ink-3);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .admin-shell .ap-cmdk-target {
+          font-size: 10.5px;
+          padding: 2px 6px;
+          border-radius: 4px;
+          border: 1px solid var(--ap-line);
+          color: var(--ap-ink-3);
+          white-space: nowrap;
+          flex: none;
+        }
+        .admin-shell .ap-cmdk-warn {
+          padding: 6px 10px;
+          margin: 2px 4px 4px;
+          border-radius: 6px;
+          font-size: 11.5px;
+          color: var(--ap-warn-text);
+          background: var(--ap-warn-bg);
+          border: 1px solid var(--ap-warn-line);
+        }
+        .admin-shell .ap-cmdk-empty {
+          padding: 26px 14px;
+          text-align: center;
+          font-size: 12.5px;
+          color: var(--ap-ink-3);
+        }
+        .admin-shell .ap-cmdk-foot {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 8px 14px;
+          border-top: 1px solid var(--ap-line);
+          background: var(--ap-rail);
+          font-size: 11px;
+          color: var(--ap-ink-3);
+        }
+        .admin-shell .ap-cmdk-kbds {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .admin-shell .ap-cmdk-kbds kbd {
+          font-family: var(--ap-font-mono);
+          font-size: 10px;
+          padding: 1px 5px;
+          border-radius: 4px;
+          border: 1px solid var(--ap-line-strong);
+          background: var(--ap-surface);
+          color: var(--ap-ink-2);
+        }
+      `}</style>
       <div className="ap-layout">
         <aside className="ap-sidebar" aria-label="控制中心导航">
           <div className="ap-side-scroll">
@@ -351,36 +972,43 @@ export function AdminShell({
               <span className="ap-side-brand-left">
                 <span>HEIKA 控制台</span>
               </span>
-              <span className="ap-brand-tag">PRO</span>
+              <span className="ap-brand-tag">{effectiveRole === "reviewer" ? "REV" : effectiveRole === "content_manager" ? "OPS" : "PRO"}</span>
             </div>
 
-            <button type="button" className="ap-side-search" onClick={() => setCmdkOpen(true)} aria-label="搜索后台模块">
+            <button type="button" className="ap-side-search" onClick={() => setCmdkOpen(true)} aria-label="搜索后台模块或数据">
               <MagnifyingGlass size={14} aria-hidden="true" />
-              <span>搜索模块…</span>
+              <span>搜索模块 / 实体…</span>
               <kbd>⌘K</kbd>
             </button>
 
-            <div className="ap-side-label">常用工作台</div>
-            {PINNED_WORKBENCHES.map((pin) => {
-              const Icon = pin.icon;
-              return (
-                <button
-                  key={pin.key}
-                  type="button"
-                  className={`ap-side-item${section === pin.key ? " is-active" : ""}`}
-                  aria-current={section === pin.key ? "page" : undefined}
-                  onClick={() => onNavigate(pin.key)}
-                >
-                  <Icon size={15} weight={section === pin.key ? "fill" : "regular"} aria-hidden="true" />
-                  <span className="ap-side-item__label">{pin.label}</span>
-                </button>
-              );
-            })}
+            {visiblePinned.length > 0 ? (
+              <>
+                <div className="ap-side-label">常用工作台</div>
+                {visiblePinned.map((pin) => {
+                  const Icon = pin.icon;
+                  const pinBadge = subItemBadge(pin.key);
+                  return (
+                    <button
+                      key={pin.key}
+                      type="button"
+                      className={`ap-side-item${section === pin.key ? " is-active" : ""}`}
+                      aria-current={section === pin.key ? "page" : undefined}
+                      onClick={() => onNavigate(pin.key)}
+                    >
+                      <Icon size={15} weight={section === pin.key ? "fill" : "regular"} aria-hidden="true" />
+                      <span className="ap-side-item__label">{pin.label}</span>
+                      {pinBadge.value > 0 ? <AdminBadgePill value={pinBadge.value} tone={pinBadge.tone} /> : null}
+                    </button>
+                  );
+                })}
+              </>
+            ) : null}
 
             <div className="ap-side-label">功能域</div>
-            {ADMIN_NAV.map((item) => {
+            {visibleNav.map((item) => {
               const Icon = item.icon;
-              const hasGroups = item.key !== "overview";
+              const groups = item.key === "overview" ? [] : filteredHubGroups[item.key];
+              const hasGroups = groups.length > 0;
               const isOpen = hasGroups && Boolean(expandedTabs[item.key]);
               const isDomainActive = (item.key === "overview" && isOverview) || (tab === item.key && isHub);
               return (
@@ -394,9 +1022,12 @@ export function AdminShell({
                     >
                       <Icon size={15} weight={isDomainActive ? "fill" : "regular"} aria-hidden="true" />
                       <span className="ap-side-item__label">{item.label}</span>
-                      {item.key === "review" ? <LiveCount of="review" fallback={counts?.review} /> : null}
+                      {item.key === "review" ? (
+                        tabBadges.review > 0 ? <AdminBadgePill value={tabBadges.review} tone="gold" /> : <LiveCount of="review" fallback={counts?.review} />
+                      ) : null}
+                      {item.key === "business" && tabBadges.business > 0 ? <AdminBadgePill value={tabBadges.business} tone="red" /> : null}
                       {item.key === "monitor" ? <LiveCount of="alerts" fallback={counts?.alerts} /> : null}
-                      {item.key === "business-ops" && (counts?.support || 0) > 0 ? <span className="ap-side-item__count">{counts?.support}</span> : null}
+                      {item.key === "business-ops" && tabBadges.support > 0 ? <AdminBadgePill value={tabBadges.support} tone="gold" /> : null}
                     </button>
                     {hasGroups ? (
                       <button
@@ -412,8 +1043,9 @@ export function AdminShell({
                   </div>
                   {hasGroups && isOpen ? (
                     <div className="ap-side-sublist">
-                      {ADMIN_HUB_GROUPS[item.key as Exclude<AdminTab, "overview">].flatMap((g) => g.items).map((key) => {
+                      {groups.flatMap((g) => g.items).map((key) => {
                         const isSubActive = section === key && !PINNED_KEYS.has(key);
+                        const subBadge = subItemBadge(key);
                         return (
                           <button
                             key={key}
@@ -423,7 +1055,7 @@ export function AdminShell({
                             onClick={() => onNavigate(key)}
                           >
                             <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titleOf(key)}</span>
-                            {(counts?.[key] || 0) > 0 ? <span className="ap-side-item__count">{counts?.[key]}</span> : null}
+                            {subBadge.value > 0 ? <AdminBadgePill value={subBadge.value} tone={subBadge.tone} /> : null}
                           </button>
                         );
                       })}
@@ -435,10 +1067,12 @@ export function AdminShell({
           </div>
 
           <div className="ap-side-foot">
-            <button type="button" className="ap-side-item" onClick={() => onNavigate("nexus")}>
-              <Planet size={15} aria-hidden="true" />
-              <span className="ap-side-item__label">Nexus 全域控台</span>
-            </button>
+            {hasSectionAccess(effectiveRole, "nexus") ? (
+              <button type="button" className="ap-side-item" onClick={() => onNavigate("nexus")}>
+                <Planet size={15} aria-hidden="true" />
+                <span className="ap-side-item__label">Nexus 全域控台</span>
+              </button>
+            ) : null}
             <button type="button" className="ap-side-item" onClick={onBack}>
               <House size={15} aria-hidden="true" />
               <span className="ap-side-item__label">返回前台应用</span>
@@ -484,12 +1118,14 @@ export function AdminShell({
                 </button>
                 <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); setCmdkOpen(true); }}>
                   <MagnifyingGlass size={15} aria-hidden="true" />
-                  <span>搜索全部模块</span>
+                  <span>搜索模块或实体</span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); onNavigate("nexus"); }}>
-                  <Planet size={15} aria-hidden="true" />
-                  <span>进入 Nexus 控台</span>
-                </button>
+                {hasSectionAccess(effectiveRole, "nexus") ? (
+                  <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); onNavigate("nexus"); }}>
+                    <Planet size={15} aria-hidden="true" />
+                    <span>进入 Nexus 控台</span>
+                  </button>
+                ) : null}
                 {isOverview ? (
                   <button type="button" role="menuitem" onClick={() => { setTopMenuOpen(false); window.dispatchEvent(new Event("heika:console-settings")); }}>
                     <GearSix size={15} aria-hidden="true" />
@@ -539,13 +1175,13 @@ export function AdminShell({
         </main>
       </div>
 
-      {showBottomNavBlock(showBottomNav(narrow), { ADMIN_NAV, tab, moreNavOpen, setMoreNavOpen, onNavigate })}
-      <CommandPalette
+      {showBottomNavBlock(showBottomNav(narrow), { ADMIN_NAV: visibleNav, tab, moreNavOpen, setMoreNavOpen, onNavigate, tabBadges })}
+      <AdminCommandPalette
         open={cmdkOpen}
+        role={effectiveRole}
+        moduleEntries={allCommands}
         onClose={() => setCmdkOpen(false)}
-        enableAppSearch={false}
-        placeholder="搜索 60+ 后台模块或审核入口…"
-        extraCommands={allCommands}
+        onNavigate={onNavigate}
       />
     </section>
   );
@@ -563,22 +1199,34 @@ function showBottomNavBlock(
     moreNavOpen: boolean;
     setMoreNavOpen: (fn: boolean | ((v: boolean) => boolean)) => void;
     onNavigate: (s: string) => void;
+    tabBadges: { business: number; review: number; support: number };
   },
 ) {
   if (!visible) return null;
-  const primaryKeys: AdminTab[] = ["overview", "monitor", "review", "business"];
-  const primaryItems = ctx.ADMIN_NAV.filter((item) => primaryKeys.includes(item.key));
-  const extraItems = ctx.ADMIN_NAV.filter((item) => !primaryKeys.includes(item.key));
+  const preferredPrimary: AdminTab[] = ["overview", "monitor", "review", "business"];
+  const candidatePrimary = ctx.ADMIN_NAV.filter((item) => preferredPrimary.includes(item.key));
+  const primaryItems = candidatePrimary.length >= 4
+    ? candidatePrimary
+    : ctx.ADMIN_NAV.slice(0, 4);
+  const primaryKeySet = new Set(primaryItems.map((item) => item.key));
+  const extraItems = ctx.ADMIN_NAV.filter((item) => !primaryKeySet.has(item.key));
   const extraActive = extraItems.some((item) => item.key === ctx.tab);
+  const extraBadgeTotal = extraItems.reduce((sum, item) => {
+    if (item.key === "business-ops") return sum + ctx.tabBadges.support;
+    return sum;
+  }, 0);
+  const navColumns = primaryItems.length + (extraItems.length > 0 ? 1 : 0);
+
   return (
     <>
       <div className="ap-bottomnav-scrim" aria-hidden="true" />
-      {ctx.moreNavOpen ? (
+      {ctx.moreNavOpen && extraItems.length > 0 ? (
         <div className="ab-morenav-backdrop" onClick={() => ctx.setMoreNavOpen(false)}>
           <div className="ab-morenav-sheet" role="menu" aria-label="更多控制中心模块" onClick={(event) => event.stopPropagation()}>
             {extraItems.map((item) => {
               const Icon = item.icon;
               const active = ctx.tab === item.key;
+              const extraBadge = item.key === "business-ops" ? ctx.tabBadges.support : 0;
               return (
                 <button
                   key={item.key}
@@ -591,17 +1239,24 @@ function showBottomNavBlock(
                   }}
                 >
                   <Icon size={18} weight={active ? "fill" : "regular"} aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <span style={{ flex: 1 }}>{item.label}</span>
+                  {extraBadge > 0 ? <AdminBadgePill value={extraBadge} tone="gold" /> : null}
                 </button>
               );
             })}
           </div>
         </div>
       ) : null}
-      <nav className="ab-bottomnav" aria-label="控制中心导航">
+      <nav
+        className="ab-bottomnav"
+        aria-label="控制中心导航"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, navColumns)}, minmax(0, 1fr))` }}
+      >
         {primaryItems.map((item) => {
           const Icon = item.icon;
           const active = ctx.tab === item.key;
+          const badgeVal = item.key === "business" ? ctx.tabBadges.business : item.key === "review" ? ctx.tabBadges.review : 0;
+          const badgeTone = item.key === "review" ? "gold" : "red";
           return (
             <button
               key={item.key}
@@ -615,19 +1270,31 @@ function showBottomNavBlock(
             >
               <Icon size={20} weight={active ? "fill" : "regular"} aria-hidden="true" />
               <span>{item.label}</span>
+              {badgeVal > 0 ? (
+                <span className={`ab-bottomnav-badge${badgeTone === "gold" ? " is-gold" : ""}`} aria-label={`${badgeVal} 项待处理`}>
+                  {formatBadgeNum(badgeVal)}
+                </span>
+              ) : null}
             </button>
           );
         })}
-        <button
-          type="button"
-          className={ctx.moreNavOpen || extraActive ? "active" : ""}
-          aria-expanded={ctx.moreNavOpen}
-          aria-haspopup="menu"
-          onClick={() => ctx.setMoreNavOpen((open) => !open)}
-        >
-          <DotsThree size={22} weight={ctx.moreNavOpen || extraActive ? "fill" : "bold"} aria-hidden="true" />
-          <span>更多</span>
-        </button>
+        {extraItems.length > 0 ? (
+          <button
+            type="button"
+            className={ctx.moreNavOpen || extraActive ? "active" : ""}
+            aria-expanded={ctx.moreNavOpen}
+            aria-haspopup="menu"
+            onClick={() => ctx.setMoreNavOpen((open) => !open)}
+          >
+            <DotsThree size={22} weight={ctx.moreNavOpen || extraActive ? "fill" : "bold"} aria-hidden="true" />
+            <span>更多</span>
+            {extraBadgeTotal > 0 ? (
+              <span className="ab-bottomnav-badge is-gold" aria-label={`${extraBadgeTotal} 项待处理`}>
+                {formatBadgeNum(extraBadgeTotal)}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
       </nav>
     </>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { DM_RETENTION_NOTE } from "@/lib/dm-files";
+import { DM_FILE_LIMIT_MB, DM_RETENTION_NOTE } from "@/lib/dm-files";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudFetch } from "@/lib/cloud";
 import { emitGlobalNotice } from "./NoticeCenterProvider";
@@ -167,7 +167,20 @@ export default function ChatComposerTools({
               </button>
             );
           })}
-          <p className="chat-tools-hint">支持图片、PDF、Word 文档 · {DM_RETENTION_NOTE}</p>
+          <p
+            className="chat-tools-hint"
+            style={{
+              gridColumn: "1 / -1",
+              margin: "10px 4px 2px",
+              paddingTop: 10,
+              borderTop: "1px solid color-mix(in srgb, var(--line) 85%, transparent)",
+              color: "color-mix(in srgb, var(--ink) 72%, var(--muted))",
+              fontSize: 11,
+              lineHeight: 1.55,
+            }}
+          >
+            支持图片、PDF、Word 等常见文件 · 单文件上限 {DM_FILE_LIMIT_MB.free} / {DM_FILE_LIMIT_MB.plus} / {DM_FILE_LIMIT_MB.pro} MB · {DM_RETENTION_NOTE}
+          </p>
         </div>
       ) : (
         <div className="chat-picker">

@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/welfare";
 import { normalizeCampaignConfig } from "@/lib/apps-monthly-campaign";
 import { resolveMemberBenefits } from "@/lib/server/member-benefits";
+import { getTrafficCardCheckinState } from "@/lib/server/boost-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -115,6 +116,7 @@ async function buildWelfareSnapshot(userId: string | null) {
     devRes,
     campaignRes,
     referralCode,
+    trafficCheckin,
   ] = await Promise.all([
     admin.from("profiles").select("id,membership_tier").eq("id", userId).maybeSingle(),
     admin.from("user_memberships").select("tier,expires_at,is_permanent").eq("user_id", userId).maybeSingle(),
@@ -140,6 +142,7 @@ async function buildWelfareSnapshot(userId: string | null) {
     admin.from("developers").select("id").eq("user_id", userId).maybeSingle(),
     admin.from("app_platform_settings").select("value").eq("key", "apps_monthly_campaign").maybeSingle(),
     ensureReferralCode(userId),
+    getTrafficCardCheckinState(admin, userId, now),
   ]);
 
   const mRow = membershipRes.data as { tier?: string | null; expires_at?: string | null; is_permanent?: boolean | null } | null;
@@ -326,6 +329,16 @@ async function buildWelfareSnapshot(userId: string | null) {
       records: inviteRecords,
     },
     campaignTasks,
+    ...(trafficCheckin.available
+      ? {
+          trafficCardCheckin: {
+            streakDays: trafficCheckin.streakDays,
+            cycleProgress: trafficCheckin.cycleProgress,
+            checkedInToday: trafficCheckin.checkedInToday,
+            daysUntilNextCard: trafficCheckin.daysUntilNextCard,
+          },
+        }
+      : {}),
   };
 }
 

@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         val createStartUptimeMs = SystemClock.uptimeMillis()
         var splashContentReady = false
         super.onCreate(savedInstanceState)
+        com.heika.nativeapp.ui.HeikaFontCatalog.init(applicationContext)
         // Native 3.0 draws edge-to-edge and applies safe drawing insets once at
         // the Compose root. This keeps page content below status icons/cutouts.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -99,8 +100,14 @@ class MainActivity : ComponentActivity() {
             val rootPrefs by preferences.rootUiPrefs.collectAsState(initial = com.heika.nativeapp.ui.AppRootUiPrefs())
             val loader by imageCache.loader.collectAsState()
             val theme = rootPrefs.theme
+            val appLanguage = rootPrefs.appLanguage
+            LaunchedEffect(appLanguage) {
+                com.heika.nativeapp.ui.HeikaI18n.sync(appLanguage)
+            }
+            val resolvedLang = com.heika.nativeapp.ui.HeikaI18n.lang
             val pageTransition = rootPrefs.pageTransition
             val fontChoice = rootPrefs.fontChoice
+            val fontScope = rootPrefs.fontScope
             val bodyTextScale = rootPrefs.bodyTextScale
             val titleTextScale = rootPrefs.titleTextScale
             val motionSettings = rootPrefs.motionSettings
@@ -110,7 +117,7 @@ class MainActivity : ComponentActivity() {
                 runCatching { reportFullyDrawn() }
                 android.util.Log.i("HEIKA_PERF", "TTID_MS=${SystemClock.uptimeMillis() - createStartUptimeMs}")
             }
-            HeikaTheme(theme, fontChoice, bodyTextScale, titleTextScale, themeSchedule) {
+            HeikaTheme(theme, fontChoice, bodyTextScale, titleTextScale, themeSchedule, fontScope) {
                 val lightSystemBars = !com.heika.nativeapp.ui.LocalHeikaDark.current
                 SideEffect {
                     window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -143,7 +150,11 @@ class MainActivity : ComponentActivity() {
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
-                CompositionLocalProvider(LocalDecor provides decor, LocalHeikaMotion provides motionSettings) {
+                CompositionLocalProvider(
+                    LocalDecor provides decor,
+                    LocalHeikaMotion provides motionSettings,
+                    com.heika.nativeapp.ui.LocalHeikaLang provides resolvedLang,
+                ) {
                     val splashCovering = activeSplash != null && !splashExiting
                     val splashDissolveEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                     val homeScale by animateFloatAsState(

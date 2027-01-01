@@ -208,7 +208,7 @@ export type RecommendResult = {
 type PostRow = {
   id: string; client_id: number; title: string; body_excerpt: string | null; image_url: string | null;
   channel: string; content_type: string; created_at: string; tag_id: number;
-  author_id: string | null;
+  author_id: string | null; view_count?: number | null;
   profiles?: { nickname: string; avatar_url: string | null } | { nickname: string; avatar_url: string | null }[] | null;
   interest_tags?: { name: string } | { name: string }[] | null;
   post_media?: { storage_path: string }[] | null;
@@ -354,12 +354,119 @@ async function getIncentiveBoostMap(db: SupabaseClient, postIds: string[]): Prom
   return result;
 }
 
+/** 激活中流量卡/曝光卡短 TTL 缓存（30s，最多 1000 篇），确保推荐性能稳定且迁移前安全降级。 */
+const ACTIVE_BOOST_CACHE_TTL_MS = 30_000;
+const MAX_ACTIVE_BOOST_CACHE_ENTRIES = 1000;
+
+interface ActiveBoostEntry {
+  cardType: "speed_7d" | "exposure_pack";
+  boostWeight: number;
+  appliedMultiplier: number | null;
+  targetImpressions: number | null;
+  baselineViews: number;
+  resultViews: number;
+  endsAt: string | null;
+}
+
+const activeBoostCache = new Map<string, { entry: ActiveBoostEntry | null; expiresAt: number }>();
+
+async function getActiveBoostMap(db: SupabaseClient, postIds: string[]): Promise<Map<string, ActiveBoostEntry>> {
+  const result = new Map<string, ActiveBoostEntry>();
+  if (postIds.length === 0) return result;
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const id of postIds) {
+    const cached = activeBoostCache.get(id);
+    if (cached && cached.expiresAt > now) {
+      if (cached.entry && (!cached.entry.endsAt || Date.parse(cached.entry.endsAt) > now)) {
+        result.set(id, cached.entry);
+      }
+    } else {
+      missing.push(id);
+    }
+  }
+  if (missing.length > 0) {
+    try {
+      let client: SupabaseClient = db;
+      try {
+        client = adminClient();
+      } catch {
+        client = db;
+      }
+      const nowIso = new Date(now).toISOString();
+      let { data, error } = await client
+        .from("creator_boost_cards")
+        .select("post_id,card_type,boost_weight,applied_multiplier,target_impressions,baseline_views,result_views,ends_at")
+        .in("post_id", missing)
+        .eq("status", "active")
+        .or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+
+      if (error && (error.code === "42703" || error.code === "PGRST204" || /column .* does not exist/i.test(String(error.message || "")))) {
+        const legacy = await client
+          .from("creator_boost_cards")
+          .select("post_id,card_type,boost_weight,baseline_views,result_views,ends_at")
+          .in("post_id", missing)
+          .eq("status", "active")
+          .or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+        data = legacy.data as unknown as typeof data;
+        error = legacy.error;
+      }
+
+      if (!error && data) {
+        const found = new Map<string, ActiveBoostEntry>();
+        for (const row of data as Array<{
+          post_id?: string | null;
+          card_type?: string | null;
+          boost_weight?: number | string | null;
+          applied_multiplier?: number | string | null;
+          target_impressions?: number | null;
+          baseline_views?: number | null;
+          result_views?: number | null;
+          ends_at?: string | null;
+        }>) {
+          if (!row.post_id) continue;
+          const pid = String(row.post_id);
+          const rawApplied = row.applied_multiplier !== null && row.applied_multiplier !== undefined ? Number(row.applied_multiplier) : NaN;
+          const rawTarget = row.target_impressions !== null && row.target_impressions !== undefined ? Number(row.target_impressions) : NaN;
+          const entry: ActiveBoostEntry = {
+            cardType: row.card_type === "exposure_pack" ? "exposure_pack" : "speed_7d",
+            boostWeight: Math.max(1.0, Number(row.boost_weight || 1.5)),
+            appliedMultiplier: Number.isFinite(rawApplied) && rawApplied > 0 ? rawApplied : null,
+            targetImpressions: Number.isFinite(rawTarget) && rawTarget > 0 ? Math.round(rawTarget) : null,
+            baselineViews: Math.max(0, Number(row.baseline_views || 0)),
+            resultViews: Math.max(0, Number(row.result_views || 0)),
+            endsAt: row.ends_at ? String(row.ends_at) : null,
+          };
+          found.set(pid, entry);
+        }
+        const expiresAt = now + ACTIVE_BOOST_CACHE_TTL_MS;
+        for (const id of missing) {
+          const entry = found.get(id) ?? null;
+          if (activeBoostCache.has(id)) activeBoostCache.delete(id);
+          activeBoostCache.set(id, { entry, expiresAt });
+          if (entry && (!entry.endsAt || Date.parse(entry.endsAt) > now)) {
+            result.set(id, entry);
+          }
+        }
+        while (activeBoostCache.size > MAX_ACTIVE_BOOST_CACHE_ENTRIES) {
+          const oldest = activeBoostCache.keys().next().value;
+          if (oldest === undefined) break;
+          activeBoostCache.delete(oldest);
+        }
+      }
+    } catch {
+      // Pre-migration or transient error: safely skip boost card adjustment.
+    }
+  }
+  return result;
+}
+
 /** 首页/AI 等作品型推荐：同样走统一内容池，便于后台查看分发比例。 */
 export async function recommendPosts(db: SupabaseClient, userId: string | null, surface: "discover" | "ai", limit = 12, sessionKey?: string): Promise<RecommendResult> {
   const { config } = await loadConfig(db);
   const profile = await buildInterestProfile(db, userId);
   let request = db.from("posts")
-    .select("id,client_id,title,body_excerpt,image_url,channel,content_type,created_at,tag_id,author_id,profiles!posts_author_id_fkey(nickname,avatar_url),interest_tags!posts_tag_id_fkey(name),post_media(storage_path),post_like_stats(like_count)")
+    .select("id,client_id,title,body_excerpt,image_url,channel,content_type,created_at,tag_id,author_id,view_count,profiles!posts_author_id_fkey(nickname,avatar_url),interest_tags!posts_tag_id_fkey(name),post_media(storage_path),post_like_stats(like_count)")
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(240);
@@ -367,9 +474,10 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
   const { data } = await request;
   const rows = (data || []) as unknown as PostRow[];
   const postIds = rows.map((row) => row.id);
-  const [hot, incentiveMap] = await Promise.all([
+  const [hot, incentiveMap, activeBoostMap] = await Promise.all([
     getHotMap(db, "post", postIds),
     getIncentiveBoostMap(db, postIds),
+    getActiveBoostMap(db, postIds),
   ]);
   const maxHot = Math.max(1, ...rows.map((row) => hot.get(row.id) || 0));
   const maxLikes = Math.max(1, ...rows.map((row) => Number(one(row.post_like_stats)?.like_count) || 0));
@@ -410,7 +518,24 @@ export async function recommendPosts(db: SupabaseClient, userId: string | null, 
     // Lightweight capped boost for active creator incentives (raw cap 4, scaled ×0.02 => max +0.08 in normalized [0,1] score space)
     const incentivePoints = incentiveMap.get(row.id) || 0;
     const incentiveBoost = incentivePoints > 0 ? Math.min(4, incentivePoints / 250) * 0.02 : 0;
-    return { item: candidate, total: Object.values(scores).reduce((sum, value) => sum + value, 0) + incentiveBoost };
+    // Active boost card lift: bounded so cards visibly elevate posts without dominating the feed.
+    let cardBoost = 0;
+    const activeBoost = activeBoostMap.get(row.id);
+    if (activeBoost) {
+      if (activeBoost.cardType === "exposure_pack") {
+        const target = activeBoost.targetImpressions && activeBoost.targetImpressions > 0 ? activeBoost.targetImpressions : 500;
+        const liveViews = Math.max(0, Number(row.view_count || 0));
+        const delivered = Math.max(activeBoost.resultViews, Math.max(0, liveViews - activeBoost.baselineViews));
+        if (delivered < target) {
+          const remainingRatio = Math.max(0, Math.min(1, (target - delivered) / target));
+          cardBoost = Math.min(0.28, 0.18 + remainingRatio * 0.10);
+        }
+      } else {
+        const mult = Math.max(1.0, Math.min(2.5, activeBoost.appliedMultiplier ?? activeBoost.boostWeight));
+        cardBoost = Math.max(0, Math.min(0.26, (mult - 1.0) * 0.24));
+      }
+    }
+    return { item: candidate, total: Object.values(scores).reduce((sum, value) => sum + value, 0) + incentiveBoost + cardBoost };
   }).sort((a, b) => b.total - a.total);
 
   // 去重：过滤已推荐内容 + MMR 渐进多样性重排（替代旧版硬截断循环）

@@ -4,7 +4,7 @@ import { closeNativeWebView, isAtAppEmbedEntry, triggerNativeHaptic } from "@/li
 import { pushPrefsToCloud } from "@/lib/user-prefs-sync";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { goBack } from "@/lib/nav-history";
+import { goBack, navigatePush } from "@/lib/nav-history";
 import dynamic from "next/dynamic";
 import { ThumbsUp } from "lucide-react";
 import Link from "next/link";
@@ -246,7 +246,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
     if (!msg) return;
     emitGlobalNotice(msg, {
       kind: "error",
-      onActivate: msg.includes("登录") ? () => router.push("/?tab=messages") : undefined,
+      onActivate: msg.includes("登录") ? () => navigatePush(router, "/?tab=messages", { dir: "push" }) : undefined,
     });
   }, [router]);
   const [app, setApp] = useState<AppDetail | null>(null);
@@ -722,7 +722,7 @@ export default function AppDetailClient({ slug }: { slug: string }) {
   const handleDetailBack = () => {
     triggerNativeHaptic("light");
     if (suffix && isAtAppEmbedEntry() && closeNativeWebView()) return;
-    goBack(router, `/apps${suffix}`);
+    goBack(router, `/apps${suffix}`, { dir: "pop" });
   };
 
   const detailMoreMenuNode = app ? (

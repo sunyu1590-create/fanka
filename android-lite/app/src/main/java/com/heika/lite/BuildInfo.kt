@@ -10,11 +10,11 @@ package com.heika.lite
  */
 object BuildInfo {
     /** Android versionCode，发布新包时与 app/build.gradle.kts 同步递增。 */
-    const val VERSION_CODE = 9
+    const val VERSION_CODE = 11
 
     /** 轻量客户端 Native Bridge 协议版本。 */
     const val PROTOCOL_VERSION = 2
 
     /** 客户端显示名称。 */
-    const val VERSION_NAME = "1.4.4"
+    const val VERSION_NAME = "1.4.6"
 }

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -79,66 +80,66 @@ private data class WelcomeTourStep(
 private val WELCOME_TOUR_STEPS = listOf(
     WelcomeTourStep(
         id = "home",
-        badge = "01 / 07 · 黑卡翻刊主页",
-        title = "每天 5 张精选黑卡，翻完也能自由逛",
-        description = "眼前就是真实的黑卡主页。每天优先为你翻开精选内容；下方可随时切换发现页双列瀑布流或单列卡片样式。",
+        badge = HeikaLocale.t("01 / 07 · 黑卡翻刊主页"),
+        title = HeikaLocale.t("每天 5 张精选黑卡，翻完也能自由逛"),
+        description = HeikaLocale.t("眼前就是真实的黑卡主页。每天优先为你翻开精选内容；下方可随时切换发现页双列瀑布流或单列卡片样式。"),
         route = "home",
         targetKey = "today-facet",
         showLayoutToggle = true,
     ),
     WelcomeTourStep(
         id = "discover",
-        badge = "02 / 07 · 发现与频道",
-        title = "精选、AI、合集与商城一键直达",
-        description = "顶部频道栏聚合了黑卡全部核心版块，支持按分类、话题与多维排序随时发现好内容。",
+        badge = HeikaLocale.t("02 / 07 · 发现与频道"),
+        title = HeikaLocale.t("精选、AI、合集与商城一键直达"),
+        description = HeikaLocale.t("顶部频道栏聚合了黑卡全部核心版块，支持按分类、话题与多维排序随时发现好内容。"),
         route = "discovery",
         discoveryChannel = "community",
         targetKey = "discover-tabs",
-        pills = listOf("精选内容", "话题筛选", "多维排序"),
+        pills = listOf(HeikaLocale.t("精选内容"), HeikaLocale.t("话题筛选"), HeikaLocale.t("多维排序")),
     ),
     WelcomeTourStep(
         id = "ai",
-        badge = "03 / 07 · AI 内容专区",
-        title = "黑卡 AI 内容流与资源空间",
-        description = "这里聚合 AI 前沿动态、热门 AI 合集与实战教程，并可直达 AI 资源中心按 Agent / Skills / Prompt 分类检索。",
+        badge = HeikaLocale.t("03 / 07 · AI 内容专区"),
+        title = HeikaLocale.t("黑卡 AI 内容流与资源空间"),
+        description = HeikaLocale.t("这里聚合 AI 前沿动态、热门 AI 合集与实战教程，并可直达 AI 资源中心按 Agent / Skills / Prompt 分类检索。"),
         route = "discovery",
         discoveryChannel = "ai",
         targetKey = "ai-featured",
-        pills = listOf("AI 前沿", "热门合集", "AI 资源中心"),
+        pills = listOf(HeikaLocale.t("AI 前沿"), HeikaLocale.t("热门合集"), HeikaLocale.t("AI 资源中心")),
     ),
     WelcomeTourStep(
         id = "series",
-        badge = "04 / 07 · 专题合集",
-        title = "系统化专题合集，一键订阅追更",
-        description = "创作者会把同主题好内容整理成系列合集，支持整套收藏与订阅更新，告别零散翻找。",
+        badge = HeikaLocale.t("04 / 07 · 专题合集"),
+        title = HeikaLocale.t("系统化专题合集，一键订阅追更"),
+        description = HeikaLocale.t("创作者会把同主题好内容整理成系列合集，支持整套收藏与订阅更新，告别零散翻找。"),
         route = "discovery",
         discoveryChannel = "series",
         targetKey = "series-featured",
-        pills = listOf("编辑精选", "一键订阅", "系统化阅读"),
+        pills = listOf(HeikaLocale.t("编辑精选"), HeikaLocale.t("一键订阅"), HeikaLocale.t("系统化阅读")),
     ),
     WelcomeTourStep(
         id = "explore",
-        badge = "05 / 07 · 探索中心与福利",
-        title = "探索中心、图鉴与福利中心",
-        description = "原生探索中心聚合了每日任务、图鉴奖励、共创活动、故事链与探索日历，也可从这里一键前往福利中心。",
+        badge = HeikaLocale.t("05 / 07 · 探索中心与福利"),
+        title = HeikaLocale.t("探索中心、图鉴与福利中心"),
+        description = HeikaLocale.t("原生探索中心聚合了每日任务、图鉴奖励、共创活动、故事链与探索日历，也可从这里一键前往福利中心。"),
         route = "exploration",
         targetKey = null,
-        pills = listOf("探索任务", "图鉴奖励", "福利中心"),
+        pills = listOf(HeikaLocale.t("探索任务"), HeikaLocale.t("图鉴奖励"), HeikaLocale.t("福利中心")),
     ),
     WelcomeTourStep(
         id = "apps",
-        badge = "06 / 07 · 黑卡应用中心",
-        title = "独立精品应用，免登录也能先体验",
-        description = "汇集编辑精选与独立开发者作品，支持应用黑卡币抵扣；未登录访客每日也可免费获取 2 款应用。",
+        badge = HeikaLocale.t("06 / 07 · 黑卡应用中心"),
+        title = HeikaLocale.t("独立精品应用，免登录也能先体验"),
+        description = HeikaLocale.t("汇集编辑精选与独立开发者作品，支持应用黑卡币抵扣；未登录访客每日也可免费获取 2 款应用。"),
         route = "apps-home",
         targetKey = "apps-showcase",
-        pills = listOf("编辑精选", "应用黑卡币", "访客体验"),
+        pills = listOf(HeikaLocale.t("编辑精选"), HeikaLocale.t("应用黑卡币"), HeikaLocale.t("访客体验")),
     ),
     WelcomeTourStep(
         id = "gift",
-        badge = "07 / 07 · 福利中心新人见面礼",
-        title = "一切就绪，别忘了领取你的新人礼",
-        description = "进入「福利中心」即可手动激活新人 7 天 Pro 会员，每周签到领 200 应用黑卡币，学生认证还可额外享 90 天 Pro。",
+        badge = HeikaLocale.t("07 / 07 · 福利中心新人见面礼"),
+        title = HeikaLocale.t("一切就绪，别忘了领取你的新人礼"),
+        description = HeikaLocale.t("进入「福利中心」即可手动激活新人 7 天 Pro 会员，每周签到领 200 应用黑卡币，学生认证还可额外享 90 天 Pro。"),
         route = null,
         targetKey = null,
         isFinalGift = true,
@@ -474,7 +475,7 @@ fun WelcomeTourOverlay(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             TourToggleChip(
-                                label = "双列瀑布流",
+                                label = HeikaLocale.t("双列瀑布流"),
                                 active = feedLayout != "single",
                                 gold = gold,
                                 surface = surfacePill,
@@ -483,7 +484,7 @@ fun WelcomeTourOverlay(
                                 onClick = { onSetFeedLayout("waterfall") },
                             )
                             TourToggleChip(
-                                label = "单列卡片流",
+                                label = HeikaLocale.t("单列卡片流"),
                                 active = feedLayout == "single",
                                 gold = gold,
                                 surface = surfacePill,
@@ -523,8 +524,8 @@ fun WelcomeTourOverlay(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("新用户专享 · 手动随时激活", color = gold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                            Text("免费领取 7 天 Pro 会员 + 每周签到 200 应用币", color = inkPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("新用户专享 · 手动随时激活"), color = gold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("免费领取 7 天 Pro 会员 + 每周签到 200 应用币"), color = inkPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
@@ -539,7 +540,7 @@ fun WelcomeTourOverlay(
                                     .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("去福利中心领 7 天 Pro", color = Color(0xFF14120E), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(HeikaLocale.t("去福利中心领 7 天 Pro"), color = Color(0xFF14120E), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                             Box(
                                 modifier = Modifier
@@ -550,7 +551,7 @@ fun WelcomeTourOverlay(
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("直接开始翻卡 →", color = inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text(HeikaLocale.t("直接开始翻卡 →"), color = inkPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -603,7 +604,7 @@ fun WelcomeTourOverlay(
                                         .clickable { stepIndex -= 1 }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 ) {
-                                    Text("上一步", color = inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                    Text(HeikaLocale.t("上一步"), color = inkPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                             Box(
@@ -616,7 +617,7 @@ fun WelcomeTourOverlay(
                                     }
                                     .padding(horizontal = 14.dp, vertical = 7.dp),
                             ) {
-                                Text("下一步 →", color = Color(0xFF14120E), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(HeikaLocale.t("下一步 →"), color = Color(0xFF14120E), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

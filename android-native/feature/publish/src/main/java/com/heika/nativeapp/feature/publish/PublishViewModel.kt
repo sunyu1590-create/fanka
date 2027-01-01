@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.publish
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
@@ -15,12 +16,23 @@ import com.heika.nativeapp.data.HeikaApi
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.data.LivePhotoParseResult
 import com.heika.nativeapp.data.MediaUploadManager
+import com.heika.nativeapp.data.MediaUploadTimeoutException
 import com.heika.nativeapp.data.MotionPhotoParser
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.os.SystemClock
 import android.provider.OpenableColumns
+import androidx.exifinterface.media.ExifInterface
+import kotlin.math.roundToInt
 import java.io.ByteArrayOutputStream
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.heika.nativeapp.data.jsonObjects
@@ -37,6 +49,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -54,6 +68,14 @@ enum class PendingMediaKind(val apiKind: String) {
     IMAGE("image"),
     LIVE_PHOTO("live_photo"),
     VIDEO("video"),
+}
+
+enum class PendingUploadStatus {
+    QUEUED,
+    UPLOADING,
+    DONE,
+    FAILED,
+    TIMED_OUT,
 }
 
 data class PendingImage(
@@ -78,6 +100,12 @@ data class PendingImage(
     val motionMime: String? = null,
     val sizeBytes: Long = 0L,
     val posterUrl: String? = null,
+    val uploadStatus: PendingUploadStatus = when {
+        path != null -> PendingUploadStatus.DONE
+        error != null -> if (error.contains("超时")) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED
+        progress -> PendingUploadStatus.UPLOADING
+        else -> PendingUploadStatus.QUEUED
+    },
 ) {
     fun toMediaMetaJson(): JSONObject? {
         val cleanPath = path?.trim()?.takeIf(String::isNotBlank) ?: return null
@@ -157,13 +185,17 @@ data class PublishState(
     val videoBetaBusy: Boolean = false,
     val videoBetaError: String? = null,
     val aiClassifyHint: String? = null,
-    // 文章背景音乐（BGM，源 ≤200 MB / ≤10 分钟，上传严格 ≤15 MB，须手动输入版权确认语）
+    // 文章背景音乐（BGM，源 ≤200 MB / ≤10 分钟，上传严格 ≤15 MB，支持 SHA-256 秒传复用与服务端一次性版权声明）
     val bgmPath: String? = null,
     val bgmTitle: String? = null,
     val bgmDurationSec: Int? = null,
     val bgmBusy: Boolean = false,
     val bgmProgress: Int = 0,
     val bgmError: String? = null,
+    val bgmConsentAccepted: Boolean = false,
+    val bgmConsentAcceptedAt: String? = null,
+    val bgmConsentChecked: Boolean = false,
+    val bgmConsentReadOnlyOpen: Boolean = false,
     val showBgmReminder: Boolean = false,
     val skipBgmReminderForCurrentSubmit: Boolean = false,
 )
@@ -223,9 +255,8 @@ class PublishViewModel @Inject constructor(
     private val saveMutex = Mutex()
     private val publishMutex = Mutex()
     private val uploadJobs = ConcurrentHashMap<String, Job>()
-    // 一次选 9 张时不能同时开 9 条上传，弱网会把上行带宽抢空、谁都传不完。
-    // 与网页端一致的 3 路并发：既快又稳，进度条也是真实的。
-    private val uploadSlots = Semaphore(3)
+    // 严格 1 路 FIFO 顺序上传：弱网下不抢占上行带宽，单项超时/失败自动跳过继续下一项。
+    private val uploadSlots = Semaphore(1)
     private var needsServerSync = false
 
     init {
@@ -238,7 +269,7 @@ class PublishViewModel @Inject constructor(
                     mutableState.value = PublishState(
                         accountId = session?.userId,
                         loading = false,
-                        error = "账号已切换，请返回后重新打开发布页",
+                        error = HeikaLocale.t("账号已切换，请返回后重新打开发布页"),
                     )
                 }
             }
@@ -246,11 +277,12 @@ class PublishViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             val session = runCatching { auth.current() }.getOrNull()
             if (session == null) {
-                mutableState.update { it.copy(loading = false, error = "登录后可以发布内容") }
+                mutableState.update { it.copy(loading = false, error = HeikaLocale.t("登录后可以发布内容")) }
                 return@launch
             }
             mutableState.update { it.copy(accountId = session.userId) }
             mutableState.update { it.copy(loading = false) }
+            refreshAudioConsent()
         }
     }
 
@@ -266,7 +298,7 @@ class PublishViewModel @Inject constructor(
             aiResourceTypes = aiTypes,
             category = current.category.takeIf { value -> categories.any { it.name == value } } ?: categories.firstOrNull()?.name.orEmpty(),
             loading = false,
-            error = if (categories.isEmpty()) "$target 分类暂不可用，请重试" else current.error,
+            error = if (categories.isEmpty()) HeikaLocale.t("$target 分类暂不可用，请重试") else current.error,
         ) }
         if (target == "community") loadSeriesOptions()
     }
@@ -342,11 +374,11 @@ class PublishViewModel @Inject constructor(
                     mutableState.update {
                         it.copy(videoBetaAllowed = true, videoBetaChecked = true, videoBetaBusy = false, videoBetaError = null)
                     }
-                    HeikaNoticeBus.show("已解锁视频发布 Beta 权限", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已解锁视频发布 Beta 权限"), HeikaNoticeKind.SUCCESS)
                     onSuccess()
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: "邀请码无效或已失效"
+                    val msg = err.message ?: HeikaLocale.t("邀请码无效或已失效")
                     mutableState.update { it.copy(videoBetaBusy = false, videoBetaError = msg) }
                     HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 }
@@ -366,11 +398,12 @@ class PublishViewModel @Inject constructor(
             key = key,
             preview = "",
             name = "视频文件",
-            progress = true,
-            progressPercent = 2,
+            progress = false,
+            progressPercent = 0,
             uploadId = uploadId,
             mime = "video/mp4",
             kind = PendingMediaKind.VIDEO,
+            uploadStatus = PendingUploadStatus.QUEUED,
         )
         mutableState.update {
             it.copy(
@@ -384,7 +417,7 @@ class PublishViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull()
             if (accountId == null) {
-                mutableState.update { cur -> cur.copy(images = cur.images.filterNot { it.key == key }, error = "登录状态已失效，请重新登录") }
+                mutableState.update { cur -> cur.copy(images = cur.images.filterNot { it.key == key }, error = HeikaLocale.t("登录状态已失效，请重新登录")) }
                 return@launch
             }
             val copyResult = withContext(Dispatchers.IO) {
@@ -412,21 +445,21 @@ class PublishViewModel @Inject constructor(
                                 total += read
                                 if (total > maxBytes) {
                                     dest.delete()
-                                    error("视频不能超过 200 MB")
+                                    error(HeikaLocale.t("视频不能超过 200 MB"))
                                 }
                                 out.write(buf, 0, read)
                             }
                         }
-                    } ?: error("无法读取所选视频")
+                    } ?: error(HeikaLocale.t("无法读取所选视频"))
                     if (total <= 0L) {
                         dest.delete()
-                        error("视频文件为空")
+                        error(HeikaLocale.t("视频文件为空"))
                     }
                     Triple(displayName, mime, dest)
                 }
             }
             val (fileName, mime, localFile) = copyResult.getOrElse { err ->
-                val msg = err.message ?: "无法读取所选视频"
+                val msg = err.message ?: HeikaLocale.t("无法读取所选视频")
                 mutableState.update { cur -> cur.copy(images = cur.images.filterNot { it.key == key }, error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 return@launch
@@ -460,19 +493,35 @@ class PublishViewModel @Inject constructor(
         val localPath = item.localFilePath ?: return
         val localFile = File(localPath)
         if (!localFile.exists()) {
-            HeikaNoticeBus.show("本地视频副本已清理，请重新选择", HeikaNoticeKind.ERROR)
+            HeikaNoticeBus.show(HeikaLocale.t("本地视频副本已清理，请重新选择"), HeikaNoticeKind.ERROR)
             return
         }
         val uploadId = item.uploadId ?: UUID.randomUUID().toString()
         mutableState.update { cur ->
-            cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 2, error = null) else it })
+            cur.copy(images = cur.images.map {
+                if (it.key == key) it.copy(
+                    progress = false,
+                    progressPercent = 0,
+                    error = null,
+                    uploadStatus = PendingUploadStatus.QUEUED,
+                ) else it
+            })
         }
         uploads.enqueue(
             key = key,
+            maxAttempts = 1,
             onFinalFailure = { err ->
-                val msg = err.message ?: "视频上传失败，点击重试"
+                val timedOut = isTimeoutError(err)
+                val msg = if (timedOut) HeikaLocale.t("视频上传超时，已跳过") else (err.message ?: HeikaLocale.t("视频上传失败，点击重试"))
                 mutableState.update { cur ->
-                    cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = false, error = msg) else it })
+                    cur.copy(images = cur.images.map {
+                        if (it.key == key) it.copy(
+                            progress = false,
+                            progressPercent = null,
+                            error = msg,
+                            uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                        ) else it
+                    })
                 }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             },
@@ -492,6 +541,16 @@ class PublishViewModel @Inject constructor(
         try {
             ensureSameAccount(mutableState.value.accountId)
             val data = uploadSlots.withPermit {
+                mutableState.update { cur ->
+                    cur.copy(images = cur.images.map {
+                        if (it.key == key) it.copy(
+                            progress = true,
+                            progressPercent = 0,
+                            error = null,
+                            uploadStatus = PendingUploadStatus.UPLOADING,
+                        ) else it
+                    })
+                }
                 repository.uploadVideo(uploadId, fileName, mime, localFile) { pct ->
                     mutableState.update { cur ->
                         cur.copy(images = cur.images.map { if (it.key == key && it.progress) it.copy(progressPercent = pct.coerceIn(0, 100)) else it })
@@ -510,22 +569,31 @@ class PublishViewModel @Inject constructor(
                         preview = posterAbs ?: it.preview,
                         sizeBytes = compressedBytes,
                         progress = false,
-                        progressPercent = null,
+                        progressPercent = 100,
                         error = null,
                         uploadedBySession = true,
+                        uploadStatus = PendingUploadStatus.DONE,
                     ) else it
                 }
                 cur.copy(images = nextImages, mediaPaths = nextImages.mapNotNull(PendingImage::path), error = null)
             }
             needsServerSync = true
             persistLocalSnapshot()
-            HeikaNoticeBus.show("视频上传完成", HeikaNoticeKind.SUCCESS)
+            HeikaNoticeBus.show(HeikaLocale.t("视频上传完成"), HeikaNoticeKind.SUCCESS)
             runAutoClassifyForVideo(fileName)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            val msg = error.message ?: "视频上传失败"
+            val timedOut = isTimeoutError(error)
+            val msg = if (timedOut) HeikaLocale.t("视频上传超时，已跳过") else (error.message ?: HeikaLocale.t("视频上传失败"))
             mutableState.update { cur ->
-                cur.copy(images = cur.images.map { if (it.key == key) it.copy(progress = false, progressPercent = null, error = msg) else it })
+                cur.copy(images = cur.images.map {
+                    if (it.key == key) it.copy(
+                        progress = false,
+                        progressPercent = null,
+                        error = msg,
+                        uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                    ) else it
+                })
             }
             persistLocalSnapshot()
         }
@@ -635,7 +703,7 @@ class PublishViewModel @Inject constructor(
         val current = mutableState.value
         val existing = parseTopics(current.topicText)
         if (existing.size >= 5) {
-            mutableState.update { it.copy(notice = "最多选择 5 个话题") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("最多选择 5 个话题")) }
             return
         }
         if (existing.any { it.equals(name, ignoreCase = true) }) return
@@ -726,7 +794,7 @@ class PublishViewModel @Inject constructor(
         if (draftLoaded) return@launch
         draftLoaded = true
         val session = runCatching { auth.current() }.getOrNull() ?: run {
-            mutableState.update { it.copy(loading = false, error = "登录后可以发布内容") }
+            mutableState.update { it.copy(loading = false, error = HeikaLocale.t("登录后可以发布内容")) }
             return@launch
         }
         mutableState.update { it.copy(accountId = session.userId, editorMode = if (requestedId == null) "CREATE" else "DRAFT_EDIT") }
@@ -737,7 +805,7 @@ class PublishViewModel @Inject constructor(
             if (pending != null && (pending.optBoolean("submissionStarted") || pending.optString("outcomeStatus").isNotBlank())) {
                 restoreLocalSnapshot(pending)
                 if (pending.optBoolean("submissionStarted")) {
-                    mutableState.update { it.copy(outcome = PublishOutcome("UNKNOWN", "正在确认服务器是否已收到这次提交。")) }
+                    mutableState.update { it.copy(outcome = PublishOutcome("UNKNOWN", HeikaLocale.t("正在确认服务器是否已收到这次提交。"))) }
                     checkPublishOutcome()
                 }
             }
@@ -759,14 +827,14 @@ class PublishViewModel @Inject constructor(
                         it.optString("status") in setOf("draft", "pending_review", "published")
                 }
                 if (remote == null) {
-                    mutableState.update { it.copy(error = "内容暂不可用") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("内容暂不可用")) }
                 } else {
                     restoreRemote(remote)
                     persistLocalSnapshot()
                 }
             }.onFailure { error ->
-                if (local == null) mutableState.update { it.copy(error = error.message ?: "暂时无法读取内容") }
-                else mutableState.update { it.copy(notice = "已恢复本机内容") }
+                if (local == null) mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("暂时无法读取内容")) }
+                else mutableState.update { it.copy(notice = HeikaLocale.t("已恢复本机内容")) }
             }
         }
     }
@@ -836,9 +904,9 @@ class PublishViewModel @Inject constructor(
                 preview = thumbUrl ?: itemUrl ?: path,
                 name = path.substringBefore('?').substringAfterLast('/').ifBlank {
                     when (kind) {
-                        PendingMediaKind.LIVE_PHOTO -> "实况动图"
-                        PendingMediaKind.VIDEO -> "视频"
-                        else -> "图片"
+                        PendingMediaKind.LIVE_PHOTO -> HeikaLocale.t("实况动图")
+                        PendingMediaKind.VIDEO -> HeikaLocale.t("视频")
+                        else -> HeikaLocale.t("图片")
                     }
                 },
                 path = path,
@@ -897,7 +965,7 @@ class PublishViewModel @Inject constructor(
                 stagedRemoteDeletes = emptySet(),
                 showBgmReminder = false,
                 skipBgmReminderForCurrentSubmit = false,
-                notice = if (revisionMode) "正在编辑已发布作品；提交后将按网站规则送审" else "旧草稿已导入此设备",
+                notice = if (revisionMode) HeikaLocale.t("正在编辑已发布作品；提交后将按网站规则送审") else HeikaLocale.t("旧草稿已导入此设备"),
                 error = null,
             )
         }
@@ -929,6 +997,19 @@ class PublishViewModel @Inject constructor(
                     "video" -> PendingMediaKind.VIDEO
                     else -> PendingMediaKind.IMAGE
                 }
+                val restoredError = when {
+                    path != null -> null
+                    localFile == null && localFilePath != null -> HeikaLocale.t("本机媒体副本已丢失，请移除后重新选择")
+                    localFile != null -> item.optString("error").takeIf(String::isNotBlank)
+                        ?: HeikaLocale.t("上次未完成上传，点按重试")
+                    else -> item.optString("error").takeIf(String::isNotBlank)
+                }
+                val rawStatus = item.optString("uploadStatus").takeIf(String::isNotBlank)
+                val restoredStatus = when {
+                    path != null -> PendingUploadStatus.DONE
+                    restoredError?.contains("超时") == true || rawStatus == PendingUploadStatus.TIMED_OUT.name -> PendingUploadStatus.TIMED_OUT
+                    else -> PendingUploadStatus.FAILED
+                }
                 if (localFilePath == null && path == null && item.optString("preview").isBlank()) null else PendingImage(
                     key = item.optString("key").ifBlank { UUID.randomUUID().toString() },
                     preview = preview,
@@ -947,12 +1028,8 @@ class PublishViewModel @Inject constructor(
                     motionMime = item.optString("motionMime").takeIf(String::isNotBlank),
                     sizeBytes = item.optLong("sizeBytes", 0L),
                     posterUrl = posterUrl,
-                    error = when {
-                        path != null -> null
-                        localFile == null && localFilePath != null -> "本机媒体副本已丢失，请移除后重新选择"
-                        localFile != null -> null
-                        else -> item.optString("error").takeIf(String::isNotBlank)
-                    },
+                    error = restoredError,
+                    uploadStatus = restoredStatus,
                 )
             }
         }.toMutableList()
@@ -1013,7 +1090,7 @@ class PublishViewModel @Inject constructor(
             stagedRemoteDeletes = snapshot.optJSONArray("stagedRemoteDeletes")?.let { array -> buildSet { for (i in 0 until array.length()) array.optString(i).takeIf(String::isNotBlank)?.let(::add) } }.orEmpty(),
             showBgmReminder = false,
             skipBgmReminderForCurrentSubmit = false,
-            notice = "已恢复本机草稿", error = null,
+            notice = HeikaLocale.t("已恢复本机草稿"), error = null,
         ) }
         needsServerSync = snapshot.optBoolean("needsServerSync", true)
     }
@@ -1070,6 +1147,7 @@ class PublishViewModel @Inject constructor(
                 .put("motionMime", image.motionMime)
                 .put("sizeBytes", image.sizeBytes)
                 .put("posterUrl", image.posterUrl)
+                .put("uploadStatus", image.uploadStatus.name)
                 .put("error", image.error))
             }
         }
@@ -1109,7 +1187,7 @@ class PublishViewModel @Inject constructor(
             .fold(
                 onSuccess = { true },
                 onFailure = { error ->
-                    mutableState.update { it.copy(error = "本机草稿保存失败：${error.message ?: "存储不可用"}") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("本机草稿保存失败：${error.message ?: "存储不可用"}")) }
                     false
                 },
             )
@@ -1142,9 +1220,10 @@ class PublishViewModel @Inject constructor(
                         coverMime = parseResult.coverMime,
                         motionFile = parseResult.motionFile,
                         motionMime = parseResult.motionMime,
+                        presentationTimestampUs = parseResult.presentationTimestampUs,
                     )
                     if (added) {
-                        HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                        HeikaNoticeBus.show(HeikaLocale.t("已识别为实况动图"), HeikaNoticeKind.SUCCESS)
                     }
                 } finally {
                     MotionPhotoParser.cleanup(parseResult.coverFile)
@@ -1154,7 +1233,7 @@ class PublishViewModel @Inject constructor(
             is LivePhotoParseResult.AnimatedImage -> {
                 val added = enqueueSingleLivePhotoFromUri(uri, parseResult.mime)
                 if (added) {
-                    HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已识别为实况动图"), HeikaNoticeKind.SUCCESS)
                 }
             }
             LivePhotoParseResult.NotLivePhoto -> {
@@ -1162,7 +1241,7 @@ class PublishViewModel @Inject constructor(
                 prepared.onSuccess { (name, mime, bytes) ->
                     addImage(name, mime, bytes)
                 }.onFailure { err ->
-                    reportError(err.message ?: "无法读取所选图片")
+                    reportError(err.message ?: HeikaLocale.t("无法读取所选图片"))
                 }
             }
         }
@@ -1170,7 +1249,7 @@ class PublishViewModel @Inject constructor(
 
     /**
      * Explicit 「动图」 picker handler (OPEN to ALL users, no `video_beta` gate).
-     * Accepts Motion Photo JPEG, animated GIF (<= 20 MB), animated WebP, or short video (<= 6s / <= 30 MB).
+     * Accepts Motion Photo JPEG, animated GIF (<= 20 MB), animated WebP, or short video (<= 10s / <= 30 MB).
      */
     suspend fun addLivePhotoFromMedia(uri: Uri) {
         if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
@@ -1183,13 +1262,14 @@ class PublishViewModel @Inject constructor(
         if (rawMime.startsWith("video/")) {
             val durationMs = readVideoDurationMs(uri)
             if (durationMs > MAX_LIVE_DURATION_MS) {
-                val msg = "实况动图短片不能超过 6 秒（当前约 ${durationMs / 1000} 秒）"
+                val secText = String.format(java.util.Locale.US, "%.1f", durationMs / 1000f)
+                val msg = "实况动图短片不能超过 10 秒（当前约 ${secText} 秒）"
                 mutableState.update { it.copy(error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 return
             }
             val added = enqueueSingleLivePhotoFromUri(uri, rawMime)
-            if (added) HeikaNoticeBus.show("正在转为实况动图…", HeikaNoticeKind.SUCCESS)
+            if (added) HeikaNoticeBus.show(HeikaLocale.t("正在转为实况动图…"), HeikaNoticeKind.SUCCESS)
             return
         }
         val parseResult = MotionPhotoParser.parse(context, uri)
@@ -1202,8 +1282,9 @@ class PublishViewModel @Inject constructor(
                         coverMime = parseResult.coverMime,
                         motionFile = parseResult.motionFile,
                         motionMime = parseResult.motionMime,
+                        presentationTimestampUs = parseResult.presentationTimestampUs,
                     )
-                    if (added) HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                    if (added) HeikaNoticeBus.show(HeikaLocale.t("已识别为实况动图"), HeikaNoticeKind.SUCCESS)
                 } finally {
                     MotionPhotoParser.cleanup(parseResult.coverFile)
                     MotionPhotoParser.cleanup(parseResult.motionFile)
@@ -1211,7 +1292,7 @@ class PublishViewModel @Inject constructor(
             }
             is LivePhotoParseResult.AnimatedImage -> {
                 val added = enqueueSingleLivePhotoFromUri(uri, parseResult.mime)
-                if (added) HeikaNoticeBus.show("已识别为实况动图", HeikaNoticeKind.SUCCESS)
+                if (added) HeikaNoticeBus.show(HeikaLocale.t("已识别为实况动图"), HeikaNoticeKind.SUCCESS)
             }
             LivePhotoParseResult.NotLivePhoto -> {
                 val msg = "未检测到动态帧，可用「静图 + 短片合成实况」"
@@ -1222,7 +1303,7 @@ class PublishViewModel @Inject constructor(
     }
 
     /**
-     * Composes a Live Photo from 1 static image + 1 short video (<= 6s / <= 30 MB). Open to ALL users.
+     * Composes a Live Photo from 1 static image + 1 short video (<= 10s / <= 30 MB). Open to ALL users.
      */
     suspend fun addComposedLivePhoto(coverUri: Uri, motionUri: Uri) {
         if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
@@ -1233,18 +1314,19 @@ class PublishViewModel @Inject constructor(
         }
         val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull()
         if (accountId == null) {
-            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            mutableState.update { it.copy(error = HeikaLocale.t("登录状态已失效，请重新登录")) }
             return
         }
         val durationMs = readVideoDurationMs(motionUri)
         if (durationMs > MAX_LIVE_DURATION_MS) {
-            val msg = "实况短片不能超过 6 秒（当前约 ${durationMs / 1000} 秒）"
+            val secText = String.format(java.util.Locale.US, "%.1f", durationMs / 1000f)
+            val msg = "实况短片不能超过 10 秒（当前约 ${secText} 秒）"
             mutableState.update { it.copy(error = msg) }
             HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             return
         }
         val preparedCover = runCatching { prepareStaticImageFromUri(coverUri) }.getOrElse { err ->
-            val msg = err.message ?: "无法读取封面图"
+            val msg = err.message ?: HeikaLocale.t("无法读取封面图")
             mutableState.update { it.copy(error = msg) }
             HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             return
@@ -1265,7 +1347,7 @@ class PublishViewModel @Inject constructor(
             }.getOrElse { err ->
                 localCover.delete()
                 localMotion.delete()
-                val msg = err.message ?: "实况文件准备失败"
+                val msg = err.message ?: HeikaLocale.t("实况文件准备失败")
                 mutableState.update { it.copy(error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 false
@@ -1280,19 +1362,17 @@ class PublishViewModel @Inject constructor(
             mime = preparedCover.second,
             localFilePath = localCover.absolutePath,
             kind = PendingMediaKind.LIVE_PHOTO,
+            motionDurationMs = durationMs.toInt().takeIf { it > 0 },
             localMotionFilePath = localMotion.absolutePath,
             motionMime = motionMime,
             sizeBytes = localCover.length() + localMotion.length(),
+            uploadStatus = PendingUploadStatus.QUEUED,
         )
         mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
         needsServerSync = true
         persistLocalSnapshot()
-        HeikaNoticeBus.show("正在合成并上传实况动图…", HeikaNoticeKind.SUCCESS)
-        uploads.enqueue(key, onFinalFailure = { err ->
-            mutableState.update { state ->
-                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
-            }
-        }) { uploadPendingLivePhoto(key) }
+        HeikaNoticeBus.show(HeikaLocale.t("已加入上传队列（实况动图）"), HeikaNoticeKind.SUCCESS)
+        enqueueLivePhotoUpload(key)
     }
 
     private suspend fun enqueueSplitLivePhoto(
@@ -1301,57 +1381,242 @@ class PublishViewModel @Inject constructor(
         coverMime: String,
         motionFile: File,
         motionMime: String,
+        presentationTimestampUs: Long = 0L,
     ): Boolean {
         val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull() ?: run {
-            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            mutableState.update { it.copy(error = HeikaLocale.t("登录状态已失效，请重新登录")) }
             return false
         }
         val uploadId = UUID.randomUUID().toString()
         val key = UUID.randomUUID().toString()
         val dir = withContext(Dispatchers.IO) { File(accountDraftDirectory(accountId), "live").apply { mkdirs() } }
-        val localCover = File(dir, "${uploadId}_cover.${extFromMime(coverMime)}")
         val localMotion = File(dir, "${uploadId}_motion.${extFromMime(motionMime)}")
-        val copied = withContext(Dispatchers.IO) {
+        val preparedCover = withContext(Dispatchers.IO) {
             runCatching {
-                coverFile.copyTo(localCover, overwrite = true)
+                val normalized = normalizeLiveCoverFile(coverFile, coverMime, dir, uploadId)
+                    ?: throw IOException(HeikaLocale.t("实况封面处理失败"))
+                // Keep extracted motion video bytes completely untouched.
                 motionFile.copyTo(localMotion, overwrite = true)
-                true
+                normalized
             }.getOrElse {
-                localCover.delete()
                 localMotion.delete()
-                false
+                File(dir, "${uploadId}_cover.${extFromMime(coverMime)}").delete()
+                File(dir, "${uploadId}_cover.jpg").delete()
+                null
             }
         }
-        if (!copied) {
-            mutableState.update { it.copy(error = "实况动图副本保存失败") }
+        if (preparedCover == null) {
+            mutableState.update { it.copy(error = HeikaLocale.t("实况动图副本保存失败")) }
             return false
         }
+        val (localCover, effectiveCoverMime) = preparedCover
+        val effectiveDisplayName = if (effectiveCoverMime == "image/jpeg" && !displayName.endsWith(".jpg", ignoreCase = true) && !displayName.endsWith(".jpeg", ignoreCase = true)) {
+            displayName.substringBeforeLast('.') + ".jpg"
+        } else {
+            displayName
+        }
+        @Suppress("UNUSED_VARIABLE")
+        val _ptsUs = presentationTimestampUs
         val item = PendingImage(
             key = key,
             preview = Uri.fromFile(localCover),
-            name = displayName,
+            name = effectiveDisplayName,
             uploadId = uploadId,
-            mime = coverMime,
+            mime = effectiveCoverMime,
             localFilePath = localCover.absolutePath,
             kind = PendingMediaKind.LIVE_PHOTO,
+            motionDurationMs = runCatching {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(localMotion.absolutePath)
+                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull()?.takeIf { it > 0 }
+                } finally {
+                    mmr.release()
+                }
+            }.getOrNull(),
             localMotionFilePath = localMotion.absolutePath,
             motionMime = motionMime,
             sizeBytes = localCover.length() + localMotion.length(),
+            uploadStatus = PendingUploadStatus.QUEUED,
         )
         mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
         needsServerSync = true
         persistLocalSnapshot()
-        uploads.enqueue(key, onFinalFailure = { err ->
-            mutableState.update { state ->
-                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
-            }
-        }) { uploadPendingLivePhoto(key) }
+        enqueueLivePhotoUpload(key)
         return true
+    }
+
+    /**
+     * Normalizes extracted Live Photo covers from 50MP/200MP vivo/OPPO devices:
+     * respects EXIF orientation, caps dimensions to <= 2560px, and keeps JPEG <= 4 MB.
+     * Copies already-normalized JPEGs losslessly without re-encoding.
+     */
+    private fun normalizeLiveCoverFile(
+        source: File,
+        sourceMime: String,
+        destDir: File,
+        uploadId: String,
+    ): Pair<File, String>? {
+        val lowerMime = sourceMime.lowercase()
+        val isJpeg = lowerMime == "image/jpeg" || lowerMime == "image/jpg"
+        val isHeif = lowerMime == "image/heic" || lowerMime == "image/heif"
+        val orientation = runCatching {
+            ExifInterface(source.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val needsRotation = orientation != ExifInterface.ORIENTATION_NORMAL &&
+            orientation != ExifInterface.ORIENTATION_UNDEFINED
+
+        if (isJpeg && !needsRotation && source.length() in 1L..MAX_LIVE_COVER_BYTES) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(source.absolutePath, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            if (maxDim in 1..MAX_LIVE_COVER_DIMENSION) {
+                val dest = File(destDir, "${uploadId}_cover.jpg")
+                source.copyTo(dest, overwrite = true)
+                return dest to "image/jpeg"
+            }
+        }
+
+        val decoded = decodeNormalizedCoverBitmap(source, MAX_LIVE_COVER_DIMENSION, isHeif) ?: run {
+            if (!isHeif && source.length() in 1L..MAX_LIVE_COVER_BYTES) {
+                val fallbackDest = File(destDir, "${uploadId}_cover.${extFromMime(sourceMime)}")
+                source.copyTo(fallbackDest, overwrite = true)
+                return fallbackDest to sourceMime
+            }
+            return null
+        }
+
+        val dest = File(destDir, "${uploadId}_cover.jpg")
+        try {
+            var current = decoded
+            var encoded = compressJpegWithinBudget(current, intArrayOf(92, 86, 80, 74, 68, 60))
+            if (encoded.size.toLong() > MAX_LIVE_COVER_BYTES && maxOf(current.width, current.height) > 1920) {
+                val scale = 1920f / maxOf(current.width, current.height).toFloat()
+                val smaller = Bitmap.createScaledBitmap(
+                    current,
+                    (current.width * scale).roundToInt().coerceAtLeast(1),
+                    (current.height * scale).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+                if (smaller !== current) {
+                    current.recycle()
+                    current = smaller
+                }
+                encoded = compressJpegWithinBudget(current, intArrayOf(84, 76, 68, 60))
+            }
+            if (current !== decoded) current.recycle()
+            if (encoded.isEmpty() || encoded.size.toLong() > MAX_LIVE_COVER_BYTES) return null
+            FileOutputStream(dest).use { out ->
+                out.write(encoded)
+                out.fd.sync()
+            }
+            return dest to "image/jpeg"
+        } finally {
+            if (!decoded.isRecycled) decoded.recycle()
+        }
+    }
+
+    private fun compressJpegWithinBudget(bitmap: Bitmap, qualities: IntArray): ByteArray {
+        var result = ByteArray(0)
+        for (q in qualities) {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
+            result = out.toByteArray()
+            if (result.size.toLong() <= MAX_LIVE_COVER_BYTES) break
+        }
+        return result
+    }
+
+    private fun decodeNormalizedCoverBitmap(source: File, maxDim: Int, isHeif: Boolean): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val decoded = runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > maxDim && w > 0 && h > 0) {
+                        val scale = maxDim.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (w * scale).roundToInt().coerceAtLeast(1),
+                            (h * scale).roundToInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        if (isHeif) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(source.absolutePath, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW <= 0 || rawH <= 0) return@runCatching null
+            var sample = 1
+            while (maxOf(rawW, rawH) / sample > maxDim) sample *= 2
+            val raw = BitmapFactory.decodeFile(
+                source.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            ) ?: return@runCatching null
+            val orientation = runCatching {
+                ExifInterface(source.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+            val rotated = applyCoverExifMatrix(raw, orientation)
+            val longest = maxOf(rotated.width, rotated.height)
+            if (longest > maxDim) {
+                val scale = maxDim.toFloat() / longest.toFloat()
+                val scaled = Bitmap.createScaledBitmap(
+                    rotated,
+                    (rotated.width * scale).roundToInt().coerceAtLeast(1),
+                    (rotated.height * scale).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+                if (scaled !== rotated) rotated.recycle()
+                scaled
+            } else {
+                rotated
+            }
+        }.getOrNull()
+    }
+
+    private fun applyCoverExifMatrix(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                matrix.setRotate(180f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+        return runCatching {
+            val out = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (out !== bitmap) bitmap.recycle()
+            out
+        }.getOrDefault(bitmap)
     }
 
     private suspend fun enqueueSingleLivePhotoFromUri(uri: Uri, mime: String): Boolean {
         val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull() ?: run {
-            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            mutableState.update { it.copy(error = HeikaLocale.t("登录状态已失效，请重新登录")) }
             return false
         }
         val isGif = mime.equals("image/gif", ignoreCase = true)
@@ -1368,7 +1633,7 @@ class PublishViewModel @Inject constructor(
                 true
             }.getOrElse { err ->
                 localFile.delete()
-                val msg = err.message ?: "动图读取失败"
+                val msg = err.message ?: HeikaLocale.t("动图读取失败")
                 mutableState.update { it.copy(error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
                 false
@@ -1383,66 +1648,120 @@ class PublishViewModel @Inject constructor(
             mime = mime,
             localFilePath = localFile.absolutePath,
             kind = PendingMediaKind.LIVE_PHOTO,
+            motionDurationMs = if (mime.startsWith("video/")) {
+                runCatching {
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(localFile.absolutePath)
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull()?.takeIf { it > 0 }
+                    } finally {
+                        mmr.release()
+                    }
+                }.getOrNull()
+            } else null,
             sizeBytes = localFile.length(),
+            uploadStatus = PendingUploadStatus.QUEUED,
         )
         mutableState.update { it.copy(accountId = accountId, images = it.images + item, error = null) }
         needsServerSync = true
         persistLocalSnapshot()
-        uploads.enqueue(key, onFinalFailure = { err ->
-            mutableState.update { state ->
-                state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = err.message ?: "实况上传失败，点击重试") else it })
-            }
-        }) { uploadPendingLivePhoto(key) }
+        enqueueLivePhotoUpload(key)
         return true
+    }
+
+    private fun enqueueLivePhotoUpload(key: String) {
+        mutableState.update { state ->
+            state.copy(
+                images = state.images.map {
+                    if (it.key == key) it.copy(
+                        progress = false,
+                        progressPercent = 0,
+                        error = null,
+                        uploadStatus = PendingUploadStatus.QUEUED,
+                    ) else it
+                },
+            )
+        }
+        uploads.enqueue(
+            key = key,
+            maxAttempts = 1,
+            onFinalFailure = { err ->
+                val timedOut = isTimeoutError(err)
+                val msg = if (timedOut) HeikaLocale.t("上传超时，已跳过") else (err.message ?: HeikaLocale.t("实况上传失败，点击重试"))
+                mutableState.update { state ->
+                    state.copy(
+                        images = state.images.map {
+                            if (it.key == key) it.copy(
+                                progress = false,
+                                progressPercent = null,
+                                error = msg,
+                                uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                            ) else it
+                        },
+                    )
+                }
+            },
+        ) { uploadPendingLivePhoto(key) }
     }
 
     private suspend fun uploadPendingLivePhoto(key: String) {
         val item = mutableState.value.images.firstOrNull { it.key == key } ?: return
-        mutableState.update { state ->
-            state.copy(images = state.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 2, error = null) else it })
-        }
         try {
             ensureSameAccount(mutableState.value.accountId)
-            val primaryFile = item.localFilePath?.let(::File) ?: throw IllegalStateException("实况本地文件不存在")
-            if (!primaryFile.isFile) throw IllegalStateException("实况本地副本已丢失，请重新选择")
+            val primaryFile = item.localFilePath?.let(::File) ?: throw IllegalStateException(HeikaLocale.t("实况本地文件不存在"))
+            if (!primaryFile.isFile) throw IllegalStateException(HeikaLocale.t("实况本地副本已丢失，请重新选择"))
             val motionFile = item.localMotionFilePath?.let(::File)?.takeIf(File::isFile)
             val order = mutableState.value.images.indexOfFirst { it.key == key }.coerceAtLeast(0)
             var reported = -1
             val result = uploadSlots.withPermit {
-                if (motionFile != null) {
-                    repository.uploadLivePhoto(
-                        coverFile = primaryFile,
-                        coverMime = item.mime ?: "image/jpeg",
-                        motionFile = motionFile,
-                        motionMime = item.motionMime ?: "video/mp4",
-                        uploadId = item.uploadId ?: UUID.randomUUID().toString(),
-                        sortOrder = order,
-                        onProgress = { pct ->
-                            val clamped = pct.coerceIn(0, 100)
-                            if (clamped != reported) {
-                                reported = clamped
-                                mutableState.update { st ->
-                                    st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                mutableState.update { state ->
+                    state.copy(images = state.images.map {
+                        if (it.key == key) it.copy(
+                            progress = true,
+                            progressPercent = 0,
+                            error = null,
+                            uploadStatus = PendingUploadStatus.UPLOADING,
+                        ) else it
+                    })
+                }
+                runWithUploadGuard(LIVE_PHOTO_UPLOAD_TIMEOUT_MS) { markProgress ->
+                    if (motionFile != null) {
+                        repository.uploadLivePhoto(
+                            coverFile = primaryFile,
+                            coverMime = item.mime ?: "image/jpeg",
+                            motionFile = motionFile,
+                            motionMime = item.motionMime ?: "video/mp4",
+                            uploadId = item.uploadId ?: UUID.randomUUID().toString(),
+                            sortOrder = order,
+                            onProgress = { pct ->
+                                markProgress()
+                                val clamped = pct.coerceIn(0, 100)
+                                if (clamped != reported) {
+                                    reported = clamped
+                                    mutableState.update { st ->
+                                        st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                                    }
                                 }
-                            }
-                        },
-                    )
-                } else {
-                    repository.uploadLivePhoto(
-                        singleFile = primaryFile,
-                        singleMime = item.mime ?: "image/gif",
-                        uploadId = item.uploadId ?: UUID.randomUUID().toString(),
-                        sortOrder = order,
-                        onProgress = { pct ->
-                            val clamped = pct.coerceIn(0, 100)
-                            if (clamped != reported) {
-                                reported = clamped
-                                mutableState.update { st ->
-                                    st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                            },
+                        )
+                    } else {
+                        repository.uploadLivePhoto(
+                            singleFile = primaryFile,
+                            singleMime = item.mime ?: "image/gif",
+                            uploadId = item.uploadId ?: UUID.randomUUID().toString(),
+                            sortOrder = order,
+                            onProgress = { pct ->
+                                markProgress()
+                                val clamped = pct.coerceIn(0, 100)
+                                if (clamped != reported) {
+                                    reported = clamped
+                                    mutableState.update { st ->
+                                        st.copy(images = st.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
             val path = result.optString("path").takeIf(String::isNotBlank) ?: throw IllegalStateException("服务端未返回实况封面路径")
@@ -1463,14 +1782,15 @@ class PublishViewModel @Inject constructor(
                     if (it.key == key) it.copy(
                         path = path,
                         progress = false,
-                        progressPercent = null,
+                        progressPercent = 100,
                         error = null,
                         preview = if (it.mime?.startsWith("video/") == true && coverUrl != null) coverUrl else Uri.fromFile(primaryFile),
                         motionUrl = motionUrl,
                         motionVideoPath = motionVideoPath,
-                        motionDurationMs = motionDurationMs,
+                        motionDurationMs = motionDurationMs ?: it.motionDurationMs,
                         motionHasAudio = motionHasAudio,
                         uploadedBySession = true,
+                        uploadStatus = PendingUploadStatus.DONE,
                     ) else it
                 }
                 state.copy(images = updated, mediaPaths = updated.mapNotNull(PendingImage::path), error = null)
@@ -1479,12 +1799,26 @@ class PublishViewModel @Inject constructor(
             persistLocalSnapshot()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            val timedOut = isTimeoutError(error)
+            val msg = if (timedOut) {
+                if (error is MediaUploadTimeoutException && error.message?.contains("停滞") == true) {
+                    HeikaLocale.t("上传停滞超时，已跳过")
+                } else {
+                    HeikaLocale.t("上传超时，已跳过")
+                }
+            } else {
+                error.message ?: HeikaLocale.t("实况上传失败")
+            }
             mutableState.update { state ->
                 state.copy(
                     images = state.images.map {
-                        if (it.key == key) it.copy(progress = false, progressPercent = null, error = error.message ?: "实况上传失败") else it
+                        if (it.key == key) it.copy(
+                            progress = false,
+                            progressPercent = null,
+                            error = msg,
+                            uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                        ) else it
                     },
-                    error = error.message ?: "实况上传失败",
                 )
             }
             persistLocalSnapshot()
@@ -1510,7 +1844,7 @@ class PublishViewModel @Inject constructor(
     }
 
     private fun copyUriBounded(uri: Uri, dest: File, maxBytes: Long) {
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("无法读取所选文件")
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException(HeikaLocale.t("无法读取所选文件"))
         input.use { stream ->
             FileOutputStream(dest).use { out ->
                 val buf = ByteArray(64 * 1024)
@@ -1521,13 +1855,13 @@ class PublishViewModel @Inject constructor(
                     total += read
                     if (total > maxBytes) {
                         dest.delete()
-                        throw IOException("文件超过 ${maxBytes / (1024L * 1024L)} MB 上限")
+                        throw IOException(HeikaLocale.t("文件超过 ${maxBytes / (1024L * 1024L)} MB 上限"))
                     }
                     out.write(buf, 0, read)
                 }
                 if (total <= 0L) {
                     dest.delete()
-                    throw IOException("所选文件为空")
+                    throw IOException(HeikaLocale.t("所选文件为空"))
                 }
                 out.fd.sync()
             }
@@ -1548,7 +1882,7 @@ class PublishViewModel @Inject constructor(
                 output.write(buffer, 0, read)
             }
             output.toByteArray()
-        } ?: error("无法读取图片")
+        } ?: error(HeikaLocale.t("无法读取图片"))
         if (mime == "image/gif") {
             require(source.size <= 4 * 1024 * 1024) { "GIF 超过 4 MB，请压缩后再上传" }
             return@withContext Triple(name, "image/gif", source)
@@ -1560,7 +1894,7 @@ class PublishViewModel @Inject constructor(
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
         val bitmap = resolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: error("图片解码失败")
+        } ?: error(HeikaLocale.t("图片解码失败"))
         var result = ByteArray(0)
         try {
             for (quality in listOf(90, 84, 78, 72, 66)) {
@@ -1580,6 +1914,8 @@ class PublishViewModel @Inject constructor(
         "image/png" -> "png"
         "image/webp" -> "webp"
         "image/gif" -> "gif"
+        "image/heic" -> "heic"
+        "image/heif" -> "heif"
         "video/webm" -> "webm"
         "video/quicktime" -> "mov"
         "video/x-m4v" -> "m4v"
@@ -1592,16 +1928,16 @@ class PublishViewModel @Inject constructor(
 
     suspend fun addImage(name: String, mime: String, bytes: ByteArray) {
         if (mutableState.value.images.size >= MAX_MEDIA_ITEMS) {
-            mutableState.update { it.copy(error = "一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体") }
+            mutableState.update { it.copy(error = HeikaLocale.t("一篇内容最多添加 $MAX_MEDIA_ITEMS 项媒体")) }
             return
         }
         if (bytes.size !in 1..(4 * 1024 * 1024) || mime !in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
-            mutableState.update { it.copy(error = "图片须为 4 MB 以内的 JPG、PNG、WebP 或 GIF") }
+            mutableState.update { it.copy(error = HeikaLocale.t("图片须为 4 MB 以内的 JPG、PNG、WebP 或 GIF")) }
             return
         }
         val accountId = mutableState.value.accountId ?: runCatching { auth.current()?.userId }.getOrNull()
         if (accountId == null) {
-            mutableState.update { it.copy(error = "登录状态已失效，请重新登录") }
+            mutableState.update { it.copy(error = HeikaLocale.t("登录状态已失效，请重新登录")) }
             return
         }
         val key = UUID.randomUUID().toString()
@@ -1615,50 +1951,98 @@ class PublishViewModel @Inject constructor(
                     output.write(bytes)
                     output.fd.sync()
                 }
-                if (!temporaryFile.renameTo(localFile)) throw IOException("图片本地保存失败")
+                if (!temporaryFile.renameTo(localFile)) throw IOException(HeikaLocale.t("图片本地保存失败"))
             }
         } catch (error: Exception) {
             withContext(Dispatchers.IO) { temporaryFile.delete(); localFile.delete() }
             if (error is CancellationException) throw error
-            mutableState.update { it.copy(error = error.message ?: "图片准备失败") }
+            mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("图片准备失败")) }
             return
         }
-        val image = PendingImage(key, Uri.fromFile(localFile), name, progress = false, uploadId = uploadId, mime = mime, localFilePath = localFile.absolutePath)
+        val image = PendingImage(
+            key = key,
+            preview = Uri.fromFile(localFile),
+            name = name,
+            progress = false,
+            progressPercent = 0,
+            uploadId = uploadId,
+            mime = mime,
+            localFilePath = localFile.absolutePath,
+            sizeBytes = localFile.length(),
+            uploadStatus = PendingUploadStatus.QUEUED,
+        )
         mutableState.update { it.copy(accountId = accountId, images = it.images + image, error = null) }
         needsServerSync = true
         if (!persistLocalSnapshot()) {
-            mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = "本机草稿快照未能保存") else it }) }
+            mutableState.update { state ->
+                state.copy(images = state.images.map {
+                    if (it.key == key) it.copy(
+                        progress = false,
+                        error = HeikaLocale.t("本机草稿快照未能保存"),
+                        uploadStatus = PendingUploadStatus.FAILED,
+                    ) else it
+                })
+            }
             return
         }
-        mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false) else it }) }
-        // Upload the selected image immediately as an unlinked staging object.
-        // This surfaces API/storage failures in the editor instead of waiting
-        // until the user presses Publish, while the local draft remains intact.
-        // 应用级上传队列：退出发布页 / Activity 重建都不再中断这张图的传输。
-        uploads.enqueue(key, onFinalFailure = { error ->
-            mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "图片上传失败，请重试") else it }) }
-        }) { uploadPendingImage(key) }
+        // 严格顺序上传队列：一次只传 1 项，失败/超时自动跳过并继续下一项。
+        enqueueImageUpload(key)
+    }
+
+    private fun enqueueImageUpload(key: String) {
+        mutableState.update { state ->
+            state.copy(images = state.images.map {
+                if (it.key == key) it.copy(
+                    progress = false,
+                    progressPercent = 0,
+                    error = null,
+                    uploadStatus = PendingUploadStatus.QUEUED,
+                ) else it
+            })
+        }
+        uploads.enqueue(
+            key = key,
+            maxAttempts = 1,
+            onFinalFailure = { error ->
+                val timedOut = isTimeoutError(error)
+                val msg = if (timedOut) HeikaLocale.t("上传超时，已跳过") else (error.message ?: HeikaLocale.t("图片上传失败，请重试"))
+                mutableState.update { state ->
+                    state.copy(images = state.images.map {
+                        if (it.key == key) it.copy(
+                            progress = false,
+                            progressPercent = null,
+                            error = msg,
+                            uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                        ) else it
+                    })
+                }
+            },
+        ) { uploadPendingImage(key) }
     }
 
     fun retryUpload(key: String) {
         val item = mutableState.value.images.firstOrNull { it.key == key } ?: return
         if (item.progress || item.path != null || item.localFilePath == null) return
         when (item.kind) {
-            PendingMediaKind.LIVE_PHOTO -> {
-                uploads.enqueue(key, onFinalFailure = { error ->
-                    mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "实况上传失败，请重试") else it }) }
-                }) { uploadPendingLivePhoto(key) }
-            }
-            PendingMediaKind.VIDEO -> {
-                enqueueVideoItemUpload(key, com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL)
-            }
+            PendingMediaKind.LIVE_PHOTO -> enqueueLivePhotoUpload(key)
+            PendingMediaKind.VIDEO -> enqueueVideoItemUpload(key, com.heika.nativeapp.core.data.BuildConfig.API_BASE_URL)
             PendingMediaKind.IMAGE -> {
                 if (item.uploadId == null || item.mime == null) return
-                uploads.enqueue(key, onFinalFailure = { error ->
-                    mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, error = error.message ?: "图片上传失败，请重试") else it }) }
-                }) { uploadPendingImage(key) }
+                enqueueImageUpload(key)
             }
         }
+    }
+
+    fun retryAllFailedUploads() {
+        val retryable = mutableState.value.images.filter {
+            it.path == null &&
+                it.localFilePath != null &&
+                !it.progress &&
+                (it.uploadStatus == PendingUploadStatus.FAILED || it.uploadStatus == PendingUploadStatus.TIMED_OUT || it.error != null)
+        }
+        if (retryable.isEmpty()) return
+        retryable.forEach { retryUpload(it.key) }
+        HeikaNoticeBus.show(HeikaLocale.t("已将 ${retryable.size} 项失败媒体加入重试队列"), HeikaNoticeKind.INFO)
     }
 
     suspend fun uploadInlineImage(fileName: String, mimeType: String, bytes: ByteArray): String =
@@ -1666,34 +2050,46 @@ class PublishViewModel @Inject constructor(
 
     private suspend fun uploadPendingImage(key: String) {
         val image = mutableState.value.images.firstOrNull { it.key == key } ?: return
-        mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = true, progressPercent = 0, error = null) else it }) }
         try {
             ensureSameAccount(mutableState.value.accountId)
-            val localPath = image.localFilePath?.let(::File) ?: throw IllegalStateException("图片本地副本不存在，无法重试")
-            if (!localPath.isFile) throw IllegalStateException("图片本地副本已丢失，请重新选择")
+            val localPath = image.localFilePath?.let(::File) ?: throw IllegalStateException(HeikaLocale.t("图片本地副本不存在，无法重试"))
+            if (!localPath.isFile) throw IllegalStateException(HeikaLocale.t("图片本地副本已丢失，请重新选择"))
             val current = mutableState.value
             val bytes = withContext(Dispatchers.IO) { localPath.readBytes() }
             val order = mutableState.value.images.indexOfFirst { it.key == key }.coerceAtLeast(0)
             var reported = -1
             val result = uploadSlots.withPermit {
-                repository.uploadImage(
-                    postId = current.draftCloudId.takeIf { current.revisionMode },
-                    uploadId = image.uploadId!!,
-                    fileName = image.name,
-                    mimeType = image.mime!!,
-                    bytes = bytes,
-                    sortOrder = order,
-                    revisionMode = current.revisionMode,
-                    onProgress = { percent ->
-                        val clamped = percent.coerceIn(0, 100)
-                        if (clamped != reported) {
-                            reported = clamped
-                            mutableState.update { state ->
-                                state.copy(images = state.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                mutableState.update { state ->
+                    state.copy(images = state.images.map {
+                        if (it.key == key) it.copy(
+                            progress = true,
+                            progressPercent = 0,
+                            error = null,
+                            uploadStatus = PendingUploadStatus.UPLOADING,
+                        ) else it
+                    })
+                }
+                runWithUploadGuard(IMAGE_UPLOAD_TIMEOUT_MS) { markProgress ->
+                    repository.uploadImage(
+                        postId = current.draftCloudId.takeIf { current.revisionMode },
+                        uploadId = image.uploadId!!,
+                        fileName = image.name,
+                        mimeType = image.mime!!,
+                        bytes = bytes,
+                        sortOrder = order,
+                        revisionMode = current.revisionMode,
+                        onProgress = { percent ->
+                            markProgress()
+                            val clamped = percent.coerceIn(0, 100)
+                            if (clamped != reported) {
+                                reported = clamped
+                                mutableState.update { state ->
+                                    state.copy(images = state.images.map { if (it.key == key && it.progress) it.copy(progressPercent = clamped) else it })
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
             val path = result.optString("path").takeIf(String::isNotBlank) ?: throw IllegalStateException("服务端未返回图片路径")
             if (mutableState.value.images.none { it.key == key }) {
@@ -1702,15 +2098,94 @@ class PublishViewModel @Inject constructor(
                 return
             }
             mutableState.update { state ->
-                val images = state.images.map { if (it.key == key) it.copy(path = path, progress = false, progressPercent = null, error = null, preview = Uri.fromFile(localPath), uploadedBySession = true) else it }
+                val images = state.images.map {
+                    if (it.key == key) it.copy(
+                        path = path,
+                        progress = false,
+                        progressPercent = 100,
+                        error = null,
+                        preview = Uri.fromFile(localPath),
+                        uploadedBySession = true,
+                        uploadStatus = PendingUploadStatus.DONE,
+                    ) else it
+                }
                 state.copy(images = images, mediaPaths = images.mapNotNull(PendingImage::path), error = null)
             }
             needsServerSync = true
             persistLocalSnapshot()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            mutableState.update { state -> state.copy(images = state.images.map { if (it.key == key) it.copy(progress = false, progressPercent = null, error = error.message ?: "上传失败") else it }, error = error.message ?: "图片上传失败") }
+            val timedOut = isTimeoutError(error)
+            val msg = if (timedOut) {
+                if (error is MediaUploadTimeoutException && error.message?.contains("停滞") == true) {
+                    HeikaLocale.t("上传停滞超时，已跳过")
+                } else {
+                    HeikaLocale.t("上传超时，已跳过")
+                }
+            } else {
+                error.message ?: HeikaLocale.t("上传失败")
+            }
+            mutableState.update { state ->
+                state.copy(images = state.images.map {
+                    if (it.key == key) it.copy(
+                        progress = false,
+                        progressPercent = null,
+                        error = msg,
+                        uploadStatus = if (timedOut) PendingUploadStatus.TIMED_OUT else PendingUploadStatus.FAILED,
+                    ) else it
+                })
+            }
             persistLocalSnapshot()
+        }
+    }
+
+    private suspend fun <T> runWithUploadGuard(
+        totalTimeoutMs: Long,
+        stallTimeoutMs: Long = UPLOAD_STALL_TIMEOUT_MS,
+        block: suspend (markProgress: () -> Unit) -> T,
+    ): T = coroutineScope {
+        val lastProgressAt = AtomicLong(SystemClock.uptimeMillis())
+        val timedOutKind = AtomicReference<String?>(null)
+        val work = async {
+            block { lastProgressAt.set(SystemClock.uptimeMillis()) }
+        }
+        val watchdog = launch {
+            val startedAt = SystemClock.uptimeMillis()
+            while (work.isActive) {
+                delay(500L)
+                val now = SystemClock.uptimeMillis()
+                if (now - startedAt >= totalTimeoutMs) {
+                    timedOutKind.compareAndSet(null, "total")
+                    work.cancel(CancellationException("upload_total_timeout"))
+                    break
+                }
+                if (now - lastProgressAt.get() >= stallTimeoutMs) {
+                    timedOutKind.compareAndSet(null, "stall")
+                    work.cancel(CancellationException("upload_stall_timeout"))
+                    break
+                }
+            }
+        }
+        try {
+            work.await()
+        } catch (cancel: CancellationException) {
+            when (timedOutKind.get()) {
+                "stall" -> throw MediaUploadTimeoutException(HeikaLocale.t("上传停滞超时，已跳过"))
+                "total" -> throw MediaUploadTimeoutException(HeikaLocale.t("上传超时，已跳过"))
+                else -> throw cancel
+            }
+        } finally {
+            watchdog.cancel()
+        }
+    }
+
+    private fun isTimeoutError(error: Throwable): Boolean = when (error) {
+        is MediaUploadTimeoutException -> true
+        is SocketTimeoutException -> true
+        is InterruptedIOException -> true
+        else -> {
+            val msg = error.message.orEmpty()
+            msg.contains("超时") || msg.contains("timeout", ignoreCase = true)
         }
     }
 
@@ -1803,7 +2278,7 @@ class PublishViewModel @Inject constructor(
         saveJob?.cancel()
         val saved = saveDraftInternal(announce = true)
         if (saved) onDone?.invoke() else mutableState.update {
-            it.copy(showLeaveDialog = false, notice = "本机保存失败，请重试")
+            it.copy(showLeaveDialog = false, notice = HeikaLocale.t("本机保存失败，请重试"))
         }
     }
 
@@ -1834,7 +2309,7 @@ class PublishViewModel @Inject constructor(
                 accountId = it.accountId,
                 category = it.categories.firstOrNull()?.name.orEmpty(),
                 loading = false,
-                notice = "草稿已删除",
+                notice = HeikaLocale.t("草稿已删除"),
             )
         }
     }
@@ -1909,8 +2384,8 @@ class PublishViewModel @Inject constructor(
         val saved = persistLocalSnapshot()
         mutableState.update { it.copy(
             saving = false,
-            error = if (saved) null else "本机草稿保存失败，请重试",
-            notice = if (announce) if (saved) "草稿已保存在此设备" else "本机草稿保存失败，请重试" else it.notice,
+            error = if (saved) null else HeikaLocale.t("本机草稿保存失败，请重试"),
+            notice = if (announce) if (saved) HeikaLocale.t("草稿已保存在此设备") else HeikaLocale.t("本机草稿保存失败，请重试") else it.notice,
         ) }
         saved
     }
@@ -1931,7 +2406,7 @@ class PublishViewModel @Inject constructor(
                 lastError = error.message
             }
         }
-        mutableState.update { it.copy(pendingDeletePaths = remaining, notice = if (remaining.isNotEmpty()) "图片已从编辑列表移除，服务器文件清理待重试：${lastError.orEmpty()}" else it.notice) }
+        mutableState.update { it.copy(pendingDeletePaths = remaining, notice = if (remaining.isNotEmpty()) HeikaLocale.t("图片已从编辑列表移除，服务器文件清理待重试：${lastError.orEmpty()}") else it.notice) }
         persistLocalSnapshot()
     }
 
@@ -1982,7 +2457,7 @@ class PublishViewModel @Inject constructor(
             }
             .onFailure { error ->
                 if (retryAttachments.none { it.bytes === bytes }) retryAttachments += RetryAttachment(name, mime, bytes, uploadId)
-                mutableState.update { it.copy(attachmentBusy = false, attachmentProgress = null, attachmentRetryAvailable = true, attachmentError = error.message ?: "附件上传失败") }
+                mutableState.update { it.copy(attachmentBusy = false, attachmentProgress = null, attachmentRetryAvailable = true, attachmentError = error.message ?: HeikaLocale.t("附件上传失败")) }
             }
     }
 
@@ -2065,22 +2540,41 @@ class PublishViewModel @Inject constructor(
         return hasImageOrLive && !hasFormalVideo
     }
 
+    private fun validateBeforePublish(current: PublishState): String? {
+        val hasReadyVideo = current.video?.path != null || current.images.any { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null }
+        val hasUploadingVideo = current.video?.uploading == true || current.images.any {
+            it.kind == PendingMediaKind.VIDEO && (it.progress || it.uploadStatus == PendingUploadStatus.UPLOADING || it.uploadStatus == PendingUploadStatus.QUEUED)
+        }
+        val hasActiveMediaQueue = current.images.any {
+            it.path == null && (it.progress || it.uploadStatus == PendingUploadStatus.UPLOADING || it.uploadStatus == PendingUploadStatus.QUEUED)
+        }
+        val unrecoverableError = current.images.any { it.error != null && it.localFilePath == null }
+        val failedCount = current.images.count {
+            it.path == null && (it.error != null || it.uploadStatus == PendingUploadStatus.FAILED || it.uploadStatus == PendingUploadStatus.TIMED_OUT)
+        }
+        return when {
+            current.title.isBlank() -> HeikaLocale.t("标题不能为空")
+            current.body.isBlank() && !hasReadyVideo -> HeikaLocale.t("正文内容不能为空")
+            hasUploadingVideo -> HeikaLocale.t("视频正在上传中，请稍候")
+            hasActiveMediaQueue -> HeikaLocale.t("仍有媒体正在上传队列中，请等待完成后再发布")
+            current.category.isBlank() -> HeikaLocale.t("请选择内容分类")
+            unrecoverableError -> HeikaLocale.t("请移除无法读取的媒体后重试")
+            failedCount > 0 -> HeikaLocale.t("有 $failedCount 项媒体上传失败或超时，请重试或移除后再发布")
+            current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
+                (current.pollQuestion.isBlank() || current.pollOptions.map(String::trim).filter(String::isNotBlank).let { it.size < 2 || it.size > 4 }) -> HeikaLocale.t("投票需要填写问题，并设置 2–4 个选项")
+            else -> null
+        }
+    }
+
     private fun requestPublishInternal(skipBgmReminder: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
         var current = mutableState.value
         if (current.publishing || current.saving || current.attachmentBusy) return@launch
-        val hasReadyVideo = current.video?.path != null || current.images.any { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null }
-        val hasUploadingVideo = current.video?.uploading == true || current.images.any { it.kind == PendingMediaKind.VIDEO && it.progress }
-        val problem = when {
-            current.title.isBlank() -> "标题不能为空"
-            current.body.isBlank() && !hasReadyVideo -> "正文内容不能为空"
-            hasUploadingVideo -> "视频正在上传中，请稍候"
-            current.category.isBlank() -> "请选择内容分类"
-            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的媒体后重试"
-            current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
-                (current.pollQuestion.isBlank() || current.pollOptions.map(String::trim).filter(String::isNotBlank).let { it.size < 2 || it.size > 4 }) -> "投票需要填写问题，并设置 2–4 个选项"
-            else -> null
+        val problem = validateBeforePublish(current)
+        if (problem != null) {
+            mutableState.update { it.copy(error = problem) }
+            HeikaNoticeBus.show(problem, HeikaNoticeKind.ERROR)
+            return@launch
         }
-        if (problem != null) { mutableState.update { it.copy(error = problem) }; return@launch }
         if (!skipBgmReminder && !current.skipBgmReminderForCurrentSubmit && shouldRemindBgm(current)) {
             mutableState.update { it.copy(showBgmReminder = true, error = null) }
             return@launch
@@ -2088,20 +2582,10 @@ class PublishViewModel @Inject constructor(
         mutableState.update { it.copy(publishing = true, showBgmReminder = false, error = null, notice = null) }
         if (!current.revisionMode) resolveRoute(current)
         current = mutableState.value
-        val routedHasReadyVideo = current.video?.path != null || current.images.any { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null }
-        val routedHasUploadingVideo = current.video?.uploading == true || current.images.any { it.kind == PendingMediaKind.VIDEO && it.progress }
-        val routedProblem = when {
-            current.title.isBlank() -> "标题不能为空"
-            current.body.isBlank() && !routedHasReadyVideo -> "正文内容不能为空"
-            routedHasUploadingVideo -> "视频正在上传中，请稍候"
-            current.category.isBlank() -> "请选择内容分类"
-            current.images.any { it.error != null && it.localFilePath == null } -> "请移除无法读取的媒体后重试"
-            current.channel == "community" && (current.pollQuestion.isNotBlank() || current.pollOptions.any { it.isNotBlank() }) &&
-                (current.pollQuestion.isBlank() || current.pollOptions.map(String::trim).filter(String::isNotBlank).let { it.size < 2 || it.size > 4 }) -> "投票需要填写问题，并设置 2–4 个选项"
-            else -> null
-        }
+        val routedProblem = validateBeforePublish(current)
         if (routedProblem != null) {
             mutableState.update { it.copy(publishing = false, error = routedProblem) }
+            HeikaNoticeBus.show(routedProblem, HeikaNoticeKind.ERROR)
             return@launch
         }
         val fingerprint = publishFingerprint(current)
@@ -2117,7 +2601,7 @@ class PublishViewModel @Inject constructor(
         ) }
         current = mutableState.value
         if (!persistLocalSnapshot()) {
-            mutableState.update { it.copy(publishing = false, error = "本机草稿保存失败，请重试") }
+            mutableState.update { it.copy(publishing = false, error = HeikaLocale.t("本机草稿保存失败，请重试")) }
             return@launch
         }
         doPublish()
@@ -2131,26 +2615,26 @@ class PublishViewModel @Inject constructor(
             if (current.pendingDeletePaths.isNotEmpty()) {
                 retryPendingDeletes()
                 if (mutableState.value.pendingDeletePaths.isNotEmpty()) {
-                    mutableState.update { it.copy(error = "已移除图片的服务器清理尚未确认，请联网重试后再提交") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("已移除图片的服务器清理尚未确认，请联网重试后再提交")) }
                     return@launch
                 }
             }
             when {
                 current.title.isBlank() -> {
-                    mutableState.update { it.copy(error = "标题不能为空") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("标题不能为空")) }
                     return@launch
                 }
                 current.body.isBlank() && current.video?.path == null && current.images.none { (it.kind == PendingMediaKind.VIDEO || it.kind == PendingMediaKind.LIVE_PHOTO) && it.path != null } -> {
-                    mutableState.update { it.copy(error = "正文内容不能为空") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("正文内容不能为空")) }
                     return@launch
                 }
                 current.category.isBlank() -> {
-                    mutableState.update { it.copy(error = "请选择内容分类") }
+                    mutableState.update { it.copy(error = HeikaLocale.t("请选择内容分类")) }
                     return@launch
                 }
             }
             if (current.images.any { it.error != null && it.localFilePath == null }) {
-                mutableState.update { it.copy(error = "请移除无法读取的图片后重试") }
+                mutableState.update { it.copy(error = HeikaLocale.t("请移除无法读取的图片后重试")) }
                 return@launch
             }
             mutableState.update { it.copy(publishing = true, error = null, notice = null) }
@@ -2194,15 +2678,15 @@ class PublishViewModel @Inject constructor(
                 } finally {
                     reporter.cancel()
                 }
-                PublishTaskCoordinator.stage("正在校验媒体", readyImages = mutableState.value.images.count { it.path != null }, taskKey = taskKey)
+                PublishTaskCoordinator.stage(HeikaLocale.t("正在校验媒体"), readyImages = mutableState.value.images.count { it.path != null }, taskKey = taskKey)
                 val latest = mutableState.value
-                if (latest.images.any { it.path == null }) throw IOException("图片上传未完成，请检查网络后重试")
-                PublishTaskCoordinator.stage("正在提交内容", percent = 92, taskKey = taskKey)
-                val submissionKey = latest.submissionKey ?: throw IOException("提交编号未能保存，请重试")
+                if (latest.images.any { it.path == null }) throw IOException(HeikaLocale.t("图片上传未完成，请检查网络后重试"))
+                PublishTaskCoordinator.stage(HeikaLocale.t("正在提交内容"), percent = 92, taskKey = taskKey)
+                val submissionKey = latest.submissionKey ?: throw IOException(HeikaLocale.t("提交编号未能保存，请重试"))
                 mutableState.update { it.copy(submissionStarted = true) }
                 if (!persistLocalSnapshot()) {
                     mutableState.update { it.copy(submissionStarted = false) }
-                    throw IOException("提交状态未能保存在此设备，请检查存储空间后重试")
+                    throw IOException(HeikaLocale.t("提交状态未能保存在此设备，请检查存储空间后重试"))
                 }
                 submissionAttempted = true
                 submitContent(mutableState.value, submissionKey)
@@ -2237,14 +2721,14 @@ class PublishViewModel @Inject constructor(
                     ) }
                 }
                 .onFailure { error ->
-                    PublishTaskCoordinator.fail(error.message ?: "提交失败，请重试", taskKey = taskKey)
+                    PublishTaskCoordinator.fail(error.message ?: HeikaLocale.t("提交失败，请重试"), taskKey = taskKey)
                     mutableState.update { it.copy(
                         publishing = false,
                         error = null,
                         submissionStarted = submissionAttempted,
                         outcome = PublishOutcome(
                             if (submissionAttempted) "UNKNOWN" else "FAILED",
-                            if (submissionAttempted) "提交结果暂时无法确认，请先查询服务器状态。" else (error.message ?: "提交失败，请检查网络后重试"),
+                            if (submissionAttempted) "提交结果暂时无法确认，请先查询服务器状态。" else (error.message ?: HeikaLocale.t("提交失败，请检查网络后重试")),
                         ),
                     ) }
                     persistLocalSnapshot()
@@ -2307,7 +2791,7 @@ class PublishViewModel @Inject constructor(
                     mutableState.update { it.copy(
                         publishing = false,
                         submissionStarted = false,
-                        outcome = PublishOutcome("FAILED", "服务器发现这次内容与已有提交不同。返回编辑后重新提交即可。"),
+                        outcome = PublishOutcome("FAILED", HeikaLocale.t("服务器发现这次内容与已有提交不同。返回编辑后重新提交即可。")),
                     ) }
                     persistLocalSnapshot()
                     return
@@ -2331,27 +2815,27 @@ class PublishViewModel @Inject constructor(
                 mutableState.update { it.copy(
                     publishing = false,
                     submissionStarted = true,
-                    outcome = PublishOutcome("UNKNOWN", "服务器正在处理这次提交。可以安全重试，系统会继续同一条提交。"),
+                    outcome = PublishOutcome("UNKNOWN", HeikaLocale.t("服务器正在处理这次提交。可以安全重试，系统会继续同一条提交。")),
                 ) }
             } else if (cause != null && isDefinitiveClientRejection(cause)) {
                 mutableState.update { it.copy(
                     publishing = false,
                     submissionStarted = false,
-                    outcome = PublishOutcome("FAILED", cause.message ?: "服务器未接受这次提交，请修改后重试"),
+                    outcome = PublishOutcome("FAILED", cause.message ?: HeikaLocale.t("服务器未接受这次提交，请修改后重试")),
                 ) }
                 persistLocalSnapshot()
             } else {
                 mutableState.update { it.copy(
                     publishing = false,
                     submissionStarted = true,
-                    outcome = PublishOutcome("UNKNOWN", "暂未查到已完成的作品。可以查询或使用同一提交编号安全重试。"),
+                    outcome = PublishOutcome("UNKNOWN", HeikaLocale.t("暂未查到已完成的作品。可以查询或使用同一提交编号安全重试。")),
                 ) }
             }
         } catch (_: Exception) {
             mutableState.update { it.copy(
                 publishing = false,
                 submissionStarted = true,
-                outcome = PublishOutcome("UNKNOWN", "网络暂时不可用，服务器结果尚未确认。请稍后查询或安全重试。"),
+                outcome = PublishOutcome("UNKNOWN", HeikaLocale.t("网络暂时不可用，服务器结果尚未确认。请稍后查询或安全重试。")),
             ) }
         }
     }
@@ -2375,10 +2859,10 @@ class PublishViewModel @Inject constructor(
     }
 
     private fun outcomeMessage(status: String, reviewMode: String = ""): String = when {
-        reviewMode == "manual" && status != "REJECTED" && status != "PUBLISHED" -> "已提交管理员审核，通过后公开"
-        status == "PUBLISHED" -> "作品已公开展示。"
-        status == "REJECTED" -> "这篇内容未通过审核，可返回编辑后再次提交。"
-        else -> "内容已提交审核，通过后会按审核结果展示。"
+        reviewMode == "manual" && status != "REJECTED" && status != "PUBLISHED" -> HeikaLocale.t("已提交管理员审核，通过后公开")
+        status == "PUBLISHED" -> HeikaLocale.t("作品已公开展示。")
+        status == "REJECTED" -> HeikaLocale.t("这篇内容未通过审核，可返回编辑后再次提交。")
+        else -> HeikaLocale.t("内容已提交审核，通过后会按审核结果展示。")
     }
 
     /**
@@ -2411,12 +2895,13 @@ class PublishViewModel @Inject constructor(
                     name = image.name,
                     percent = image.progressPercent ?: if (image.path != null) 100 else 0,
                     state = when {
-                        image.path != null -> "已就绪"
-                        image.error != null -> "上传失败"
-                        image.progress -> "上传 ${image.progressPercent ?: 0}%"
-                        else -> "等待上传"
+                        image.path != null || image.uploadStatus == PendingUploadStatus.DONE -> HeikaLocale.t("已完成")
+                        image.uploadStatus == PendingUploadStatus.TIMED_OUT -> HeikaLocale.t("上传超时")
+                        image.error != null || image.uploadStatus == PendingUploadStatus.FAILED -> HeikaLocale.t("上传失败")
+                        image.progress || image.uploadStatus == PendingUploadStatus.UPLOADING -> HeikaLocale.t("上传中 ${image.progressPercent ?: 0}%")
+                        else -> HeikaLocale.t("等待中")
                     },
-                    failed = image.error != null,
+                    failed = image.error != null || image.uploadStatus == PendingUploadStatus.FAILED || image.uploadStatus == PendingUploadStatus.TIMED_OUT,
                 )
             }
             val now = System.currentTimeMillis()
@@ -2449,11 +2934,240 @@ class PublishViewModel @Inject constructor(
 
     private suspend fun ensureSameAccount(ownerId: String?) {
         val activeUserId = auth.current()?.userId
-        if (ownerId == null || activeUserId != ownerId) throw IOException("账号已切换，请返回后重新打开发布页")
+        if (ownerId == null || activeUserId != ownerId) throw IOException(HeikaLocale.t("账号已切换，请返回后重新打开发布页"))
+    }
+
+    data class PendingBgmPick(
+        val uri: Uri,
+        val fileName: String,
+        val originalBytes: Long,
+        val durationSec: Int,
+        val originalSha256: String,
+    )
+
+    fun setBgmConsentReadOnlyOpen(open: Boolean) {
+        mutableState.update { it.copy(bgmConsentReadOnlyOpen = open) }
+    }
+
+    fun refreshAudioConsent(onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val accepted = fetchAudioConsentSync()
+            onResult?.invoke(accepted)
+        }
+    }
+
+    private suspend fun fetchAudioConsentSync(): Boolean {
+        val status = runCatching { repository.audioConsentStatus() }.getOrNull()
+        if (status != null) {
+            val accepted = status.optBoolean("accepted", false) ||
+                status.optBoolean("consented", false) ||
+                status.optBoolean("signed", false)
+            val acceptedAt = sequenceOf("accepted_at", "acceptedAt", "consented_at", "signed_at")
+                .map { status.optString(it) }
+                .firstOrNull { it.isNotBlank() && it != "null" }
+            mutableState.update {
+                it.copy(
+                    bgmConsentAccepted = accepted,
+                    bgmConsentAcceptedAt = acceptedAt,
+                    bgmConsentChecked = true,
+                )
+            }
+            return accepted
+        }
+        mutableState.update { it.copy(bgmConsentChecked = true) }
+        return mutableState.value.bgmConsentAccepted
     }
 
     fun clearBgm() {
         mutableState.update { it.copy(bgmPath = null, bgmTitle = null, bgmDurationSec = null, bgmError = null, bgmProgress = 0) }
+    }
+
+    /** 选中音频后：流式 64KB 计算 SHA-256（不整包入内存）；若已签署版权声明直接走秒传校验，否则交由 UI 弹一次性声明框。 */
+    fun preparePickedBgm(
+        uri: Uri,
+        onNeedConsent: (PendingBgmPick) -> Unit,
+    ) {
+        if (mutableState.value.bgmBusy) return
+        mutableState.update { it.copy(bgmBusy = true, bgmProgress = 2, bgmError = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val probed = runCatching {
+                withContext(Dispatchers.IO) {
+                    val cr = context.contentResolver
+                    var displayName = "bgm.m4a"
+                    var declaredSize = 0L
+                    cr.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.takeIf(String::isNotBlank)?.let { displayName = it }
+                            if (!c.isNull(1)) declaredSize = c.getLong(1)
+                        }
+                    }
+                    if (declaredSize > com.heika.nativeapp.data.UploadedAudioResult.MAX_SOURCE_BYTES) {
+                        error(HeikaLocale.t("原始音频不能超过 200 MB"))
+                    }
+                    val durationSec = runCatching {
+                        val mmr = MediaMetadataRetriever()
+                        try {
+                            mmr.setDataSource(context, uri)
+                            val ms = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            (ms / 1000L).toInt()
+                        } finally {
+                            mmr.release()
+                        }
+                    }.getOrDefault(0)
+                    if (durationSec > com.heika.nativeapp.data.UploadedAudioResult.MAX_DURATION_SEC) {
+                        error(HeikaLocale.t("音频时长不能超过 10 分钟"))
+                    }
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    val buf = ByteArray(65_536)
+                    var totalBytes = 0L
+                    cr.openInputStream(uri)?.use { input ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            totalBytes += read
+                            if (totalBytes > com.heika.nativeapp.data.UploadedAudioResult.MAX_SOURCE_BYTES) {
+                                error(HeikaLocale.t("原始音频不能超过 200 MB"))
+                            }
+                            digest.update(buf, 0, read)
+                        }
+                    } ?: error(HeikaLocale.t("无法读取音频文件"))
+                    if (totalBytes <= 0L) {
+                        error(HeikaLocale.t("无法读取音频文件"))
+                    }
+                    val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                    PendingBgmPick(
+                        uri = uri,
+                        fileName = displayName,
+                        originalBytes = if (declaredSize > 0L) declaredSize else totalBytes,
+                        durationSec = durationSec,
+                        originalSha256 = sha256,
+                    )
+                }
+            }
+            probed.onFailure { err ->
+                val msg = err.message ?: HeikaLocale.t("无法读取所选音频")
+                mutableState.update { it.copy(bgmBusy = false, bgmProgress = 0, bgmError = msg) }
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+            }.onSuccess { pick ->
+                val alreadyAccepted = if (mutableState.value.bgmConsentChecked) {
+                    mutableState.value.bgmConsentAccepted
+                } else {
+                    fetchAudioConsentSync()
+                }
+                if (alreadyAccepted) {
+                    checkAndUploadBgmInternal(pick, consentText = null)
+                } else {
+                    mutableState.update { it.copy(bgmBusy = false, bgmProgress = 0) }
+                    onNeedConsent(pick)
+                }
+            }
+        }
+    }
+
+    /** 先走 SHA-256 秒传去重校验；未命中再校验 ≤15 MB 并流式读取上传。 */
+    fun checkAndUploadBgm(
+        pick: PendingBgmPick,
+        consentText: String?,
+    ) {
+        if (mutableState.value.bgmBusy) return
+        val cleanConsent = consentText?.trim()?.takeIf(String::isNotEmpty)
+        if (cleanConsent != null && cleanConsent != com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE) {
+            val msg = "请手动输入「${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}」"
+            mutableState.update { it.copy(bgmError = msg) }
+            HeikaNoticeBus.show(HeikaLocale.t(msg), HeikaNoticeKind.ERROR)
+            return
+        }
+        mutableState.update { it.copy(bgmBusy = true, bgmProgress = 5, bgmError = null) }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            checkAndUploadBgmInternal(pick, consentText = cleanConsent)
+        }
+    }
+
+    private suspend fun checkAndUploadBgmInternal(
+        pick: PendingBgmPick,
+        consentText: String?,
+    ) {
+        runCatching {
+            val reused = repository.checkAudioReuse(
+                originalSha256 = pick.originalSha256,
+                fileName = pick.fileName,
+                fileSize = pick.originalBytes,
+                durationSec = pick.durationSec,
+                consentText = consentText,
+                termsVersion = com.heika.nativeapp.data.UploadedAudioResult.TERMS_VERSION,
+            )
+            if (reused != null) {
+                return@runCatching reused.copy(reused = true)
+            }
+            if (pick.originalBytes > com.heika.nativeapp.data.UploadedAudioResult.MAX_UPLOAD_BYTES) {
+                error(HeikaLocale.t("音频体积超过 15 MB 上限，请先压缩为 MP3/M4A 后重试"))
+            }
+            mutableState.update { it.copy(bgmProgress = 12) }
+            val bytes = withContext(Dispatchers.IO) {
+                val maxBytes = com.heika.nativeapp.data.UploadedAudioResult.MAX_UPLOAD_BYTES
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(65_536)
+                var total = 0L
+                context.contentResolver.openInputStream(pick.uri)?.use { input ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxBytes) {
+                            error(HeikaLocale.t("音频体积超过 15 MB 上限，请先压缩为 MP3/M4A 后重试"))
+                        }
+                        out.write(buf, 0, read)
+                    }
+                } ?: error(HeikaLocale.t("无法读取音频文件"))
+                out.toByteArray()
+            }
+            repository.uploadAudio(
+                fileName = pick.fileName,
+                bytes = bytes,
+                originalBytes = pick.originalBytes,
+                durationSec = pick.durationSec,
+                originalSha256 = pick.originalSha256,
+                consentText = consentText,
+                termsVersion = com.heika.nativeapp.data.UploadedAudioResult.TERMS_VERSION,
+                onProgress = { pct -> mutableState.update { it.copy(bgmProgress = pct) } },
+            )
+        }.onSuccess { res ->
+            val msg = if (res.reused) {
+                HeikaLocale.t("已复用相同音频，秒添加 ✓")
+            } else {
+                HeikaLocale.t("配乐已添加：${res.title}")
+            }
+            mutableState.update {
+                it.copy(
+                    bgmBusy = false,
+                    bgmProgress = 100,
+                    bgmPath = res.path,
+                    bgmTitle = res.title.ifBlank { pick.fileName.substringBeforeLast('.') },
+                    bgmDurationSec = res.durationSec,
+                    bgmError = null,
+                    bgmConsentAccepted = true,
+                    bgmConsentChecked = true,
+                    notice = msg,
+                )
+            }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.SUCCESS)
+        }.onFailure { err ->
+            val msg = err.message ?: HeikaLocale.t("音频上传失败")
+            mutableState.update {
+                it.copy(
+                    bgmBusy = false,
+                    bgmProgress = 0,
+                    bgmError = msg,
+                )
+            }
+            HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+        }
     }
 
     fun uploadBgm(
@@ -2461,10 +3175,12 @@ class PublishViewModel @Inject constructor(
         bytes: ByteArray,
         originalBytes: Long,
         durationSec: Int,
-        consentText: String,
+        consentText: String?,
+        originalSha256: String? = null,
     ) {
         if (mutableState.value.bgmBusy) return
-        if (consentText.trim() != com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE) {
+        val cleanConsent = consentText?.trim()?.takeIf(String::isNotEmpty)
+        if (cleanConsent != null && cleanConsent != com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE) {
             mutableState.update { it.copy(bgmError = "请手动输入「${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}」") }
             return
         }
@@ -2488,10 +3204,17 @@ class PublishViewModel @Inject constructor(
                     bytes = bytes,
                     originalBytes = originalBytes,
                     durationSec = durationSec,
-                    consentText = consentText,
+                    originalSha256 = originalSha256,
+                    consentText = cleanConsent,
+                    termsVersion = com.heika.nativeapp.data.UploadedAudioResult.TERMS_VERSION,
                     onProgress = { pct -> mutableState.update { it.copy(bgmProgress = pct) } },
                 )
             }.onSuccess { res ->
+                val msg = if (res.reused) {
+                    HeikaLocale.t("已复用相同音频，秒添加 ✓")
+                } else {
+                    HeikaLocale.t("配乐已添加：${res.title}")
+                }
                 mutableState.update {
                     it.copy(
                         bgmBusy = false,
@@ -2500,15 +3223,18 @@ class PublishViewModel @Inject constructor(
                         bgmTitle = res.title.ifBlank { fileName.substringBeforeLast('.') },
                         bgmDurationSec = res.durationSec,
                         bgmError = null,
-                        notice = "配乐已添加：${res.title}",
+                        bgmConsentAccepted = true,
+                        bgmConsentChecked = true,
+                        notice = msg,
                     )
                 }
             }.onFailure { err ->
+                val msg = err.message ?: HeikaLocale.t("音频上传失败")
                 mutableState.update {
                     it.copy(
                         bgmBusy = false,
                         bgmProgress = 0,
-                        bgmError = err.message ?: "音频上传失败",
+                        bgmError = msg,
                     )
                 }
             }
@@ -2551,9 +3277,14 @@ class PublishViewModel @Inject constructor(
 
     private companion object {
         const val MAX_MEDIA_ITEMS = 9
-        const val MAX_LIVE_DURATION_MS = 6_500L
+        const val MAX_LIVE_DURATION_MS = 10_000L
+        const val IMAGE_UPLOAD_TIMEOUT_MS = 45_000L
+        const val LIVE_PHOTO_UPLOAD_TIMEOUT_MS = 60_000L
+        const val UPLOAD_STALL_TIMEOUT_MS = 25_000L
         const val MAX_LIVE_VIDEO_BYTES = 30L * 1024L * 1024L
         const val MAX_LIVE_GIF_BYTES = 20L * 1024L * 1024L
+        const val MAX_LIVE_COVER_DIMENSION = 2560
+        const val MAX_LIVE_COVER_BYTES = 4L * 1024L * 1024L
         val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mov", "m4v", "m3u8")
     }
 }

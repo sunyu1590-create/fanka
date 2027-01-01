@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowUpRight, RotateCcw, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { DailyOracle } from "@/lib/growth";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
@@ -72,7 +73,7 @@ export default function OracleRoomClient() {
       accent="pink"
       right={
         <Link
-          href={`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`}
+          href={buildChildHref(`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`, "/explore/oracle")}
           className="ex-sub-pill-btn"
         >
           <Sparkles size={14} />
@@ -149,7 +150,7 @@ export default function OracleRoomClient() {
                     <ArrowUpRight size={15} />
                   </Link>
                   <Link
-                    href={`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`}
+                    href={buildChildHref(`/explore/poster?mode=oracle&theme=${activeOracle?.suggestedTheme || "ink"}`, "/explore/oracle")}
                     className="ora-btn-ghost"
                   >
                     <Sparkles size={15} />

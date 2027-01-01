@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.heikaSharedAppIcon
 import com.heika.nativeapp.ui.heikaSharedAppText
@@ -132,7 +133,7 @@ fun AppsAcquisitionsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("已获取", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(HeikaLocale.t("已获取"), color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
@@ -140,7 +141,7 @@ fun AppsAcquisitionsScreen(
                                 border = BorderStroke(0.5.dp, p.line),
                                 modifier = Modifier.clickable(onClick = onOpenDiscover),
                             ) {
-                                Text("去发现应用", color = p.ink, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                                Text(HeikaLocale.t("去发现应用"), color = p.ink, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                             }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
@@ -154,7 +155,7 @@ fun AppsAcquisitionsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(HeikaIcons.Retry, contentDescription = null, tint = p.ink, modifier = Modifier.size(12.dp))
-                                    Text("刷新", color = p.ink, fontSize = 11.5.sp)
+                                    Text(HeikaLocale.t("刷新"), color = p.ink, fontSize = 11.5.sp)
                                 }
                             }
                         }
@@ -175,13 +176,13 @@ fun AppsAcquisitionsScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AcqStatCell((state.data?.entitlementsCount ?: 0).toString(), "已购权益", Modifier.weight(1f))
+                            AcqStatCell((state.data?.entitlementsCount ?: 0).toString(), HeikaLocale.t("已购权益"), Modifier.weight(1f))
                             Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
-                            AcqStatCell(favList.size.toString(), "应用收藏", Modifier.weight(1f))
+                            AcqStatCell(favList.size.toString(), HeikaLocale.t("应用收藏"), Modifier.weight(1f))
                             Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
-                            AcqStatCell(hostedCount.toString(), "托管下载", Modifier.weight(1f))
+                            AcqStatCell(hostedCount.toString(), HeikaLocale.t("托管下载"), Modifier.weight(1f))
                             Box(Modifier.width(0.5.dp).height(20.dp).background(p.line))
-                            AcqStatCell(state.laterApps.size.toString(), "稍后安装", Modifier.weight(1f))
+                            AcqStatCell(state.laterApps.size.toString(), HeikaLocale.t("稍后安装"), Modifier.weight(1f))
                         }
                     }
                 }
@@ -242,7 +243,7 @@ fun AppsAcquisitionsScreen(
                                             )
                                             if (!expanded) {
                                                 Text(
-                                                    "已获 +${report.earnedPotentialCoins} / ${report.totalRewardCoins} 黑卡币 · ${report.tasks.count { it.completed }}/${report.tasks.size} 任务达成",
+                                                    HeikaLocale.t("已获 +${report.earnedPotentialCoins} / ${report.totalRewardCoins} 黑卡币 · ${report.tasks.count { it.completed }}/${report.tasks.size} 任务达成"),
                                                     color = p.ink3,
                                                     fontSize = 11.sp,
                                                     maxLines = 1,
@@ -253,7 +254,7 @@ fun AppsAcquisitionsScreen(
                                     }
                                     Spacer(Modifier.size(8.dp))
                                     Text(
-                                        text = if (expanded) "收起 ▴" else "展开 ▾",
+                                        text = if (expanded) HeikaLocale.t("收起 ▴") else HeikaLocale.t("展开 ▾"),
                                         color = p.ink3,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -265,10 +266,10 @@ fun AppsAcquisitionsScreen(
                                     }
                                     HorizontalDivider(color = p.line, thickness = 0.5.dp)
                                     Row(modifier = Modifier.fillMaxWidth()) {
-                                        ReportCell(report.monthlyAcquisitions.toString(), "本月获取", p.ink, Modifier.weight(1f))
-                                        ReportCell(report.monthlyReviews.toString(), "结构化评测", p.ink, Modifier.weight(1f))
-                                        ReportCell("+${report.earnedPotentialCoins}", "已获黑卡币", p.gold, Modifier.weight(1f))
-                                        ReportCell(report.totalRewardCoins.toString(), "本月可领上限", p.ink, Modifier.weight(1f))
+                                        ReportCell(report.monthlyAcquisitions.toString(), HeikaLocale.t("本月获取"), p.ink, Modifier.weight(1f))
+                                        ReportCell(report.monthlyReviews.toString(), HeikaLocale.t("结构化评测"), p.ink, Modifier.weight(1f))
+                                        ReportCell("+${report.earnedPotentialCoins}", HeikaLocale.t("已获黑卡币"), p.gold, Modifier.weight(1f))
+                                        ReportCell(report.totalRewardCoins.toString(), HeikaLocale.t("本月可领上限"), p.ink, Modifier.weight(1f))
                                     }
                                     report.tasks.forEach { task ->
                                         Surface(
@@ -285,8 +286,8 @@ fun AppsAcquisitionsScreen(
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Text(task.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        AppTier3Badge("+${task.rewardCoins} 黑卡币", accent = p.gold)
-                                                        Text("进度 ${task.progress} / ${task.target}", color = p.ink3, fontSize = 11.sp)
+                                                        AppTier3Badge(HeikaLocale.t("+${task.rewardCoins} 黑卡币"), accent = p.gold)
+                                                        Text(HeikaLocale.t("进度 ${task.progress} / ${task.target}"), color = p.ink3, fontSize = 11.sp)
                                                     }
                                                 }
                                                 Spacer(Modifier.size(8.dp))
@@ -322,11 +323,11 @@ fun AppsAcquisitionsScreen(
                 // 4. 液态玻璃分段选择栏
                 item {
                     val tabs = listOf(
-                        "all" to "全部",
-                        "hosted" to "托管",
-                        "external" to "外链",
-                        "favorites" to "收藏",
-                        "later" to "待装",
+                        "all" to HeikaLocale.t("全部"),
+                        "hosted" to HeikaLocale.t("托管"),
+                        "external" to HeikaLocale.t("外链"),
+                        "favorites" to HeikaLocale.t("收藏"),
+                        "later" to HeikaLocale.t("待装"),
                     )
                     val selectedIdx = tabs.indexOfFirst { it.first == state.filterTab }.coerceAtLeast(0)
                     HeikaLiquidSegmentedBar(
@@ -353,7 +354,7 @@ fun AppsAcquisitionsScreen(
                     when (state.filterTab) {
                         "favorites" -> {
                             if (favList.isEmpty()) {
-                                item { AppsEmptyBlock("暂无收藏应用", "在应用详情点击收藏后将同步展示在这里", "去发现应用", onOpenDiscover) }
+                                item { AppsEmptyBlock(HeikaLocale.t("暂无收藏应用"), HeikaLocale.t("在应用详情点击收藏后将同步展示在这里"), HeikaLocale.t("去发现应用"), onOpenDiscover) }
                             } else {
                                 item {
                                     Column(
@@ -382,7 +383,7 @@ fun AppsAcquisitionsScreen(
                                                 },
                                             ) {
                                                 Text(
-                                                    text = "分享",
+                                                    text = HeikaLocale.t("分享"),
                                                     color = p.gold,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -437,7 +438,7 @@ fun AppsAcquisitionsScreen(
                                                         Text(fav.tagline, color = p.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     }
                                                     Text(
-                                                        text = "取消收藏",
+                                                        text = HeikaLocale.t("取消收藏"),
                                                         color = p.ink3,
                                                         fontSize = 11.sp,
                                                         modifier = Modifier.clickable { viewModel.removeFavorite(fav.appSlug) },
@@ -451,7 +452,7 @@ fun AppsAcquisitionsScreen(
                         }
                         "later" -> {
                             if (state.laterApps.isEmpty()) {
-                                item { AppsEmptyBlock("稍后安装清单为空", "可在应用详情页右上角菜单加入稍后安装", "去发现应用", onOpenDiscover) }
+                                item { AppsEmptyBlock(HeikaLocale.t("稍后安装清单为空"), HeikaLocale.t("可在应用详情页右上角菜单加入稍后安装"), HeikaLocale.t("去发现应用"), onOpenDiscover) }
                             } else {
                                 item {
                                     Column(
@@ -508,7 +509,7 @@ fun AppsAcquisitionsScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                     ) {
                                                         Text(
-                                                            text = "移除",
+                                                            text = HeikaLocale.t("移除"),
                                                             color = p.ink3,
                                                             fontSize = 11.sp,
                                                             modifier = Modifier.clickable { viewModel.removeInstallLater(item) },
@@ -519,7 +520,7 @@ fun AppsAcquisitionsScreen(
                                                             modifier = Modifier.clickable { onOpenAppDetail(item.slug) },
                                                         ) {
                                                             Text(
-                                                                text = "安装",
+                                                                text = HeikaLocale.t("安装"),
                                                                 color = Color(0xFF0B0C0F),
                                                                 fontSize = 11.sp,
                                                                 fontWeight = FontWeight.SemiBold,
@@ -541,7 +542,7 @@ fun AppsAcquisitionsScreen(
                                 else -> acqList
                             }
                             if (filtered.isEmpty()) {
-                                item { AppsEmptyBlock("暂无获取记录", "体验任意应用后，安装与打开记录将自动保存于此", "去发现应用", onOpenDiscover) }
+                                item { AppsEmptyBlock(HeikaLocale.t("暂无获取记录"), HeikaLocale.t("体验任意应用后，安装与打开记录将自动保存于此"), HeikaLocale.t("去发现应用"), onOpenDiscover) }
                             } else {
                                 item {
                                     Column(
@@ -604,7 +605,7 @@ fun AppsAcquisitionsScreen(
                                                             .padding(horizontal = 14.dp),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
-                                                        Text("打开", color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text(HeikaLocale.t("打开"), color = p.gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                     }
                                                 }
                                             }

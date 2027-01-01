@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
@@ -38,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,6 +87,7 @@ fun AppsDeveloperScreen(
     onOpenPublish: (appId: String?) -> Unit,
     onOpenDeveloperProfile: (String) -> Unit,
     onOpenAppDetail: (String) -> Unit,
+    onOpenStudio: () -> Unit = {},
     onBackToMain: () -> Unit,
     onOpenMall: () -> Unit,
     viewModel: AppsDeveloperViewModel = hiltViewModel(),
@@ -158,7 +161,7 @@ fun AppsDeveloperScreen(
                         }
                     }
                     state.error != null -> item {
-                        AppsEmptyBlock(state.error ?: "加载失败", "请登录后重试", "重试") { viewModel.load() }
+                        AppsEmptyBlock(state.error ?: HeikaLocale.t("加载失败"), HeikaLocale.t("请登录后重试"), HeikaLocale.t("重试")) { viewModel.load() }
                     }
                     state.workspace?.registered != true -> {
                         val up = state.workspace?.userProfile
@@ -198,7 +201,7 @@ fun AppsDeveloperScreen(
                                                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clickable(onClick = onOpenMall),
                                             ) {
                                                 Text(
-                                                    "✦ ${up.blackCoins} 黑卡币",
+                                                    HeikaLocale.t("✦ ${up.blackCoins} 黑卡币"),
                                                     color = p.gold,
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -231,9 +234,9 @@ fun AppsDeveloperScreen(
                                                 }
                                             }
                                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(up.nickname.ifBlank { "黑卡用户" }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                                Text(up.nickname.ifBlank { HeikaLocale.t("黑卡用户") }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                                 if (up.id.isNotBlank()) {
-                                                    Text("用户编号 · ${up.id.take(8).uppercase()}", color = p.ink3, fontSize = 11.sp)
+                                                    Text(HeikaLocale.t("用户编号 · ${up.id.take(8).uppercase()}"), color = p.ink3, fontSize = 11.sp)
                                                 }
                                             }
                                         }
@@ -311,7 +314,7 @@ fun AppsDeveloperScreen(
                                                 modifier = Modifier.size(30.dp).clickable { viewModel.load() },
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = Color.White, modifier = Modifier.size(14.dp))
+                                                    Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新"), tint = Color.White, modifier = Modifier.size(14.dp))
                                                 }
                                             }
                                             Surface(
@@ -321,7 +324,7 @@ fun AppsDeveloperScreen(
                                                 modifier = Modifier.clickable(onClick = onOpenMall),
                                             ) {
                                                 Text(
-                                                    "黑卡币 $blackCoins",
+                                                    HeikaLocale.t("黑卡币 $blackCoins"),
                                                     color = Color.White,
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
@@ -383,11 +386,11 @@ fun AppsDeveloperScreen(
                                                         modifier = Modifier.weight(1f, fill = false),
                                                     )
                                                     if (dev.verified) {
-                                                        AppTier3Badge("✓ 官方认证", accent = p.gold)
+                                                        AppTier3Badge(HeikaLocale.t("✓ 官方认证"), accent = p.gold)
                                                     }
                                                 }
                                                 if (uidShort.isNotBlank()) {
-                                                    Text("用户编号 · $uidShort", color = p.ink3, fontSize = 11.5.sp)
+                                                    Text(HeikaLocale.t("用户编号 · $uidShort"), color = p.ink3, fontSize = 11.5.sp)
                                                 }
                                             }
                                             Surface(
@@ -402,7 +405,7 @@ fun AppsDeveloperScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     Icon(HeikaIcons.Edit, contentDescription = null, tint = p.ink2, modifier = Modifier.size(11.dp))
-                                                    Text("编辑", color = p.ink, fontSize = 11.sp)
+                                                    Text(HeikaLocale.t("编辑"), color = p.ink, fontSize = 11.sp)
                                                 }
                                             }
                                         }
@@ -435,14 +438,14 @@ fun AppsDeveloperScreen(
                                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                                 ) {
                                                     Text(blackCoins.toString(), color = p.gold, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                                    Text("黑卡币", color = p.ink3, fontSize = 11.sp)
+                                                    Text(HeikaLocale.t("黑卡币"), color = p.ink3, fontSize = 11.sp)
                                                 }
                                                 Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
-                                                DevStatCol(ws.apps.size.toString(), "已发布", Modifier.weight(1f))
+                                                DevStatCol(ws.apps.size.toString(), HeikaLocale.t("已发布"), Modifier.weight(1f))
                                                 Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
-                                                DevStatCol(ws.totalAcquisitions.toString(), "总获取", Modifier.weight(1f))
+                                                DevStatCol(ws.totalAcquisitions.toString(), HeikaLocale.t("总获取"), Modifier.weight(1f))
                                                 Box(Modifier.width(0.5.dp).height(22.dp).background(p.line))
-                                                DevStatCol(favoriteCount.toString(), "收藏数", Modifier.weight(1f))
+                                                DevStatCol(favoriteCount.toString(), HeikaLocale.t("收藏数"), Modifier.weight(1f))
                                             }
                                         }
 
@@ -452,10 +455,10 @@ fun AppsDeveloperScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             listOf(
-                                                Triple("发布应用", HeikaIcons.Add) { onOpenPublish(null) },
-                                                Triple("已获取", HeikaIcons.Download, onOpenAcquisitions),
-                                                Triple("黑卡商城", HeikaIcons.Sparkles, onOpenMall),
-                                                Triple("开发者主页", HeikaIcons.Profile) { onOpenDeveloperProfile(dev.slug) },
+                                                Triple(HeikaLocale.t("发布应用"), HeikaIcons.Add) { onOpenPublish(null) },
+                                                Triple(HeikaLocale.t("已获取"), HeikaIcons.Download, onOpenAcquisitions),
+                                                Triple(HeikaLocale.t("黑卡商城"), HeikaIcons.Sparkles, onOpenMall),
+                                                Triple(HeikaLocale.t("开发者主页"), HeikaIcons.Profile) { onOpenDeveloperProfile(dev.slug) },
                                             ).forEach { (label, icon, action) ->
                                                 Column(
                                                     modifier = Modifier
@@ -487,7 +490,7 @@ fun AppsDeveloperScreen(
                                         val pct = (ws.storageUsedBytes.toFloat() / ws.storageQuotaBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("托管空间", color = p.ink2, fontSize = 12.sp)
+                                                Text(HeikaLocale.t("托管空间"), color = p.ink2, fontSize = 12.sp)
                                                 Text("${String.format("%.0f", usedMb)} MB / ${String.format("%.2f", quotaGb)} GB (${(pct * 100).toInt()}%)", color = p.ink2, fontSize = 12.sp)
                                             }
                                             LinearProgressIndicator(
@@ -498,6 +501,152 @@ fun AppsDeveloperScreen(
                                                 drawStopIndicator = {},
                                                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1.5 应用创作者中心入口卡片（液态玻璃，1:1 对齐网页端）
+                        item(key = "dev_studio_entry") {
+                            val visits7 = ws.funnel?.detailVisits ?: ws.series7d.sumOf { it.views }
+                            val clicks7 = ws.funnel?.acquireClicks ?: ws.series7d.sumOf { it.acquisitions }
+                            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable(onClick = onOpenStudio),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = p.surface,
+                                    border = BorderStroke(0.5.dp, p.line),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(p.gold.copy(alpha = 0.14f))
+                                                .border(0.6.dp, p.gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(HeikaIcons.Sparkles, contentDescription = null, tint = p.gold, modifier = Modifier.size(18.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(HeikaLocale.t("应用创作者中心"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                                AppTier3Badge(HeikaLocale.t("工作台"), accent = p.gold)
+                                            }
+                                            Text(
+                                                HeikaLocale.t("${ws.apps.size} 款应用 · 近 7 天 $visits7 次浏览 · $clicks7 次获取"),
+                                                color = p.ink3,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(HeikaLocale.t("进入"), color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Icon(HeikaIcons.ChevronRight, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 1.6 GitHub 账号绑定卡片（实底色对齐上下文卡片，深浅色均清晰可读）
+                        item(key = "dev_github_bind") {
+                            val ghConn = state.githubConnection
+                            val isBound = ghConn?.connected == true
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                color = p.surface,
+                                border = BorderStroke(0.5.dp, p.line),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(HeikaIcons.Terminal, contentDescription = null, tint = p.ink, modifier = Modifier.size(16.dp))
+                                            Text(HeikaLocale.t("GitHub 账号绑定"), color = p.ink, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        if (isBound) {
+                                            AppTier3Badge("@${ghConn?.githubLogin ?: "GitHub"}", accent = p.gold)
+                                        }
+                                    }
+                                    Text(
+                                        text = if (isBound) {
+                                            HeikaLocale.t("已解锁无限次 GitHub 实时探索与完整详情解析。")
+                                        } else {
+                                            HeikaLocale.t("绑定 GitHub 账号后，可无限次使用应用中心 GitHub 实时探索与完整详情解析。")
+                                        },
+                                        color = p.ink2,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (isBound) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = p.surface2,
+                                                border = BorderStroke(0.6.dp, p.lineStrong),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clickable(enabled = !state.githubBusy) { viewModel.unbindGithub() },
+                                            ) {
+                                                Text(
+                                                    text = if (state.githubBusy) HeikaLocale.t("处理中…") else HeikaLocale.t("解除绑定"),
+                                                    color = p.ink,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (state.githubOauthConfigured) p.gold else p.surface2,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clickable(enabled = !state.githubBusy && state.githubOauthConfigured) {
+                                                        viewModel.startGithubBind { url ->
+                                                            runCatching {
+                                                                devCtx.startActivity(
+                                                                    android.content.Intent(
+                                                                        android.content.Intent.ACTION_VIEW,
+                                                                        android.net.Uri.parse(url),
+                                                                    ),
+                                                                )
+                                                            }
+                                                        }
+                                                    },
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        state.githubBusy -> HeikaLocale.t("跳转中…")
+                                                        state.githubOauthConfigured -> HeikaLocale.t("一键授权 GitHub")
+                                                        else -> HeikaLocale.t("暂未开启 OAuth")
+                                                    },
+                                                    color = if (state.githubOauthConfigured) Color.White else p.ink3,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -521,10 +670,10 @@ fun AppsDeveloperScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text("审核动态通知", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                                                AppTier3Badge("${ws.reviewNotifications.size} 条", accent = p.gold)
+                                                Text(HeikaLocale.t("审核动态通知"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                                AppTier3Badge(HeikaLocale.t("${ws.reviewNotifications.size} 条"), accent = p.gold)
                                             }
-                                            Text(if (notifExpanded) "收起 ▴" else "展开 ▾", color = p.ink3, fontSize = 11.5.sp)
+                                            Text(if (notifExpanded) HeikaLocale.t("收起 ▴") else HeikaLocale.t("展开 ▾"), color = p.ink3, fontSize = 11.5.sp)
                                         }
                                         com.heika.nativeapp.ui.HeikaExpandable(visible = notifExpanded) {
                                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -541,10 +690,10 @@ fun AppsDeveloperScreen(
                                                                 accent = if (approved) p.jade else p.gold,
                                                             )
                                                             Text(note.appName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                            Text("修订 #${note.revisionNumber}", color = p.ink3, fontSize = 11.sp)
+                                                            Text(HeikaLocale.t("修订 #${note.revisionNumber}"), color = p.ink3, fontSize = 11.sp)
                                                         }
                                                         note.reviewNote?.let {
-                                                            Text("审核意见：$it", color = p.ink2, fontSize = 12.sp)
+                                                            Text(HeikaLocale.t("审核意见：$it"), color = p.ink2, fontSize = 12.sp)
                                                         }
                                                     }
                                                 }
@@ -567,14 +716,14 @@ fun AppsDeveloperScreen(
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("数据趋势与版本洞察", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text(HeikaLocale.t("数据趋势与版本洞察"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("┄ 浏览", color = p.ink3, fontSize = 11.sp)
-                                            Text("━ 获取", color = p.ink, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                            Text(HeikaLocale.t("┄ 浏览"), color = p.ink3, fontSize = 11.sp)
+                                            Text(HeikaLocale.t("━ 获取"), color = p.ink, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                     HeikaLiquidSegmentedBar(
-                                        labels = listOf("7 天", "30 天"),
+                                        labels = listOf(HeikaLocale.t("7 天"), HeikaLocale.t("30 天")),
                                         selectedIndex = if (state.trendRange == 30) 1 else 0,
                                         onSelect = { viewModel.setTrendRange(if (it == 1) 30 else 7) },
                                         hazeState = hazeState,
@@ -591,7 +740,7 @@ fun AppsDeveloperScreen(
                                                 .padding(vertical = 18.dp, horizontal = 12.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("暂无数据", color = p.ink3, fontSize = 12.sp)
+                                            Text(HeikaLocale.t("暂无数据"), color = p.ink3, fontSize = 12.sp)
                                         }
                                     } else {
                                         DevTrendChart(points = points, gold = p.gold, jade = p.jade, grid = p.line)
@@ -618,12 +767,12 @@ fun AppsDeveloperScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("我的应用（${ws.apps.size}）", color = p.ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                            Text(HeikaLocale.t("我的应用（${ws.apps.size}）"), color = p.ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
                                             val pubCount = ws.apps.count { it.status == "published" }
-                                            AppTier3Badge("● $pubCount 已上架", accent = p.jade)
+                                            AppTier3Badge(HeikaLocale.t("● $pubCount 已上架"), accent = p.jade)
                                         }
                                         Text(
-                                            if (appsListOpen) "收起 ▴" else "展开管理 ▾",
+                                            if (appsListOpen) HeikaLocale.t("收起 ▴") else HeikaLocale.t("展开管理 ▾"),
                                             color = p.ink3,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -651,20 +800,20 @@ fun AppsDeveloperScreen(
                                                     Icon(HeikaIcons.Search, contentDescription = null, tint = p.ink3, modifier = Modifier.size(13.dp))
                                                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                                         if (appSearchQuery.isEmpty()) {
-                                                            Text("筛选应用名", color = p.ink3, fontSize = 12.sp)
+                                                            Text(HeikaLocale.t("筛选应用名"), color = p.ink3, fontSize = 12.sp)
                                                         }
                                                         BasicTextField(
                                                             value = appSearchQuery,
                                                             onValueChange = { appSearchQuery = it },
                                                             singleLine = true,
-                                                            textStyle = TextStyle(color = p.ink, fontSize = 12.sp),
+                                                            textStyle = TextStyle(color = p.ink, fontSize = 12.sp, fontFamily = LocalTextStyle.current.fontFamily),
                                                             cursorBrush = SolidColor(p.gold),
                                                             modifier = Modifier.fillMaxWidth(),
                                                         )
                                                     }
                                                     if (appSearchQuery.isNotEmpty()) {
                                                         Text(
-                                                            "清除",
+                                                            HeikaLocale.t("清除"),
                                                             color = p.ink3,
                                                             fontSize = 11.sp,
                                                             modifier = Modifier.clickable { appSearchQuery = "" },
@@ -685,10 +834,10 @@ fun AppsDeveloperScreen(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             listOf(
-                                                "all" to "全部",
-                                                "published" to "已上架",
-                                                "pending_review" to "待审核",
-                                                "draft" to "草稿",
+                                                "all" to HeikaLocale.t("全部"),
+                                                "published" to HeikaLocale.t("已上架"),
+                                                "pending_review" to HeikaLocale.t("待审核"),
+                                                "draft" to HeikaLocale.t("草稿"),
                                             ).forEach { (key, label) ->
                                                 AppFilterPill(
                                                     label = label,
@@ -700,7 +849,7 @@ fun AppsDeveloperScreen(
 
                                         if (filteredApps.isEmpty()) {
                                             Text(
-                                                if (ws.apps.isEmpty()) "暂无应用，点击右上角「+ 发布」提交你的第一个作品。" else "当前筛选下暂无应用。",
+                                                if (ws.apps.isEmpty()) HeikaLocale.t("暂无应用，点击右上角「+ 发布」提交你的第一个作品。") else "当前筛选下暂无应用。",
                                                 color = p.ink2,
                                                 fontSize = 12.sp,
                                                 modifier = Modifier.padding(vertical = 8.dp),
@@ -718,15 +867,15 @@ fun AppsDeveloperScreen(
                                 val appTitle = rev?.name ?: item.slug
                                 val latestVer = item.versions.firstOrNull { it.latest }?.name ?: item.versions.firstOrNull()?.name
                                 val revStatusLabel = when (rev?.status) {
-                                    "approved" -> "已通过"
-                                    "pending_review" -> "审核中"
-                                    "rejected" -> "未通过"
-                                    "changes_requested" -> "需修改"
-                                    else -> "草稿"
+                                    "approved" -> HeikaLocale.t("已通过")
+                                    "pending_review" -> HeikaLocale.t("审核中")
+                                    "rejected" -> HeikaLocale.t("未通过")
+                                    "changes_requested" -> HeikaLocale.t("需修改")
+                                    else -> HeikaLocale.t("草稿")
                                 }
                                 val metaParts = buildList {
-                                    add("修订 #${rev?.revisionNumber ?: 1} · $revStatusLabel")
-                                    add("${item.acquisitionCount} 次获取")
+                                    add(HeikaLocale.t("修订 #${rev?.revisionNumber ?: 1} · $revStatusLabel"))
+                                    add(HeikaLocale.t("${item.acquisitionCount} 次获取"))
                                     if (!latestVer.isNullOrBlank()) add("v$latestVer")
                                 }.joinToString(" · ")
                                 val moreOpen = expandedMoreAppId == item.id
@@ -776,10 +925,10 @@ fun AppsDeveloperScreen(
                                                                     else -> p.ink2
                                                                 }
                                                                 val statusText = when (item.status) {
-                                                                    "published" -> "已上架"
-                                                                    "pending_review" -> "审核中"
-                                                                    "suspended" -> "已下架"
-                                                                    else -> "草稿"
+                                                                    "published" -> HeikaLocale.t("已上架")
+                                                                    "pending_review" -> HeikaLocale.t("审核中")
+                                                                    "suspended" -> HeikaLocale.t("已下架")
+                                                                    else -> HeikaLocale.t("草稿")
                                                                 }
                                                                 Surface(
                                                                     shape = RoundedCornerShape(999.dp),
@@ -809,7 +958,7 @@ fun AppsDeveloperScreen(
                                                                             fontSize = 10.5.sp,
                                                                             lineHeight = 12.sp,
                                                                             fontWeight = FontWeight.SemiBold,
-                                                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                            style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                                                         )
                                                                     }
                                                                 }
@@ -853,16 +1002,16 @@ fun AppsDeveloperScreen(
                                                             modifier = Modifier.clickable { onOpenPublish(item.id) },
                                                         ) {
                                                             Text(
-                                                                "编辑修订",
+                                                                HeikaLocale.t("编辑修订"),
                                                                 color = p.primaryInk,
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.SemiBold,
-                                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                                             )
                                                         }
-                                                        SmallActionChip("预览") { onOpenAppDetail(item.slug) }
-                                                        SmallActionChip("传包") { onOpenPublish(item.id) }
+                                                        SmallActionChip(HeikaLocale.t("预览")) { onOpenAppDetail(item.slug) }
+                                                        SmallActionChip(HeikaLocale.t("传包")) { onOpenPublish(item.id) }
                                                         Spacer(Modifier.weight(1f))
                                                         Surface(
                                                             shape = RoundedCornerShape(9.dp),
@@ -877,7 +1026,7 @@ fun AppsDeveloperScreen(
                                                                 color = if (moreOpen) p.gold else p.ink2,
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Bold,
-                                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                                             )
                                                         }
@@ -902,21 +1051,21 @@ fun AppsDeveloperScreen(
                                                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                             ) {
-                                                                SmallActionChip("复制引用") {
+                                                                SmallActionChip(HeikaLocale.t("复制引用")) {
                                                                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                                     val md = "[$appTitle](https://www.heika.top/apps/${item.slug})"
                                                                     cm?.setPrimaryClip(ClipData.newPlainText("app_ref", md))
-                                                                    HeikaNoticeBus.show("已复制《$appTitle》文章引用链接")
+                                                                    HeikaNoticeBus.show(HeikaLocale.t("已复制《$appTitle》文章引用链接"))
                                                                     expandedMoreAppId = null
                                                                 }
                                                                 if (rev?.status == "pending_review") {
-                                                                    SmallActionChip("撤回审核", color = p.gold) {
+                                                                    SmallActionChip(HeikaLocale.t("撤回审核"), color = p.gold) {
                                                                         viewModel.withdrawRevision(rev.id)
                                                                         expandedMoreAppId = null
                                                                     }
                                                                 }
                                                                 if (githubUrl != null) {
-                                                                    SmallActionChip("同步新版", color = p.jade) {
+                                                                    SmallActionChip(HeikaLocale.t("同步新版"), color = p.jade) {
                                                                         viewModel.syncGithubRelease(
                                                                             appId = item.id,
                                                                             appName = appTitle,
@@ -926,7 +1075,7 @@ fun AppsDeveloperScreen(
                                                                         expandedMoreAppId = null
                                                                     }
                                                                 }
-                                                                SmallActionChip("巡检外链", color = p.jade) {
+                                                                SmallActionChip(HeikaLocale.t("巡检外链"), color = p.jade) {
                                                                     viewModel.checkChannelsHealth(item.id)
                                                                     expandedMoreAppId = null
                                                                 }
@@ -936,7 +1085,7 @@ fun AppsDeveloperScreen(
                                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                             ) {
                                                                 if (item.status == "published") {
-                                                                    SmallActionChip("推送更新", color = p.gold) {
+                                                                    SmallActionChip(HeikaLocale.t("推送更新"), color = p.gold) {
                                                                         viewModel.pushUpdateNotice(item.id, appTitle)
                                                                         expandedMoreAppId = null
                                                                     }
@@ -945,11 +1094,11 @@ fun AppsDeveloperScreen(
                                                                     viewModel.toggleAppStatus(item.id)
                                                                     expandedMoreAppId = null
                                                                 }
-                                                                SmallActionChip("应用转让") {
+                                                                SmallActionChip(HeikaLocale.t("应用转让")) {
                                                                     viewModel.setTransferAppId(item.id)
                                                                     expandedMoreAppId = null
                                                                 }
-                                                                SmallActionChip("删除应用", color = p.danger) {
+                                                                SmallActionChip(HeikaLocale.t("删除应用"), color = p.danger) {
                                                                     viewModel.deleteApp(item.id)
                                                                     expandedMoreAppId = null
                                                                 }
@@ -984,7 +1133,7 @@ fun AppsDeveloperScreen(
                                                                             color = p.ink2,
                                                                             fontSize = 10.5.sp,
                                                                             lineHeight = 13.sp,
-                                                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                                            style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                                                             maxLines = 1,
                                                                             overflow = TextOverflow.Ellipsis,
                                                                         )
@@ -1010,7 +1159,7 @@ fun AppsDeveloperScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            "继续下滑自动加载（剩余 $remainingAppsCount 款）",
+                                            HeikaLocale.t("继续下滑自动加载（剩余 $remainingAppsCount 款）"),
                                             color = p.ink3,
                                             fontSize = 11.5.sp,
                                         )
@@ -1029,7 +1178,7 @@ fun AppsDeveloperScreen(
                                     border = BorderStroke(0.5.dp, p.line),
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text("应用转让与认领", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text(HeikaLocale.t("应用转让与认领"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         ws.transfers.forEach { tr ->
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
@@ -1045,9 +1194,9 @@ fun AppsDeveloperScreen(
                                                     if (tr.reason.isNotBlank()) Text(tr.reason, color = p.ink3, fontSize = 11.sp)
                                                     if (tr.status in listOf("pending_recipient", "pending_owner")) {
                                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                            SmallActionChip("同意", color = p.jade) { viewModel.respondTransfer(tr.id, "accept") }
-                                                            SmallActionChip("拒绝", color = p.danger) { viewModel.respondTransfer(tr.id, "reject") }
-                                                            SmallActionChip("撤回") { viewModel.respondTransfer(tr.id, "cancel") }
+                                                            SmallActionChip(HeikaLocale.t("同意"), color = p.jade) { viewModel.respondTransfer(tr.id, "accept") }
+                                                            SmallActionChip(HeikaLocale.t("拒绝"), color = p.danger) { viewModel.respondTransfer(tr.id, "reject") }
+                                                            SmallActionChip(HeikaLocale.t("撤回")) { viewModel.respondTransfer(tr.id, "cancel") }
                                                         }
                                                     }
                                                 }
@@ -1089,13 +1238,13 @@ fun AppsDeveloperScreen(
             var email by remember { mutableStateOf("") }
             AppsGlassModal(onDismissRequest = { viewModel.setEditProfileOpen(false) }, hazeState = hazeState) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("编辑开发者资料", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("团队名称") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("简介") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("主页链接") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("联系邮箱（选填）") }, modifier = Modifier.fillMaxWidth())
+                    Text(HeikaLocale.t("编辑开发者资料"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(HeikaLocale.t("团队名称")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(HeikaLocale.t("简介")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text(HeikaLocale.t("主页链接")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(HeikaLocale.t("联系邮箱（选填）")) }, modifier = Modifier.fillMaxWidth())
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Text("取消", color = p.ink2, modifier = Modifier.clickable { viewModel.setEditProfileOpen(false) }.padding(10.dp))
+                        Text(HeikaLocale.t("取消"), color = p.ink2, modifier = Modifier.clickable { viewModel.setEditProfileOpen(false) }.padding(10.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = p.gold,
@@ -1103,7 +1252,7 @@ fun AppsDeveloperScreen(
                                 viewModel.registerDeveloper(name.trim(), bio.trim(), site.trim(), email.trim())
                             },
                         ) {
-                            Text("保存", color = Color(0xFF0B0C0F), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+                            Text(HeikaLocale.t("保存"), color = Color(0xFF0B0C0F), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
                         }
                     }
                 }
@@ -1115,17 +1264,17 @@ fun AppsDeveloperScreen(
             var reason by remember { mutableStateOf("") }
             AppsGlassModal(onDismissRequest = { viewModel.setTransferAppId(null) }, hazeState = hazeState) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("发起应用所有权转让", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(HeikaLocale.t("发起应用所有权转让"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = state.transferUserQuery,
                         onValueChange = { viewModel.searchTransferUsers(it) },
-                        label = { Text("搜索接收方用户昵称") },
+                        label = { Text(HeikaLocale.t("搜索接收方用户昵称")) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = reason,
                         onValueChange = { reason = it },
-                        label = { Text("转让说明（选填）") },
+                        label = { Text(HeikaLocale.t("转让说明（选填）")) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     state.transferSearchResults.take(5).forEach { (uid, nick) ->
@@ -1138,7 +1287,7 @@ fun AppsDeveloperScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(nick, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("发起转让 →", color = p.gold, fontSize = 12.sp)
+                            Text(HeikaLocale.t("发起转让 →"), color = p.gold, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1148,17 +1297,17 @@ fun AppsDeveloperScreen(
         state.syncedPrompt?.let { prompt ->
             AppsGlassModal(onDismissRequest = { viewModel.dismissSyncedPrompt() }, hazeState = hazeState) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("同步成功 · 推送更新提醒", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(HeikaLocale.t("同步成功 · 推送更新提醒"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     val verHint = if (prompt.previousVersion != null) "v${prompt.previousVersion} → v${prompt.versionName}" else "v${prompt.versionName}"
                     Text(
-                        "《${prompt.appName}》已更新至新版（$verHint）。${if (prompt.changelogPreview.isNotBlank()) "\n\n更新摘要：${prompt.changelogPreview}" else ""}\n\n是否顺便向订阅用户推送更新提醒？",
+                        HeikaLocale.t("《${prompt.appName}》已更新至新版（$verHint）。${if (prompt.changelogPreview.isNotBlank()) "\n\n更新摘要：${prompt.changelogPreview}" else ""}\n\n是否顺便向订阅用户推送更新提醒？"),
                         color = p.ink2,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         Text(
-                            "暂不推送",
+                            HeikaLocale.t("暂不推送"),
                             color = p.ink2,
                             fontSize = 13.sp,
                             modifier = Modifier.clickable { viewModel.dismissSyncedPrompt() }.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1172,7 +1321,7 @@ fun AppsDeveloperScreen(
                             },
                         ) {
                             Text(
-                                "立即推送",
+                                HeikaLocale.t("立即推送"),
                                 color = p.primaryInk,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1216,12 +1365,12 @@ private fun DeveloperOnboardingCard(
         border = BorderStroke(0.7.dp, p.goldLine),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("入驻黑卡开发者中心", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("创建你的开发者主页后即可发布应用、上传安装包并查看数据洞察。", color = p.ink2, fontSize = 12.sp)
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("开发者 / 团队名称") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("一句话简介") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("官网或 GitHub（选填）") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("联系邮箱（选填）") }, modifier = Modifier.fillMaxWidth())
+            Text(HeikaLocale.t("入驻黑卡开发者中心"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(HeikaLocale.t("创建你的开发者主页后即可发布应用、上传安装包并查看数据洞察。"), color = p.ink2, fontSize = 12.sp)
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(HeikaLocale.t("开发者 / 团队名称")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text(HeikaLocale.t("一句话简介")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text(HeikaLocale.t("官网或 GitHub（选填）")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(HeikaLocale.t("联系邮箱（选填）")) }, modifier = Modifier.fillMaxWidth())
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(enabled = !busy && name.isNotBlank()) {
                     onSubmit(name.trim(), bio.trim(), site.trim(), email.trim())
@@ -1230,7 +1379,7 @@ private fun DeveloperOnboardingCard(
                 color = p.gold,
             ) {
                 Box(modifier = Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                    Text("立即入驻", color = Color(0xFF0B0C0F), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(HeikaLocale.t("立即入驻"), color = Color(0xFF0B0C0F), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1255,7 +1404,7 @@ private fun SmallActionChip(label: String, color: Color? = null, onClick: () -> 
         border = BorderStroke(0.6.dp, p.lineStrong),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
-        Text(label, color = color ?: p.ink, fontSize = 11.sp, lineHeight = 13.sp, style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)), modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+        Text(label, color = color ?: p.ink, fontSize = 11.sp, lineHeight = 13.sp, style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)), modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }
 
@@ -1269,7 +1418,7 @@ private fun DevTrendChart(
     val p = rememberAppsPalette()
     if (points.isEmpty()) {
         Box(modifier = Modifier.fillMaxWidth().height(110.dp), contentAlignment = Alignment.Center) {
-            Text("暂无趋势数据", color = p.ink3, fontSize = 12.sp)
+            Text(HeikaLocale.t("暂无趋势数据"), color = p.ink3, fontSize = 12.sp)
         }
         return
     }

@@ -5,15 +5,27 @@ import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
 import { adminClient } from "@/lib/server/admin-client";
 import { clientIp } from "@/lib/server/client-ip";
-import { upsertMediaAsset, verifyStoredMedia } from "@/lib/server/media-assets";
-import { hasValidAudioContainerMagic } from "@/lib/server/video-compression";
+import { verifyStoredMedia } from "@/lib/server/media-assets";
+import { hasValidAudioContainerMagic, TranscodeQueueFullError } from "@/lib/server/video-compression";
+import {
+  AUDIO_CONSENT_PHRASE,
+  buildAudioMediaUrl,
+  bumpAudioBlobRefCount,
+  findAudioBlobByHash,
+  MAX_AUDIO_DURATION_SEC,
+  MAX_AUDIO_UPLOAD_BYTES,
+  normalizeSha256,
+  resolveValidAudioConsent,
+  sanitizeAudioTitle,
+  sha256Hex,
+  transcodeAudioToStreamingM4a,
+  USER_AUDIO_PATH_RE,
+} from "@/lib/server/audio-transcode";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
-const MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024;
-const CONSENT_PHRASE = "我已知晓并同意";
-const VALID_AUDIO_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|aac|ogg|wav|webm)$/i;
 const AUDIO_COMMIT_RATE_LIMIT = 10;
 const AUDIO_COMMIT_RATE_WINDOW_MS = 10 * 60_000;
 
@@ -46,73 +58,30 @@ function checkAudioCommitRateLimit(userId: string) {
   }
 }
 
-async function readStorageHeaderBytes(
-  admin: ReturnType<typeof adminClient>,
-  bucket: string,
-  storagePath: string,
-  maxBytes = 64,
-): Promise<Uint8Array> {
-  const { data: signed, error: signErr } = await admin.storage.from(bucket).createSignedUrl(storagePath, 60);
-  dbError(signErr);
-  if (!signed?.signedUrl) throw new ApiError(400, "无法读取已上传的音频文件");
-  const res = await fetch(signed.signedUrl, {
-    headers: { Range: `bytes=0-${maxBytes - 1}` },
-    redirect: "manual",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (res.status !== 200 && res.status !== 206) {
-    await res.body?.cancel().catch(() => undefined);
-    throw new ApiError(400, "音频文件头校验失败，请重新上传");
-  }
-  const reader = res.body?.getReader();
-  if (!reader) throw new ApiError(400, "音频文件头校验失败，请重新上传");
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (!value || !value.byteLength) continue;
-      const take = Math.min(value.byteLength, maxBytes - total);
-      chunks.push(value.subarray(0, take));
-      total += take;
-      if (total >= maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        break;
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+async function removeTempObject(admin: ReturnType<typeof adminClient>, storagePath: string) {
+  await admin.storage.from("post-videos").remove([storagePath]).catch(() => undefined);
 }
 
 export async function POST(req: NextRequest) {
   return respond(async () => {
     await requireFeature("upload");
-    const { db, user } = await context(req);
+    const { user } = await context(req);
     await requireAbility(user!.id, "upload");
     checkAudioCommitRateLimit(user!.id);
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const consentText = String(body.consent_text || "").trim();
-    if (consentText !== CONSENT_PHRASE) {
-      throw new ApiError(400, `版权确认语不正确，请输入「${CONSENT_PHRASE}」`);
+    const admin = adminClient();
+    const consent = await resolveValidAudioConsent(admin, user!.id, body.consent_text, body.terms_version);
+    if (!consent.accepted) {
+      throw new ApiError(400, `版权确认语不正确，请输入「${AUDIO_CONSENT_PHRASE}」`);
     }
 
     const uploadId = uuid(body.upload_id, "上传编号");
     const storagePath = String(body.path || "").trim();
-    if (!VALID_AUDIO_PATH_RE.test(storagePath) || !storagePath.startsWith(`${user!.id}/${uploadId}.`)) {
+    if (!USER_AUDIO_PATH_RE.test(storagePath) || !storagePath.startsWith(`${user!.id}/${uploadId}.`)) {
       throw new ApiError(400, "音频路径无效");
     }
 
-    const admin = adminClient();
     const verify = await verifyStoredMedia(admin, [storagePath]);
     if (!verify.ok) {
       throw new ApiError(400, "未检测到已上传的音频文件，请重试");
@@ -132,73 +101,196 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
     dbError(existingConsentErr);
     if (existingConsent?.status === "taken_down") {
+      await removeTempObject(admin, storagePath);
       throw new ApiError(403, "该音频已因版权或合规原因下架");
     }
 
-    const headerBytes = await readStorageHeaderBytes(admin, "post-videos", storagePath, 64);
+    const { data: tempBlob, error: downloadErr } = await admin.storage.from("post-videos").download(storagePath);
+    dbError(downloadErr);
+    if (!tempBlob) {
+      throw new ApiError(400, "无法读取已上传的音频文件");
+    }
+    const rawBuf = Buffer.from(await tempBlob.arrayBuffer());
+    if (!rawBuf.byteLength || rawBuf.byteLength > MAX_AUDIO_UPLOAD_BYTES) {
+      await removeTempObject(admin, storagePath);
+      throw new ApiError(400, "音频大小超出 15 MB 上限，请重新压缩上传");
+    }
+
     const ext = storagePath.split(".").pop()?.toLowerCase() || "m4a";
-    if (!hasValidAudioContainerMagic(headerBytes, ext)) {
+    if (!hasValidAudioContainerMagic(rawBuf.subarray(0, 64), ext)) {
+      await removeTempObject(admin, storagePath);
       throw new ApiError(400, "音频文件内容与格式不符，请重新上传有效音频");
     }
 
-    const durationSec = Math.max(0, Math.min(600, Math.round(Number(body.duration_sec || 0))));
-    const originalBytes = Math.max(0, Math.round(Number(body.original_bytes || actualSize)));
+    const originalSha256 = sha256Hex(rawBuf);
+    const clientOriginalSha256 = normalizeSha256(body.original_sha256);
+    if (body.original_sha256 !== undefined && body.original_sha256 !== null && String(body.original_sha256).trim() !== "" && !clientOriginalSha256) {
+      await removeTempObject(admin, storagePath);
+      throw new ApiError(400, "音频校验哈希无效");
+    }
+    if (clientOriginalSha256 && clientOriginalSha256 !== originalSha256) {
+      // Client may have hashed the pre-compression source file; always trust server-computed hash for dedup/takedown.
+      console.warn("[audio-commit] client original_sha256 differs from uploaded bytes", { uploadId });
+    }
+
+    const durationSec = Math.max(0, Math.min(MAX_AUDIO_DURATION_SEC, Math.round(Number(body.duration_sec || 0))));
+    const originalBytes = Math.max(0, Math.round(Number(body.original_bytes || rawBuf.byteLength)));
     const originalFilename = String(body.file_name || "bgm.m4a").slice(0, 180);
-    const termsVersion = String(body.terms_version || "v1-2026-12-25").slice(0, 40);
-    const mimeByExt: Record<string, string> = {
-      m4a: "audio/mp4",
-      mp3: "audio/mpeg",
-      aac: "audio/aac",
-      ogg: "audio/ogg",
-      wav: "audio/wav",
-      webm: "audio/webm",
-    };
-    const mimeType = mimeByExt[ext] || "audio/mp4";
+    const title = sanitizeAudioTitle(originalFilename);
+    const ip = clientIp(req);
+    const ipHash = ip ? createHash("sha256").update(ip).digest("hex").slice(0, 24) : null;
+    const ua = (req.headers.get("user-agent") || "").slice(0, 240);
 
-    if (!existingConsent) {
-      await upsertMediaAsset(db, {
-        userId: user!.id,
-        uploadId,
-        storagePath,
-        thumbnailPath: null,
-        retinaPath: null,
-        width: null,
-        height: null,
-        byteSize: actualSize,
-        mimeType,
-        checksum: `audio:${uploadId}`,
-        clientType: "web",
-        clientVersion: null,
-      });
-
-      const ip = clientIp(req);
-      const ipHash = ip ? createHash("sha256").update(ip).digest("hex").slice(0, 24) : null;
-      const ua = (req.headers.get("user-agent") || "").slice(0, 240);
-
+    const recordConsentForBlob = async (blob: {
+      id: string;
+      storage_path: string;
+      content_sha256: string;
+      byte_size: number;
+      duration_sec: number | null;
+    }, finalDuration: number) => {
       const { error: consentErr } = await admin.from("audio_copyright_consents").insert({
         user_id: user!.id,
-        storage_path: storagePath,
+        storage_path: blob.storage_path,
+        blob_id: blob.id,
+        original_sha256: originalSha256,
+        content_sha256: blob.content_sha256,
         original_filename: originalFilename,
-        duration_sec: durationSec || null,
+        duration_sec: finalDuration || null,
         original_bytes: originalBytes,
-        compressed_bytes: actualSize,
-        consent_text: CONSENT_PHRASE,
-        terms_version: termsVersion,
+        compressed_bytes: Number(blob.byte_size),
+        consent_text: consent.consentText,
+        terms_version: consent.termsVersion,
         ip_hash: ipHash,
         user_agent: ua,
         status: "active",
       });
       dbError(consentErr);
+    };
+
+    const existingByOriginal = await findAudioBlobByHash(admin, originalSha256);
+    if (existingByOriginal) {
+      await removeTempObject(admin, storagePath);
+      if (existingByOriginal.status === "taken_down") {
+        throw new ApiError(403, "该音频已因版权或合规原因下架，请更换其他背景音乐");
+      }
+      const reusedDuration = existingByOriginal.duration_sec || durationSec;
+      await recordConsentForBlob(existingByOriginal, reusedDuration);
+      await bumpAudioBlobRefCount(admin, existingByOriginal);
+      return {
+        reused: true,
+        path: existingByOriginal.storage_path,
+        url: buildAudioMediaUrl(existingByOriginal.storage_path),
+        title,
+        duration_sec: reusedDuration,
+        original_bytes: originalBytes,
+        byte_size: Number(existingByOriginal.byte_size),
+        mime_type: existingByOriginal.mime_type,
+      };
     }
 
+    let out: Awaited<ReturnType<typeof transcodeAudioToStreamingM4a>>;
+    try {
+      out = await transcodeAudioToStreamingM4a(rawBuf, ext);
+    } catch (err) {
+      if (err instanceof TranscodeQueueFullError) {
+        throw new ApiError(503, err.message, { code: err.code, headers: { "Retry-After": "10" } });
+      }
+      await removeTempObject(admin, storagePath);
+      throw new ApiError(400, err instanceof Error ? err.message : "音频转码失败，请重试");
+    }
+
+    const contentSha256 = sha256Hex(out.buffer);
+    const existingByContent = await findAudioBlobByHash(admin, null, contentSha256);
+    if (existingByContent) {
+      await removeTempObject(admin, storagePath);
+      if (existingByContent.status === "taken_down") {
+        throw new ApiError(403, "该音频已因版权或合规原因下架，请更换其他背景音乐");
+      }
+      const reusedDuration = existingByContent.duration_sec || Math.min(MAX_AUDIO_DURATION_SEC, out.durationSec || durationSec);
+      await recordConsentForBlob(existingByContent, reusedDuration);
+      await bumpAudioBlobRefCount(admin, existingByContent);
+      return {
+        reused: true,
+        path: existingByContent.storage_path,
+        url: buildAudioMediaUrl(existingByContent.storage_path),
+        title,
+        duration_sec: reusedDuration,
+        original_bytes: originalBytes,
+        byte_size: Number(existingByContent.byte_size),
+        mime_type: existingByContent.mime_type,
+      };
+    }
+
+    const canonicalPath = `shared/${contentSha256}.${out.ext}`;
+    const { error: uploadErr } = await admin.storage
+      .from("post-videos")
+      .upload(canonicalPath, out.buffer, {
+        contentType: out.mimeType,
+        cacheControl: "31536000",
+        upsert: true,
+      });
+    dbError(uploadErr);
+
+    const finalDurationSec = Math.max(0, Math.min(MAX_AUDIO_DURATION_SEC, out.durationSec || durationSec));
+    const { data: insertedBlob, error: blobInsertErr } = await admin
+      .from("audio_blobs")
+      .insert({
+        original_sha256: originalSha256,
+        content_sha256: contentSha256,
+        storage_path: canonicalPath,
+        mime_type: out.mimeType,
+        byte_size: out.buffer.byteLength,
+        original_bytes: originalBytes,
+        duration_sec: finalDurationSec || null,
+        title,
+        status: "active",
+        ref_count: 1,
+      })
+      .select("id,original_sha256,content_sha256,storage_path,mime_type,byte_size,original_bytes,duration_sec,title,status,takedown_reason,ref_count,created_at")
+      .maybeSingle();
+
+    if (blobInsertErr) {
+      const racedBlob = await findAudioBlobByHash(admin, originalSha256, contentSha256);
+      await removeTempObject(admin, storagePath);
+      if (racedBlob) {
+        if (racedBlob.status === "taken_down") {
+          throw new ApiError(403, "该音频已因版权或合规原因下架，请更换其他背景音乐");
+        }
+        const reusedDuration = racedBlob.duration_sec || finalDurationSec;
+        await recordConsentForBlob(racedBlob, reusedDuration);
+        await bumpAudioBlobRefCount(admin, racedBlob);
+        return {
+          reused: true,
+          path: racedBlob.storage_path,
+          url: buildAudioMediaUrl(racedBlob.storage_path),
+          title,
+          duration_sec: reusedDuration,
+          original_bytes: originalBytes,
+          byte_size: Number(racedBlob.byte_size),
+          mime_type: racedBlob.mime_type,
+        };
+      }
+      dbError(blobInsertErr);
+    }
+
+    const blob = insertedBlob!;
+    // Remove temp user-scoped object after canonical shared object and blob row exist.
+    await removeTempObject(admin, storagePath);
+
+    // Note: shared canonical blobs intentionally use audio_blobs + audio_copyright_consents
+    // rather than media_assets (which enforces single-owner storage_path uniqueness via RLS).
+    await recordConsentForBlob(blob, finalDurationSec);
+
     return {
-      path: storagePath,
-      url: `/api/v1/media?path=${encodeURIComponent(storagePath)}&redirect=1`,
-      title: originalFilename.replace(/\.[^.]+$/, "").slice(0, 60),
-      duration_sec: durationSec,
+      reused: false,
+      path: blob.storage_path,
+      url: buildAudioMediaUrl(blob.storage_path),
+      title,
+      duration_sec: finalDurationSec,
       original_bytes: originalBytes,
-      byte_size: actualSize,
-      mime_type: mimeType,
+      byte_size: out.buffer.byteLength,
+      mime_type: out.mimeType,
+      transcoded: out.transcoded,
     };
   });
 }

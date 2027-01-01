@@ -1,24 +1,40 @@
 package com.heika.nativeapp.feature.settings
 
+import com.heika.nativeapp.data.HeikaLocale
+import android.content.Context
+import android.net.Uri
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
+import com.heika.nativeapp.ui.HeikaFontCatalog
+import com.heika.nativeapp.ui.HeikaFontDownloader
 import com.heika.nativeapp.ui.HeikaMotionSettings
+import com.heika.nativeapp.ui.LocalCustomFontDescriptor
+import com.heika.nativeapp.ui.RemoteFontDescriptor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.HeikaImageCache
 import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
 import com.heika.nativeapp.ui.NativePreferences
 import com.heika.nativeapp.ui.ReadingBackgroundConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val preferences: NativePreferences,
     private val imageCache: HeikaImageCache,
     private val bannerMediaCache: com.heika.nativeapp.ui.HeikaBannerMediaCache,
@@ -26,12 +42,35 @@ class SettingsViewModel @Inject constructor(
     private val repository: HeikaRepository,
 ) : ViewModel() {
     val theme = preferences.theme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "system")
+    val appLanguage = preferences.appLanguage.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.heika.nativeapp.data.HeikaLocale.MODE_SYSTEM)
     val imageCacheMb = preferences.imageCacheMb.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 256)
     val feedLayout = preferences.feedLayout.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "waterfall")
     val readingMode = preferences.readingMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "standard")
     val pageTransition = preferences.pageTransition.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "shared")
     val motionSettings = preferences.motionSettings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HeikaMotionSettings())
     val fontChoice = preferences.fontChoice.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "oppo_sans")
+    val fontScope = preferences.fontScope.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "all")
+    private val mutableFontManifest = MutableStateFlow(HeikaFontDownloader.RESERVED_FONTS)
+    val fontManifest = mutableFontManifest.asStateFlow()
+    private val mutableFontManifestLoading = MutableStateFlow(false)
+    val fontManifestLoading = mutableFontManifestLoading.asStateFlow()
+    private val mutableDownloadedFontIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedFontIds = mutableDownloadedFontIds.asStateFlow()
+    private val mutableCustomFonts = MutableStateFlow<List<LocalCustomFontDescriptor>>(emptyList())
+    val customFonts = mutableCustomFonts.asStateFlow()
+    private val mutableFontImporting = MutableStateFlow(false)
+    val fontImporting = mutableFontImporting.asStateFlow()
+    private val mutableFontDownloadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val fontDownloadProgress = mutableFontDownloadProgress.asStateFlow()
+    private val mutableFontCacheBytes = MutableStateFlow(0L)
+    val fontCacheBytes = mutableFontCacheBytes.asStateFlow()
+    private val mutableCloudFontCacheBytes = MutableStateFlow(0L)
+    val cloudFontCacheBytes = mutableCloudFontCacheBytes.asStateFlow()
+    private val mutableFontCacheClearing = MutableStateFlow(false)
+    val fontCacheClearing = mutableFontCacheClearing.asStateFlow()
+    private val mutableAllCacheClearing = MutableStateFlow(false)
+    val allCacheClearing = mutableAllCacheClearing.asStateFlow()
+    private val fontDownloadJobs = mutableMapOf<String, Job>()
     val bodyTextScale = preferences.bodyTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
     val titleTextScale = preferences.titleTextScale.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
     val readingProgressVisible = preferences.readingProgressVisible.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -129,6 +168,12 @@ class SettingsViewModel @Inject constructor(
     val recoveryCodes = mutableRecoveryCodes.asStateFlow()
     private val mutableRecoveryCodesLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
     val recoveryCodesLoading = mutableRecoveryCodesLoading.asStateFlow()
+    private val mutableRecoveryStepUpOpen = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val recoveryStepUpOpen = mutableRecoveryStepUpOpen.asStateFlow()
+    private val mutableRecoveryStepUpHint = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val recoveryStepUpHint = mutableRecoveryStepUpHint.asStateFlow()
+    private val mutableRecoveryStepUpError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val recoveryStepUpError = mutableRecoveryStepUpError.asStateFlow()
     private val mutableSecurityData = kotlinx.coroutines.flow.MutableStateFlow<org.json.JSONObject?>(null)
     val securityData = mutableSecurityData.asStateFlow()
     private val mutableSecurityLoading = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -168,6 +213,12 @@ class SettingsViewModel @Inject constructor(
                     mutablePrivacyData.value = null
                     mutableNotificationError.value = null
                     mutablePrivacyError.value = null
+                    mutableRecoveryCodes.value = emptyList()
+                    mutableRecoveryCodesLoading.value = false
+                    mutableRecoveryStepUpOpen.value = false
+                    mutableRecoveryStepUpHint.value = null
+                    mutableRecoveryStepUpError.value = null
+                    mutableSecurityData.value = null
                     mutableAdminAccess.value = null
                     if (session != null) {
                         val userId = session.userId
@@ -209,7 +260,7 @@ class SettingsViewModel @Inject constructor(
             }
         } catch (error: Exception) {
             if (requestId == notificationRequestGeneration && auth.current()?.userId == userId) {
-                mutableNotificationError.value = error.message ?: "通知偏好读取失败"
+                mutableNotificationError.value = error.message ?: HeikaLocale.t("通知偏好读取失败")
             }
         } finally {
             if (requestId == notificationRequestGeneration) {
@@ -237,7 +288,7 @@ class SettingsViewModel @Inject constructor(
             }
         } catch (error: Exception) {
             if (requestId == privacyRequestGeneration && auth.current()?.userId == userId) {
-                mutablePrivacyError.value = error.message ?: "隐私偏好读取失败"
+                mutablePrivacyError.value = error.message ?: HeikaLocale.t("隐私偏好读取失败")
             }
         } finally {
             if (requestId == privacyRequestGeneration) {
@@ -284,10 +335,10 @@ class SettingsViewModel @Inject constructor(
             .onSuccess { masked ->
                 mutablePhoneMasked.value = masked?.takeIf { s -> s.isNotBlank() && !s.equals("null", ignoreCase = true) }
                 mutablePrivacyError.value = null
-                HeikaNoticeBus.show(if (masked != null) "已绑定手机号 $masked" else "手机号已绑定", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(if (masked != null) HeikaLocale.t("已绑定手机号 $masked") else HeikaLocale.t("手机号已绑定"), com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
                 onDone()
             }
-            .onFailure { mutablePrivacyError.value = it.message?.substringAfter("：")?.takeIf(String::isNotBlank) ?: "手机号绑定失败" }
+            .onFailure { mutablePrivacyError.value = it.message?.substringAfter("：")?.takeIf(String::isNotBlank) ?: HeikaLocale.t("手机号绑定失败") }
         mutablePhoneBusy.value = false
     }
 
@@ -315,7 +366,7 @@ class SettingsViewModel @Inject constructor(
         val previous = mutableCommentsEnabled.value ?: return@launch
         mutableCommentsEnabled.value = value
         runCatching { repository.updateNotificationSettings(commentsEnabled = value) }
-            .onFailure { mutableCommentsEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+            .onFailure { mutableCommentsEnabled.value = previous; mutableNotificationError.value = it.message ?: HeikaLocale.t("通知偏好保存失败") }
     }
 
     fun setCreatorIncentiveEnabled(value: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -323,7 +374,7 @@ class SettingsViewModel @Inject constructor(
         val previous = mutableCreatorIncentiveEnabled.value ?: return@launch
         mutableCreatorIncentiveEnabled.value = value
         runCatching { repository.updateNotificationSettings(creatorIncentiveEnabled = value) }
-            .onFailure { mutableCreatorIncentiveEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+            .onFailure { mutableCreatorIncentiveEnabled.value = previous; mutableNotificationError.value = it.message ?: HeikaLocale.t("通知偏好保存失败") }
     }
 
     fun setCreatorMilestoneEnabled(value: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -331,7 +382,7 @@ class SettingsViewModel @Inject constructor(
         val previous = mutableCreatorMilestoneEnabled.value ?: return@launch
         mutableCreatorMilestoneEnabled.value = value
         runCatching { repository.updateNotificationSettings(creatorMilestoneEnabled = value) }
-            .onFailure { mutableCreatorMilestoneEnabled.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+            .onFailure { mutableCreatorMilestoneEnabled.value = previous; mutableNotificationError.value = it.message ?: HeikaLocale.t("通知偏好保存失败") }
     }
 
     fun setCreatorDailyMode(mode: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -344,32 +395,85 @@ class SettingsViewModel @Inject constructor(
                 if (res.has("dailyAutoEligible")) mutableDailyAutoEligible.value = res.optBoolean("dailyAutoEligible", mutableDailyAutoEligible.value)
                 if (res.has("daily30dViews")) mutableDaily30dViews.value = res.optInt("daily30dViews", mutableDaily30dViews.value).coerceAtLeast(0)
             }
-            .onFailure { mutableCreatorDailyMode.value = previous; mutableNotificationError.value = it.message ?: "通知偏好保存失败" }
+            .onFailure { mutableCreatorDailyMode.value = previous; mutableNotificationError.value = it.message ?: HeikaLocale.t("通知偏好保存失败") }
     }
 
     fun setTheme(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setTheme(value) }
-    fun generateRecoveryCodes() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun setAppLanguage(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setAppLanguage(value) }
+    fun generateRecoveryCodes(
+        stepUpBody: org.json.JSONObject? = null,
+        fromStepUp: Boolean = false,
+    ) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (mutableRecoveryCodesLoading.value) return@launch
-        if (auth.restore() == null) { mutablePrivacyError.value = "登录后生成账号恢复码"; return@launch }
+        if (auth.restore() == null) {
+            val authMsg = HeikaLocale.t("登录后生成账号恢复码")
+            if (fromStepUp) mutableRecoveryStepUpError.value = authMsg else mutablePrivacyError.value = authMsg
+            return@launch
+        }
         mutableRecoveryCodesLoading.value = true
-        mutableRecoveryCodes.value = emptyList()
+        mutablePrivacyError.value = null
+        mutableRecoveryStepUpError.value = null
+        if (!fromStepUp) mutableRecoveryCodes.value = emptyList()
         try {
-            mutableRecoveryCodes.value = repository.generateRecoveryCodes()
-        } catch (_: Exception) {
-            mutablePrivacyError.value = "恢复码生成失败，请重试"
+            mutableRecoveryCodes.value = repository.generateRecoveryCodes(stepUpBody)
+            mutableRecoveryStepUpOpen.value = false
+            mutableRecoveryStepUpHint.value = null
+            mutableRecoveryStepUpError.value = null
+            mutablePrivacyError.value = null
+            loadSecurityCenter(silent = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (err: Exception) {
+            val rawMsg = err.message?.trim().orEmpty()
+            val msg = if (rawMsg.contains("返回 HTTP ") && rawMsg.contains("：")) {
+                rawMsg.substringAfter("：").trim()
+            } else {
+                rawMsg
+            }
+            val isStepUpError = msg.contains("二次核验") ||
+                msg.contains("认证器动态码") ||
+                msg.contains("密保答案") ||
+                msg.contains("当前密码") ||
+                msg.contains("密保问题")
+            if (isStepUpError) {
+                if (!fromStepUp) {
+                    mutableRecoveryStepUpHint.value = msg.ifBlank {
+                        HeikaLocale.t("为保障账号安全，请先完成二次核验后再重新生成账号恢复码")
+                    }
+                    mutableRecoveryStepUpError.value = null
+                    mutableRecoveryStepUpOpen.value = true
+                    if (mutableSecurityData.value == null && !mutableSecurityLoading.value) {
+                        loadSecurityCenter(silent = true)
+                    }
+                } else {
+                    mutableRecoveryStepUpError.value = msg.ifBlank { HeikaLocale.t("核验失败，请检查后重试") }
+                }
+            } else {
+                val fallbackMsg = msg.ifBlank { HeikaLocale.t("恢复码生成失败，请重试") }
+                if (fromStepUp) mutableRecoveryStepUpError.value = fallbackMsg else mutablePrivacyError.value = fallbackMsg
+            }
         } finally {
             mutableRecoveryCodesLoading.value = false
         }
     }
+    fun dismissRecoveryStepUp() {
+        if (mutableRecoveryCodesLoading.value) return
+        mutableRecoveryStepUpOpen.value = false
+        mutableRecoveryStepUpError.value = null
+        mutableRecoveryStepUpHint.value = null
+    }
+    fun clearPrivacyError() { mutablePrivacyError.value = null }
     fun clearRecoveryCodes() { mutableRecoveryCodes.value = emptyList() }
 
-    fun loadSecurityCenter() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun loadSecurityCenter(silent: Boolean = false) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (auth.restore() == null) return@launch
-        mutableSecurityLoading.value = true
+        if (!silent) mutableSecurityLoading.value = true
         runCatching { auth.getSecurityCenter() }
             .onSuccess { mutableSecurityData.value = it }
-            .onFailure { err -> mutablePrivacyError.value = err.message ?: "安全状态读取失败" }
-        mutableSecurityLoading.value = false
+            .onFailure { err ->
+                if (!silent) mutablePrivacyError.value = err.message ?: HeikaLocale.t("安全状态读取失败")
+            }
+        if (!silent) mutableSecurityLoading.value = false
     }
 
     private fun performSecurityAction(body: org.json.JSONObject, okMsg: String? = null, onData: ((org.json.JSONObject) -> Unit)? = null) =
@@ -386,7 +490,7 @@ class SettingsViewModel @Inject constructor(
                     onData?.invoke(data)
                     if (!okMsg.isNullOrBlank()) mutableMessage.value = okMsg
                 }
-                .onFailure { err -> mutableMessage.value = err.message ?: "安全操作失败" }
+                .onFailure { err -> mutableMessage.value = err.message ?: HeikaLocale.t("安全操作失败") }
             mutableSecurityBusy.value = false
         }
 
@@ -467,6 +571,204 @@ class SettingsViewModel @Inject constructor(
 
     fun resetMotionSettings() { viewModelScope.launch(HeikaCoroutineGuard) { preferences.resetMotionSettings() } }
     fun setFontChoice(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setFontChoice(value) }
+    fun setFontScope(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setFontScope(value) }
+
+    private suspend fun refreshFontSnapshot() {
+        val snapshot = withContext(Dispatchers.IO) {
+            listOf(
+                HeikaFontDownloader.downloadedFontIds(appContext),
+                HeikaFontDownloader.listCustomFonts(appContext),
+                HeikaFontDownloader.downloadedCacheSizeBytes(appContext),
+                HeikaFontDownloader.cloudDownloadedCacheSizeBytes(appContext),
+            )
+        }
+        @Suppress("UNCHECKED_CAST")
+        mutableDownloadedFontIds.value = snapshot[0] as Set<String>
+        @Suppress("UNCHECKED_CAST")
+        mutableCustomFonts.value = snapshot[1] as List<LocalCustomFontDescriptor>
+        mutableFontCacheBytes.value = snapshot[2] as Long
+        mutableCloudFontCacheBytes.value = snapshot[3] as Long
+    }
+
+    fun refreshFontState(fetchRemote: Boolean = true) = viewModelScope.launch(HeikaCoroutineGuard) {
+        refreshFontSnapshot()
+        if (fetchRemote && !mutableFontManifestLoading.value) {
+            mutableFontManifestLoading.value = true
+            try {
+                mutableFontManifest.value = HeikaFontDownloader.fetchManifest()
+            } finally {
+                mutableFontManifestLoading.value = false
+            }
+        }
+    }
+
+    fun importLocalFont(
+        uri: Uri,
+        displayName: String? = null,
+        onError: ((String) -> Unit)? = null,
+    ) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableFontImporting.value) return@launch
+        mutableFontImporting.value = true
+        try {
+            val result = HeikaFontDownloader.importLocalFont(appContext, uri, displayName)
+            result.onSuccess { descriptor ->
+                refreshFontSnapshot()
+                HeikaFontCatalog.reloadFont(appContext, descriptor.choiceId)
+                preferences.setFontChoice(descriptor.choiceId)
+                HeikaNoticeBus.show(HeikaLocale.t("已导入并应用「${descriptor.name}」"), HeikaNoticeKind.SUCCESS)
+            }.onFailure { err ->
+                if (err !is CancellationException) {
+                    val msg = err.message ?: HeikaLocale.t("字体导入失败，请检查文件格式与大小")
+                    HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
+                    onError?.invoke(msg)
+                }
+            }
+        } finally {
+            mutableFontImporting.value = false
+        }
+    }
+
+    fun renameCustomFont(id: String, newName: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val updated = withContext(Dispatchers.IO) {
+            HeikaFontDownloader.renameCustomFont(appContext, id, newName)
+        }
+        if (updated != null) {
+            HeikaFontCatalog.updateCustomFontName(updated.choiceId, updated.name)
+            refreshFontSnapshot()
+            HeikaNoticeBus.show(HeikaLocale.t("已重命名为「${updated.name}」"), HeikaNoticeKind.SUCCESS)
+        } else {
+            HeikaNoticeBus.show(HeikaLocale.t("重命名失败，请输入有效名称"), HeikaNoticeKind.ERROR)
+        }
+    }
+
+    fun deleteCustomFont(id: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        val safeId = HeikaFontDownloader.normalizeCustomId(id) ?: return@launch
+        val choiceId = "${HeikaFontDownloader.CUSTOM_FONT_PREFIX}$safeId"
+        withContext(Dispatchers.IO) {
+            HeikaFontDownloader.deleteCustomFont(appContext, safeId)
+        }
+        refreshFontSnapshot()
+        HeikaFontCatalog.evictFont(choiceId)
+        if (preferences.fontChoice.first() == choiceId) {
+            preferences.setFontChoice("oppo_sans")
+        }
+        HeikaNoticeBus.show(HeikaLocale.t("已删除本地导入字体"), HeikaNoticeKind.INFO)
+    }
+
+    fun downloadFont(descriptor: RemoteFontDescriptor) {
+        if (descriptor.id in fontDownloadJobs) return
+        val job = viewModelScope.launch(HeikaCoroutineGuard) {
+            val currentJob = coroutineContext[Job]
+            mutableFontDownloadProgress.value = mutableFontDownloadProgress.value + (descriptor.id to 0f)
+            try {
+                val result = HeikaFontDownloader.downloadFont(appContext, descriptor) { progress ->
+                    if (fontDownloadJobs[descriptor.id] === currentJob) {
+                        mutableFontDownloadProgress.value = mutableFontDownloadProgress.value + (descriptor.id to progress)
+                    }
+                }
+                result.onSuccess {
+                    refreshFontSnapshot()
+                    HeikaFontCatalog.reloadFont(appContext, descriptor.id)
+                    preferences.setFontChoice(descriptor.id)
+                    HeikaNoticeBus.show(HeikaLocale.t("已下载并应用「${descriptor.name}」"), HeikaNoticeKind.SUCCESS)
+                }.onFailure { err ->
+                    if (err !is CancellationException) {
+                        HeikaNoticeBus.show(err.message ?: HeikaLocale.t("字体下载失败，请稍后重试"), HeikaNoticeKind.ERROR)
+                    }
+                }
+            } finally {
+                if (fontDownloadJobs[descriptor.id] === currentJob) {
+                    fontDownloadJobs.remove(descriptor.id)
+                    mutableFontDownloadProgress.value = mutableFontDownloadProgress.value - descriptor.id
+                }
+            }
+        }
+        fontDownloadJobs[descriptor.id] = job
+    }
+
+    fun cancelFontDownload(id: String) {
+        val job = fontDownloadJobs.remove(id)
+        mutableFontDownloadProgress.value = mutableFontDownloadProgress.value - id
+        if (job != null) {
+            job.cancel()
+            HeikaNoticeBus.show(HeikaLocale.t("已取消字体下载"), HeikaNoticeKind.INFO)
+        }
+    }
+
+    fun deleteDownloadedFont(id: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+        fontDownloadJobs.remove(id)?.cancel()
+        mutableFontDownloadProgress.value = mutableFontDownloadProgress.value - id
+        withContext(Dispatchers.IO) {
+            HeikaFontDownloader.deleteFont(appContext, id)
+        }
+        refreshFontSnapshot()
+        HeikaFontCatalog.evictFont(id)
+        if (preferences.fontChoice.first() == id) {
+            preferences.setFontChoice("oppo_sans")
+        }
+        HeikaNoticeBus.show(HeikaLocale.t("已删除本地字体文件"), HeikaNoticeKind.INFO)
+    }
+
+    fun clearAllDownloadedFonts() = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableFontCacheClearing.value) return@launch
+        mutableFontCacheClearing.value = true
+        try {
+            fontDownloadJobs.values.forEach { it.cancel() }
+            fontDownloadJobs.clear()
+            mutableFontDownloadProgress.value = emptyMap()
+            withContext(Dispatchers.IO) {
+                HeikaFontDownloader.clearAllDownloadedFonts(appContext, includeCustomFonts = false)
+            }
+            refreshFontSnapshot()
+            HeikaFontCatalog.evictAllDownloaded(includeCustomFonts = false)
+            if (preferences.fontChoice.first() in HeikaFontCatalog.remoteChoices) {
+                preferences.setFontChoice("oppo_sans")
+            }
+            mutableMessage.value = "已清理下载的云端字体缓存（本地导入字体已保留）"
+            HeikaNoticeBus.show(HeikaLocale.t("已清理下载的云端字体缓存"), HeikaNoticeKind.SUCCESS)
+        } catch (error: Exception) {
+            mutableMessage.value = error.message ?: HeikaLocale.t("字体缓存清理失败")
+        } finally {
+            mutableFontCacheClearing.value = false
+        }
+    }
+
+    fun clearAllCaches() = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableAllCacheClearing.value || mutableCacheClearing.value || mutableBannerCacheClearing.value || mutableFontCacheClearing.value) {
+            return@launch
+        }
+        mutableAllCacheClearing.value = true
+        mutableCacheClearing.value = true
+        mutableBannerCacheClearing.value = true
+        mutableFontCacheClearing.value = true
+        try {
+            fontDownloadJobs.values.forEach { it.cancel() }
+            fontDownloadJobs.clear()
+            mutableFontDownloadProgress.value = emptyMap()
+            imageCache.clear()
+            bannerMediaCache.cancelAllPreloads()
+            bannerMediaCache.clear()
+            withContext(Dispatchers.IO) {
+                HeikaFontDownloader.clearAllDownloadedFonts(appContext, includeCustomFonts = false)
+            }
+            mutableCacheBytes.value = imageCache.sizeBytes()
+            mutableBannerCacheBytes.value = bannerMediaCache.sizeBytes()
+            refreshFontSnapshot()
+            HeikaFontCatalog.evictAllDownloaded(includeCustomFonts = false)
+            if (preferences.fontChoice.first() in HeikaFontCatalog.remoteChoices) {
+                preferences.setFontChoice("oppo_sans")
+            }
+            mutableMessage.value = "已清理全部缓存"
+            HeikaNoticeBus.show(HeikaLocale.t("已清理全部缓存"), HeikaNoticeKind.SUCCESS)
+        } catch (error: Exception) {
+            mutableMessage.value = error.message ?: HeikaLocale.t("缓存清理失败")
+        } finally {
+            mutableFontCacheClearing.value = false
+            mutableBannerCacheClearing.value = false
+            mutableCacheClearing.value = false
+            mutableAllCacheClearing.value = false
+        }
+    }
     fun setFeedLayout(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setFeedLayout(value) }
     fun setReadingMode(value: String) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setReadingMode(value) }
     fun setBodyTextScale(value: Float) = viewModelScope.launch(HeikaCoroutineGuard) { preferences.setBodyTextScale(value) }
@@ -476,6 +778,7 @@ class SettingsViewModel @Inject constructor(
     fun refreshCacheUsage() = viewModelScope.launch(HeikaCoroutineGuard) {
         mutableCacheBytes.value = imageCache.sizeBytes()
         mutableBannerCacheBytes.value = bannerMediaCache.sizeBytes()
+        refreshFontSnapshot()
     }
 
     /** 只清轮播视频缓存：不动图片缓存、不动账号与草稿。 */
@@ -488,7 +791,7 @@ class SettingsViewModel @Inject constructor(
             mutableBannerCacheBytes.value = bannerMediaCache.sizeBytes()
             mutableMessage.value = "已清理轮播视频缓存"
         } catch (error: Exception) {
-            mutableMessage.value = error.message ?: "轮播缓存清理失败"
+            mutableMessage.value = error.message ?: HeikaLocale.t("轮播缓存清理失败")
         } finally {
             mutableBannerCacheClearing.value = false
         }
@@ -499,7 +802,7 @@ class SettingsViewModel @Inject constructor(
         if (mutableCacheClearing.value) return@launch
         mutableCacheClearing.value = true
         try { imageCache.clear(); mutableCacheBytes.value = imageCache.sizeBytes(); mutableMessage.value = "已清理可重新下载的图片缓存" }
-        catch (error: Exception) { mutableMessage.value = error.message ?: "缓存清理失败" }
+        catch (error: Exception) { mutableMessage.value = error.message ?: HeikaLocale.t("缓存清理失败") }
         finally { mutableCacheClearing.value = false }
     }
     fun signOut(onDone: () -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {

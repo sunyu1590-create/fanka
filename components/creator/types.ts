@@ -1,5 +1,5 @@
 export type CreatorMainTab = "home" | "analytics" | "inspiration" | "check";
-export type CreatorAnalyticsSub = "overview" | "works" | "fans" | "rewards";
+export type CreatorAnalyticsSub = "overview" | "works" | "fans" | "rewards" | "cards";
 export type CreatorInspirationTab = "events" | "topics" | "trending" | "fans";
 export type CreatorRangeDays = 7 | 30 | 90;
 
@@ -17,6 +17,7 @@ export interface CreatorRedDots {
   works?: boolean;
   fans?: boolean;
   rewards?: boolean;
+  cards?: boolean;
   inspiration?: boolean;
   check?: boolean;
 }
@@ -132,6 +133,11 @@ export interface CreatorWork {
   avgImageDepth?: number | null;
   isFeatured?: boolean;
   href?: string | null;
+  tags?: string[] | null;
+  tagCount?: number | null;
+  hasLive?: boolean | null;
+  hasBgm?: boolean | null;
+  bgmTitle?: string | null;
   incentivePoints?: number | null;
   incentiveBreakdown?: Partial<CreatorIncentiveBreakdown> | null;
 }
@@ -272,6 +278,146 @@ export interface CreatorRewards {
   weeklyMissions: CreatorWeeklyMission[];
 }
 
+export type BoostCardStatus = "available" | "active" | "used" | "expired";
+export type BoostCardType = "exposure_pack" | "speed_7d";
+
+export interface BoostContributionTier {
+  level: number;
+  label: string;
+  multiplier: number;
+  cumulativePoints: number;
+  recentPosts7d: number;
+  nextLevel: number | null;
+  nextLabel: string | null;
+  nextMultiplier: number | null;
+  nextPointsThreshold: number | null;
+  pointsRemaining: number;
+  progressPct: number;
+}
+
+export interface BoostCardPostBrief {
+  id: string;
+  clientId?: number | null;
+  title: string;
+  coverUrl?: string | null;
+}
+
+export interface BoostCard {
+  id: string;
+  cardType: string;
+  title: string;
+  durationDays: number;
+  boostWeight: number;
+  targetImpressions?: number | null;
+  deliveredImpressions?: number | null;
+  appliedMultiplier?: number | null;
+  lockedMultiplier?: number | null;
+  displayBadge?: string | null;
+  sourceType: string;
+  sourceRef: string | null;
+  status: BoostCardStatus;
+  expiresAt: string;
+  postId: string | null;
+  post?: BoostCardPostBrief | null;
+  postTitle?: string | null;
+  postCoverUrl?: string | null;
+  startedAt: string | null;
+  endsAt: string | null;
+  settledAt: string | null;
+  baselineViews: number;
+  baselineLikes: number;
+  baselineBookmarks: number;
+  currentViews?: number;
+  currentLikes?: number;
+  currentBookmarks?: number;
+  resultViews: number;
+  resultLikes: number;
+  resultBookmarks: number;
+  createdAt: string;
+  remainingMs?: number | null;
+  expiringSoon?: boolean;
+}
+
+export interface BoostCardSummary {
+  schemaAvailable?: boolean;
+  availableCount: number;
+  activeCount: number;
+  usedCount: number;
+  expiredCount: number;
+  expiringSoonCount: number;
+  checkinStreakDays: number;
+  checkinCycleProgress: number;
+  checkedInToday: boolean;
+  daysUntilNextCard: number;
+  nextCheckinCardType?: BoostCardType | string | null;
+  nextPostMilestone: number | null;
+  publishedPostCount: number;
+  dotVersion?: string | null;
+}
+
+export interface BoostCardSuggestion {
+  postId: string;
+  title: string;
+  coverUrl?: string | null;
+  views?: number;
+  likes?: number;
+  bookmarks?: number;
+  engagementRate?: number;
+  reason?: string;
+}
+
+export interface BoostEligiblePost {
+  id: string;
+  clientId?: number | null;
+  title: string;
+  coverUrl?: string | null;
+  views?: number;
+  likes?: number;
+  bookmarks?: number;
+  engagementScore?: number;
+  createdAt?: string | null;
+  publishedAt?: string | null;
+  hasActiveBoost?: boolean;
+  activeBoostCardId?: string | null;
+}
+
+export interface BoostSuggestions {
+  expiringCards?: BoostCard[];
+  breakoutPosts?: BoostEligiblePost[];
+}
+
+export interface BoostCardsPayload {
+  cards: BoostCard[];
+  summary: BoostCardSummary;
+  contributionTier?: BoostContributionTier | null;
+  suggestion?: BoostCardSuggestion | null;
+  suggestions?: BoostSuggestions | null;
+  activeByPostId?: Record<string, BoostCard>;
+  eligiblePosts: BoostEligiblePost[];
+}
+
+export interface ActiveBoostSummaryItem {
+  cardId: string;
+  title: string;
+  endsAt: string;
+  deltaViews: number;
+}
+
+export interface AnalyticsBoostSummary {
+  availableCount?: number;
+  activeCount?: number;
+  expiringSoonCount?: number;
+  checkinStreakDays?: number;
+  checkinCycleProgress?: number;
+  checkedInToday?: boolean;
+  daysUntilNextCard?: number;
+  nextCheckinCardType?: BoostCardType | string | null;
+  nextPostMilestone?: number | null;
+  dotVersion?: string | null;
+  contributionTier?: BoostContributionTier | null;
+  activeByPostId?: Record<string, ActiveBoostSummaryItem | BoostCard>;
+}
+
 export interface CreatorAnalyticsData {
   days: number;
   generatedAt: string;
@@ -289,7 +435,10 @@ export interface CreatorAnalyticsData {
   weeklyCalendar?: CreatorCalendarDay[];
   weeklyPostingDays?: CreatorCalendarDay[];
   incentives?: CreatorIncentiveSummary;
+  boostSummary?: AnalyticsBoostSummary;
 }
+
+export type CreatorAnalyticsPayload = CreatorAnalyticsData;
 
 export interface CreatorInspirationItem {
   id: string | number;
@@ -695,6 +844,192 @@ export function resolveDiagnosticTips(data: CreatorAnalyticsData): string[] {
   return tips;
 }
 
+export function normalizeBoostCardType(raw?: string | null): BoostCardType {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "exposure_pack" || s === "exposure" || s === "impression_pack") {
+    return "exposure_pack";
+  }
+  return "speed_7d";
+}
+
+export function stripBoostSubtitleNoise(text?: string | null): string {
+  if (!text) return "";
+  return text
+    .replace(/[（(]\s*累计发布[^)）]*[)）]/g, "")
+    .replace(/累计发布\s*\d+\s*篇/g, "")
+    .replace(/^7流量卡/, "流量卡")
+    .replace(/7流量卡/g, "流量卡")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+export function formatBoostTargetCount(value?: number | null): string {
+  const n = Math.max(0, Math.round(Number(value ?? 0)));
+  if (!Number.isFinite(n) || n <= 0) return "500";
+  return n.toLocaleString("en-US");
+}
+
+export function resolveContributionTier(
+  payload?: Partial<BoostCardsPayload> | null,
+): BoostContributionTier {
+  const raw = payload?.contributionTier;
+  if (raw && typeof raw.level === "number") {
+    return {
+      level: Math.max(1, raw.level),
+      label: raw.label || `Lv.${Math.max(1, raw.level)} 创作者`,
+      multiplier: Number(raw.multiplier) > 0 ? Number(raw.multiplier) : 1.5,
+      cumulativePoints: Math.max(0, Number(raw.cumulativePoints ?? 0)),
+      recentPosts7d: Math.max(0, Number(raw.recentPosts7d ?? 0)),
+      nextLevel: raw.nextLevel ?? null,
+      nextLabel: raw.nextLabel ?? null,
+      nextMultiplier: raw.nextMultiplier ?? null,
+      nextPointsThreshold: raw.nextPointsThreshold ?? null,
+      pointsRemaining: Math.max(0, Number(raw.pointsRemaining ?? 0)),
+      progressPct: Math.max(0, Math.min(100, Number(raw.progressPct ?? 0))),
+    };
+  }
+  const posts = Math.max(0, Number(payload?.summary?.publishedPostCount ?? 0));
+  if (posts >= 30) {
+    return {
+      level: 4,
+      label: "核心作者",
+      multiplier: 2.0,
+      cumulativePoints: posts * 100,
+      recentPosts7d: 0,
+      nextLevel: null,
+      nextLabel: null,
+      nextMultiplier: null,
+      nextPointsThreshold: null,
+      pointsRemaining: 0,
+      progressPct: 100,
+    };
+  }
+  if (posts >= 15) {
+    return {
+      level: 3,
+      label: "进阶创作者",
+      multiplier: 1.85,
+      cumulativePoints: posts * 100,
+      recentPosts7d: 0,
+      nextLevel: 4,
+      nextLabel: "核心作者",
+      nextMultiplier: 2.0,
+      nextPointsThreshold: 3000,
+      pointsRemaining: Math.max(0, 3000 - posts * 100),
+      progressPct: Math.min(100, Math.round(((posts - 15) / 15) * 100)),
+    };
+  }
+  if (posts >= 5) {
+    return {
+      level: 2,
+      label: "活跃创作者",
+      multiplier: 1.7,
+      cumulativePoints: posts * 100,
+      recentPosts7d: 0,
+      nextLevel: 3,
+      nextLabel: "进阶创作者",
+      nextMultiplier: 1.85,
+      nextPointsThreshold: 1500,
+      pointsRemaining: Math.max(0, 1500 - posts * 100),
+      progressPct: Math.min(100, Math.round(((posts - 5) / 10) * 100)),
+    };
+  }
+  return {
+    level: 1,
+    label: "新锐创作者",
+    multiplier: 1.5,
+    cumulativePoints: posts * 100,
+    recentPosts7d: 0,
+    nextLevel: 2,
+    nextLabel: "活跃创作者",
+    nextMultiplier: 1.7,
+    nextPointsThreshold: 500,
+    pointsRemaining: Math.max(0, 500 - posts * 100),
+    progressPct: Math.min(100, Math.round((posts / 5) * 100)),
+  };
+}
+
+export function getBoostCardVisual(
+  card: Partial<BoostCard>,
+  currentTierMultiplier = 1.5,
+): {
+  type: BoostCardType;
+  stubValue: string;
+  stubLabel: string;
+  shortTitle: string;
+  multiplier: number;
+  targetImpressions: number;
+  deliveredImpressions: number;
+  stackKey: string;
+} {
+  const type = normalizeBoostCardType(card.cardType);
+  if (type === "exposure_pack") {
+    const parsedFromTitle = Number(
+      String(card.title || "")
+        .replace(/,/g, "")
+        .match(/(\d{3,6})/)?.[1] ?? 0,
+    );
+    const targetImpressions =
+      typeof card.targetImpressions === "number" && card.targetImpressions > 0
+        ? Math.round(card.targetImpressions)
+        : parsedFromTitle > 0
+          ? parsedFromTitle
+          : 500;
+    const deliveredImpressions = Math.max(
+      0,
+      Math.round(
+        typeof card.deliveredImpressions === "number"
+          ? card.deliveredImpressions
+          : Math.max(0, Number(card.currentViews ?? card.baselineViews ?? 0) - Number(card.baselineViews ?? 0)),
+      ),
+    );
+    const stubValue = card.displayBadge?.trim() || `+${formatBoostTargetCount(targetImpressions)}`;
+    const shortTitle =
+      stripBoostSubtitleNoise(card.title) || `${formatBoostTargetCount(targetImpressions)} 曝光卡`;
+    return {
+      type,
+      stubValue,
+      stubLabel: "曝光包",
+      shortTitle,
+      multiplier: 1,
+      targetImpressions,
+      deliveredImpressions,
+      stackKey: `${type}|${targetImpressions}|${stubValue}`,
+    };
+  }
+
+  const rawMult =
+    card.status === "active" || card.status === "used"
+      ? card.appliedMultiplier ?? card.lockedMultiplier ?? card.boostWeight ?? currentTierMultiplier
+      : card.appliedMultiplier ?? card.lockedMultiplier ?? currentTierMultiplier ?? card.boostWeight ?? 1.5;
+  const multiplier = Number(rawMult) > 0 ? Number(rawMult) : 1.5;
+  const badgeClean = card.displayBadge?.trim();
+  const stubValue =
+    badgeClean && /[×x]/i.test(badgeClean)
+      ? badgeClean.replace(/x/i, "×")
+      : `${formatMultiplier(multiplier)}×`;
+  const duration = card.durationDays || 7;
+  const cleanedTitle = stripBoostSubtitleNoise(card.title);
+  const shortTitle =
+    !cleanedTitle || cleanedTitle === "7流量卡" || cleanedTitle === "流量卡"
+      ? "流量卡"
+      : cleanedTitle;
+
+  return {
+    type,
+    stubValue,
+    stubLabel: `${duration}天加速`,
+    shortTitle,
+    multiplier,
+    targetImpressions: 0,
+    deliveredImpressions: 0,
+    stackKey: `${type}|0|${stubValue}`,
+  };
+}
+
+export type CreatorDotKey = keyof Required<CreatorRedDots>;
+export type CreatorDotSignatures = Record<CreatorDotKey, string>;
+
 export function resolveRedDots(data: CreatorAnalyticsData | null): Required<CreatorRedDots> {
   const fromApi = data?.redDots;
   const hasClaimableMission = Boolean(
@@ -709,13 +1044,135 @@ export function resolveRedDots(data: CreatorAnalyticsData | null): Required<Crea
   const statusTone = mapAccountStatus(data?.profile?.accountStatus).tone;
   const hasCheckIssue = statusTone !== "pass";
 
+  const hasBoostAction = Boolean(
+    (data?.boostSummary?.expiringSoonCount ?? 0) > 0 ||
+    data?.boostSummary?.checkedInToday === false ||
+    (data?.boostSummary?.availableCount ?? 0) > 0,
+  );
+
   return {
-    analytics: Boolean(fromApi?.analytics ?? (hasClaimableMission || hasPendingOrRejected)) || hasClaimablePerk,
+    analytics: Boolean(fromApi?.analytics ?? (hasClaimableMission || hasPendingOrRejected || hasBoostAction)) || hasClaimablePerk,
     overview: Boolean(fromApi?.overview ?? false),
     works: Boolean(fromApi?.works ?? hasPendingOrRejected),
     fans: Boolean(fromApi?.fans ?? false),
     rewards: Boolean(fromApi?.rewards ?? hasClaimableMission) || hasClaimablePerk,
+    cards: Boolean(fromApi?.cards ?? hasBoostAction),
     inspiration: Boolean(fromApi?.inspiration ?? false),
     check: Boolean(fromApi?.check ?? hasCheckIssue),
   };
+}
+
+export function computeCreatorDotSignatures(
+  data: CreatorAnalyticsData | null,
+  boostData?: BoostCardsPayload | null,
+): CreatorDotSignatures {
+  if (!data) {
+    return {
+      analytics: "",
+      overview: "",
+      works: "",
+      fans: "",
+      rewards: "",
+      cards: "",
+      inspiration: "",
+      check: "",
+    };
+  }
+  const dots = resolveRedDots(data);
+  const missionKeys = (data.rewards?.weeklyMissions ?? [])
+    .filter((m) => !m.claimed && m.progress >= m.target)
+    .map((m) => m.key)
+    .sort()
+    .join(",");
+  const perkKeys = (data.incentives?.perks ?? [])
+    .filter((p) => p.unlocked && !p.claimed)
+    .map((p) => p.key)
+    .sort()
+    .join(",");
+  const bs = boostData?.summary ?? data.boostSummary;
+  const cardsSig = dots.cards
+    ? `cd:${bs?.dotVersion || `${bs?.availableCount ?? 0}:${bs?.expiringSoonCount ?? 0}:${bs?.activeCount ?? 0}:${bs?.checkedInToday ? 1 : 0}`}`
+    : "";
+  const rewardsSig = dots.rewards
+    ? `rw:${missionKeys}|${perkKeys}|${data.rewards?.expTotal ?? 0}`
+    : "";
+  const worksSig = dots.works
+    ? `wk:${data.kpis?.rejectedCount ?? 0}:${data.kpis?.pendingCount ?? 0}`
+    : "";
+  const fansSig = dots.fans
+    ? `fn:${data.fans?.netGained ?? 0}:${data.fans?.total ?? 0}`
+    : "";
+  const overviewSig = dots.overview
+    ? `ov:${(data.generatedAt || "").slice(0, 10)}`
+    : "";
+  const inspirationSig = dots.inspiration
+    ? `in:${new Date().toISOString().slice(0, 10)}`
+    : "";
+  const statusTone = mapAccountStatus(data.profile?.accountStatus).tone;
+  const checkSig = dots.check
+    ? `ck:${statusTone}:${data.kpis?.rejectedCount ?? 0}`
+    : "";
+  const analyticsParts = [overviewSig, worksSig, fansSig, rewardsSig, cardsSig].filter(Boolean);
+  const analyticsSig = dots.analytics
+    ? `an:${analyticsParts.join(";") || (data.generatedAt || "").slice(0, 10)}`
+    : "";
+
+  return {
+    analytics: analyticsSig,
+    overview: overviewSig,
+    works: worksSig,
+    fans: fansSig,
+    rewards: rewardsSig,
+    cards: cardsSig,
+    inspiration: inspirationSig,
+    check: checkSig,
+  };
+}
+
+export const CREATOR_DOTS_SEEN_PREFIX = "heika:creator_dots_seen:";
+export const CREATOR_DOT_HINT_PREFIX = "heika:creator_dot_hint:";
+
+export function readCreatorSeenMap(userId: string | null): Partial<Record<CreatorDotKey, string>> {
+  if (!userId || typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(`${CREATOR_DOTS_SEEN_PREFIX}${userId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Partial<Record<CreatorDotKey, string>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeCreatorSeenMap(
+  userId: string | null,
+  map: Partial<Record<CreatorDotKey, string>>,
+): void {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${CREATOR_DOTS_SEEN_PREFIX}${userId}`, JSON.stringify(map));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function writeCreatorDotHint(
+  userId: string | null,
+  hasDot: boolean,
+  signature: string,
+): void {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      `${CREATOR_DOT_HINT_PREFIX}${userId}`,
+      JSON.stringify({ hasDot, signature, updatedAt: Date.now() }),
+    );
+    window.dispatchEvent(
+      new CustomEvent("heika:creator-dots-updated", {
+        detail: { userId, hasDot, signature },
+      }),
+    );
+  } catch {
+    /* ignore */
+  }
 }

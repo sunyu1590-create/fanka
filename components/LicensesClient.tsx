@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { goBack } from "@/lib/nav-history";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import { ArrowLeft, ChevronDown, ExternalLink, Search, Sparkles, X } from "lucide-react";
 
 type LicenseCategory =
@@ -662,11 +664,7 @@ export default function LicensesClient() {
   }, [filtered]);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/");
-    }
+    goBack(router, "/", { dir: "pop" });
   };
 
   const toggleExpand = (key: string) => {
@@ -684,6 +682,7 @@ export default function LicensesClient() {
           <span className="licenses-eyebrow">HEIKA · OPEN SOURCE</span>
         </header>
 
+        <HeikaPageMotion variant="push">
         <section className="licenses-hero">
           <h1>开源致谢与许可</h1>
           <p className="licenses-subtitle">
@@ -828,6 +827,7 @@ export default function LicensesClient() {
             如发现许可声明或版本信息遗漏、笔误，欢迎在应用内「意见反馈」告知我们，我们会尽快核对更新。
           </p>
         </section>
+        </HeikaPageMotion>
       </div>
     </div>
   );

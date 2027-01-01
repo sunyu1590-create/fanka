@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import {
   PET_DESTINATIONS,
@@ -233,7 +234,7 @@ export default function PetRoomClient() {
       title="萌宠小屋"
       accent="pink"
       right={
-        <Link href="/explore/room" className="ex-sub-pill-btn">
+        <Link href={buildChildHref("/explore/room", "/explore/pet")} className="ex-sub-pill-btn">
           <Home size={14} strokeWidth={ICON_SW} />
           <span>去布置小屋</span>
         </Link>
@@ -290,7 +291,7 @@ export default function PetRoomClient() {
               </div>
               <div className="pet-top-pills">
                 <span className="pet-mood-pill">碎片 {fragments}</span>
-                <Link href="/explore/room" className="pet-mood-pill is-link">
+                <Link href={buildChildHref("/explore/room", "/explore/pet")} className="pet-mood-pill is-link">
                   <Sparkles size={12} strokeWidth={ICON_SW} />
                   <span>舒适 {pet.roomComfort.score}</span>
                 </Link>
@@ -429,7 +430,7 @@ export default function PetRoomClient() {
               <div className="room-buff-strip">
                 <span>小屋加成：</span>
                 {pet.roomComfort.tags.map((t) => <em key={t}>{t}</em>)}
-                <Link href="/explore/room">去摆放 →</Link>
+                <Link href={buildChildHref("/explore/room", "/explore/pet")}>去摆放 →</Link>
               </div>
             )}
 

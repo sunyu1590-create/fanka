@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -669,7 +670,7 @@ private fun MdImage(block: MdBlock.Image, palette: HeikaReadingPalette, onClick:
     Column(Modifier.fillMaxWidth()) {
         AsyncImage(
             model = request,
-            contentDescription = block.alt.ifBlank { "正文图片" },
+            contentDescription = block.alt.ifBlank { HeikaLocale.t("正文图片") },
             imageLoader = LocalHeikaImageLoader.current,
             modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 460.dp)
                 .clip(RoundedCornerShape(10.dp))
@@ -699,7 +700,7 @@ private fun MdMath(block: MdBlock.Math, baseSize: TextUnit, palette: HeikaReadin
             .border(1.dp, palette.codeBorder, shape),
     ) {
         Text(
-            "公式",
+            HeikaLocale.t("公式"),
             Modifier.padding(start = 12.dp, top = 8.dp),
             color = palette.muted,
             fontSize = 10.5.sp,
@@ -743,10 +744,10 @@ private fun MdCodeBlock(
                 fontFamily = FontFamily.Monospace,
             )
             Text(
-                "复制",
+                HeikaLocale.t("复制"),
                 Modifier.clip(RoundedCornerShape(999.dp)).clickable {
                     clipboard.setText(AnnotatedString(block.code))
-                    HeikaNoticeBus.show("代码已复制", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("代码已复制"), HeikaNoticeKind.SUCCESS)
                 }.padding(horizontal = 9.dp, vertical = 5.dp),
                 color = palette.accent,
                 fontSize = 11.sp,

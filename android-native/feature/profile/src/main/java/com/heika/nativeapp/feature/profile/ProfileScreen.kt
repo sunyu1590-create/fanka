@@ -2,9 +2,13 @@
 
 package com.heika.nativeapp.feature.profile
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import com.heika.nativeapp.ui.HeikaMotion
+import com.heika.nativeapp.ui.LocalHeikaMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -207,6 +211,7 @@ fun ProfileScreen(
     var newSeriesKind by remember { mutableStateOf("serial") }
     var actionPost by remember { mutableStateOf<HeikaPost?>(null) }
     var actionSeries by remember { mutableStateOf<HeikaCollection?>(null) }
+    var boostTargetPost by remember { mutableStateOf<HeikaPost?>(null) }
     var deleteWorkTarget by remember { mutableStateOf<HeikaPost?>(null) }
     var draftSearch by rememberSaveable(userId) { mutableStateOf("") }
     var deleteDraftTarget by remember { mutableStateOf<HeikaPost?>(null) }
@@ -239,7 +244,7 @@ fun ProfileScreen(
 
     if (state.loading && state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader(HeikaLocale.t("用户主页"), onBack)
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically) {
                     SkeletonBlock(62.dp, CircleShape)
@@ -265,10 +270,10 @@ fun ProfileScreen(
     }
     if (state.profile == null) {
         Column(Modifier.fillMaxSize()) {
-            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader("用户主页", onBack)
+            if (userId == null) ProfileBrandHeader(onSettings, onMembership, onOpenBackground = onOpenBackground, topInset = statusBarTop) else BackHeader(HeikaLocale.t("用户主页"), onBack)
             Column(Modifier.fillMaxWidth().padding(28.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(state.error ?: "个人主页暂不可用", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (state.error?.contains("登录") == true) "登录" else "重试", Modifier.clickable { if (state.error?.contains("登录") == true) onLogin() else viewModel.load(userId, force = true) }.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+                Text(state.error ?: HeikaLocale.t("个人主页暂不可用"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (state.error?.contains("登录") == true) HeikaLocale.t("登录") else HeikaLocale.t("重试"), Modifier.clickable { if (state.error?.contains("登录") == true) onLogin() else viewModel.load(userId, force = true) }.padding(12.dp), color = MaterialTheme.colorScheme.primary)
             }
         }
         return
@@ -431,7 +436,7 @@ fun ProfileScreen(
                                     }
                                     AsyncImage(
                                         model = coverRequest,
-                                        contentDescription = "${profile.nickname}的封面",
+                                        contentDescription = HeikaLocale.t("${profile.nickname}的封面"),
                                         imageLoader = LocalHeikaImageLoader.current,
                                         modifier = Modifier.fillMaxSize().graphicsLayer {
                                             // 只做等比缩放，不拉伸：宽高比始终不变；
@@ -465,9 +470,9 @@ fun ProfileScreen(
                                     ) {
                                         Text(
                                             when {
-                                                state.loading -> "正在刷新主页…"
-                                                coverPull >= refreshPullThreshold -> "松手刷新主页"
-                                                else -> "下拉刷新主页"
+                                                state.loading -> HeikaLocale.t("正在刷新主页…")
+                                                coverPull >= refreshPullThreshold -> HeikaLocale.t("松手刷新主页")
+                                                else -> HeikaLocale.t("下拉刷新主页")
                                             },
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontSize = 11.sp,
@@ -514,7 +519,7 @@ fun ProfileScreen(
                                             .background(MaterialTheme.colorScheme.background)
                                             .padding(3.dp),
                                     ) {
-                                        HeikaAvatar(profile.avatar, profile.nickname, 82.dp, contentDescription = "${profile.nickname}头像")
+                                        HeikaAvatar(profile.avatar, profile.nickname, 82.dp, contentDescription = HeikaLocale.t("${profile.nickname}头像"))
                                     }
                                     Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -526,12 +531,12 @@ fun ProfileScreen(
                                                         .clickable(onClick = onEditProfile),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Icon(HeikaIcons.Edit, "编辑资料", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Icon(HeikaIcons.Edit, HeikaLocale.t("编辑资料"), Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
                                             state.badges.take(2).forEach { badge ->
                                                 val badgeTint = runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(MaterialTheme.colorScheme.primary)
-                                                Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(14.dp))
+                                                Icon(HeikaIcons.Shield, contentDescription = HeikaLocale.t("${badge.label}认证"), tint = badgeTint, modifier = Modifier.size(14.dp))
                                             }
                                             if (state.badges.size > 2) Text("+${state.badges.size - 2}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                                             if (userId == null) Box(
@@ -542,7 +547,7 @@ fun ProfileScreen(
                                                 Text("Lv${state.stats.level}", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
-                                        Text("用户编号 · ${profile.id.take(8).uppercase()}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
+                                        Text(HeikaLocale.t("用户编号 · ${profile.id.take(8).uppercase()}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
                                     }
                                 }
                                 if (profile.bio.isNotBlank()) {
@@ -560,11 +565,11 @@ fun ProfileScreen(
                                 val visibleDetails = buildList {
                                     if (attributes.visibility["gender"] == true && attributes.gender.isNotBlank()) {
                                         val genderLabel = when (attributes.gender) { "female" -> "女"; "male" -> "男"; "nonbinary" -> "非二元"; "undisclosed" -> "不愿透露"; else -> "" }
-                                        if (genderLabel.isNotBlank()) add("性别 $genderLabel")
+                                        if (genderLabel.isNotBlank()) add(HeikaLocale.t("性别 $genderLabel"))
                                     }
                                     if (attributes.visibility["mbti"] == true && attributes.mbti.isNotBlank()) add(attributes.mbti)
                                     if (attributes.visibility["birthday"] == true && attributes.birthday.isNotBlank()) add(attributes.birthday)
-                                    if (attributes.visibility["hobbies"] == true && attributes.hobbies.isNotEmpty()) add("兴趣 ${attributes.hobbies.take(3).joinToString("、")}")
+                                    if (attributes.visibility["hobbies"] == true && attributes.hobbies.isNotEmpty()) add(HeikaLocale.t("兴趣 ${attributes.hobbies.take(3).joinToString("、")}"))
                                 }
                                 if (visibleDetails.isNotEmpty()) {
                                     Text(
@@ -578,9 +583,9 @@ fun ProfileScreen(
                                 }
                                 if (state.own) {
                                     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ProfileStat(state.stats.totalOpened.toString(), "累计翻卡", Modifier.weight(1f))
-                                        ProfileStat(state.stats.streak.toString(), "连续探索", Modifier.weight(1f))
-                                        ProfileStat(state.stats.bookmarks.toString(), "我的收藏", Modifier.weight(1f))
+                                        ProfileStat(state.stats.totalOpened.toString(), HeikaLocale.t("累计翻卡"), Modifier.weight(1f))
+                                        ProfileStat(state.stats.streak.toString(), HeikaLocale.t("连续探索"), Modifier.weight(1f))
+                                        ProfileStat(state.stats.bookmarks.toString(), HeikaLocale.t("我的收藏"), Modifier.weight(1f))
                                     }
                                     ProfileAppsCard(
                                         onOpenHome = { onOpenAppsPath("/apps?app=1") },
@@ -591,17 +596,17 @@ fun ProfileScreen(
                                     )
                                 } else {
                                     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ProfileStat(state.posts.size.toString(), "作品", Modifier.weight(1f))
-                                        ProfileStat(state.followingCount.toString(), "关注", Modifier.weight(1f))
-                                        ProfileStat(state.followerCount.toString(), "关注者", Modifier.weight(1f))
-                                        if (profile.showBookmarks) ProfileStat(state.bookmarks.size.toString(), "收藏", Modifier.weight(1f))
+                                        ProfileStat(state.posts.size.toString(), HeikaLocale.t("作品"), Modifier.weight(1f))
+                                        ProfileStat(state.followingCount.toString(), HeikaLocale.t("关注"), Modifier.weight(1f))
+                                        ProfileStat(state.followerCount.toString(), HeikaLocale.t("关注者"), Modifier.weight(1f))
+                                        if (profile.showBookmarks) ProfileStat(state.bookmarks.size.toString(), HeikaLocale.t("收藏"), Modifier.weight(1f))
                                     }
                                 }
-                                if (state.refreshing) Text("正在同步最新资料…", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                if (state.refreshing) Text(HeikaLocale.t("正在同步最新资料…"), Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                 state.error?.let { error ->
                                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                                        Text("重试", Modifier.clickable { viewModel.load(userId, force = true) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                                        Text(HeikaLocale.t("重试"), Modifier.clickable { viewModel.load(userId, force = true) }.padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
                                     }
                                 }
                                 state.notice?.let { Text(it, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
@@ -642,7 +647,7 @@ fun ProfileScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = if (state.following) "已关注" else "关注",
+                                            text = if (state.following) HeikaLocale.t("已关注") else "关注",
                                             color = followTextColor,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -660,7 +665,7 @@ fun ProfileScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = "发私信",
+                                            text = HeikaLocale.t("发私信"),
                                             color = MaterialTheme.colorScheme.onBackground,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -700,11 +705,11 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ProfileSubTab("全部", state.posts.size, worksFilter == "all") { worksFilter = "all" }
-                                    ProfileSubTab("图文", articleWorksCount, worksFilter == "article") { worksFilter = "article" }
-                                    ProfileSubTab("视频", videoWorksCount, worksFilter == "video") { worksFilter = "video" }
+                                    ProfileSubTab(HeikaLocale.t("全部"), state.posts.size, worksFilter == "all") { worksFilter = "all" }
+                                    ProfileSubTab(HeikaLocale.t("图文"), articleWorksCount, worksFilter == "article") { worksFilter = "article" }
+                                    ProfileSubTab(HeikaLocale.t("视频"), videoWorksCount, worksFilter == "video") { worksFilter = "video" }
                                     if (state.own) {
-                                        ProfileSubTab("应用", state.contentControls.publishedApps.size, worksFilter == "apps") { worksFilter = "apps" }
+                                        ProfileSubTab(HeikaLocale.t("应用"), state.contentControls.publishedApps.size, worksFilter == "apps") { worksFilter = "apps" }
                                     }
                                 }
                                 if (state.own) {
@@ -723,12 +728,12 @@ fun ProfileScreen(
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                "作品管理",
+                                                HeikaLocale.t("作品管理"),
                                                 color = MaterialTheme.colorScheme.onBackground,
                                                 fontSize = 11.sp,
                                                 lineHeight = 12.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                             )
                                             Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.5.dp))
                                         }
@@ -737,7 +742,7 @@ fun ProfileScreen(
                             }
                             ProfileGlassSearchBar(
                                 value = worksSearch,
-                                placeholder = "搜标题、分类或话题",
+                                placeholder = HeikaLocale.t("搜标题、分类或话题"),
                                 onValueChange = { worksSearch = it },
                                 hazeState = profileHaze,
                             )
@@ -754,10 +759,10 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ProfileSubTab("图文·视频", state.bookmarks.size, favFilter == "posts") { favFilter = "posts" }
+                                    ProfileSubTab(HeikaLocale.t("图文·视频"), state.bookmarks.size, favFilter == "posts") { favFilter = "posts" }
                                     if (state.own) {
-                                        ProfileSubTab("合集", state.contentControls.savedCollections.size, favFilter == "collections") { favFilter = "collections" }
-                                        ProfileSubTab("应用", state.contentControls.favoriteApps.size, favFilter == "apps") { favFilter = "apps" }
+                                        ProfileSubTab(HeikaLocale.t("合集"), state.contentControls.savedCollections.size, favFilter == "collections") { favFilter = "collections" }
+                                        ProfileSubTab(HeikaLocale.t("应用"), state.contentControls.favoriteApps.size, favFilter == "apps") { favFilter = "apps" }
                                     }
                                 }
                                 if (state.own) {
@@ -786,7 +791,7 @@ fun ProfileScreen(
                                             onDismissRequest = { favVisMenuOpen = false },
                                             containerColor = MaterialTheme.colorScheme.surface,
                                         ) {
-                                            listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
+                                            listOf("public" to HeikaLocale.t("公开"), "mutual" to HeikaLocale.t("互关"), "private" to HeikaLocale.t("私密")).forEach { (code, label) ->
                                                 val active = state.contentControls.bookmarksVisibility == code
                                                 DropdownMenuItem(
                                                     text = {
@@ -817,7 +822,7 @@ fun ProfileScreen(
                                 ) {
                                     ProfileGlassSearchBar(
                                         value = favSearch,
-                                        placeholder = "搜标题、话题或作者",
+                                        placeholder = HeikaLocale.t("搜标题、话题或作者"),
                                         onValueChange = { favSearch = it },
                                         hazeState = profileHaze,
                                         modifier = Modifier.weight(1f),
@@ -839,7 +844,7 @@ fun ProfileScreen(
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 Icon(HeikaIcons.Filter, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
-                                                Text("筛选", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                Text(HeikaLocale.t("筛选"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                                 if (favMediaFilter != "all") {
                                                     Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onBackground))
                                                 }
@@ -850,7 +855,7 @@ fun ProfileScreen(
                                             onDismissRequest = { favFilterOpen = false },
                                             containerColor = MaterialTheme.colorScheme.surface,
                                         ) {
-                                            listOf("all" to "全部类型", "article" to "图文", "video" to "视频").forEach { (code, label) ->
+                                            listOf("all" to HeikaLocale.t("全部类型"), "article" to HeikaLocale.t("图文"), "video" to HeikaLocale.t("视频")).forEach { (code, label) ->
                                                 val active = favMediaFilter == code
                                                 DropdownMenuItem(
                                                     text = {
@@ -882,7 +887,7 @@ fun ProfileScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    "共 ${state.liked.size} 篇点赞",
+                                    HeikaLocale.t("共 ${state.liked.size} 篇点赞"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     modifier = Modifier.weight(1f),
@@ -900,7 +905,7 @@ fun ProfileScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        listOf("public" to "公开", "mutual" to "互关", "private" to "私密").forEach { (code, label) ->
+                                        listOf("public" to HeikaLocale.t("公开"), "mutual" to HeikaLocale.t("互关"), "private" to HeikaLocale.t("私密")).forEach { (code, label) ->
                                             val active = currentVis == code
                                             val segInteraction = remember { MutableInteractionSource() }
                                             val segPressed by segInteraction.collectIsPressedAsState()
@@ -939,8 +944,8 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ProfileSubTab("我创建的", state.mySeries.size, colFilter == "created") { colFilter = "created" }
-                                    ProfileSubTab("我收藏的", state.contentControls.savedCollections.size, colFilter == "saved") { colFilter = "saved" }
+                                    ProfileSubTab(HeikaLocale.t("我创建的"), state.mySeries.size, colFilter == "created") { colFilter = "created" }
+                                    ProfileSubTab(HeikaLocale.t("我收藏的"), state.contentControls.savedCollections.size, colFilter == "saved") { colFilter = "saved" }
                                 }
                                 val viewInteraction = remember { MutableInteractionSource() }
                                 val viewPressed by viewInteraction.collectIsPressedAsState()
@@ -955,7 +960,7 @@ fun ProfileScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (colCardView) {
-                                        Icon(HeikaIcons.List, contentDescription = "切换列表视图", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.5.dp))
+                                        Icon(HeikaIcons.List, contentDescription = HeikaLocale.t("切换列表视图"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.5.dp))
                                     } else {
                                         GridGlyph(color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(13.dp))
                                     }
@@ -979,7 +984,7 @@ fun ProfileScreen(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(12.5.dp))
-                                        Text("新建", color = MaterialTheme.colorScheme.background, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(HeikaLocale.t("新建"), color = MaterialTheme.colorScheme.background, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -987,7 +992,7 @@ fun ProfileScreen(
 
                         if (selected == "drafts" && state.own) {
                             Text(
-                                if (state.drafts.isNotEmpty()) "点击草稿继续编辑，草稿保存在本机或云端。共 ${state.drafts.size} 份"
+                                if (state.drafts.isNotEmpty()) HeikaLocale.t("点击草稿继续编辑，草稿保存在本机或云端。共 ${state.drafts.size} 份")
                                 else "点击草稿继续编辑，草稿保存在本机或云端。",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp,
@@ -996,7 +1001,7 @@ fun ProfileScreen(
                             if (state.drafts.isNotEmpty()) {
                                 ProfileGlassSearchBar(
                                     value = draftSearch,
-                                    placeholder = "按标题或正文搜索草稿",
+                                    placeholder = HeikaLocale.t("按标题或正文搜索草稿"),
                                     onValueChange = { draftSearch = it },
                                     hazeState = profileHaze,
                                 )
@@ -1007,7 +1012,7 @@ fun ProfileScreen(
                 if (selected == "works" && worksFilter == "apps") item(span = StaggeredGridItemSpan.FullLine) {
                     ProfileAppListSection(
                         apps = filteredPublishedApps,
-                        emptyText = if (worksQuery.isNotEmpty()) "没有匹配的应用。" else "还没有发布应用，可在上方「应用中心 → 发布应用」上架。",
+                        emptyText = if (worksQuery.isNotEmpty()) HeikaLocale.t("没有匹配的应用。") else HeikaLocale.t("还没有发布应用，可在上方「应用中心 → 发布应用」上架。"),
                         canPin = state.own,
                         contentControls = state.contentControls,
                         onTogglePin = { viewModel.togglePin("app", it) },
@@ -1017,7 +1022,7 @@ fun ProfileScreen(
                 if (selected == "bookmarks" && favFilter == "apps") item(span = StaggeredGridItemSpan.FullLine) {
                     ProfileAppListSection(
                         apps = state.contentControls.favoriteApps,
-                        emptyText = "还没有收藏应用，去应用中心逛逛吧。",
+                        emptyText = HeikaLocale.t("还没有收藏应用，去应用中心逛逛吧。"),
                         canPin = false,
                         contentControls = state.contentControls,
                         onTogglePin = {},
@@ -1028,7 +1033,7 @@ fun ProfileScreen(
                     ProfileSavedCollectionsSection(
                         collections = state.contentControls.savedCollections,
                         cardView = false,
-                        emptyText = "还没有收藏合集。",
+                        emptyText = HeikaLocale.t("还没有收藏合集。"),
                         onOpenCollection = onCollection,
                     )
                 }
@@ -1051,7 +1056,7 @@ fun ProfileScreen(
                         ProfileSavedCollectionsSection(
                             collections = state.contentControls.savedCollections,
                             cardView = colCardView,
-                            emptyText = "还没有收藏合集。",
+                            emptyText = HeikaLocale.t("还没有收藏合集。"),
                             onOpenCollection = onCollection,
                         )
                     }
@@ -1071,7 +1076,7 @@ fun ProfileScreen(
                         when (selected) {
                             "works" -> if (worksQuery.isNotEmpty()) "没有匹配的作品。" else "还没有公开作品。"
                             "bookmarks" -> if (favQuery.isNotEmpty() || favMediaFilter != "all") "没有符合条件的收藏。" else "还没有可见收藏。"
-                            "liked" -> "还没有点赞内容。"
+                            "liked" -> HeikaLocale.t("还没有点赞内容。")
                             else -> ""
                         },
                         Modifier.fillMaxWidth().padding(vertical = 28.dp),
@@ -1107,6 +1112,7 @@ fun ProfileScreen(
                                 val badgeStyle = TextStyle(
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                     fontFeatureSettings = "tnum",
+                                    fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                 )
                                 val badgeShape = RoundedCornerShape(5.dp)
                                 Row(
@@ -1117,7 +1123,7 @@ fun ProfileScreen(
                                 ) {
                                     if (isPinned) {
                                         Text(
-                                            "置顶",
+                                            HeikaLocale.t("置顶"),
                                             color = Color.White,
                                             fontSize = 9.5.sp,
                                             lineHeight = 11.sp,
@@ -1212,32 +1218,40 @@ fun ProfileScreen(
                 modifier = headerModifier,
             )
         } else if (userId != null) {
-            BackHeader("用户主页", onBack, modifier = headerModifier.statusBarsPadding(), hazeState = profileHaze, glassEnabled = glassActive)
+            BackHeader(HeikaLocale.t("用户主页"), onBack, modifier = headerModifier.statusBarsPadding(), hazeState = profileHaze, glassEnabled = glassActive)
         }
         actionPost?.let { post ->
+            val canBoost = post.cloudId.isNotBlank() && (post.status.isBlank() || post.status == "published") && post.visibility == "public"
             ContentActionLiquidSheet(
-                title = post.title.ifBlank { "未命名内容" },
+                title = post.title.ifBlank { HeikaLocale.t("未命名内容") },
+                status = post.status,
                 isPinned = state.contentControls.isPinned("post", post.cloudId),
                 pinnedCount = state.contentControls.pinnedItems.size,
                 maxPinned = state.contentControls.maxPinned,
                 currentVisibility = post.visibility,
+                currentVisibleToUserIds = post.visibleToUserIds,
                 hazeState = profileHaze,
                 onTogglePin = {
                     viewModel.togglePin("post", post.cloudId)
                     actionPost = null
                 },
-                onSelectVisibility = { vis ->
-                    viewModel.updateContentVisibility("post", post.cloudId, vis, post.visibleToUserIds)
+                onSelectVisibility = { vis, ids ->
+                    viewModel.updateContentVisibility("post", post.cloudId, vis, ids)
                     actionPost = null
                 },
                 onEdit = {
                     actionPost = null
                     onDraft(post)
                 },
+                editLabel = if (post.status == "rejected") "重新修改" else "编辑作品",
                 onLinkApps = {
                     actionPost = null
                     viewModel.openLinkedAppsSheet(post)
                 },
+                onUseBoostCard = if (canBoost) ({
+                    actionPost = null
+                    boostTargetPost = post
+                }) else null,
                 onShare = {
                     actionPost = null
                     val url = if (post.channel == "ai") "https://heika.cloud/?aiPost=${post.id}&cloudId=${android.net.Uri.encode(post.cloudId)}" else "https://heika.cloud/?post=${post.id}"
@@ -1247,10 +1261,10 @@ fun ProfileScreen(
                             sheetTitle = "分享作品",
                             title = post.title,
                             subtitle = post.author,
-                            badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+                            badge = if (post.channel == "ai") HeikaLocale.t("黑卡 HEIKA · AI 资源") else HeikaLocale.t("黑卡 HEIKA · 内容社区"),
                             thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
                             shareUrl = url,
-                            shareText = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"),
+                            shareText = listOf(post.title, summary, HeikaLocale.t("作者：${post.author}"), url).filter(String::isNotBlank).joinToString("\n"),
                             resourceType = if (post.channel == "ai") "ai_resource" else "post",
                             resourceId = post.cloudId,
                         ),
@@ -1260,55 +1274,66 @@ fun ProfileScreen(
                     actionPost = null
                     deleteWorkTarget = post
                 },
+                deleteLabel = "删除作品",
                 onDismiss = { actionPost = null },
             )
         }
         actionSeries?.let { series ->
             ContentActionLiquidSheet(
-                title = series.title.ifBlank { "未命名合集" },
+                title = series.title.ifBlank { HeikaLocale.t("未命名合集") },
+                status = if (series.awaitingReview) "pending_review" else "published",
                 isPinned = state.contentControls.isPinned("series", series.id),
                 pinnedCount = state.contentControls.pinnedItems.size,
                 maxPinned = state.contentControls.maxPinned,
                 currentVisibility = series.visibility,
+                currentVisibleToUserIds = series.visibleToUserIds,
                 hazeState = profileHaze,
                 onTogglePin = {
                     viewModel.togglePin("series", series.id)
                     actionSeries = null
                 },
-                onSelectVisibility = { vis ->
-                    viewModel.updateContentVisibility("series", series.id, vis, series.visibleToUserIds)
+                onSelectVisibility = { vis, ids ->
+                    viewModel.updateContentVisibility("series", series.id, vis, ids)
                     actionSeries = null
                 },
                 onEdit = {
                     actionSeries = null
                     onCollection(series.id)
                 },
+                editLabel = "编辑合集",
                 onDelete = null,
                 onDismiss = { actionSeries = null },
+            )
+        }
+        boostTargetPost?.let { post ->
+            com.heika.nativeapp.feature.profile.creator.BoostCardQuickUseHost(
+                postId = post.cloudId,
+                postTitle = post.title.ifBlank { "未命名作品" },
+                onDismiss = { boostTargetPost = null },
             )
         }
         if (createSeriesOpen) {
             AlertDialog(
                 onDismissRequest = { createSeriesOpen = false },
-                title = { Text("新建合集") },
+                title = { Text(HeikaLocale.t("新建合集")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = newSeriesTitle,
                             onValueChange = { newSeriesTitle = it },
-                            label = { Text("合集标题") },
+                            label = { Text(HeikaLocale.t("合集标题")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = newSeriesDesc,
                             onValueChange = { newSeriesDesc = it },
-                            label = { Text("简介（选填）") },
+                            label = { Text(HeikaLocale.t("简介（选填）")) },
                             maxLines = 2,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("serial" to "连载", "tutorial" to "教程", "resource" to "资源").forEach { (code, label) ->
+                            listOf("serial" to HeikaLocale.t("连载"), "tutorial" to HeikaLocale.t("教程"), "resource" to HeikaLocale.t("资源")).forEach { (code, label) ->
                                 val active = newSeriesKind == code
                                 Text(
                                     label,
@@ -1332,18 +1357,18 @@ fun ProfileScreen(
                             viewModel.createSeries(newSeriesTitle, newSeriesDesc, newSeriesKind)
                             createSeriesOpen = false
                         },
-                    ) { Text("创建") }
+                    ) { Text(HeikaLocale.t("创建")) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { createSeriesOpen = false }) { Text("取消") }
+                    TextButton(onClick = { createSeriesOpen = false }) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }
         deleteWorkTarget?.let { post ->
             com.heika.nativeapp.ui.HeikaGlassDialog(
-                title = "删除这篇作品？",
-                message = "“${post.title.ifBlank { "未命名内容" }}”将从账号中删除。此操作不可撤销。",
-                confirmText = "删除",
+                title = HeikaLocale.t("删除这篇作品？"),
+                message = HeikaLocale.t("“${post.title.ifBlank { "未命名内容" }}”将从账号中删除。此操作不可撤销。"),
+                confirmText = HeikaLocale.t("删除"),
                 destructive = true,
                 loading = state.saving,
                 onConfirm = { viewModel.deleteOwnPost(post); deleteWorkTarget = null },
@@ -1352,9 +1377,9 @@ fun ProfileScreen(
         }
         deleteDraftTarget?.let { draft ->
             com.heika.nativeapp.ui.HeikaGlassDialog(
-                title = "删除这篇草稿？",
-                message = "“${draft.title.ifBlank { "未命名草稿" }}”将被删除。此操作不可撤销。",
-                confirmText = "删除",
+                title = HeikaLocale.t("删除这篇草稿？"),
+                message = HeikaLocale.t("“${draft.title.ifBlank { "未命名草稿" }}”将被删除。此操作不可撤销。"),
+                confirmText = HeikaLocale.t("删除"),
                 destructive = true,
                 loading = state.saving,
                 onConfirm = { viewModel.deleteOwnPost(draft); deleteDraftTarget = null },
@@ -1393,7 +1418,7 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("关联应用", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("关联应用"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     sheet.postTitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1404,7 +1429,7 @@ fun ProfileScreen(
                             }
                             Icon(
                                 HeikaIcons.Close,
-                                contentDescription = "关闭",
+                                contentDescription = HeikaLocale.t("关闭"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(22.dp)
@@ -1414,7 +1439,7 @@ fun ProfileScreen(
                         OutlinedTextField(
                             value = sheet.query,
                             onValueChange = viewModel::searchLinkedApps,
-                            placeholder = { Text("搜索应用名称或简介", fontSize = 13.sp) },
+                            placeholder = { Text(HeikaLocale.t("搜索应用名称或简介"), fontSize = 13.sp) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -1433,7 +1458,7 @@ fun ProfileScreen(
                                 }
                                 sheet.items.isEmpty() -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (sheet.query.isBlank()) "暂无可关联的应用" else "未找到匹配的应用",
+                                        if (sheet.query.isBlank()) HeikaLocale.t("暂无可关联的应用") else "未找到匹配的应用",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 12.5.sp,
                                     )
@@ -1532,7 +1557,7 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                "已选 ${sheet.selectedIds.size} 个应用",
+                                HeikaLocale.t("已选 ${sheet.selectedIds.size} 个应用"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp,
                             )
@@ -1541,7 +1566,7 @@ fun ProfileScreen(
                                 enabled = !sheet.saving,
                             ) {
                                 Text(
-                                    if (sheet.saving) "保存中…" else "保存",
+                                    if (sheet.saving) HeikaLocale.t("保存中…") else HeikaLocale.t("保存"),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
                                 )
@@ -1594,6 +1619,19 @@ private fun ProfileTabBar(
             val active = selected == key
             val tabInteraction = remember { MutableInteractionSource() }
             val tabPressed by tabInteraction.collectIsPressedAsState()
+            val motion = LocalHeikaMotion.current
+            val reduced = motion.turboPerformance || HeikaMotion.normalizeMode(motion.mode) == "reduce"
+            val tabDuration = HeikaMotion.scaled(180, motion.mode, motion.speed)
+            val labelColor by animateColorAsState(
+                targetValue = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = if (reduced) snap() else tween(tabDuration, easing = HeikaMotion.iosSheet),
+                label = "profile-tab-color-$key",
+            )
+            val indicatorWidth by animateDpAsState(
+                targetValue = if (active) 24.dp else 0.dp,
+                animationSpec = if (reduced) snap() else tween(tabDuration, easing = HeikaMotion.iosSheet),
+                label = "profile-tab-indicator-$key",
+            )
             Column(
                 Modifier
                     .heikaElasticPress(tabPressed, pressedScale = 0.92f)
@@ -1603,16 +1641,16 @@ private fun ProfileTabBar(
             ) {
                 Text(
                     label,
-                    color = if (active) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = labelColor,
                     fontSize = 12.5.sp,
                     maxLines = 1,
                     softWrap = false,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Box(
-                    Modifier.padding(top = if (compact) 6.dp else 7.dp).height(2.dp).width(24.dp)
+                    Modifier.padding(top = if (compact) 6.dp else 7.dp).height(2.dp).width(indicatorWidth)
                         .clip(RoundedCornerShape(1.dp))
-                        .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent),
+                        .background(MaterialTheme.colorScheme.onBackground),
                 )
             }
         }
@@ -1645,7 +1683,7 @@ private fun ProfileBrandHeader(
             shadowElevation = 0.dp,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.0.sp, modifier = Modifier.alignByBaseline())
+                Text(HeikaLocale.t("黑卡"), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.0.sp, modifier = Modifier.alignByBaseline())
                 Text("HEIKA", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp, letterSpacing = 1.4.sp, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
             }
         }
@@ -1664,10 +1702,10 @@ private fun ProfileBrandHeader(
                 contentAlignment = Alignment.Center,
                 shadowElevation = 4.dp,
             ) {
-                Text("会员中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("会员中心"), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
             }
             com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onSettings, hazeState = hazeState, size = 36.dp, glassEnabled = glassEnabled) {
-                Icon(HeikaIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.Settings, HeikaLocale.t("设置"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -1697,21 +1735,21 @@ private fun DraftPickerSheet(
     if (drafts.isEmpty()) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } },
-            title = { Text("草稿箱") },
-            text = { Text("暂无草稿。") },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(HeikaLocale.t("知道了")) } },
+            title = { Text(HeikaLocale.t("草稿箱")) },
+            text = { Text(HeikaLocale.t("暂无草稿。")) },
         )
         return
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("草稿箱") },
+        title = { Text(HeikaLocale.t("草稿箱")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("选择一篇草稿继续编辑", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(HeikaLocale.t("选择一篇草稿继续编辑"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 drafts.forEach { draft ->
                     Text(
-                        draft.title.ifBlank { "未命名草稿" },
+                        draft.title.ifBlank { HeikaLocale.t("未命名草稿") },
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.control)).clickable { onPick(draft) }.padding(vertical = 10.dp, horizontal = 8.dp),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 13.sp,
@@ -1721,7 +1759,7 @@ private fun DraftPickerSheet(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(HeikaLocale.t("关闭")) } },
     )
 }
 
@@ -1759,24 +1797,24 @@ private fun ProfileAppsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            "功能卡片",
+            HeikaLocale.t("功能卡片"),
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 13.5.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         // 对齐网页端克制中性 2×2 按钮布局：应用中心 / 福利中心 / 探索中心 / 创作中心
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfileAppsEntry(
-                label = "应用中心",
+                label = HeikaLocale.t("应用中心"),
                 iconContent = { LayersGlyph(color = iconTint, modifier = Modifier.size(15.dp)) },
                 modifier = Modifier.weight(1f),
                 onClick = onOpenHome,
             )
             ProfileAppsEntry(
-                label = "福利中心",
+                label = HeikaLocale.t("福利中心"),
                 iconContent = { Icon(HeikaIcons.StarFilled, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp)) },
                 modifier = Modifier.weight(1f),
                 onClick = onWelfare,
@@ -1784,13 +1822,13 @@ private fun ProfileAppsCard(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfileAppsEntry(
-                label = "探索中心",
+                label = HeikaLocale.t("探索中心"),
                 iconContent = { Icon(HeikaIcons.Discovery, contentDescription = null, tint = iconTint, modifier = Modifier.size(15.dp)) },
                 modifier = Modifier.weight(1f),
                 onClick = onExplore,
             )
             ProfileAppsEntry(
-                label = "创作中心",
+                label = HeikaLocale.t("创作中心"),
                 iconContent = { BarChartGlyph(color = iconTint, modifier = Modifier.size(15.dp)) },
                 modifier = Modifier.weight(1f),
                 onClick = onCreatorCenter,
@@ -1831,7 +1869,7 @@ private fun ProfileAppsEntry(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
         )
     }
 }
@@ -1857,9 +1895,9 @@ private fun ProfileDraftBoxSection(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.size(26.dp),
             )
-            Text("暂无草稿", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+            Text(HeikaLocale.t("暂无草稿"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
             Text(
-                "在编辑器中保存的内容会出现在这里",
+                HeikaLocale.t("在编辑器中保存的内容会出现在这里"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 fontSize = 11.5.sp,
             )
@@ -1868,7 +1906,7 @@ private fun ProfileDraftBoxSection(
     }
     if (drafts.isEmpty() && query.isNotEmpty()) {
         Text(
-            "没有匹配「$query」的草稿。",
+            HeikaLocale.t("没有匹配「$query」的草稿。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().padding(vertical = 26.dp),
@@ -1893,7 +1931,7 @@ private fun ProfileDraftBoxSection(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        draft.title.ifBlank { "未命名草稿" },
+                        draft.title.ifBlank { HeikaLocale.t("未命名草稿") },
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -1923,7 +1961,7 @@ private fun ProfileDraftBoxSection(
                     )
                 }
                 TextButton(onClick = { onDelete(draft) }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 11.5.sp)
+                    Text(HeikaLocale.t("删除"), color = MaterialTheme.colorScheme.error, fontSize = 11.5.sp)
                 }
             }
         }
@@ -1999,7 +2037,7 @@ private fun ProfileSubTab(
                 fontSize = 12.5.sp,
                 lineHeight = 14.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
             )
             Text(
                 count.toString(),
@@ -2010,6 +2048,7 @@ private fun ProfileSubTab(
                 style = TextStyle(
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                     fontFeatureSettings = "tnum",
+                    fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                 ),
             )
         }
@@ -2054,7 +2093,7 @@ private fun ProfileGlassSearchBar(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp),
+                textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -2062,7 +2101,7 @@ private fun ProfileGlassSearchBar(
         if (value.isNotEmpty()) {
             Icon(
                 HeikaIcons.Close,
-                contentDescription = "清空",
+                contentDescription = HeikaLocale.t("清空"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp).clickable { onValueChange("") },
             )
@@ -2080,7 +2119,7 @@ private fun ProfileCreatedSeriesSection(
 ) {
     if (seriesList.isEmpty()) {
         Text(
-            "还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。",
+            HeikaLocale.t("还没有合集。创建后可以把已有作品加入连载，作品仍可独立存在。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
@@ -2121,7 +2160,7 @@ private fun ProfileCreatedSeriesSection(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                series.title.ifBlank { "未命名合集" },
+                                series.title.ifBlank { HeikaLocale.t("未命名合集") },
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2131,12 +2170,12 @@ private fun ProfileCreatedSeriesSection(
                             )
                             if (isPinned) {
                                 Text(
-                                    "置顶",
+                                    HeikaLocale.t("置顶"),
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 9.5.sp,
                                     lineHeight = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(5.dp))
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
@@ -2145,7 +2184,7 @@ private fun ProfileCreatedSeriesSection(
                             }
                         }
                         Text(
-                            series.description.ifBlank { "持续更新中" },
+                            series.description.ifBlank { HeikaLocale.t("持续更新中") },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -2153,14 +2192,14 @@ private fun ProfileCreatedSeriesSection(
                         )
                         val visSuffix = if (series.visibility != "public") " · ${ContentControlsState.visibilityLabel(series.visibility)}" else ""
                         Text(
-                            "${series.publishedCount} 篇 · ${if (series.awaitingReview) "待审" else series.statusLabel}$visSuffix",
+                            HeikaLocale.t("${series.publishedCount} 篇 · ${if (series.awaitingReview) "待审" else series.statusLabel}$visSuffix"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
                             fontSize = 10.5.sp,
                         )
                     }
                     Icon(
                         HeikaIcons.More,
-                        contentDescription = "合集操作",
+                        contentDescription = HeikaLocale.t("合集操作"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(32.dp).clip(CircleShape).clickable { onMore(series) }.padding(7.dp),
                     )
@@ -2208,7 +2247,7 @@ private fun ProfileSavedCollectionsSection(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(col.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${col.kindLabel} · ${col.publishedCount} 篇 · 已收藏", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("${col.kindLabel} · ${col.publishedCount} 篇 · 已收藏"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
@@ -2252,15 +2291,15 @@ private fun ProfileAppListSection(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(app.name, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (isPinned) Text("置顶", color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        if (isPinned) Text(HeikaLocale.t("置顶"), color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(app.tagline.ifBlank { "${app.acquisitionCount} 获取" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.tagline.ifBlank { HeikaLocale.t("${app.acquisitionCount} 获取") }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (canPin) {
                     val pinInteraction = remember { MutableInteractionSource() }
                     val pinPressed by pinInteraction.collectIsPressedAsState()
                     Text(
-                        if (isPinned) "取消置顶" else "置顶",
+                        if (isPinned) HeikaLocale.t("取消置顶") else HeikaLocale.t("置顶"),
                         color = if (isPinned) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         modifier = Modifier

@@ -27,7 +27,7 @@ const PLATFORMS: {
     name: "HEIKA APPS",
     tagline: "独立开发者、AI Agent、Skill、工作流与开源应用分发",
     href: "/apps",
-    previewPoints: ["编辑精选与即开即用", "100MB 托管与多渠道分发", "无缝接入黑卡商城 1:1 权益"],
+    previewPoints: ["编辑精选与即开即用", "600MB 托管与多渠道分发", "无缝接入黑卡商城 1:1 权益"],
   },
 ];
 

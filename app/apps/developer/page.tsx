@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 import AppsDeveloperClient from "@/components/apps/AppsDeveloperClient";
 
 export const metadata = {
@@ -7,7 +8,7 @@ export const metadata = {
 
 export default function AppsDeveloperPage() {
   return (
-    <Suspense fallback={<div className="moderation-empty">正在加载开发者工作台…</div>}>
+    <Suspense fallback={<SceneLoadingShell scene="apps_developer" delayMs={120} />}>
       <AppsDeveloperClient />
     </Suspense>
   );

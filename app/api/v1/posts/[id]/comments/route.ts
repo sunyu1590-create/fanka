@@ -2,6 +2,15 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, textField, uuid } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { adminClient } from "@/lib/server/admin-client";
+import { isStaffRole } from "@/lib/server/require-permission";
+import {
+  checkKeywordRulesAndCount,
+  enforcePostCommentMode,
+  loadCommentAiPolicy,
+  screenCommentAsyncOrSync,
+} from "@/lib/server/comment-ai-screen";
+import { sanitizeAndCanonicalizeCommentReferences } from "@/lib/server/comment-references";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { guestAccessLimits } from "@/lib/server/guest-flip-quota";
 
@@ -162,14 +171,69 @@ export async function POST(req: NextRequest, { params }: Params) {
     const body = await jsonBody(req);
     const postId = uuid((await params).id);
     const parentId = body.parent_id ? uuid(body.parent_id, "回复目标") : null;
+    const rawCommentText = textField(body.body, "评论", 1, 1000);
+    const admin = adminClient();
+    const [{ data: viewerProfile }, policy] = await Promise.all([
+      admin.from("profiles").select("role").eq("id", user!.id).maybeSingle(),
+      loadCommentAiPolicy(admin),
+    ]);
+    const isStaff = isStaffRole(viewerProfile?.role);
+    const modeCheck = await enforcePostCommentMode(admin, postId, user!.id, isStaff);
+    const commentText = await sanitizeAndCanonicalizeCommentReferences(admin, rawCommentText);
+
     if (parentId) {
       const { data: parent, error: parentError } = await db.from("comments").select("id,post_id,status,deleted_at").eq("id", parentId).maybeSingle();
       dbError(parentError);
       if (!parent || parent.post_id !== postId || parent.status !== "visible" || parent.deleted_at) throw new ApiError(400, "回复目标无效或已删除");
     }
-    const { data, error } = await db.from("comments").insert({ post_id: postId, author_id: user!.id, body: textField(body.body, "评论", 1, 1000), parent_id: parentId }).select("id,author_id,parent_id,body,created_at").single();
+
+    const matchedRule = await checkKeywordRulesAndCount(admin, commentText, "comment");
+    if (matchedRule && policy.keywords_block) {
+      throw new ApiError(400, "评论包含暂不允许发布的关键词，请修改后再提交", {
+        code: "comment_keyword_blocked",
+      });
+    }
+
+    const writer = modeCheck.holdHidden ? admin : db;
+    const insertPayload = {
+      post_id: postId,
+      author_id: user!.id,
+      body: commentText,
+      parent_id: parentId,
+      ...(modeCheck.holdHidden ? { status: "hidden" } : {}),
+    };
+    const { data, error } = await writer.from("comments").insert(insertPayload).select("id,author_id,parent_id,body,created_at").single();
     dbError(error);
+    if (!data) throw new ApiError(500, "评论未保存");
+
+    if (!modeCheck.holdHidden && !isStaff) {
+      const screenResult = await screenCommentAsyncOrSync(admin, {
+        commentId: data.id,
+        postId,
+        authorId: user!.id,
+        body: commentText,
+      });
+      if (screenResult.autoDeleted) {
+        throw new ApiError(400, "评论含辱骂或违规内容，已被 AI 自动删除", {
+          code: "comment_ai_deleted",
+          details: { reason: screenResult.verdict.reason, score: screenResult.verdict.score },
+        });
+      }
+      if (screenResult.autoHidden) {
+        throw new ApiError(400, "评论涉嫌违规，已进入人工复核", {
+          code: "comment_ai_hidden",
+          details: { reason: screenResult.verdict.reason },
+        });
+      }
+    }
+
     const { data: profile } = await db.from("profiles").select("id,nickname,avatar_url").eq("id", user!.id).maybeSingle();
-    return { ...data, author: profile || null, likeCount: 0, liked: false };
+    return {
+      ...data,
+      author: profile || null,
+      likeCount: 0,
+      liked: false,
+      ...(modeCheck.holdHidden ? { held_for_review: true } : {}),
+    };
   });
 }

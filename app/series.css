@@ -815,10 +815,14 @@
 .series-cover-art em { font-style: normal; font-size: 10px; letter-spacing: 0.18em; opacity: 0.7; }
 .series-cover-art strong { font-size: 15px; font-weight: 620; line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .series-cover-art i { font-style: normal; font-size: 10px; opacity: 0.6; }
-.series-cover-art.tone-1 { background: linear-gradient(158deg, #23303a, #101820 64%, #1d2a33); }
-.series-cover-art.tone-2 { background: linear-gradient(158deg, #33291f, #17120e 64%, #2a2118); }
-.series-cover-art.tone-3 { background: linear-gradient(158deg, #2b2233, #150f1a 64%, #241b2b); }
-.series-cover-art.tone-4 { background: linear-gradient(158deg, #1f3329, #0f1712 64%, #1a2a21); }
+.series-cover-art.tone-1 { color: #f4f1ea; background: linear-gradient(158deg, #23303a, #101820 64%, #1d2a33); }
+.series-cover-art.tone-2 { color: #f4f1ea; background: linear-gradient(158deg, #33291f, #17120e 64%, #2a2118); }
+.series-cover-art.tone-3 { color: #f4f1ea; background: linear-gradient(158deg, #2b2233, #150f1a 64%, #241b2b); }
+.series-cover-art.tone-4 { color: #f4f1ea; background: linear-gradient(158deg, #1f3329, #0f1712 64%, #1a2a21); }
+.series-cover-art.tone-1::before,
+.series-cover-art.tone-2::before,
+.series-cover-art.tone-3::before,
+.series-cover-art.tone-4::before { background: linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 62%); }
 
 @media (prefers-reduced-motion: reduce) {
   .series-grid-cover img, .series-shelf-cover img, .ai-series-cover img,

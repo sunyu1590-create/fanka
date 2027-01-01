@@ -51,7 +51,8 @@ import {
   type FurnitureCategory,
   type RoomFurnitureItem,
 } from "@/lib/arcade-catalog";
-import { mapRotatedDelta, registerExploreBackHandler } from "./explore-nav";
+import { buildChildHref, registerBackLayer } from "@/lib/nav-token";
+import { mapRotatedDelta } from "./explore-nav";
 import ExploreNotice from "./ExploreNotice";
 import { CrossFadeImage, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
@@ -497,22 +498,73 @@ export default function BlindBoxRoomClient() {
     return () => window.removeEventListener("resize", onResize);
   }, [gameMode]);
 
-  // Android back / Escape handler
+  // Android back handler (unwinds overlays/menus/landscape/edit mode/visit in LIFO order)
   useEffect(() => {
-    if (!gameMode) return;
-    return registerExploreBackHandler(() => {
+    if (
+      !gameMode &&
+      !photoMode &&
+      !moreMenuOpen &&
+      !itemMenuOpen &&
+      !selectedUid &&
+      !presetPanelOpen &&
+      !visitPanelOpen &&
+      !editMode &&
+      !visitData
+    ) {
+      return;
+    }
+    return registerBackLayer(() => {
       if (photoMode) {
         setPhotoMode(false);
+        return true;
+      }
+      if (moreMenuOpen) {
+        setMoreMenuOpen(false);
+        return true;
+      }
+      if (itemMenuOpen) {
+        setItemMenuOpen(false);
         return true;
       }
       if (selectedUidRef.current) {
         setSelectedUid(null);
         return true;
       }
-      exitGameMode();
-      return true;
+      if (presetPanelOpen) {
+        setPresetPanelOpen(false);
+        return true;
+      }
+      if (visitPanelOpen) {
+        setVisitPanelOpen(false);
+        return true;
+      }
+      if (gameMode) {
+        exitGameMode();
+        return true;
+      }
+      if (editMode) {
+        setEditMode(false);
+        setTrayCollapsed(true);
+        return true;
+      }
+      if (visitData) {
+        setVisitData(null);
+        return true;
+      }
+      return false;
     });
-  }, [gameMode, photoMode, exitGameMode]);
+  }, [
+    gameMode,
+    photoMode,
+    moreMenuOpen,
+    itemMenuOpen,
+    selectedUid,
+    presetPanelOpen,
+    visitPanelOpen,
+    editMode,
+    visitData,
+    exitGameMode,
+  ]);
 
   // Keyboard nudging: arrows 0.5% (Shift 2%), R flip, Delete/Backspace remove, Escape clear
   useEffect(() => {
@@ -1813,7 +1865,7 @@ export default function BlindBoxRoomClient() {
           {visitData ? (
             <button type="button" className="ex-sub-pill-btn" onClick={() => setVisitData(null)}>返回我家</button>
           ) : (
-            <Link href="/explore/pet" className="ex-sub-pill-btn">
+            <Link href={buildChildHref("/explore/pet", "/explore/room")} className="ex-sub-pill-btn">
               <Heart size={13} strokeWidth={ICON_SW} />
               <span>萌宠</span>
             </Link>
@@ -1974,7 +2026,7 @@ export default function BlindBoxRoomClient() {
                 )}
               </div>
               {activePet && (
-                <Link href="/explore/pet" className="rm-pet-mini">
+                <Link href={buildChildHref("/explore/pet", "/explore/room")} className="rm-pet-mini">
                   <SafeStickerImg src={activePet.image} alt={activePet.name} />
                   <div className="rm-pet-mini-body">
                     <strong>{activePet.name} · {activePet.stageLabel}</strong>

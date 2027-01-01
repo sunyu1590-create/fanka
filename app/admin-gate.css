@@ -1,0 +1,242 @@
+/* 管理后台权限拦截页（全局加载，避免未鉴权未挂载 AdminModeration 时丢失样式回退成灰白方块）。 */
+.admin-gate-page {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: max(72px, calc(env(safe-area-inset-top, 0px) + 56px)) 20px max(48px, calc(env(safe-area-inset-bottom, 0px) + 32px));
+  background:
+    radial-gradient(64% 44% at 50% 18%, color-mix(in srgb, var(--accent, #C9A96E) 14%, transparent) 0%, transparent 72%),
+    var(--bg, #09090B);
+}
+
+.admin-gate-back {
+  position: fixed;
+  top: max(14px, calc(env(safe-area-inset-top, 0px) + 10px));
+  left: 16px;
+  z-index: 5;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(24, 24, 28, 0.72);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  color: var(--ink, #F5F5F7);
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+
+.admin-gate-back:hover {
+  border-color: rgba(201, 169, 110, 0.42);
+  background: rgba(34, 34, 40, 0.86);
+}
+
+.admin-gate-back:active {
+  transform: scale(0.94);
+}
+
+.admin-gate-card {
+  width: min(100%, 392px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 18px;
+  padding: 36px 26px 26px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(201, 169, 110, 0.12) 0%, transparent 62%),
+    rgba(22, 22, 26, 0.82);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: admin-gate-enter 340ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.admin-gate-badge {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  border: 1px solid rgba(201, 169, 110, 0.34);
+  background: linear-gradient(145deg, rgba(201, 169, 110, 0.2), rgba(201, 169, 110, 0.05));
+  color: #E2C58A;
+  box-shadow: 0 12px 32px rgba(201, 169, 110, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.admin-gate-eyebrow {
+  margin: -6px 0 -8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #C9A96E;
+}
+
+.admin-gate-copy {
+  display: grid;
+  gap: 8px;
+  max-width: 30ch;
+}
+
+.admin-gate-page h1.admin-gate-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.28;
+  color: var(--ink, #F5F5F7);
+}
+
+.admin-gate-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: rgba(235, 235, 245, 0.64);
+}
+
+.admin-gate-actions {
+  width: 100%;
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.admin-gate-page button.admin-gate-primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: #FFFFFF;
+  background-image: none;
+  color: #111113;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  transition: transform 160ms ease, opacity 160ms ease, background-color 160ms ease;
+}
+
+.admin-gate-page button.admin-gate-primary:hover {
+  background: #F4F4F6;
+}
+
+.admin-gate-page button.admin-gate-primary:active {
+  transform: scale(0.985);
+}
+
+.admin-gate-page button.admin-gate-secondary {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(235, 235, 245, 0.82);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: transform 160ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.admin-gate-page button.admin-gate-secondary:hover {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.admin-gate-page button.admin-gate-secondary:active {
+  transform: scale(0.985);
+}
+
+@keyframes admin-gate-enter {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.98); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+:root[data-theme="light"] .admin-gate-page {
+  background:
+    radial-gradient(64% 44% at 50% 18%, rgba(160, 125, 58, 0.1) 0%, transparent 72%),
+    #F5F5F7;
+}
+
+:root[data-theme="light"] .admin-gate-card {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(160, 125, 58, 0.09) 0%, transparent 62%),
+    rgba(255, 255, 255, 0.88);
+  border-color: rgba(24, 24, 28, 0.08);
+  box-shadow: 0 24px 60px rgba(24, 24, 28, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+:root[data-theme="light"] .admin-gate-badge {
+  border-color: rgba(138, 109, 47, 0.28);
+  background: linear-gradient(145deg, rgba(201, 169, 110, 0.18), rgba(201, 169, 110, 0.05));
+  color: #8A6D2F;
+}
+
+:root[data-theme="light"] .admin-gate-eyebrow {
+  color: #8A6D2F;
+}
+
+:root[data-theme="light"] .admin-gate-page h1.admin-gate-title {
+  color: #171719;
+}
+
+:root[data-theme="light"] .admin-gate-desc {
+  color: rgba(28, 28, 30, 0.62);
+}
+
+:root[data-theme="light"] .admin-gate-page button.admin-gate-primary {
+  background: #171719;
+  color: #FFFFFF;
+}
+
+:root[data-theme="light"] .admin-gate-page button.admin-gate-primary:hover {
+  background: #2C2C30;
+}
+
+:root[data-theme="light"] .admin-gate-page button.admin-gate-secondary {
+  background: rgba(120, 120, 128, 0.08);
+  border-color: rgba(24, 24, 28, 0.1);
+  color: #3A3A3C;
+}
+
+:root[data-theme="light"] .admin-gate-back {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(24, 24, 28, 0.1);
+  color: #171719;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-gate-card { animation: none !important; }
+  .admin-gate-back,
+  .admin-gate-page button.admin-gate-primary,
+  .admin-gate-page button.admin-gate-secondary { transition: none !important; }
+}
+html[data-motion-mode="reduce"] .admin-gate-card,
+html[data-turbo-mode="on"] .admin-gate-card { animation: none !important; }
+html[data-motion-mode="reduce"] .admin-gate-back,
+html[data-motion-mode="reduce"] .admin-gate-page button.admin-gate-primary,
+html[data-motion-mode="reduce"] .admin-gate-page button.admin-gate-secondary,
+html[data-turbo-mode="on"] .admin-gate-back,
+html[data-turbo-mode="on"] .admin-gate-page button.admin-gate-primary,
+html[data-turbo-mode="on"] .admin-gate-page button.admin-gate-secondary { transition: none !important; }

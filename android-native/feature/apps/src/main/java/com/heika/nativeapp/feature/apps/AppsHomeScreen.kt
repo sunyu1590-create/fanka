@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -67,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.request.crossfade
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heika.nativeapp.data.AppSection
@@ -145,13 +148,13 @@ fun AppsHomeScreen(
     val isAllCategory = state.activeCategory == "all"
     val spotlightHeader = remember(isAllCategory, state.activeCategory, state.categoryHeader, state.categories) {
         if (isAllCategory) {
-            Triple("本周精选", "编辑推荐", false)
+            Triple(HeikaLocale.t("本周精选"), HeikaLocale.t("编辑推荐"), false)
         } else if (state.categoryHeader.isCategoryView) {
             Triple(state.categoryHeader.title, state.categoryHeader.subtitle, true)
         } else {
             val catName = state.categories.firstOrNull { it.slug == state.activeCategory }?.name ?: state.activeCategory
             val short = catName.removeSuffix("项目").removeSuffix("应用").removeSuffix("工具").ifBlank { catName.take(6) }
-            Triple("${short}精选", "$catName · 智能排序", true)
+            Triple(HeikaLocale.t("${short}精选"), HeikaLocale.t("$catName · 智能排序"), true)
         }
     }
     val storiesAfterCommon = remember(state.stories) { state.stories.filter { it.insertAfter == "common" } }
@@ -236,19 +239,19 @@ fun AppsHomeScreen(
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        "游客每日可免费获取 ${guestQuota.limit} 款应用（剩余 ${guestQuota.remaining}/${guestQuota.limit} 次）",
+                                        HeikaLocale.t("游客每日可免费获取 ${guestQuota.limit} 款应用（剩余 ${guestQuota.remaining}/${guestQuota.limit} 次）"),
                                         color = p.gold,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        "登录后解锁全部应用、完整分类与无限获取",
+                                        HeikaLocale.t("登录后解锁全部应用、完整分类与无限获取"),
                                         color = p.ink2,
                                         fontSize = 11.sp,
                                     )
                                 }
                                 Text(
-                                    "知道了",
+                                    HeikaLocale.t("知道了"),
                                     color = p.ink2,
                                     fontSize = 11.5.sp,
                                     modifier = Modifier.clickable { guestBannerDismissed = true }.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -267,7 +270,7 @@ fun AppsHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val tabs = remember(state.categories) { listOf("all" to "推荐") + state.categories.map { it.slug to it.name } }
+                        val tabs = remember(state.categories) { listOf("all" to HeikaLocale.t("推荐")) + state.categories.map { it.slug to it.name } }
                         LazyRow(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -307,25 +310,25 @@ fun AppsHomeScreen(
                                 .clickable { onOpenDiscover("", if (state.activeCategory == "all") "" else state.activeCategory, "latest", false, "") },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(HeikaIcons.Filter, contentDescription = "筛选", tint = p.ink, modifier = Modifier.size(17.dp))
+                            Icon(HeikaIcons.Filter, contentDescription = HeikaLocale.t("筛选"), tint = p.ink, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
                 // 加载 / 错误 / 维护状态
                 when {
                     !state.enabled -> item {
-                        AppsEmptyBlock("应用中心维护中", "社区与阅读服务不受影响。")
+                        AppsEmptyBlock(HeikaLocale.t("应用中心维护中"), HeikaLocale.t("社区与阅读服务不受影响。"))
                     }
                     state.loading -> item {
                         AppsHomeSkeleton(p)
                     }
                     state.error != null -> item {
-                        AppsEmptyBlock(state.error ?: "加载失败", "点击重试重新拉取应用列表", actionLabel = "重试") {
+                        AppsEmptyBlock(state.error ?: HeikaLocale.t("加载失败"), HeikaLocale.t("点击重试重新拉取应用列表"), actionLabel = HeikaLocale.t("重试")) {
                             viewModel.load()
                         }
                     }
                     state.sections.isEmpty() -> item {
-                        AppsEmptyBlock("暂无已上架应用", "成为首批入驻黑卡的独立开发者，发布你的作品。", actionLabel = "发布应用", onAction = onOpenPublish)
+                        AppsEmptyBlock(HeikaLocale.t("暂无已上架应用"), HeikaLocale.t("成为首批入驻黑卡的独立开发者，发布你的作品。"), actionLabel = HeikaLocale.t("发布应用"), onAction = onOpenPublish)
                     }
                     else -> {
                         // 5. 本周精选 / 分类精选：动态切换标题与去重内容
@@ -366,7 +369,7 @@ fun AppsHomeScreen(
                                                 onOpen = {
                                                     HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
                                                     HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: "独立开发者", primary.openSource),
+                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: HeikaLocale.t("独立开发者"), primary.openSource),
                                                     )
                                                     onOpenAppDetail(primary.slug)
                                                 },
@@ -374,7 +377,7 @@ fun AppsHomeScreen(
                                                     viewModel.quickAcquireHint(primary)
                                                     HeikaSharedSourceTracker.selectApp(primary.slug, "apps-hero")
                                                     HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: "独立开发者", primary.openSource),
+                                                        HeikaAppPreview(primary.slug, primary.name, primary.tagline, primary.iconUrl, primary.developer?.name ?: HeikaLocale.t("独立开发者"), primary.openSource),
                                                     )
                                                     onOpenAppDetail(primary.slug)
                                                 },
@@ -389,7 +392,7 @@ fun AppsHomeScreen(
                                                         val target = collection.first()
                                                         HeikaSharedSourceTracker.selectApp(target.slug, "")
                                                         HeikaSharedSourceTracker.putAppPreview(
-                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: HeikaLocale.t("独立开发者"), target.openSource),
                                                         )
                                                         onOpenAppDetail(target.slug)
                                                     },
@@ -406,7 +409,7 @@ fun AppsHomeScreen(
                                                         val target = ranking.first()
                                                         HeikaSharedSourceTracker.selectApp(target.slug, "")
                                                         HeikaSharedSourceTracker.putAppPreview(
-                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: "独立开发者", target.openSource),
+                                                            HeikaAppPreview(target.slug, target.name, target.tagline, target.iconUrl, target.developer?.name ?: HeikaLocale.t("独立开发者"), target.openSource),
                                                         )
                                                         onOpenAppDetail(target.slug)
                                                     },
@@ -448,10 +451,10 @@ fun AppsHomeScreen(
                                 val action: () -> Unit,
                             )
                             val scenes = listOf(
-                                SceneEntry("AI 效率", "智能体与工作流", HeikaIcons.Sparkles, Color(0xFFD4AF37)) { onOpenDiscover("", "", "featured", false, "") },
-                                SceneEntry("开源必备", "透明可审计", HeikaIcons.List, Color(0xFF34D399)) { onOpenDiscover("", "", "latest", true, "") },
-                                SceneEntry("即开即用", "免装网页应用", HeikaIcons.Discovery, Color(0xFF38BDF8)) { onOpenDiscover("", "", "latest", false, "web_app") },
-                                SceneEntry("人气热榜", "口碑精选排行", HeikaIcons.StarFilled, Color(0xFFFB923C)) { onOpenDiscover("", "", "popular", false, "") },
+                                SceneEntry(HeikaLocale.t("AI 效率"), HeikaLocale.t("智能体与工作流"), HeikaIcons.Sparkles, Color(0xFFD4AF37)) { onOpenDiscover("", "", "featured", false, "") },
+                                SceneEntry(HeikaLocale.t("开源必备"), HeikaLocale.t("透明可审计"), HeikaIcons.List, Color(0xFF34D399)) { onOpenDiscover("", "", "latest", true, "") },
+                                SceneEntry(HeikaLocale.t("即开即用"), HeikaLocale.t("免装网页应用"), HeikaIcons.Discovery, Color(0xFF38BDF8)) { onOpenDiscover("", "", "latest", false, "web_app") },
+                                SceneEntry(HeikaLocale.t("人气热榜"), HeikaLocale.t("口碑精选排行"), HeikaIcons.StarFilled, Color(0xFFFB923C)) { onOpenDiscover("", "", "popular", false, "") },
                             )
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -532,8 +535,8 @@ fun AppsHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text("常用应用", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                        Text("全部应用 →", color = p.ink3, fontSize = 12.sp, modifier = Modifier.clickable { onOpenDiscover("", "", "latest", false, "") })
+                                        Text(HeikaLocale.t("常用应用"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        Text(HeikaLocale.t("全部应用 →"), color = p.ink3, fontSize = 12.sp, modifier = Modifier.clickable { onOpenDiscover("", "", "latest", false, "") })
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                         iconGridItems.chunked(4).forEach { rowItems ->
@@ -545,7 +548,7 @@ fun AppsHomeScreen(
                                                             .clickable {
                                                                 HeikaSharedSourceTracker.selectApp(app.slug, "apps-common")
                                                                 HeikaSharedSourceTracker.putAppPreview(
-                                                                    HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: "独立开发者", app.openSource),
+                                                                    HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: HeikaLocale.t("独立开发者"), app.openSource),
                                                                 )
                                                                 onOpenAppDetail(app.slug)
                                                             },
@@ -619,7 +622,7 @@ fun AppsHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(trendingSection.title.ifBlank { "热门排行" }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        Text(trendingSection.title.ifBlank { HeikaLocale.t("热门排行") }, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = p.surface2,
@@ -627,7 +630,7 @@ fun AppsHomeScreen(
                                             modifier = Modifier.clickable { onOpenDiscover("", "", "popular", false, "") },
                                         ) {
                                             Text(
-                                                text = "完整榜单 →",
+                                                text = HeikaLocale.t("完整榜单 →"),
                                                 color = p.ink2,
                                                 fontSize = 11.sp,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -647,7 +650,7 @@ fun AppsHomeScreen(
                                                 onClick = {
                                                     HeikaSharedSourceTracker.selectApp(item.slug, "apps-trending")
                                                     HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: "独立开发者", item.openSource),
+                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: HeikaLocale.t("独立开发者"), item.openSource),
                                                     )
                                                     onOpenAppDetail(item.slug)
                                                 },
@@ -655,7 +658,7 @@ fun AppsHomeScreen(
                                                     viewModel.quickAcquireHint(item)
                                                     HeikaSharedSourceTracker.selectApp(item.slug, "apps-trending")
                                                     HeikaSharedSourceTracker.putAppPreview(
-                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: "独立开发者", item.openSource),
+                                                        HeikaAppPreview(item.slug, item.name, item.tagline, item.iconUrl, item.developer?.name ?: HeikaLocale.t("独立开发者"), item.openSource),
                                                     )
                                                     onOpenAppDetail(item.slug)
                                                 },
@@ -815,7 +818,7 @@ private fun FeatureEditorialCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(HeikaIcons.Discovery, null, Modifier.size(11.dp), tint = badgeInk)
-                    Text("编辑精选", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("编辑精选"), color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             Text("01", color = mutedInk, fontSize = 11.sp)
         }
@@ -838,7 +841,7 @@ private fun FeatureEditorialCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                app.tagline.ifBlank { "黑卡编辑部本周精选的独立精品应用。" },
+                app.tagline.ifBlank { HeikaLocale.t("黑卡编辑部本周精选的独立精品应用。") },
                 modifier = Modifier.heikaSharedAppText(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
@@ -871,8 +874,8 @@ private fun FeatureEditorialCard(
                     AppSquircleIcon(app.iconUrl, app.name, size = 40.dp, cornerRadius = 10.dp)
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(app.developer?.name ?: "独立开发者", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(app.tagline.ifBlank { "本周精选" }, color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.developer?.name ?: HeikaLocale.t("独立开发者"), color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(app.tagline.ifBlank { HeikaLocale.t("本周精选") }, color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Box(
@@ -884,7 +887,7 @@ private fun FeatureEditorialCard(
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取", color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(if (acquired) HeikaLocale.t("打开") else if (app.priceCoins > 0) HeikaLocale.t("${app.priceCoins} 币") else HeikaLocale.t("获取"), color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
         }
@@ -924,10 +927,10 @@ private fun FeatureCollectionCard(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(Modifier.clip(RoundedCornerShape(999.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text("专题合集 · ${apps.size} 款", color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("专题合集 · ${apps.size} 款"), color = badgeInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("效率与创作\n黑卡精选组合", color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+            Text(HeikaLocale.t("效率与创作\n黑卡精选组合"), color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
             Text(apps.joinToString(" · ") { it.name }, color = subInk, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -940,8 +943,8 @@ private fun FeatureCollectionCard(
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("查看专题", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("共 ${apps.size} 款应用", color = mutedInk, fontSize = 11.sp)
+                    Text(HeikaLocale.t("查看专题"), color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("共 ${apps.size} 款应用"), color = mutedInk, fontSize = 11.sp)
                 }
             }
             Box(
@@ -953,7 +956,7 @@ private fun FeatureCollectionCard(
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("浏览专题", color = ctaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(HeikaLocale.t("浏览专题"), color = ctaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -988,11 +991,11 @@ private fun FeatureRankingCard(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("本周榜单", color = labelInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("本周榜单"), color = labelInk, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
             Text("TOP ${apps.size}", color = p.ink3, fontSize = 11.sp)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("黑卡人气榜", color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(HeikaLocale.t("黑卡人气榜"), color = titleInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 apps.forEachIndexed { idx, a ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1005,8 +1008,8 @@ private fun FeatureRankingCard(
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
-                Text("完整榜单", color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("按获取量与评分实时更新", color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(HeikaLocale.t("完整榜单"), color = titleInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("按获取量与评分实时更新"), color = mutedInk, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 modifier = Modifier
@@ -1017,7 +1020,7 @@ private fun FeatureRankingCard(
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("查看榜单", color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(HeikaLocale.t("查看榜单"), color = p.primaryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -1049,26 +1052,35 @@ private fun HeroFeaturedCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "✦ 精选应用 · ${app.category?.name ?: "效率工具"}",
+                    text = HeikaLocale.t("✦ 精选应用 · ${app.category?.name ?: "效率工具"}"),
                     color = p.gold,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (app.openSource) AppTier3Badge("开源", accent = p.jade)
-                if (hasWeb) AppTier3Badge("Web 即用")
+                if (app.openSource) AppTier3Badge(HeikaLocale.t("开源"), accent = p.jade)
+                if (hasWeb) AppTier3Badge(HeikaLocale.t("Web 即用"))
             }
 
             val heroCover = app.coverUrl?.takeIf { it.isNotBlank() && !isAppVideoUrl(it) }
                 ?: app.screenshots.firstOrNull { it.isNotBlank() && !isAppVideoUrl(it) }
             if (!heroCover.isNullOrBlank()) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val heroReq = remember(heroCover, ctx) {
+                    coil3.request.ImageRequest.Builder(ctx)
+                        .data(heroCover)
+                        .crossfade(220)
+                        .build()
+                }
                 coil3.compose.AsyncImage(
-                    model = heroCover,
+                    model = heroReq,
+                    imageLoader = LocalHeikaImageLoader.current,
                     contentDescription = app.name,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(156.dp)
-                        .clip(RoundedCornerShape(10.dp)),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(p.surface2),
                 )
             }
 
@@ -1084,12 +1096,12 @@ private fun HeroFeaturedCard(
                     ) {
                         Text(app.name, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (app.developer?.verified == true) {
-                            Icon(HeikaIcons.Check, contentDescription = "认证开发者", tint = p.gold, modifier = Modifier.size(14.dp))
+                            Icon(HeikaIcons.Check, contentDescription = HeikaLocale.t("认证开发者"), tint = p.gold, modifier = Modifier.size(14.dp))
                         }
                     }
                     val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) else "5.0"
                     Text(
-                        text = "${app.developer?.name ?: "独立开发者"} · ★ $ratingLabel · ${app.acquisitions} 获取",
+                        text = HeikaLocale.t("${app.developer?.name ?: "独立开发者"} · ★ $ratingLabel · ${app.acquisitions} 获取"),
                         color = p.ink2,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -1128,7 +1140,7 @@ private fun HeroFeaturedCard(
                         Icon(HeikaIcons.Download, contentDescription = null, tint = Color(0xFF0B0C0F), modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (acquired || hasWeb) "打开应用" else "立即获取",
+                            text = if (acquired || hasWeb) HeikaLocale.t("打开应用") else HeikaLocale.t("立即获取"),
                             color = Color(0xFF0B0C0F),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -1151,7 +1163,7 @@ private fun HeroFeaturedCard(
                         modifier = Modifier.padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("查看详情", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("查看详情"), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1220,11 +1232,11 @@ private fun TrendingAppRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) + "分" else null
+            val ratingLabel = if (app.ratingCount > 0) String.format("%.1f", app.rating) + HeikaLocale.t("分") else null
             val meta = buildList {
-                if (app.openSource) add("开源")
+                if (app.openSource) add(HeikaLocale.t("开源"))
                 ratingLabel?.let(::add)
-                add("${app.acquisitions} 获取")
+                add(HeikaLocale.t("${app.acquisitions} 获取"))
             }.joinToString(" · ")
             Text(meta, color = p.ink3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1238,7 +1250,7 @@ private fun TrendingAppRow(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                text = if (acquired) HeikaLocale.t("打开") else if (app.priceCoins > 0) HeikaLocale.t("${app.priceCoins} 币") else "获取",
                 color = if (acquired) p.gold else p.primaryInk,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1273,7 +1285,7 @@ private fun AppHomeSectionBlock(
         ) {
             Text(section.title, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text(
-                text = "更多 →",
+                text = HeikaLocale.t("更多 →"),
                 color = p.ink3,
                 fontSize = 12.sp,
                 modifier = Modifier.clickable(onClick = onOpenMore),
@@ -1288,7 +1300,7 @@ private fun AppHomeSectionBlock(
                     .clickable {
                         HeikaSharedSourceTracker.selectApp(app.slug, sectionTag)
                         HeikaSharedSourceTracker.putAppPreview(
-                            HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: "独立开发者", app.openSource),
+                            HeikaAppPreview(app.slug, app.name, app.tagline, app.iconUrl, app.developer?.name ?: HeikaLocale.t("独立开发者"), app.openSource),
                         )
                         onOpenApp(app.slug)
                     },
@@ -1331,11 +1343,11 @@ private fun AppHomeSectionBlock(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (app.openSource) AppTier3Badge("开源")
+                        if (app.openSource) AppTier3Badge(HeikaLocale.t("开源"))
                     }
-                    val ratingLabel = if (app.ratingCount > 0) " · " + String.format("%.1f", app.rating) + "分" else ""
+                    val ratingLabel = if (app.ratingCount > 0) " · " + String.format("%.1f", app.rating) + HeikaLocale.t("分") else ""
                     Text(
-                        text = "${app.category?.name ?: app.developer?.name ?: "独立应用"}$ratingLabel",
+                        text = HeikaLocale.t("${app.category?.name ?: app.developer?.name ?: "独立应用"}$ratingLabel"),
                         color = p.ink3,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -1351,7 +1363,7 @@ private fun AppHomeSectionBlock(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (app.slug in acquiredSlugs) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                        text = if (app.slug in acquiredSlugs) HeikaLocale.t("打开") else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
                         color = if (app.slug in acquiredSlugs) p.gold else p.primaryInk,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1428,7 +1440,7 @@ private fun AppEditorialStoryCardBlock(
                     letterSpacing = 0.8.sp,
                 )
                 Text(
-                    text = "${story.itemCount} 款",
+                    text = HeikaLocale.t("${story.itemCount} 款"),
                     color = Color(0xFFF4F4F5).copy(alpha = 0.48f),
                     fontSize = 11.5.sp,
                 )
@@ -1511,7 +1523,7 @@ private fun AppEditorialStoryCardBlock(
                         .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
-                    Text("查看专题 →", color = Color(0xFFF4F4F5), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("查看专题 →"), color = Color(0xFFF4F4F5), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

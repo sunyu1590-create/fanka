@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -138,7 +139,7 @@ fun BrandHeader(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "黑卡",
+                        HeikaLocale.t("黑卡"),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -188,12 +189,12 @@ fun BrandHeader(
                     ) {
                         Icon(
                             imageVector = HeikaIcons.Blocks,
-                            contentDescription = "应用中心",
+                            contentDescription = HeikaLocale.t("应用中心"),
                             tint = HeikaPalette.Gold,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            "应用中心",
+                            HeikaLocale.t("应用中心"),
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -214,7 +215,7 @@ fun BrandHeader(
                     size = 36.dp,
                     glassEnabled = glassEnabled,
                 ) {
-                    Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Search, contentDescription = HeikaLocale.t("搜索"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                 }
             }
             if (trailing != null) {
@@ -226,7 +227,7 @@ fun BrandHeader(
                     size = 36.dp,
                     glassEnabled = glassEnabled,
                 ) {
-                    Icon(HeikaIcons.Notifications, contentDescription = "通知", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Notifications, contentDescription = HeikaLocale.t("通知"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -253,7 +254,7 @@ fun BackHeader(
                 glassEnabled = glassEnabled,
                 modifier = Modifier.align(Alignment.CenterStart),
             ) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
+                Icon(HeikaIcons.Back, contentDescription = com.heika.nativeapp.data.HeikaLocale.t("返回"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
             }
             // 居中标题统一包进液态玻璃胶囊；左右各留 56dp 给返回键与右侧操作，
             // 长标题在胶囊内省略，不会压到两侧按钮。
@@ -274,7 +275,7 @@ fun BackHeader(
                     modifier = Modifier.heightIn(min = 34.dp),
                 ) {
                     Text(
-                        title,
+                        com.heika.nativeapp.data.HeikaLocale.t(title),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = centeredTitleSize,
                         fontWeight = FontWeight.SemiBold,
@@ -301,9 +302,9 @@ fun BackHeader(
             size = 38.dp,
             glassEnabled = glassEnabled,
         ) {
-            Icon(HeikaIcons.Back, contentDescription = "返回", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
+            Icon(HeikaIcons.Back, contentDescription = com.heika.nativeapp.data.HeikaLocale.t("返回"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(19.dp))
         }
-        Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.headerTitle, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(com.heika.nativeapp.data.HeikaLocale.t(title), color = MaterialTheme.colorScheme.onBackground, fontSize = HeikaType.headerTitle, fontWeight = FontWeight.SemiBold, letterSpacing = .2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }
@@ -463,7 +464,7 @@ fun GlassNavigationBar(
     val palette = decor.bar.palette(dark)
 
     val tabKeys = remember { listOf("home", "discovery", "messages", "profile") }
-    val tabLabels = remember { listOf("首页", "发现", "消息", "我的") }
+    val tabLabels = remember { listOf(HeikaLocale.t("首页"), HeikaLocale.t("发现"), HeikaLocale.t("消息"), HeikaLocale.t("我的")) }
     val tabIcons = remember { listOf("home", "discover", "messages", "mine") }
     val selectedIndex = tabKeys.indexOf(selected).coerceAtLeast(0)
 
@@ -738,7 +739,7 @@ fun GlassNavigationBar(
             if (publishIcon != null) {
                 AsyncImage(
                     model = publishIcon,
-                    contentDescription = "发布内容",
+                    contentDescription = HeikaLocale.t("发布内容"),
                     imageLoader = LocalHeikaImageLoader.current,
                     modifier = Modifier.size(23.dp),
                     colorFilter = if (decor.bar.publishTinted) ColorFilter.tint(publishIconTint) else null,
@@ -746,7 +747,7 @@ fun GlassNavigationBar(
             } else {
                 Icon(
                     HeikaIcons.Add,
-                    contentDescription = "发布内容",
+                    contentDescription = HeikaLocale.t("发布内容"),
                     tint = publishIconTint,
                     modifier = Modifier.size(24.dp),
                 )

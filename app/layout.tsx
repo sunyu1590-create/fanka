@@ -7,8 +7,10 @@ import NativeSessionBridge from '../components/NativeSessionBridge';
 import LiteRuntimeBridge from '../components/LiteRuntimeBridge';
 import ImageViewerHost from '../components/ImageViewerHost';
 import NoticeCenterProvider from '../components/NoticeCenterProvider';
+import { HeikaMotionProvider } from '../components/motion/HeikaMotion';
 import IntentPrefetchBridge from '../components/IntentPrefetchBridge';
 import NavHistoryTracker from '../components/NavHistoryTracker';
+import NavTransitionHost from '../components/NavTransitionHost';
 import './tokens.css';
 import './style.css';
 import './design-system.css';
@@ -17,6 +19,7 @@ import './motion.css';
 import './trust.css';
 import './reader.css';
 import './lite.css';
+import './admin-gate.css';
 
 export const metadata: Metadata = {
   applicationName: 'HEIKA',
@@ -99,25 +102,29 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             const mode = ['enhanced','standard','lite','reduce'].includes(saved.mode) ? saved.mode : 'standard';
             const speed = ['fast','standard','calm'].includes(saved.speed) ? saved.speed : 'standard';
             const scale = speed === 'fast' ? .78 : speed === 'calm' ? 1.28 : 1;
-            const bloom = typeof saved.pressBloom === 'number' && Number.isFinite(saved.pressBloom) ? Math.max(0, Math.min(1.6, saved.pressBloom)) : 1;
+            const bloom = typeof saved.pressBloom === 'number' && Number.isFinite(saved.pressBloom) ? Math.max(0, Math.min(1.15, saved.pressBloom)) : 0.8;
+            const isTurbo = saved.turboMode === true;
             const root = document.documentElement;
             root.dataset.motionMode = mode;
             root.dataset.motionSpeed = speed;
             root.dataset.motionGlass = saved.glass === false ? 'off' : 'on';
             root.dataset.motionRefresh = saved.highRefresh === true ? 'high' : 'standard';
             root.dataset.pressBloom = bloom <= 0.01 ? 'off' : 'on';
-            root.style.setProperty('--motion-scale', String(mode === 'reduce' ? Math.min(scale, .35) : mode === 'lite' ? Math.min(scale, .85) : scale));
+            root.dataset.turboMode = isTurbo ? 'on' : 'off';
+            root.dataset.depthPushBlur = saved.depthPushBlur === true && !isTurbo ? 'on' : 'off';
+            root.style.setProperty('--motion-scale', String(isTurbo ? 0 : mode === 'reduce' ? Math.min(scale, .35) : mode === 'lite' ? Math.min(scale, .85) : scale));
             root.style.setProperty('--press-bloom', String(bloom));
           } catch {}
         } catch {}`}</Script>
         <NoticeCenterProvider>
-          {children}
+          <HeikaMotionProvider>{children}</HeikaMotionProvider>
           <NativeSessionBridge />
           <LiteRuntimeBridge />
           <InAppDialogHost />
           <ImageViewerHost />
           <IntentPrefetchBridge />
           <Suspense fallback={null}><NavHistoryTracker /></Suspense>
+          <NavTransitionHost />
           <ServiceWorkerRegistration />
         </NoticeCenterProvider>
       </body>

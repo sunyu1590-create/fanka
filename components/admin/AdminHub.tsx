@@ -53,7 +53,8 @@ import {
   Wrench,
   type AdminIcon,
 } from "./AdminIcons";
-import { ADMIN_HUB_GROUPS, ADMIN_TITLES, type AdminTab } from "./AdminUIKit";
+import { ADMIN_TITLES, filterHubGroupsForRole, type AdminTab } from "./AdminUIKit";
+import type { StaffRole } from "@/lib/server/require-permission";
 
 const DESCRIPTIONS: Record<string, string> = {
   "ai-review": "AI 初审、人工复审、历史与异常",
@@ -70,6 +71,7 @@ const DESCRIPTIONS: Record<string, string> = {
   alerts: "当前告警与历史记录",
   reports: "作品与评论举报",
   messages: "私信举报处理",
+  "feedback-admin": "用户反馈工单、诊断解析、快捷回复与版本回访",
   appeals: "内容、账号与举报申诉",
   comments: "搜索、隐藏与恢复评论",
   keywords: "发布与互动拦截规则",
@@ -223,14 +225,17 @@ export default function AdminHub({
   tab,
   counts,
   onNavigate,
+  role = "admin",
 }: {
   tab: Exclude<AdminTab, "overview">;
   counts: Partial<Record<string, number>>;
   onNavigate: (section: string) => void;
+  role?: StaffRole | string;
 }) {
+  const groups = filterHubGroupsForRole(role)[tab] || [];
   return (
     <div className="ap-hub-wrap">
-      {ADMIN_HUB_GROUPS[tab].map((group) => {
+      {groups.map((group) => {
         const isFour = group.items.length === 4;
         const rem = isFour ? 0 : group.items.length % 3;
         const fillers = rem === 0 ? 0 : 3 - rem;

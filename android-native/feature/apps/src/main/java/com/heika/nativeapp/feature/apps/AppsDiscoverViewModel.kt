@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AppCategory
@@ -7,6 +8,10 @@ import com.heika.nativeapp.data.AppCollectionItem
 import com.heika.nativeapp.data.AppSearchFacets
 import com.heika.nativeapp.data.AppSuggestResult
 import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.GithubConnectionPublic
+import com.heika.nativeapp.data.GithubLiveSearchItem
+import com.heika.nativeapp.data.GithubLiveSearchResult
+import com.heika.nativeapp.data.GithubSearchQuotaInfo
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -53,6 +58,13 @@ data class AppsDiscoverState(
     val collections: List<AppCollectionItem> = emptyList(),
     val collectionsBusy: Boolean = false,
     val acquiredSlugs: Set<String> = emptySet(),
+    val githubLoading: Boolean = false,
+    val githubItems: List<GithubLiveSearchItem> = emptyList(),
+    val githubQuota: GithubSearchQuotaInfo? = null,
+    val githubConnection: GithubConnectionPublic? = null,
+    val githubError: String? = null,
+    val githubErrorCode: String? = null,
+    val githubAuthBusy: Boolean = false,
     val error: String? = null,
 ) {
     val activeFilterCount: Int
@@ -76,6 +88,12 @@ class AppsDiscoverViewModel @Inject constructor(
 
     private var loadJob: Job? = null
     private var suggestJob: Job? = null
+    private var githubJob: Job? = null
+
+    companion object {
+        private const val GH_CACHE_TTL_MS = 5 * 60_000L
+        private val ghSearchCache = LinkedHashMap<String, Pair<Long, GithubLiveSearchResult>>()
+    }
 
     fun initParams(query: String, category: String, sort: String, openSource: Boolean, channel: String) {
         val cleanQ = query.trim()
@@ -95,6 +113,7 @@ class AppsDiscoverViewModel @Inject constructor(
         }
         load()
         loadSuggest(cleanQ, immediate = true)
+        loadGithubLive(cleanQ, forceFresh = false)
     }
 
     fun refreshLocal() {
@@ -133,6 +152,7 @@ class AppsDiscoverViewModel @Inject constructor(
             )
         }
         load()
+        loadGithubLive(q, forceFresh = false)
     }
 
     fun clearQuery() {
@@ -145,6 +165,7 @@ class AppsDiscoverViewModel @Inject constructor(
         }
         load()
         loadSuggest("", immediate = true)
+        loadGithubLive("", forceFresh = false)
     }
 
     fun removeRecentSearch(word: String) {
@@ -246,16 +267,16 @@ class AppsDiscoverViewModel @Inject constructor(
         }
         if (s.channels.isNotEmpty()) {
             val chLabel = when (s.channels.first()) {
-                "web_app" -> "即开即用"
-                "heika_hosted" -> "黑卡托管"
+                "web_app" -> HeikaLocale.t("即开即用")
+                "heika_hosted" -> HeikaLocale.t("黑卡托管")
                 "github" -> "GitHub"
-                "wechat_miniprogram" -> "小程序"
+                "wechat_miniprogram" -> HeikaLocale.t("小程序")
                 "agent_platform" -> "Agent"
                 else -> s.channels.first()
             }
             parts += chLabel
         }
-        val label = parts.take(2).joinToString(" · ").ifBlank { "常用筛选" }
+        val label = parts.take(2).joinToString(" · ").ifBlank { HeikaLocale.t("常用筛选") }
         val id = "${s.category}|${s.pricing}|${if (s.openSource) 1 else 0}|${s.platforms.sorted().joinToString(",")}|${s.channels.sorted().joinToString(",")}"
         val next = local.saveFilterPreset(
             SavedFilterPreset(
@@ -268,7 +289,7 @@ class AppsDiscoverViewModel @Inject constructor(
                 channels = s.channels,
             ),
         )
-        _state.update { it.copy(savedPresets = next, notice = "已保存常用筛选「$label」") }
+        _state.update { it.copy(savedPresets = next, notice = HeikaLocale.t("已保存常用筛选「$label」")) }
     }
 
     fun applyPreset(preset: SavedFilterPreset) {
@@ -390,7 +411,7 @@ class AppsDiscoverViewModel @Inject constructor(
                 }
             }.onFailure { err ->
                 if (!hasCachedItems) {
-                    _state.update { it.copy(loading = false, loadingMore = false, error = err.message ?: "加载失败") }
+                    _state.update { it.copy(loading = false, loadingMore = false, error = err.message ?: HeikaLocale.t("加载失败")) }
                 }
             }
         }
@@ -469,6 +490,96 @@ class AppsDiscoverViewModel @Inject constructor(
             runCatching { repo.deleteCollection(id) }
                 .onSuccess { list -> _state.update { it.copy(collections = list, collectionsBusy = false) } }
                 .onFailure { _state.update { it.copy(collectionsBusy = false) } }
+        }
+    }
+
+    fun loadGithubLive(query: String, forceFresh: Boolean = false) {
+        val clean = query.trim()
+        githubJob?.cancel()
+        if (clean.isEmpty()) {
+            _state.update {
+                it.copy(
+                    githubLoading = false,
+                    githubItems = emptyList(),
+                    githubError = null,
+                    githubErrorCode = null,
+                )
+            }
+            return
+        }
+        val key = clean.lowercase()
+        if (!forceFresh) {
+            val cached = synchronized(ghSearchCache) { ghSearchCache[key] }
+            if (cached != null && System.currentTimeMillis() - cached.first < GH_CACHE_TTL_MS) {
+                val res = cached.second
+                _state.update {
+                    it.copy(
+                        githubLoading = false,
+                        githubItems = res.items,
+                        githubQuota = res.quota,
+                        githubConnection = res.connection,
+                        githubError = res.error,
+                        githubErrorCode = res.errorCode,
+                    )
+                }
+                return
+            }
+        }
+        _state.update { it.copy(githubLoading = true, githubError = null, githubErrorCode = null) }
+        githubJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            runCatching { repo.searchGithubLive(clean) }
+                .onSuccess { res ->
+                    if (res.error == null) {
+                        synchronized(ghSearchCache) {
+                            ghSearchCache[key] = System.currentTimeMillis() to res
+                            if (ghSearchCache.size > 30) {
+                                ghSearchCache.keys.firstOrNull()?.let { ghSearchCache.remove(it) }
+                            }
+                        }
+                    }
+                    _state.update {
+                        it.copy(
+                            githubLoading = false,
+                            githubItems = res.items,
+                            githubQuota = res.quota ?: it.githubQuota,
+                            githubConnection = res.connection ?: it.githubConnection,
+                            githubError = res.error,
+                            githubErrorCode = res.errorCode,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            githubLoading = false,
+                            githubError = err.message ?: HeikaLocale.t("GitHub 实时探索暂时不可用"),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun refreshGithubLive() {
+        val q = _state.value.appliedQuery.trim()
+        if (q.isNotBlank()) loadGithubLive(q, forceFresh = true)
+    }
+
+    fun startGithubBind(onAuthorizeUrl: (String) -> Unit) {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            _state.update { it.copy(githubAuthBusy = true) }
+            runCatching { repo.githubStartAuth("/apps/discover") }
+                .onSuccess { url ->
+                    _state.update { it.copy(githubAuthBusy = false) }
+                    onAuthorizeUrl(url)
+                }
+                .onFailure { err ->
+                    _state.update {
+                        it.copy(
+                            githubAuthBusy = false,
+                            notice = err.message ?: HeikaLocale.t("发起 GitHub 授权失败"),
+                        )
+                    }
+                }
         }
     }
 }

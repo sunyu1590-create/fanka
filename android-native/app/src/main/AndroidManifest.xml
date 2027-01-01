@@ -10,7 +10,8 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_heika"
         android:roundIcon="@mipmap/ic_heika"
-        android:label="黑卡 HEIKA"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Heika.Splash"
         android:usesCleartextTraffic="false">

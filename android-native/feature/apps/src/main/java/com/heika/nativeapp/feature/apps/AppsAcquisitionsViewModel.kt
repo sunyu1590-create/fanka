@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AcquisitionsData
@@ -69,7 +70,7 @@ class AppsAcquisitionsViewModel @Inject constructor(
                     it.copy(
                         loading = false,
                         report = repRes.getOrNull(),
-                        error = err.message ?: "获取记录加载失败",
+                        error = err.message ?: HeikaLocale.t("获取记录加载失败"),
                     )
                 }
             }
@@ -80,10 +81,10 @@ class AppsAcquisitionsViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.favorite(slug, false) }
                 .onSuccess {
-                    HeikaNoticeBus.show("已取消收藏")
+                    HeikaNoticeBus.show(HeikaLocale.t("已取消收藏"))
                     load()
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "操作失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("操作失败")) }
         }
     }
 

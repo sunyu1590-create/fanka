@@ -6,6 +6,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { goBack } from "@/lib/nav-history";
+import { registerBackLayer, resolveFromParam, runTopBackLayer } from "@/lib/nav-token";
+import { isCrossRouteVtActive } from "@/lib/nav-transition";
+import {
+  buildVideoFeedCacheKey,
+  getCachedVideoFeed,
+  getVideoPreview,
+  setCachedVideoFeed,
+} from "@/lib/client/video-feed-cache";
 import {
   ArrowLeft,
   ArrowUp,
@@ -41,6 +49,8 @@ import {
 } from "lucide-react";
 const SharePanel = dynamic(() => import("@/components/SharePanel"), { ssr: false });
 const LivePhotoViewer = dynamic(() => import("@/components/LivePhotoViewer"), { ssr: false });
+import CommentInlineText from "@/components/CommentInlineText";
+import CommentReferencePicker from "@/components/CommentReferencePicker";
 import { emitGlobalNotice } from "@/components/NoticeCenterProvider";
 import { adClickUrl, serveAd, trackAdEvent, type ServedAd } from "@/lib/ads-client";
 import { openMediaViewer, type MediaViewerItem } from "@/lib/media-viewer";
@@ -101,6 +111,11 @@ const VideoProgressBar = memo(function VideoProgressBar({
   const [dur, setDur] = useState(0);
   const [buf, setBuf] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
+  const [nativePaused, setNativePaused] = useState<boolean>(isPaused);
+
+  useEffect(() => {
+    setNativePaused(isPaused);
+  }, [isPaused]);
 
   useEffect(() => {
     if (!active) return;
@@ -108,6 +123,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
     if (!v) return;
     const sync = () => {
       if (!scrubbing) setCur(v.currentTime || 0);
+      setNativePaused(Boolean(v.paused));
       const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
       if (d > 0) setDur(d);
       if (v.buffered && v.buffered.length > 0) {
@@ -128,12 +144,18 @@ const VideoProgressBar = memo(function VideoProgressBar({
     v.addEventListener("loadedmetadata", sync);
     v.addEventListener("progress", sync);
     v.addEventListener("canplay", sync);
+    v.addEventListener("play", sync);
+    v.addEventListener("playing", sync);
+    v.addEventListener("pause", sync);
     v.addEventListener("emptied", sync);
     return () => {
       v.removeEventListener("timeupdate", sync);
       v.removeEventListener("loadedmetadata", sync);
       v.removeEventListener("progress", sync);
       v.removeEventListener("canplay", sync);
+      v.removeEventListener("play", sync);
+      v.removeEventListener("playing", sync);
+      v.removeEventListener("pause", sync);
       v.removeEventListener("emptied", sync);
     };
   }, [active, videoMapRef, itemId, scrubbing, onSavePosition]);
@@ -174,7 +196,7 @@ const VideoProgressBar = memo(function VideoProgressBar({
         />
       </div>
       <button type="button" className="vf-time-chip" onClick={onTogglePlay}>
-        {isPaused ? <Play size={11} /> : <Pause size={11} />}
+        {isPaused || nativePaused ? <Play size={11} /> : <Pause size={11} />}
         <span>{fmtTime(cur)} / {fmtTime(dur)}</span>
       </button>
     </div>
@@ -797,6 +819,7 @@ export default function VideoFeedClient({
   const [items, setItems] = useState<VideoFeedItem[]>(initialItems);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialItems.length === 0);
+  const [handledByVt] = useState<boolean>(() => isCrossRouteVtActive());
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(true);
   const [tempMutedId, setTempMutedId] = useState<string | null>(null);
@@ -817,7 +840,51 @@ export default function VideoFeedClient({
   const [predictedPace, setPredictedPace] = useState<ReadingPace>("normal");
   const [endPromptMap, setEndPromptMap] = useState<Record<string, boolean>>({});
   const [articleImgIdxMap, setArticleImgIdxMap] = useState<Record<string, number>>({});
-  const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  // 单例全局 BGM 播放器与单音频仲裁（物理杜绝多篇图文背景音重叠）
+  const feedBgmAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioEpochRef = useRef(0);
+  const feedRequestSeqRef = useRef(0);
+  const lastLoadedFeedKeyRef = useRef<string | null>(null);
+  const activeBgmItemIdRef = useRef<string | null>(null);
+  const activeBgmIndexRef = useRef<number>(-1);
+  const prefetchedBgmUrlsRef = useRef<Set<string>>(new Set());
+  const bgmPrefetchAbortRef = useRef<AbortController | null>(null);
+  const bgmSawLoadingRef = useRef(false);
+  const bgmReadyFlashTimerRef = useRef<number | null>(null);
+  const bgmSuppressClickRef = useRef(false);
+  const bgmScrubDragRef = useRef<{
+    itemId: string;
+    pointerId: number;
+    startX: number;
+    moved: boolean;
+    rectLeft: number;
+    rectWidth: number;
+    targetTime: number;
+    duration: number;
+  } | null>(null);
+  const [bgmState, setBgmState] = useState<{
+    itemId: string | null;
+    bufferedPct: number;
+    loading: boolean;
+    readyFlashSeq: number;
+    failed: boolean;
+    duration: number;
+    currentTime: number;
+    playing: boolean;
+    scrubbing: boolean;
+    scrubTime: number;
+  }>({
+    itemId: null,
+    bufferedPct: 0,
+    loading: false,
+    readyFlashSeq: 0,
+    failed: false,
+    duration: 0,
+    currentTime: 0,
+    playing: false,
+    scrubbing: false,
+    scrubTime: 0,
+  });
   const articleCarouselRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const articleScrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const articleScrollRefCallbacks = useRef<Record<string, (el: HTMLDivElement | null) => void>>({});
@@ -1036,8 +1103,33 @@ export default function VideoFeedClient({
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentInput, setCommentInput] = useState("");
+  const commentInputRef = useRef<HTMLInputElement | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
   const [replyTarget, setReplyTarget] = useState<{ id: string; name: string } | null>(null);
+
+  const insertCommentToken = useCallback((token: string) => {
+    const el = commentInputRef.current;
+    const start = el?.selectionStart ?? commentInput.length;
+    const end = el?.selectionEnd ?? commentInput.length;
+    const before = commentInput.slice(0, start);
+    const after = commentInput.slice(end);
+    const leadSpace = before && !/\s$/.test(before) ? " " : "";
+    const trailSpace = after && !/^\s/.test(after) ? " " : " ";
+    const piece = `${leadSpace}${token}${trailSpace}`;
+    const next = `${before}${piece}${after}`;
+    if (next.length > 500) return;
+    setCommentInput(next);
+    const caret = before.length + piece.length;
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      try {
+        el.setSelectionRange(caret, caret);
+      } catch {
+        /* ignore */
+      }
+    });
+  }, [commentInput]);
 
   // 自动连播下一条（持久化 localStorage）+ 双击点赞提示
   const [autoplayNext, setAutoplayNext] = useState(false);
@@ -1109,7 +1201,11 @@ export default function VideoFeedClient({
       const savedSpeed = Number(window.localStorage.getItem("heika-video-speed") || 1);
       if (SPEED_OPTIONS.includes(savedSpeed as (typeof SPEED_OPTIONS)[number])) setPlaybackSpeed(savedSpeed);
       if (window.localStorage.getItem("heika-video-fit") === "cover") setFitMode("cover");
-      setMuted(resolveInitialMediaMuted());
+      const savedMuteMode = window.localStorage.getItem("heika-video-mute-mode");
+      const savedMutedRaw = window.localStorage.getItem("heika-video-muted");
+      // 仅当用户显式开启了静音偏好时才默认静音，否则默认开启声音自动播放（被浏览器拦截时由 tempMutedId 自动降级）
+      const preferMuted = savedMuteMode === "always_muted" || (savedMuteMode !== "always_unmuted" && savedMutedRaw === "1");
+      setMuted(preferMuted);
       const rawVol = window.localStorage.getItem("heika-video-vol");
       if (rawVol !== null && rawVol !== "") {
         const savedVol = Number(rawVol);
@@ -1422,68 +1518,470 @@ export default function VideoFeedClient({
   }, []);
 
   useEffect(() => {
-    if (initialItems.length > 0) hydrateFromFeed(initialItems);
-  }, [initialItems, hydrateFromFeed]);
+    if (initialItems.length > 0) {
+      hydrateFromFeed(initialItems);
+      // 仅在 SSR 返回接近完整列表时才写入完整视频流缓存，避免 5 条首屏切片污染 video:100 缓存
+      if (initialItems.length >= 10) {
+        setCachedVideoFeed(buildVideoFeedCacheKey("video", 100, initialStartId || ""), initialItems, viewerId);
+      }
+    }
+  }, [initialItems, initialStartId, viewerId, hydrateFromFeed]);
+
+  // If SSR returned empty items (e.g. cold catch or transient error), hydrate instantly from client cache or preview seed.
+  useEffect(() => {
+    if (initialItems.length > 0) return;
+    const key = buildVideoFeedCacheKey(streamPrefs.mode, streamPrefs.videoRatio, startId);
+    const cached = getCachedVideoFeed(key);
+    if (cached && cached.items.length > 0) {
+      setItems(cached.items);
+      if (cached.viewerId) setViewerId(cached.viewerId);
+      hydrateFromFeed(cached.items);
+      setLoading(false);
+      return;
+    }
+    const preview = getVideoPreview(startId);
+    if (preview) {
+      setItems([preview]);
+      setLoading(false);
+    }
+  }, [initialItems.length, startId, streamPrefs.mode, streamPrefs.videoRatio, hydrateFromFeed]);
 
   const handleBack = useCallback(() => {
+    if (runTopBackLayer()) return;
     emitDesktopNavEvent();
-    const fallback = fromPage === "mine" ? "/?tab=mine" : "/?tab=discover";
-    goBack(router, fallback);
+    const fallback = resolveFromParam(fromPage, "/videos", "/?tab=discover");
+    goBack(router, fallback, { from: fromPage || undefined, dir: "zoom-out", skipLayers: true });
   }, [fromPage, router]);
 
   useEffect(() => {
     if (!streamPrefsReady) return;
-    if (
+    const cacheKey = buildVideoFeedCacheKey(streamPrefs.mode, streamPrefs.videoRatio, startId);
+    const dedupeItems = (raw: VideoFeedItem[]) => {
+      const seen = new Set<string>();
+      const out: VideoFeedItem[] = [];
+      for (const it of raw) {
+        if (!it?.id || seen.has(it.id)) continue;
+        seen.add(it.id);
+        out.push(it);
+      }
+      return out;
+    };
+    const isInitialSsrMatch =
       !usedInitialItemsRef.current &&
       initialItems.length > 0 &&
       (initialStartId || "") === startId &&
-      streamPrefs.mode === "video"
-    ) {
+      streamPrefs.mode === "video";
+    if (isInitialSsrMatch) {
       usedInitialItemsRef.current = true;
-      setLoading(false);
-      return;
+      // 5 条 SSR 首屏仅用于秒开展示：完整列表（>=10 条）才跳过补拉
+      if (initialItems.length >= 10) {
+        lastLoadedFeedKeyRef.current = cacheKey;
+        setCachedVideoFeed(cacheKey, initialItems, viewerId);
+        setLoading(false);
+        return;
+      }
+      lastLoadedFeedKeyRef.current = cacheKey;
+    } else {
+      usedInitialItemsRef.current = true;
     }
-    usedInitialItemsRef.current = true;
+
+    const modeOrRatioChanged = lastLoadedFeedKeyRef.current !== null && lastLoadedFeedKeyRef.current !== cacheKey;
+    const resetFeedPosition = () => {
+      setActiveIndex(0);
+      setPausedMap({});
+      if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+    };
+
+    const cached = getCachedVideoFeed(cacheKey);
+    const cachedList = cached?.items?.length ? dedupeItems(cached.items) : [];
+    const hasSeededItems = cachedList.length > 0 || (isInitialSsrMatch && initialItems.length > 0) || Boolean(getVideoPreview(startId));
+    if (modeOrRatioChanged) {
+      Object.values(videoRefs.current).forEach((v) => {
+        if (v && !v.paused) v.pause();
+      });
+      audioEpochRef.current += 1;
+      activeBgmItemIdRef.current = null;
+      activeBgmIndexRef.current = -1;
+      feedBgmAudioRef.current?.pause();
+      resetFeedPosition();
+    }
+    if (cachedList.length > 0) {
+      setItems(cachedList);
+      lastLoadedFeedKeyRef.current = cacheKey;
+      if (cached?.viewerId) setViewerId(cached.viewerId);
+      hydrateFromFeed(cachedList);
+      setLoading(false);
+      // Fresh cache (<45s): skip redundant network flash altogether.
+      if (cached && Date.now() - cached.at < 45_000) return;
+    } else if (modeOrRatioChanged) {
+      // 切换模式或混刷比例且新键无缓存时，先清掉旧模式列表并展示加载态，杜绝“顶栏已变、列表仍旧”
+      setItems([]);
+      setLoading(true);
+    }
+
+    const reqSeq = ++feedRequestSeqRef.current;
     let alive = true;
     const params = new URLSearchParams();
     if (startId) params.set("startId", startId);
     params.set("mode", streamPrefs.mode);
     params.set("videoRatio", String(streamPrefs.videoRatio));
-    setLoading(true);
+    if (!hasSeededItems && (modeOrRatioChanged || items.length === 0)) {
+      setLoading(true);
+    }
     void publicRequest<{ items?: VideoFeedItem[]; viewerId?: string | null }>(`/api/v1/posts/video-feed?${params.toString()}`)
       .then((res) => {
-        if (!alive) return;
-        setViewerId(res?.viewerId ?? null);
+        if (!alive || reqSeq !== feedRequestSeqRef.current) return;
+        const nextViewerId = res?.viewerId ?? null;
+        setViewerId(nextViewerId);
         const rawList = res?.items || [];
-        const list = streamPrefs.mode === "article"
+        const filtered = streamPrefs.mode === "article"
           ? rawList.filter((it) => it.itemKind === "article" && !it.videoUrl)
           : rawList;
-        setItems(list);
-        if (list.length > 0) hydrateFromFeed(list);
-        setActiveIndex(0);
-        if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+        const list = dedupeItems(filtered);
+        if (list.length > 0) {
+          setItems(list);
+          lastLoadedFeedKeyRef.current = cacheKey;
+          hydrateFromFeed(list);
+          setCachedVideoFeed(cacheKey, list, nextViewerId);
+          if (modeOrRatioChanged || (!cached && items.length === 0)) {
+            resetFeedPosition();
+          }
+        } else if (modeOrRatioChanged) {
+          setItems([]);
+          lastLoadedFeedKeyRef.current = cacheKey;
+        }
       })
       .catch(() => {})
       .finally(() => {
-        if (alive) setLoading(false);
+        if (alive && reqSeq === feedRequestSeqRef.current) setLoading(false);
       });
     return () => {
       alive = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startId, streamPrefsReady, streamPrefs.mode, streamPrefs.videoRatio, hydrateFromFeed, initialItems.length, initialStartId]);
-
-  const handleScroll = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el || !el.clientHeight) return;
-    const next = Math.round(el.scrollTop / el.clientHeight);
-    // 允许滑到末尾「当前已刷完」占位页（index === items.length）
-    const clamped = Math.max(0, Math.min(items.length, next));
-    if (clamped !== activeIndex) setActiveIndex(clamped);
-  }, [activeIndex, items.length]);
 
   const autoMutedToastShownRef = useRef(false);
   const autoplayBlockedRef = useRef<Record<string, boolean>>({});
   const prevActiveIdRef = useRef<string | null>(null);
+
+  const readBgmBufferedPct = useCallback((el: HTMLAudioElement): number => {
+    if (!Number.isFinite(el.duration) || el.duration <= 0 || !el.buffered.length) return 0;
+    try {
+      const end = el.buffered.end(el.buffered.length - 1);
+      return Math.max(0, Math.min(100, Math.round((end / el.duration) * 100)));
+    } catch {
+      return 0;
+    }
+  }, []);
+
+  const formatBgmClock = useCallback((sec: number): string => {
+    if (!Number.isFinite(sec) || sec <= 0) return "00:00";
+    const total = Math.floor(sec);
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  }, []);
+
+  const pauseAllVideos = useCallback(() => {
+    Object.values(videoRefs.current).forEach((v) => {
+      if (v && !v.paused) v.pause();
+    });
+  }, []);
+
+  const stopMiniBgmImmediate = useCallback((stripSrc = false) => {
+    const miniAudio = miniBgmAudioRef.current;
+    if (miniAudio) {
+      miniAudio.pause();
+      if (stripSrc) {
+        try { miniAudio.currentTime = 0; } catch { /* ignore */ }
+        if (miniAudio.hasAttribute("src")) {
+          miniAudio.removeAttribute("src");
+          try { miniAudio.load(); } catch { /* ignore */ }
+        }
+      }
+    }
+    setMiniBgmPlaying(false);
+  }, []);
+
+  const stopFeedBgmImmediate = useCallback((resetState = true) => {
+    audioEpochRef.current += 1;
+    activeBgmItemIdRef.current = null;
+    activeBgmIndexRef.current = -1;
+    bgmSawLoadingRef.current = false;
+    bgmScrubDragRef.current = null;
+    const el = feedBgmAudioRef.current;
+    if (el) {
+      el.pause();
+      try { el.currentTime = 0; } catch { /* ignore */ }
+      if (el.hasAttribute("src")) {
+        el.removeAttribute("src");
+        try { el.load(); } catch { /* ignore */ }
+      }
+    }
+    if (resetState) {
+      setBgmState((prev) => (
+        prev.itemId === null && !prev.playing && !prev.loading && !prev.scrubbing && !prev.failed
+          ? prev
+          : {
+              itemId: null,
+              bufferedPct: 0,
+              loading: false,
+              readyFlashSeq: 0,
+              failed: false,
+              duration: 0,
+              currentTime: 0,
+              playing: false,
+              scrubbing: false,
+              scrubTime: 0,
+            }
+      ));
+    }
+  }, []);
+
+  const playFeedBgmForItem = useCallback((
+    item: VideoFeedItem,
+    idx: number,
+    opts?: { forceReload?: boolean; seekTo?: number; forceUnmute?: boolean },
+  ) => {
+    const el = feedBgmAudioRef.current;
+    if (!el || !item.bgmUrl) return;
+    // 主流播放任意图文 BGM 时，立即暂停小窗音频，严格互斥
+    stopMiniBgmImmediate(false);
+    const epoch = ++audioEpochRef.current;
+    const needsLoad = Boolean(opts?.forceReload)
+      || activeBgmItemIdRef.current !== item.id
+      || el.getAttribute("src") !== item.bgmUrl;
+    if (needsLoad) {
+      el.pause();
+      activeBgmItemIdRef.current = item.id;
+      activeBgmIndexRef.current = idx;
+      bgmSawLoadingRef.current = true;
+      setBgmState({
+        itemId: item.id,
+        bufferedPct: 0,
+        loading: true,
+        readyFlashSeq: 0,
+        failed: false,
+        duration: item.bgmDurationSec || 0,
+        currentTime: opts?.seekTo && opts.seekTo > 0 ? opts.seekTo : 0,
+        playing: false,
+        scrubbing: false,
+        scrubTime: 0,
+      });
+      el.src = item.bgmUrl;
+      try { el.load(); } catch { /* ignore */ }
+    } else {
+      activeBgmIndexRef.current = idx;
+    }
+    if (opts?.seekTo && opts.seekTo > 0) {
+      try { el.currentTime = opts.seekTo; } catch { /* ignore */ }
+    }
+    const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
+    const effectiveMuted = opts?.forceUnmute ? false : (muted || isTempMuted);
+    el.muted = effectiveMuted;
+    el.volume = volume > 0 ? volume : 0.7;
+    applyAudioNormalize(el, volumeNormalize);
+    void el.play()
+      .then(() => {
+        if (epoch !== audioEpochRef.current) {
+          el.pause();
+          return;
+        }
+        if (!effectiveMuted) {
+          delete autoplayBlockedRef.current[item.id];
+          setTempMutedId((cur) => (cur === item.id ? null : cur));
+        }
+      })
+      .catch((err: unknown) => {
+        if (epoch !== audioEpochRef.current) return;
+        const errName = (err as { name?: string } | null)?.name;
+        if (errName === "NotAllowedError" && !muted && !opts?.forceUnmute) {
+          autoplayBlockedRef.current[item.id] = true;
+          setTempMutedId(item.id);
+          if (!autoMutedToastShownRef.current) {
+            autoMutedToastShownRef.current = true;
+            showToast("点一下屏幕或右上角喇叭开启背景音乐");
+          }
+        }
+      });
+  }, [muted, volume, volumeNormalize, showToast, stopMiniBgmImmediate]);
+
+  // 给单例 feedBgmAudioRef 挂载进度/缓冲/就绪一次性扫光/错误监听
+  useEffect(() => {
+    const el = feedBgmAudioRef.current;
+    if (!el) return;
+    const triggerReadyFlash = () => {
+      if (!bgmSawLoadingRef.current) return;
+      bgmSawLoadingRef.current = false;
+      setBgmState((prev) => ({ ...prev, loading: false, failed: false, readyFlashSeq: prev.readyFlashSeq + 1 }));
+      if (bgmReadyFlashTimerRef.current !== null) window.clearTimeout(bgmReadyFlashTimerRef.current);
+      bgmReadyFlashTimerRef.current = window.setTimeout(() => {
+        bgmReadyFlashTimerRef.current = null;
+        setBgmState((prev) => (prev.readyFlashSeq ? { ...prev, readyFlashSeq: 0 } : prev));
+      }, 720);
+    };
+    const onLoadStart = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      bgmSawLoadingRef.current = true;
+      setBgmState((prev) => ({ ...prev, itemId: id, loading: true, failed: false, bufferedPct: 0 }));
+    };
+    const onProgress = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      const pct = readBgmBufferedPct(el);
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, bufferedPct: pct, ...(dur > 0 ? { duration: dur } : {}) } : prev));
+    };
+    const onLoadedMetadata = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      const pct = readBgmBufferedPct(el);
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, bufferedPct: pct, ...(dur > 0 ? { duration: dur } : {}) } : prev));
+    };
+    const onWaiting = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      bgmSawLoadingRef.current = true;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, loading: true } : prev));
+    };
+    const onCanPlay = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      const pct = readBgmBufferedPct(el);
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, loading: false, failed: false, bufferedPct: pct, ...(dur > 0 ? { duration: dur } : {}) } : prev));
+      triggerReadyFlash();
+    };
+    const onPlaying = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, playing: true, loading: false, failed: false } : prev));
+      triggerReadyFlash();
+    };
+    const onPause = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id) return;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, playing: false, loading: false } : prev));
+    };
+    const onTimeUpdate = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || bgmScrubDragRef.current?.moved) return;
+      const pct = readBgmBufferedPct(el);
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, currentTime: el.currentTime || 0, bufferedPct: pct, ...(dur > 0 ? { duration: dur } : {}) } : prev));
+    };
+    const onError = () => {
+      const id = activeBgmItemIdRef.current;
+      if (!id || !el.getAttribute("src")) return;
+      bgmSawLoadingRef.current = false;
+      setBgmState((prev) => (prev.itemId === id ? { ...prev, playing: false, loading: false, failed: true } : prev));
+    };
+    el.addEventListener("loadstart", onLoadStart);
+    el.addEventListener("progress", onProgress);
+    el.addEventListener("loadedmetadata", onLoadedMetadata);
+    el.addEventListener("waiting", onWaiting);
+    el.addEventListener("canplay", onCanPlay);
+    el.addEventListener("playing", onPlaying);
+    el.addEventListener("pause", onPause);
+    el.addEventListener("timeupdate", onTimeUpdate);
+    el.addEventListener("error", onError);
+    return () => {
+      el.removeEventListener("loadstart", onLoadStart);
+      el.removeEventListener("progress", onProgress);
+      el.removeEventListener("loadedmetadata", onLoadedMetadata);
+      el.removeEventListener("waiting", onWaiting);
+      el.removeEventListener("canplay", onCanPlay);
+      el.removeEventListener("playing", onPlaying);
+      el.removeEventListener("pause", onPause);
+      el.removeEventListener("timeupdate", onTimeUpdate);
+      el.removeEventListener("error", onError);
+    };
+  }, [readBgmBufferedPct]);
+
+  // 页面切后台立即销毁/暂停全部媒体；组件卸载彻底释放全部音视频元素
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (!document.hidden) return;
+      stopFeedBgmImmediate();
+      stopMiniBgmImmediate(false);
+      pauseAllVideos();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const videosMap = videoRefs.current;
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (bgmPrefetchAbortRef.current) {
+        bgmPrefetchAbortRef.current.abort();
+        bgmPrefetchAbortRef.current = null;
+      }
+      if (bgmReadyFlashTimerRef.current !== null) {
+        window.clearTimeout(bgmReadyFlashTimerRef.current);
+        bgmReadyFlashTimerRef.current = null;
+      }
+      stopFeedBgmImmediate(false);
+      stopMiniBgmImmediate(true);
+      Object.values(videosMap).forEach((v) => {
+        if (v) v.pause();
+      });
+    };
+  }, [pauseAllVideos, stopFeedBgmImmediate, stopMiniBgmImmediate]);
+
+  // 滑停后预取后续 1–2 篇图文 BGM 前 192KB（每 URL 会话内最多预取一次，可随时 abort）
+  useEffect(() => {
+    if (bgmPrefetchAbortRef.current) {
+      bgmPrefetchAbortRef.current.abort();
+      bgmPrefetchAbortRef.current = null;
+    }
+    const candidates = [items[activeIndex + 1], items[activeIndex + 2]]
+      .filter((it): it is VideoFeedItem => Boolean(it && it.itemKind === "article" && it.bgmUrl))
+      .map((it) => it.bgmUrl as string)
+      .filter((url) => !prefetchedBgmUrlsRef.current.has(url));
+    if (!candidates.length) return;
+    const ac = new AbortController();
+    bgmPrefetchAbortRef.current = ac;
+    const timer = window.setTimeout(() => {
+      candidates.forEach((url) => {
+        if (prefetchedBgmUrlsRef.current.has(url)) return;
+        prefetchedBgmUrlsRef.current.add(url);
+        void fetch(url, {
+          headers: { Range: "bytes=0-196607" },
+          signal: ac.signal,
+        })
+          .then((res) => {
+            if (res.status === 206) return res.arrayBuffer();
+            void res.body?.cancel().catch(() => {});
+            return null;
+          })
+          .catch(() => {});
+      });
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      ac.abort();
+      if (bgmPrefetchAbortRef.current === ac) bgmPrefetchAbortRef.current = null;
+    };
+  }, [activeIndex, items]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el || !el.clientHeight) return;
+    const exact = el.scrollTop / el.clientHeight;
+    // 用户刚开始离开当前图文（>18% 屏高），立即销毁 BGM 避免串音
+    if (activeBgmIndexRef.current >= 0 && Math.abs(exact - activeBgmIndexRef.current) > 0.18) {
+      stopFeedBgmImmediate();
+    }
+    items.forEach((item, idx) => {
+      if (Math.abs(exact - idx) > 0.18) {
+        const vid = videoRefs.current[item.id];
+        if (vid && !vid.paused) vid.pause();
+      }
+    });
+    const next = Math.round(exact);
+    // 允许滑到末尾「当前已刷完」占位页（index === items.length）
+    const clamped = Math.max(0, Math.min(items.length, next));
+    if (clamped !== activeIndex) setActiveIndex(clamped);
+  }, [activeIndex, items, stopFeedBgmImmediate]);
 
   useEffect(() => {
     const activeItem = items[activeIndex];
@@ -1509,72 +2007,71 @@ export default function VideoFeedClient({
     }
     prevActiveIdRef.current = activeItem?.id ?? null;
     setTempMutedId((cur) => (cur && activeItem?.id === cur ? cur : null));
+
+    // 先停掉旧的图文 BGM / 小窗音频（stopFeedBgmImmediate 会递增 audioEpochRef），
+    // 再领取本次视频的 epoch，杜绝 curVideoEpoch 与 audioEpochRef 永远差 1 导致自杀式 pause()
+    let curVideoEpoch = 0;
+    if (activeItem && !pausedMap[activeItem.id] && activeItem.itemKind !== "article") {
+      stopFeedBgmImmediate();
+      stopMiniBgmImmediate(false);
+      curVideoEpoch = ++audioEpochRef.current;
+    }
+
     items.forEach((item, idx) => {
       const el = videoRefs.current[item.id];
-      const audioEl = audioRefs.current[item.id];
-      if (el) {
-        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind !== "article") {
-          const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
-          const effectiveMuted = muted || isTempMuted;
-          el.muted = effectiveMuted;
-          el.volume = volume > 0 ? volume : 0.85;
-          el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
-          applyAudioNormalize(el, volumeNormalize);
-          void el.play()
-            .then(() => {
-              if (!effectiveMuted) {
-                delete autoplayBlockedRef.current[item.id];
-                setTempMutedId((cur) => (cur === item.id ? null : cur));
+      if (!el) return;
+      if (idx === activeIndex && !pausedMap[item.id] && item.itemKind !== "article") {
+        const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
+        const effectiveMuted = muted || isTempMuted;
+        el.muted = effectiveMuted;
+        el.volume = volume > 0 ? volume : 0.85;
+        el.playbackRate = speed2xId === item.id ? 2 : playbackSpeed;
+        applyAudioNormalize(el, volumeNormalize);
+        void el.play()
+          .then(() => {
+            if (curVideoEpoch && curVideoEpoch !== audioEpochRef.current) {
+              el.pause();
+              return;
+            }
+            if (!effectiveMuted) {
+              delete autoplayBlockedRef.current[item.id];
+              setTempMutedId((cur) => (cur === item.id ? null : cur));
+            }
+          })
+          .catch((err: unknown) => {
+            if (curVideoEpoch && curVideoEpoch !== audioEpochRef.current) return;
+            // 严格仅在 NotAllowedError 时临时静音当前媒体元素；绝不因 AbortError / NotSupportedError 置静音
+            const errName = (err as { name?: string } | null)?.name;
+            if (errName === "NotAllowedError" && !muted) {
+              autoplayBlockedRef.current[item.id] = true;
+              setTempMutedId(item.id);
+              el.muted = true;
+              if (!autoMutedToastShownRef.current) {
+                autoMutedToastShownRef.current = true;
+                showToast("浏览器限制自动播放声音，点右上角喇叭或轻触画面开启");
               }
-            })
-            .catch((err: unknown) => {
-              // 严格仅在 NotAllowedError 时临时静音当前媒体元素；绝不因 AbortError / NotSupportedError 置静音
-              const errName = (err as { name?: string } | null)?.name;
-              if (errName === "NotAllowedError" && !muted) {
-                autoplayBlockedRef.current[item.id] = true;
-                setTempMutedId(item.id);
-                el.muted = true;
-                if (!autoMutedToastShownRef.current) {
-                  autoMutedToastShownRef.current = true;
-                  showToast("浏览器限制自动播放声音，点右上角喇叭或轻触画面开启");
-                }
-                void el.play().catch(() => {});
-              }
-            });
-        } else {
-          el.pause();
-        }
-      }
-      if (audioEl) {
-        if (idx === activeIndex && !pausedMap[item.id] && item.itemKind === "article" && item.bgmUrl && miniArticle?.id !== item.id) {
-          const isTempMuted = Boolean(autoplayBlockedRef.current[item.id]);
-          audioEl.muted = muted || isTempMuted;
-          audioEl.volume = volume > 0 ? volume : 0.7;
-          applyAudioNormalize(audioEl, volumeNormalize);
-          void audioEl.play()
-            .then(() => {
-              if (!muted && !isTempMuted) {
-                delete autoplayBlockedRef.current[item.id];
-                setTempMutedId((cur) => (cur === item.id ? null : cur));
-              }
-            })
-            .catch((err: unknown) => {
-              const errName = (err as { name?: string } | null)?.name;
-              if (errName === "NotAllowedError" && !muted) {
-                autoplayBlockedRef.current[item.id] = true;
-                setTempMutedId(item.id);
-                if (!autoMutedToastShownRef.current) {
-                  autoMutedToastShownRef.current = true;
-                  showToast("点一下屏幕或右上角喇叭开启背景音乐");
-                }
-              }
-            });
-        } else {
-          audioEl.pause();
-        }
+              void el.play().catch(() => {});
+            }
+          });
+      } else {
+        el.pause();
       }
     });
-  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, volumeNormalize, showToast, miniArticle?.id]);
+
+    if (activeItem && activeItem.itemKind === "article" && activeItem.bgmUrl) {
+      if (miniArticle?.id === activeItem.id) {
+        if (activeBgmItemIdRef.current === activeItem.id) stopFeedBgmImmediate();
+      } else if (!pausedMap[activeItem.id]) {
+        playFeedBgmForItem(activeItem, activeIndex);
+      } else if (activeBgmItemIdRef.current === activeItem.id) {
+        feedBgmAudioRef.current?.pause();
+      } else if (activeBgmItemIdRef.current !== null) {
+        stopFeedBgmImmediate();
+      }
+    } else if (!activeItem || activeItem.itemKind !== "article" || !activeItem.bgmUrl) {
+      if (activeBgmItemIdRef.current !== null) stopFeedBgmImmediate();
+    }
+  }, [activeIndex, items, muted, volume, pausedMap, speed2xId, playbackSpeed, volumeNormalize, showToast, miniArticle?.id, playFeedBgmForItem, stopFeedBgmImmediate, stopMiniBgmImmediate]);
 
   // 任意用户手势后恢复 AudioContext，并把被自动播放策略临时静音的当前视频还原为用户真实 muted/volume 状态
   const gestureStateRef = useRef({
@@ -1613,7 +2110,7 @@ export default function VideoFeedClient({
       const curItem = curItems[curIdx];
       if (!curItem) return;
       const videoEl = videoRefs.current[curItem.id];
-      const audioEl = audioRefs.current[curItem.id];
+      const audioEl = activeBgmItemIdRef.current === curItem.id ? feedBgmAudioRef.current : null;
       if (videoEl) applyAudioNormalize(videoEl, curNormalize);
       if (audioEl) applyAudioNormalize(audioEl, curNormalize);
       if (curMuted) return;
@@ -1622,22 +2119,26 @@ export default function VideoFeedClient({
       setTempMutedId((cur) => (cur === curItem.id ? null : cur));
       const targetVol = curVol > 0 ? curVol : 0.85;
       if (videoEl && curItem.itemKind !== "article" && !curPausedMap[curItem.id]) {
+        const epoch = audioEpochRef.current;
         videoEl.muted = false;
         videoEl.volume = targetVol;
-        void videoEl.play().catch(() => {});
+        void videoEl.play().then(() => { if (epoch !== audioEpochRef.current) videoEl.pause(); }).catch(() => {});
       }
       if (audioEl && curItem.itemKind === "article" && curItem.bgmUrl && !curPausedMap[curItem.id]) {
+        const epoch = audioEpochRef.current;
         audioEl.muted = false;
         audioEl.volume = curVol > 0 ? curVol : 0.7;
-        void audioEl.play().catch(() => {});
+        void audioEl.play().then(() => { if (epoch !== audioEpochRef.current) audioEl.pause(); }).catch(() => {});
       }
     };
     window.addEventListener("pointerdown", onUserGesture, { passive: true });
+    window.addEventListener("touchstart", onUserGesture, { passive: true });
     window.addEventListener("click", onUserGesture, { passive: true });
     window.addEventListener("keydown", onUserGesture, { passive: true });
     window.addEventListener("wheel", onUserGesture, { passive: true });
     return () => {
       window.removeEventListener("pointerdown", onUserGesture);
+      window.removeEventListener("touchstart", onUserGesture);
       window.removeEventListener("click", onUserGesture);
       window.removeEventListener("keydown", onUserGesture);
       window.removeEventListener("wheel", onUserGesture);
@@ -1701,18 +2202,19 @@ export default function VideoFeedClient({
   }, [drawerItem]);
 
   const dockArticleMiniWindow = useCallback((item: VideoFeedItem) => {
-    const slideAudio = audioRefs.current[item.id];
-    const wasPlaying = Boolean(item.bgmUrl && slideAudio && !slideAudio.paused);
-    const resumeAt = slideAudio?.currentTime || 0;
-    if (slideAudio) slideAudio.pause();
+    const feedAudio = activeBgmItemIdRef.current === item.id ? feedBgmAudioRef.current : null;
+    const wasPlaying = Boolean(item.bgmUrl && feedAudio && !feedAudio.paused);
+    const resumeAt = feedAudio?.currentTime || 0;
+    stopFeedBgmImmediate();
     const shouldPlay = wasPlaying || Boolean(item.bgmUrl && !pausedMap[item.id] && !muted);
     setFullscreenArticle(null);
     setMiniArticle(item);
     setMiniBgmPlaying(shouldPlay);
     if (item.bgmUrl) {
-      scheduleAdhocTimer(() => {
-        const miniAudio = miniBgmAudioRef.current;
-        if (!miniAudio) return;
+      const miniAudio = miniBgmAudioRef.current;
+      if (miniAudio) {
+        miniAudio.src = item.bgmUrl;
+        try { miniAudio.load(); } catch { /* ignore */ }
         try {
           if (resumeAt > 0) miniAudio.currentTime = resumeAt;
         } catch { /* ignore */ }
@@ -1720,14 +2222,15 @@ export default function VideoFeedClient({
         miniAudio.volume = volume > 0 ? volume : 0.7;
         applyAudioNormalize(miniAudio, volumeNormalize);
         if (shouldPlay) {
+          pauseAllVideos();
           void miniAudio.play()
             .then(() => setMiniBgmPlaying(true))
             .catch(() => setMiniBgmPlaying(false));
         }
-      }, 40);
+      }
     }
     showToast("已收起至右下角小窗");
-  }, [muted, pausedMap, scheduleAdhocTimer, showToast, volume, volumeNormalize]);
+  }, [muted, pausedMap, pauseAllVideos, showToast, stopFeedBgmImmediate, volume, volumeNormalize]);
 
   const restoreMiniArticle = useCallback(() => {
     if (!miniArticle) return;
@@ -1737,39 +2240,34 @@ export default function VideoFeedClient({
     const miniAudio = miniBgmAudioRef.current;
     const curTime = miniAudio?.currentTime || 0;
     const wasPlaying = Boolean(miniAudio && !miniAudio.paused);
-    if (miniAudio) miniAudio.pause();
-    setMiniBgmPlaying(false);
+    stopMiniBgmImmediate(true);
     setMiniArticle(null);
     setFullscreenArticle(target);
     if (target.bgmUrl && wasPlaying) {
       setPausedMap((prev) => ({ ...prev, [target.id]: false }));
-      scheduleAdhocTimer(() => {
-        const slideAudio = audioRefs.current[target.id];
-        if (!slideAudio) return;
-        try {
-          if (curTime > 0) slideAudio.currentTime = curTime;
-        } catch { /* ignore */ }
-        slideAudio.muted = muted;
-        slideAudio.volume = volume > 0 ? volume : 0.7;
-        void slideAudio.play().catch(() => {});
-      }, 60);
+      playFeedBgmForItem(target, idx >= 0 ? idx : activeIndexRef.current, { seekTo: curTime });
     }
-  }, [items, miniArticle, muted, scheduleAdhocTimer, scrollToIndex, volume]);
+  }, [items, miniArticle, playFeedBgmForItem, scrollToIndex, stopMiniBgmImmediate]);
 
   const closeMiniArticle = useCallback((e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const miniAudio = miniBgmAudioRef.current;
-    if (miniAudio) miniAudio.pause();
-    setMiniBgmPlaying(false);
+    stopMiniBgmImmediate(true);
     setMiniArticle(null);
-  }, []);
+  }, [stopMiniBgmImmediate]);
 
   const toggleMiniBgm = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     const a = miniBgmAudioRef.current;
-    if (!a) return;
+    if (!a || !miniArticle?.bgmUrl) return;
     if (a.paused) {
+      // 用户手动恢复小窗播放：立即停止主流视频与 BGM
+      stopFeedBgmImmediate();
+      pauseAllVideos();
       resumeAudioNormalizeContext();
+      if (a.getAttribute("src") !== miniArticle.bgmUrl) {
+        a.src = miniArticle.bgmUrl;
+        try { a.load(); } catch { /* ignore */ }
+      }
       a.muted = false;
       a.volume = volume > 0 ? volume : 0.7;
       applyAudioNormalize(a, volumeNormalize);
@@ -1778,19 +2276,68 @@ export default function VideoFeedClient({
       a.pause();
       setMiniBgmPlaying(false);
     }
-  }, [volume, volumeNormalize]);
+  }, [miniArticle?.bgmUrl, pauseAllVideos, stopFeedBgmImmediate, volume, volumeNormalize]);
+
+  const toggleArticleBgm = useCallback((item: VideoFeedItem, idx: number) => {
+    if (!item.bgmUrl) return;
+    resumeAudioNormalizeContext();
+    if (miniArticle?.id === item.id) {
+      stopMiniBgmImmediate(true);
+      setMiniArticle(null);
+    }
+    const a = feedBgmAudioRef.current;
+    const isCurrentlyMuted = Boolean(muted || a?.muted || tempMutedId === item.id || autoplayBlockedRef.current[item.id]);
+    if (bgmState.itemId === item.id && bgmState.failed) {
+      if (muted) {
+        setMuted(false);
+        setLastMediaMuted(false);
+      }
+      delete autoplayBlockedRef.current[item.id];
+      setTempMutedId((cur) => (cur === item.id ? null : cur));
+      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
+      playFeedBgmForItem(item, idx, { forceReload: true, forceUnmute: true });
+      return;
+    }
+    if (activeBgmItemIdRef.current === item.id && a && !a.paused) {
+      if (isCurrentlyMuted) {
+        // 正在静音播放时点击 BGM 按钮：立刻取消静音并继续播放，而不是暂停
+        setMuted(false);
+        setLastMediaMuted(false);
+        delete autoplayBlockedRef.current[item.id];
+        setTempMutedId((cur) => (cur === item.id ? null : cur));
+        a.muted = false;
+        a.volume = volume > 0 ? volume : 0.7;
+        applyAudioNormalize(a, volumeNormalize);
+        void a.play().catch(() => {});
+        return;
+      }
+      a.pause();
+      setPausedMap((prev) => ({ ...prev, [item.id]: true }));
+    } else {
+      if (muted) {
+        setMuted(false);
+        setLastMediaMuted(false);
+      }
+      delete autoplayBlockedRef.current[item.id];
+      setTempMutedId((cur) => (cur === item.id ? null : cur));
+      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
+      playFeedBgmForItem(item, idx, { forceUnmute: true });
+    }
+  }, [bgmState.failed, bgmState.itemId, miniArticle?.id, muted, playFeedBgmForItem, stopMiniBgmImmediate, tempMutedId, volume, volumeNormalize]);
 
   const togglePlay = useCallback((id: string) => {
     const el = videoRefs.current[id];
     if (!el) return;
     if (el.paused) {
+      stopFeedBgmImmediate();
+      stopMiniBgmImmediate(false);
       void el.play().catch(() => {});
       setPausedMap((prev) => ({ ...prev, [id]: false }));
     } else {
       el.pause();
       setPausedMap((prev) => ({ ...prev, [id]: true }));
     }
-  }, []);
+  }, [stopFeedBgmImmediate, stopMiniBgmImmediate]);
 
   // 长按不松手 → 临时 2× 倍速播放；滑动 >12px 自动取消避免与上下滑冲突
   const clearLongPress = useCallback((id?: string) => {
@@ -2293,24 +2840,28 @@ export default function VideoFeedClient({
     setLastMediaMuted(nextMuted);
     // 必须在用户点击手势的同步调用栈内直接取消静音并触发 play()，否则浏览器仍会拦截声音
     const el = curItem ? videoRefs.current[curItem.id] : null;
-    if (el) {
+    if (el && curItem?.itemKind !== "article") {
       el.muted = nextMuted;
       if (!nextMuted) {
+        const epoch = audioEpochRef.current;
         el.volume = targetVol;
         applyAudioNormalize(el, volumeNormalize);
-        void el.play().catch(() => {});
+        void el.play().then(() => { if (epoch !== audioEpochRef.current) el.pause(); }).catch(() => {});
       }
     }
-    const audioEl = curItem ? audioRefs.current[curItem.id] : null;
+    const audioEl = curItem && curItem.itemKind === "article" && activeBgmItemIdRef.current === curItem.id ? feedBgmAudioRef.current : null;
     if (audioEl) {
       audioEl.muted = nextMuted;
       if (!nextMuted) {
+        const epoch = audioEpochRef.current;
         audioEl.volume = targetVol;
         applyAudioNormalize(audioEl, volumeNormalize);
-        void audioEl.play().catch(() => {});
+        void audioEl.play().then(() => { if (epoch !== audioEpochRef.current) audioEl.pause(); }).catch(() => {});
       }
+    } else if (!nextMuted && curItem?.itemKind === "article" && curItem.bgmUrl && !pausedMap[curItem.id] && miniArticle?.id !== curItem.id) {
+      playFeedBgmForItem(curItem, activeIndex, { forceUnmute: true });
     }
-  }, [muted, tempMutedId, volume, volumeNormalize, items, activeIndex]);
+  }, [muted, tempMutedId, volume, volumeNormalize, items, activeIndex, pausedMap, miniArticle?.id, playFeedBgmForItem]);
 
   const handleVolumeChange = useCallback((nextVol: number) => {
     resumeAudioNormalizeContext();
@@ -2330,24 +2881,28 @@ export default function VideoFeedClient({
       setLastMediaMuted(false);
     }
     const el = curItem ? videoRefs.current[curItem.id] : null;
-    if (el) {
+    if (el && curItem?.itemKind !== "article") {
       el.volume = clamped;
       el.muted = clamped === 0;
       if (clamped > 0) {
+        const epoch = audioEpochRef.current;
         applyAudioNormalize(el, volumeNormalize);
-        if (el.paused) void el.play().catch(() => {});
+        if (el.paused) void el.play().then(() => { if (epoch !== audioEpochRef.current) el.pause(); }).catch(() => {});
       }
     }
-    const audioEl = curItem ? audioRefs.current[curItem.id] : null;
+    const audioEl = curItem && curItem.itemKind === "article" && activeBgmItemIdRef.current === curItem.id ? feedBgmAudioRef.current : null;
     if (audioEl) {
       audioEl.volume = clamped;
       audioEl.muted = clamped === 0;
       if (clamped > 0) {
+        const epoch = audioEpochRef.current;
         applyAudioNormalize(audioEl, volumeNormalize);
-        if (audioEl.paused && curItem?.bgmUrl) void audioEl.play().catch(() => {});
+        if (audioEl.paused && curItem?.bgmUrl && !pausedMap[curItem.id]) {
+          void audioEl.play().then(() => { if (epoch !== audioEpochRef.current) audioEl.pause(); }).catch(() => {});
+        }
       }
     }
-  }, [items, activeIndex, muted, volumeNormalize]);
+  }, [items, activeIndex, muted, volumeNormalize, pausedMap]);
 
   const toggleVolumeNormalize = useCallback(() => {
     resumeAudioNormalizeContext();
@@ -2357,12 +2912,48 @@ export default function VideoFeedClient({
       const curItem = items[activeIndex];
       if (curItem) {
         applyAudioNormalize(videoRefs.current[curItem.id] || null, next);
-        applyAudioNormalize(audioRefs.current[curItem.id] || null, next);
+        if (activeBgmItemIdRef.current === curItem.id) {
+          applyAudioNormalize(feedBgmAudioRef.current || null, next);
+        }
       }
       showToast(next ? "已开启音量自动均衡" : "已关闭音量自动均衡");
       return next;
     });
   }, [items, activeIndex, showToast]);
+
+  useEffect(() => {
+    return registerBackLayer(() => {
+      if (forwardComment) {
+        setForwardComment(null);
+        return true;
+      }
+      if (moreItem) {
+        setMoreItem(null);
+        return true;
+      }
+      if (shareItem) {
+        setShareItem(null);
+        return true;
+      }
+      if (streamPrefsOpen) {
+        setStreamPrefsOpen(false);
+        return true;
+      }
+      if (drawerItem) {
+        closeDrawer();
+        return true;
+      }
+      if (fullscreenArticle) {
+        setFullscreenArticle(null);
+        return true;
+      }
+      if (isFullscreen) {
+        void toggleFullscreen();
+        return true;
+      }
+      return false;
+    });
+  }, [forwardComment, moreItem, shareItem, streamPrefsOpen, drawerItem, closeDrawer, fullscreenArticle, isFullscreen, toggleFullscreen]);
 
   // 桌面端键盘快捷键：↑/↓ 或 J/K 切视频，空格暂停/播放，M 静音，F 全屏，C 评论侧栏，Esc 关闭
   useEffect(() => {
@@ -2428,7 +3019,7 @@ export default function VideoFeedClient({
   return (
     <div
       ref={rootRef}
-      className={`vf-root${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}${drawerItem ? " has-desktop-drawer" : ""}${drawerItem && !drawerClosing ? " has-comment-drawer" : ""}${fullscreenArticle ? " has-article-reader" : ""}${miniArticle && !fullscreenArticle && !(drawerItem && !drawerClosing) ? " has-mini-article" : ""}`}
+      className={`vf-root${handledByVt ? "" : " vf-enter"}${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && !fsControlsVisible ? " is-fs-hud-hidden" : ""}${cleanMode ? " is-clean" : ""}${speed2xId ? " is-holding-2x" : ""}${drawerItem ? " has-desktop-drawer" : ""}${drawerItem && !drawerClosing ? " has-comment-drawer" : ""}${fullscreenArticle ? " has-article-reader" : ""}${miniArticle && !fullscreenArticle && !(drawerItem && !drawerClosing) ? " has-mini-article" : ""}`}
       role="application"
       aria-label="黑卡视频模式"
     >
@@ -2666,7 +3257,7 @@ export default function VideoFeedClient({
                   const handleArticleDoubleTap = (e: React.MouseEvent) => {
                     e.stopPropagation();
                     const target = e.target as HTMLElement | null;
-                    if (target?.closest("a, button, audio, input, label, .heika-lp, .vf-zoom-slide")) return;
+                    if (target?.closest("a, button, audio, input, label, .heika-lp, .vf-zoom-slide, .vf-article-bgm")) return;
                     const now = Date.now();
                     const prev = articleTapRef.current;
                     if (prev && prev.id === item.id && now - prev.time < 320) {
@@ -2677,6 +3268,110 @@ export default function VideoFeedClient({
                       return;
                     }
                     articleTapRef.current = { id: item.id, time: now };
+                  };
+                  const renderArticleBgmPill = (className: "vf-article-bgm" | "vf-reader-pill-btn is-bgm") => {
+                    if (!item.bgmUrl) return null;
+                    const isActiveBgm = bgmState.itemId === item.id;
+                    const curDur = isActiveBgm && bgmState.duration > 0 ? bgmState.duration : (item.bgmDurationSec || 0);
+                    const curBufPct = isActiveBgm ? bgmState.bufferedPct : 0;
+                    const curLoading = isActiveBgm && bgmState.loading;
+                    const curFailed = isActiveBgm && bgmState.failed;
+                    const curPlaying = isActiveBgm && bgmState.playing;
+                    const curScrubbing = isActiveBgm && bgmState.scrubbing;
+                    const curReadySeq = isActiveBgm ? bgmState.readyFlashSeq : 0;
+                    const curTimeShown = isActiveBgm ? (curScrubbing ? bgmState.scrubTime : bgmState.currentTime) : 0;
+                    const playedPct = curDur > 0 ? Math.max(0, Math.min(100, (curTimeShown / curDur) * 100)) : 0;
+                    return (
+                      <button
+                        type="button"
+                        className={`${className}${curPlaying ? " is-playing" : ""}${curFailed ? " is-failed" : ""}${curScrubbing ? " is-scrubbing" : ""}`}
+                        aria-label={curFailed ? "背景音乐加载失败，点击重试" : curPlaying ? "暂停背景音乐（左右拖动调整进度）" : "播放背景音乐（左右拖动调整进度）"}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          if (e.button !== 0 && e.pointerType === "mouse") return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          bgmScrubDragRef.current = {
+                            itemId: item.id,
+                            pointerId: e.pointerId,
+                            startX: e.clientX,
+                            moved: false,
+                            rectLeft: rect.left,
+                            rectWidth: Math.max(1, rect.width),
+                            targetTime: curTimeShown,
+                            duration: curDur,
+                          };
+                          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+                        }}
+                        onPointerMove={(e) => {
+                          const drag = bgmScrubDragRef.current;
+                          if (!drag || drag.itemId !== item.id || drag.pointerId !== e.pointerId) return;
+                          e.stopPropagation();
+                          if (!drag.moved && Math.abs(e.clientX - drag.startX) < 6) return;
+                          const liveEl = activeBgmItemIdRef.current === item.id ? feedBgmAudioRef.current : null;
+                          const dur = liveEl && Number.isFinite(liveEl.duration) && liveEl.duration > 0 ? liveEl.duration : drag.duration;
+                          if (dur <= 0) return;
+                          e.preventDefault();
+                          drag.moved = true;
+                          drag.duration = dur;
+                          const ratio = Math.max(0, Math.min(1, (e.clientX - drag.rectLeft) / drag.rectWidth));
+                          const targetTime = ratio * dur;
+                          drag.targetTime = targetTime;
+                          setBgmState((prev) => (prev.itemId === item.id ? { ...prev, scrubbing: true, scrubTime: targetTime, duration: dur } : prev));
+                        }}
+                        onPointerUp={(e) => {
+                          const drag = bgmScrubDragRef.current;
+                          if (!drag || drag.itemId !== item.id || drag.pointerId !== e.pointerId) return;
+                          e.stopPropagation();
+                          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                          bgmScrubDragRef.current = null;
+                          if (drag.moved) {
+                            e.preventDefault();
+                            bgmSuppressClickRef.current = true;
+                            window.setTimeout(() => { bgmSuppressClickRef.current = false; }, 0);
+                            const liveEl = activeBgmItemIdRef.current === item.id ? feedBgmAudioRef.current : null;
+                            if (liveEl && Number.isFinite(drag.targetTime)) {
+                              try { liveEl.currentTime = drag.targetTime; } catch { /* ignore */ }
+                            }
+                            setBgmState((prev) => (prev.itemId === item.id ? { ...prev, scrubbing: false, currentTime: drag.targetTime, scrubTime: drag.targetTime } : prev));
+                          }
+                        }}
+                        onPointerCancel={(e) => {
+                          const drag = bgmScrubDragRef.current;
+                          if (!drag || drag.itemId !== item.id || drag.pointerId !== e.pointerId) return;
+                          e.stopPropagation();
+                          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                          bgmScrubDragRef.current = null;
+                          setBgmState((prev) => (prev.itemId === item.id ? { ...prev, scrubbing: false } : prev));
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (bgmSuppressClickRef.current) return;
+                          toggleArticleBgm(item, idx);
+                        }}
+                      >
+                        <i className="vf-article-bgm-clip" aria-hidden="true">
+                          {curReadySeq > 0 && <b key={curReadySeq} className="vf-article-bgm-shimmer" />}
+                          <b className="vf-article-bgm-progress">
+                            <b className="vf-article-bgm-buf" style={{ width: `${curBufPct}%` }} />
+                            <b className="vf-article-bgm-fill" style={{ width: `${playedPct}%` }} />
+                          </b>
+                        </i>
+                        {curScrubbing && curDur > 0 && (
+                          <em className="vf-article-bgm-tooltip" style={{ fontStyle: "normal" }}>
+                            {formatBgmClock(curTimeShown)} / {formatBgmClock(curDur)}
+                          </em>
+                        )}
+                        <i className="vf-article-bgm-note" aria-hidden="true">
+                          <Music size={className.includes("reader") ? 13 : 11} />
+                        </i>
+                        <span className="vf-article-bgm-title">{item.bgmTitle || (className.includes("reader") ? "BGM" : "背景音乐")}</span>
+                        {curFailed ? (
+                          <em className="vf-article-bgm-pct is-error">重试</em>
+                        ) : curLoading ? (
+                          <em className="vf-article-bgm-pct">{curBufPct > 0 ? `${curBufPct}%` : "…"}</em>
+                        ) : null}
+                      </button>
+                    );
                   };
                   const renderCarouselSlide = (slide: VideoFeedMediaItem, i: number, isImmersive: boolean) => {
                     const isLive = slide.kind === "live_photo" && Boolean(slide.motionUrl);
@@ -2842,37 +3537,7 @@ export default function VideoFeedClient({
                             <span className="vf-article-badge">
                               <BookOpen size={11} aria-hidden="true" /> 图文
                             </span>
-                            {item.bgmUrl && (
-                              <>
-                                <audio
-                                  ref={(el) => { audioRefs.current[item.id] = el; }}
-                                  src={item.bgmUrl}
-                                  loop
-                                  preload="metadata"
-                                />
-                                <button
-                                  type="button"
-                                  className="vf-article-bgm"
-                                  aria-label={isPaused ? "播放背景音乐" : "暂停背景音乐"}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const a = audioRefs.current[item.id];
-                                    if (!a) return;
-                                    if (a.paused) {
-                                      void a.play().catch(() => {});
-                                      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
-                                    } else {
-                                      a.pause();
-                                      setPausedMap((prev) => ({ ...prev, [item.id]: true }));
-                                    }
-                                  }}
-                                >
-                                  <Music size={11} aria-hidden="true" />
-                                  <span>{item.bgmTitle || "背景音乐"}</span>
-                                  {isPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
-                                </button>
-                              </>
-                            )}
+                            {renderArticleBgmPill("vf-article-bgm")}
                           </div>
                           {item.title && <h2 className="vf-immersive-title">{item.title}</h2>}
                           {shortBody && <p className="vf-immersive-body">{shortBody}</p>}
@@ -2991,36 +3656,7 @@ export default function VideoFeedClient({
                             {item.category && (
                               <span className="vf-tag-chip">{item.category}</span>
                             )}
-                            {item.bgmUrl && (
-                              <>
-                                <audio
-                                  ref={(el) => { audioRefs.current[item.id] = el; }}
-                                  src={item.bgmUrl}
-                                  loop
-                                  preload="metadata"
-                                />
-                                <button
-                                  type="button"
-                                  className="vf-article-bgm"
-                                  aria-label={isPaused ? "播放背景音乐" : "暂停背景音乐"}
-                                  onClick={() => {
-                                    const a = audioRefs.current[item.id];
-                                    if (!a) return;
-                                    if (a.paused) {
-                                      void a.play().catch(() => {});
-                                      setPausedMap((prev) => ({ ...prev, [item.id]: false }));
-                                    } else {
-                                      a.pause();
-                                      setPausedMap((prev) => ({ ...prev, [item.id]: true }));
-                                    }
-                                  }}
-                                >
-                                  <Music size={11} aria-hidden="true" />
-                                  <span>{item.bgmTitle || "背景音乐"}</span>
-                                  {isPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
-                                </button>
-                              </>
-                            )}
+                            {renderArticleBgmPill("vf-article-bgm")}
                           </div>
                           <h2 className="vf-article-title">{item.title}</h2>
                         </div>
@@ -3253,6 +3889,7 @@ export default function VideoFeedClient({
                       <HlsVideoPlayer
                         item={item}
                         active={idx === activeIndex}
+                        paused={Boolean(pausedMap[item.id])}
                         preloadMode={
                           idx === activeIndex
                             ? "auto"
@@ -3266,6 +3903,10 @@ export default function VideoFeedClient({
                         normalizeAudio={volumeNormalize}
                         getSavedPosition={getSavedPosition}
                         onResumeToast={(sec) => showToast(`已恢复至 ${fmtTime(sec)}`)}
+                        onAutoplayBlocked={() => {
+                          autoplayBlockedRef.current[item.id] = true;
+                          setTempMutedId(item.id);
+                        }}
                         registerRef={(el) => { videoRefs.current[item.id] = el; }}
                         onEnded={() => {
                           if (autoplayNext && idx === activeIndex) {
@@ -3591,7 +4232,7 @@ export default function VideoFeedClient({
                             {c.authorLiked && <span className="vf-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                             <span>{new Date(c.created_at).toLocaleDateString("zh-CN")}</span>
                           </div>
-                          <p>{c.body}</p>
+                          <p><CommentInlineText text={c.body} /></p>
                           <div className="vf-comment-foot">
                             <button
                               type="button"
@@ -3637,7 +4278,7 @@ export default function VideoFeedClient({
                                         {r.authorLiked && <span className="vf-author-liked-badge"><Heart size={10} fill="currentColor" />作者赞过</span>}
                                         <span>{new Date(r.created_at).toLocaleDateString("zh-CN")}</span>
                                       </div>
-                                      <p>{r.body}</p>
+                                      <p><CommentInlineText text={r.body} /></p>
                                       <div className="vf-comment-foot">
                                         <button
                                           type="button"
@@ -3698,7 +4339,16 @@ export default function VideoFeedClient({
             )}
 
             <form className="vf-drawer-input" onSubmit={(e) => void submitComment(e)}>
+              <CommentReferencePicker
+                value={commentInput}
+                onInsert={insertCommentToken}
+                authenticated={Boolean(viewerId)}
+                disabled={commentBusy}
+                compact
+                dark
+              />
               <input
+                ref={commentInputRef}
                 type="text"
                 value={commentInput}
                 onChange={(e) => setCommentInput(e.target.value)}
@@ -4122,17 +4772,23 @@ export default function VideoFeedClient({
         resolvedPortalTarget,
       )}
 
-      {/* 持续存在的图文小窗 BGM 音频节点，避免切换滑屏/全屏时中断播放 */}
-      {miniArticle?.bgmUrl && (
-        <audio
-          ref={miniBgmAudioRef}
-          src={miniArticle.bgmUrl}
-          loop
-          preload="auto"
-          onPlay={() => setMiniBgmPlaying(true)}
-          onPause={() => setMiniBgmPlaying(false)}
-        />
-      )}
+      {/* 单例全局图文 BGM 节点 + 持续存在的图文小窗音频节点（严格互斥，杜绝重叠） */}
+      <audio
+        ref={feedBgmAudioRef}
+        loop
+        preload="auto"
+        style={{ display: "none" }}
+      />
+      <audio
+        ref={miniBgmAudioRef}
+        loop
+        preload="none"
+        style={{ display: "none" }}
+        onPlay={(e) => {
+          if (e.currentTarget.getAttribute("src")) setMiniBgmPlaying(true);
+        }}
+        onPause={() => setMiniBgmPlaying(false)}
+      />
 
       {/* 图文全屏沉浸阅读覆盖层（隐藏右侧操作栏与顶栏杂项，支持图片点击放大） */}
       {fullscreenArticle && resolvedPortalTarget && (() => {
@@ -4165,28 +4821,109 @@ export default function VideoFeedClient({
                 <span>图文阅读</span>
               </div>
               <div className="vf-reader-head-actions">
-                {fullscreenArticle.bgmUrl && (
-                  <button
-                    type="button"
-                    className="vf-reader-pill-btn"
-                    aria-label={readerPaused ? "播放背景音乐" : "暂停背景音乐"}
-                    onClick={() => {
-                      const a = audioRefs.current[fullscreenArticle.id];
-                      if (!a) return;
-                      if (a.paused) {
-                        void a.play().catch(() => {});
-                        setPausedMap((prev) => ({ ...prev, [fullscreenArticle.id]: false }));
-                      } else {
-                        a.pause();
-                        setPausedMap((prev) => ({ ...prev, [fullscreenArticle.id]: true }));
-                      }
-                    }}
-                  >
-                    <Music size={13} aria-hidden="true" />
-                    <span>{fullscreenArticle.bgmTitle || "BGM"}</span>
-                    {readerPaused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
-                  </button>
-                )}
+                {fullscreenArticle.bgmUrl && (() => {
+                  const fsIdx = items.findIndex((it) => it.id === fullscreenArticle.id);
+                  const isActiveBgm = bgmState.itemId === fullscreenArticle.id;
+                  const curDur = isActiveBgm && bgmState.duration > 0 ? bgmState.duration : (fullscreenArticle.bgmDurationSec || 0);
+                  const curBufPct = isActiveBgm ? bgmState.bufferedPct : 0;
+                  const curLoading = isActiveBgm && bgmState.loading;
+                  const curFailed = isActiveBgm && bgmState.failed;
+                  const curPlaying = isActiveBgm && bgmState.playing;
+                  const curScrubbing = isActiveBgm && bgmState.scrubbing;
+                  const curReadySeq = isActiveBgm ? bgmState.readyFlashSeq : 0;
+                  const curTimeShown = isActiveBgm ? (curScrubbing ? bgmState.scrubTime : bgmState.currentTime) : 0;
+                  const playedPct = curDur > 0 ? Math.max(0, Math.min(100, (curTimeShown / curDur) * 100)) : 0;
+                  return (
+                    <button
+                      type="button"
+                      className={`vf-reader-pill-btn is-bgm${curPlaying ? " is-playing" : ""}${curFailed ? " is-failed" : ""}${curScrubbing ? " is-scrubbing" : ""}`}
+                      aria-label={curFailed ? "背景音乐加载失败，点击重试" : readerPaused ? "播放背景音乐（左右拖动调整进度）" : "暂停背景音乐（左右拖动调整进度）"}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (e.button !== 0 && e.pointerType === "mouse") return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        bgmScrubDragRef.current = {
+                          itemId: fullscreenArticle.id,
+                          pointerId: e.pointerId,
+                          startX: e.clientX,
+                          moved: false,
+                          rectLeft: rect.left,
+                          rectWidth: Math.max(1, rect.width),
+                          targetTime: curTimeShown,
+                          duration: curDur,
+                        };
+                        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+                      }}
+                      onPointerMove={(e) => {
+                        const drag = bgmScrubDragRef.current;
+                        if (!drag || drag.itemId !== fullscreenArticle.id || drag.pointerId !== e.pointerId) return;
+                        e.stopPropagation();
+                        if (!drag.moved && Math.abs(e.clientX - drag.startX) < 6) return;
+                        const liveEl = activeBgmItemIdRef.current === fullscreenArticle.id ? feedBgmAudioRef.current : null;
+                        const dur = liveEl && Number.isFinite(liveEl.duration) && liveEl.duration > 0 ? liveEl.duration : drag.duration;
+                        if (dur <= 0) return;
+                        e.preventDefault();
+                        drag.moved = true;
+                        drag.duration = dur;
+                        const ratio = Math.max(0, Math.min(1, (e.clientX - drag.rectLeft) / drag.rectWidth));
+                        const targetTime = ratio * dur;
+                        drag.targetTime = targetTime;
+                        setBgmState((prev) => (prev.itemId === fullscreenArticle.id ? { ...prev, scrubbing: true, scrubTime: targetTime, duration: dur } : prev));
+                      }}
+                      onPointerUp={(e) => {
+                        const drag = bgmScrubDragRef.current;
+                        if (!drag || drag.itemId !== fullscreenArticle.id || drag.pointerId !== e.pointerId) return;
+                        e.stopPropagation();
+                        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                        bgmScrubDragRef.current = null;
+                        if (drag.moved) {
+                          e.preventDefault();
+                          bgmSuppressClickRef.current = true;
+                          window.setTimeout(() => { bgmSuppressClickRef.current = false; }, 0);
+                          const liveEl = activeBgmItemIdRef.current === fullscreenArticle.id ? feedBgmAudioRef.current : null;
+                          if (liveEl && Number.isFinite(drag.targetTime)) {
+                            try { liveEl.currentTime = drag.targetTime; } catch { /* ignore */ }
+                          }
+                          setBgmState((prev) => (prev.itemId === fullscreenArticle.id ? { ...prev, scrubbing: false, currentTime: drag.targetTime, scrubTime: drag.targetTime } : prev));
+                        }
+                      }}
+                      onPointerCancel={(e) => {
+                        const drag = bgmScrubDragRef.current;
+                        if (!drag || drag.itemId !== fullscreenArticle.id || drag.pointerId !== e.pointerId) return;
+                        e.stopPropagation();
+                        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+                        bgmScrubDragRef.current = null;
+                        setBgmState((prev) => (prev.itemId === fullscreenArticle.id ? { ...prev, scrubbing: false } : prev));
+                      }}
+                      onClick={() => {
+                        if (bgmSuppressClickRef.current) return;
+                        toggleArticleBgm(fullscreenArticle, fsIdx >= 0 ? fsIdx : activeIndex);
+                      }}
+                    >
+                      <i className="vf-article-bgm-clip" aria-hidden="true">
+                        {curReadySeq > 0 && <b key={curReadySeq} className="vf-article-bgm-shimmer" />}
+                        <b className="vf-article-bgm-progress">
+                          <b className="vf-article-bgm-buf" style={{ width: `${curBufPct}%` }} />
+                          <b className="vf-article-bgm-fill" style={{ width: `${playedPct}%` }} />
+                        </b>
+                      </i>
+                      {curScrubbing && curDur > 0 && (
+                        <em className="vf-article-bgm-tooltip" style={{ fontStyle: "normal" }}>
+                          {formatBgmClock(curTimeShown)} / {formatBgmClock(curDur)}
+                        </em>
+                      )}
+                      <i className="vf-article-bgm-note" aria-hidden="true">
+                        <Music size={13} />
+                      </i>
+                      <span className="vf-article-bgm-title">{fullscreenArticle.bgmTitle || "BGM"}</span>
+                      {curFailed ? (
+                        <em className="vf-article-bgm-pct is-error">重试</em>
+                      ) : curLoading ? (
+                        <em className="vf-article-bgm-pct">{curBufPct > 0 ? `${curBufPct}%` : "…"}</em>
+                      ) : null}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   className="vf-reader-pill-btn"

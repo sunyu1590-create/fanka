@@ -109,7 +109,7 @@ export async function upsertMediaAsset(db: SupabaseClient, input: UpsertMediaAss
   const mediaKind: PostMediaKind = input.mediaKind ?? (isVideoMediaPath(input.storagePath) ? "video" : "image");
   const isLive = mediaKind === "live_photo";
   const clampedDuration = isLive && typeof input.motionDurationMs === "number" && Number.isFinite(input.motionDurationMs)
-    ? Math.max(1, Math.min(6000, Math.round(input.motionDurationMs)))
+    ? Math.max(1, Math.min(10000, Math.round(input.motionDurationMs)))
     : null;
   const values = {
     user_id: input.userId,
@@ -155,7 +155,7 @@ export function sanitizeMediaMetaInput(raw: unknown, userId: string): PostMediaM
     const rawMotion = typeof item.motionVideoPath === "string" ? item.motionVideoPath.trim() : "";
     const validMotion = rawMotion && isValidMotionVideoPath(rawMotion, userId) ? rawMotion : null;
     const rawDur = typeof item.motionDurationMs === "number" && Number.isFinite(item.motionDurationMs)
-      ? Math.max(1, Math.min(6000, Math.round(item.motionDurationMs)))
+      ? Math.max(1, Math.min(10000, Math.round(item.motionDurationMs)))
       : null;
     out.push({
       path,
@@ -269,7 +269,7 @@ export async function hydrateAndValidateMediaMeta(
     }
     const durRaw = meta?.motionDurationMs ?? asset?.motion_duration_ms ?? prev?.motion_duration_ms ?? null;
     const durationMs = typeof durRaw === "number" && Number.isFinite(durRaw)
-      ? Math.max(1, Math.min(6000, Math.round(durRaw)))
+      ? Math.max(1, Math.min(10000, Math.round(durRaw)))
       : null;
     return {
       path,
@@ -396,7 +396,7 @@ export async function rebuildPostMedia(
     );
     const rawDuration = meta?.motionDurationMs ?? asset?.motion_duration_ms ?? prev?.motion_duration_ms ?? null;
     const durationMs = isLive && typeof rawDuration === "number" && Number.isFinite(rawDuration)
-      ? Math.max(1, Math.min(6000, Math.round(rawDuration)))
+      ? Math.max(1, Math.min(10000, Math.round(rawDuration)))
       : null;
 
     return {

@@ -6,7 +6,7 @@ export function isVideoMediaPath(path: string) {
 }
 
 export function isAudioMediaPath(path: string) {
-  return /\.(?:m4a|mp3|aac|ogg|wav)$/i.test(path);
+  return /\.(?:m4a|mp3|aac|ogg|wav|webm)$/i.test(path);
 }
 
 export function isLivePhotoMotionPath(path: string) {

@@ -216,6 +216,18 @@
 }
 
 /* Desktop App Shell Layout */
+/* .desktop-main defaults to overflow-y: auto (phase2.css), which hijacks sticky context and breaks
+   sidebar/topbar pinning while the document window scrolls. Restore visible overflow inside admin console. */
+.desktop-main:has(.app-admin-console) {
+  overflow: visible;
+}
+
+@media (min-width: 1024px) {
+  .app.app-admin-console .admin-shell {
+    padding-bottom: 0;
+  }
+}
+
 .ap-layout {
   display: grid;
   grid-template-columns: var(--ap-sidebar-w) minmax(0, 1fr);
@@ -228,6 +240,7 @@
 .ap-sidebar {
   position: sticky;
   top: 0;
+  align-self: start;
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1939,6 +1952,12 @@ button.ap-row:hover {
   display: none;
 }
 
+@media (min-width: 1024px) {
+  .admin-shell .ab-bottomnav {
+    display: none !important;
+  }
+}
+
 .admin-shell .ab-bottomnav {
   position: fixed !important;
   left: 0 !important;
@@ -2098,7 +2117,7 @@ button.ap-row:hover {
   }
 
   .ap-content {
-    padding: 12px 12px calc(var(--ap-bottomnav-h) + env(safe-area-inset-bottom, 0px) + 28px);
+    padding: 12px 12px calc(var(--ab-bottomnav-offset, calc(86px + env(safe-area-inset-bottom, 0px))) + 28px);
   }
 
   .ap-bottomnav-scrim {
@@ -2448,5 +2467,483 @@ button.ap-row:hover {
   }
   .ap-hub-grid--4 {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================================
+ * Alipay Orders Admin Workbench (Swiss hairline style, light/dark adaptive)
+ * ============================================================================ */
+.ap-alipay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ap-alipay-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ap-alipay-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+}
+
+.ap-alipay-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-alipay-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-md);
+  background: var(--ap-surface);
+  overflow: hidden;
+}
+
+.ap-alipay-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-right: 1px solid var(--ap-line);
+}
+
+.ap-alipay-kpi:last-child {
+  border-right: 0;
+}
+
+.ap-alipay-kpi span {
+  font-size: 11px;
+  color: var(--ap-ink-3);
+}
+
+.ap-alipay-kpi strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ap-ink);
+}
+
+.ap-alipay-kpi.is-warn strong {
+  color: var(--ap-warn-text);
+}
+
+.ap-alipay-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ap-alipay-status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ap-alipay-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--ap-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ap-ink-2);
+  font-size: 12px;
+}
+
+.ap-alipay-tab.is-active {
+  background: var(--ap-ink);
+  border-color: var(--ap-ink);
+  color: var(--ap-bg);
+}
+
+.ap-alipay-tab em {
+  font-style: normal;
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ap-bad-bg);
+  color: var(--ap-bad-text);
+}
+
+.ap-alipay-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ap-alipay-search-row input[type="date"],
+.ap-alipay-search-row select,
+.ap-alipay-search-row input:not([type="date"]) {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-surface);
+  color: var(--ap-ink);
+  font-size: 12.5px;
+}
+
+.ap-alipay-search-row input:not([type="date"]) {
+  flex: 1 1 240px;
+  min-width: 180px;
+}
+
+.ap-alipay-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-md);
+  background: var(--ap-surface);
+}
+
+.ap-alipay-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 820px;
+  font-size: 12.5px;
+}
+
+.ap-alipay-table th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--ap-ink-3);
+  border-bottom: 1px solid var(--ap-line);
+  background: var(--ap-surface-2);
+  white-space: nowrap;
+}
+
+.ap-alipay-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ap-line);
+  vertical-align: top;
+}
+
+.ap-alipay-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.ap-alipay-order-no {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-alipay-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ap-ink-3);
+}
+
+.ap-alipay-sub.is-err {
+  color: var(--ap-bad-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ap-alipay-sub.is-warn {
+  color: var(--ap-warn-text);
+}
+
+.ap-alipay-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  border: 1px solid var(--ap-line);
+  background: var(--ap-surface-2);
+  color: var(--ap-ink-2);
+  white-space: nowrap;
+}
+
+.ap-alipay-pill.is-paid {
+  background: var(--ap-ok-bg);
+  border-color: var(--ap-ok-line);
+  color: var(--ap-ok-text);
+}
+
+.ap-alipay-pill.is-pending {
+  background: var(--ap-info-bg);
+  border-color: var(--ap-info-line);
+  color: var(--ap-info-text);
+}
+
+.ap-alipay-pill.is-refunded {
+  background: var(--ap-warn-bg);
+  border-color: var(--ap-warn-line);
+  color: var(--ap-warn-text);
+}
+
+.ap-alipay-pill.is-closed {
+  background: var(--ap-surface-2);
+  color: var(--ap-ink-3);
+}
+
+.ap-alipay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ap-alipay-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-sm);
+  background: transparent;
+  color: var(--ap-ink-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ap-alipay-actions button:hover {
+  background: var(--ap-surface-2);
+  color: var(--ap-ink);
+}
+
+.ap-alipay-actions button.is-danger {
+  color: var(--ap-bad-text);
+  border-color: var(--ap-bad-line);
+}
+
+.ap-alipay-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--ap-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ap-ink-3);
+}
+
+.ap-alipay-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-bad-bg);
+  border: 1px solid var(--ap-bad-line);
+  color: var(--ap-bad-text);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ap-alipay-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-surface-2);
+  border: 1px solid var(--ap-line);
+  color: var(--ap-ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ap-alipay-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 260);
+  background: rgba(0, 0, 0, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.ap-alipay-modal {
+  width: min(520px, 100%);
+  max-height: min(88dvh, 760px);
+  overflow-y: auto;
+  padding: 18px;
+  border-radius: var(--ap-r-md);
+  border: 1px solid var(--ap-line-strong);
+  background: var(--ap-surface);
+  color: var(--ap-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ap-alipay-modal.is-wide {
+  width: min(760px, 100%);
+}
+
+.ap-alipay-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-alipay-modal-head h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+}
+
+.ap-alipay-modal-head small {
+  color: var(--ap-ink-3);
+  font-size: 11.5px;
+}
+
+.ap-alipay-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-surface-2);
+}
+
+.ap-alipay-detail-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ap-alipay-detail-grid span {
+  font-size: 11px;
+  color: var(--ap-ink-3);
+}
+
+.ap-alipay-detail-grid strong {
+  font-size: 12.5px;
+  word-break: break-all;
+}
+
+.ap-alipay-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ap-alipay-log-section h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ap-ink);
+}
+
+.ap-alipay-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ap-alipay-log-row {
+  padding: 10px 12px;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ap-alipay-log-row > div,
+.ap-alipay-log-row summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ap-alipay-log-row small {
+  color: var(--ap-ink-3);
+  font-size: 11px;
+}
+
+.ap-alipay-json {
+  margin: 6px 0 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--ap-bg);
+  border: 1px solid var(--ap-line);
+  font-size: 11px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ap-alipay-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.ap-alipay-field input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ap-line);
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-bg);
+  color: var(--ap-ink);
+  font-size: 13px;
+}
+
+.ap-alipay-amount-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ap-alipay-amount-row input {
+  flex: 1;
+}
+
+.ap-alipay-btn-danger {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--ap-bad-line);
+  border-radius: var(--ap-r-sm);
+  background: var(--ap-bad-bg);
+  color: var(--ap-bad-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ap-alipay-legacy-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--ap-ink-2);
+}
+
+@media (max-width: 1023px) {
+  .ap-alipay-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ap-alipay-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

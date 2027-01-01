@@ -24,7 +24,7 @@ object HeikaNoticeBus {
     val events = mutableEvents.asSharedFlow()
 
     fun show(message: String, kind: HeikaNoticeKind = HeikaNoticeKind.INFO) {
-        if (message.isNotBlank()) mutableEvents.tryEmit(HeikaNotice(ids.incrementAndGet(), message, kind))
+        if (message.isNotBlank()) mutableEvents.tryEmit(HeikaNotice(ids.incrementAndGet(), com.heika.nativeapp.data.HeikaLocale.t(message), kind))
     }
 
     /** A coalescing, low-priority confirmation for a user's current choice. */
@@ -42,10 +42,10 @@ object HeikaNoticeBus {
             mutableEvents.tryEmit(
                 HeikaNotice(
                     id = ids.incrementAndGet(),
-                    message = message,
+                    message = com.heika.nativeapp.data.HeikaLocale.t(message),
                     kind = HeikaNoticeKind.SMART,
                     smartKey = smartKey,
-                    actionLabel = actionLabel,
+                    actionLabel = actionLabel?.let { com.heika.nativeapp.data.HeikaLocale.t(it) },
                     onAction = onAction,
                     onDismissForever = onDismissForever,
                 ),

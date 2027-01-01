@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.home
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -378,24 +379,9 @@ fun HomeBannerPager(
                     ) {
                         Icon(
                             imageVector = if (muted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                            contentDescription = if (muted) "取消静音" else "静音",
+                            contentDescription = if (muted) HeikaLocale.t("取消静音") else HeikaLocale.t("静音"),
                             tint = Color.White,
                             modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-                // 暂停 / 继续：与网页端一致，暂停时给出明确状态。
-                if (settings.autoplay && items.size > 1) {
-                    Box(
-                        Modifier.align(Alignment.TopStart).padding(8.dp)
-                            .clip(CircleShape).background(Color.Black.copy(alpha = .34f))
-                            .clickable { paused = !paused }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            if (paused) "已暂停 · 点按继续" else "自动轮播中",
-                            color = Color.White.copy(alpha = .9f),
-                            fontSize = 9.5.sp,
                         )
                     }
                 }

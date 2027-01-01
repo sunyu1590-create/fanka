@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import {
   ArrowLeft,
   Bell,
@@ -423,25 +424,27 @@ export default function TopicDetailClient({
           </div>
         </header>
         <main className="hk-topic-container" style={{ paddingTop: 48 }}>
-          <div className="hk-topic-empty">
-            <TopicIcon name={topicName} size="hero" variant="badge" />
-            <strong style={{ fontSize: 18, color: "var(--ink)" }}>#{topicName}</strong>
-            <span>该话题暂未创建</span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-              <button
-                type="button"
-                className="hk-topic-btn hk-topic-btn--primary"
-                disabled={creating}
-                onClick={() => void createMissingTopic()}
-              >
-                <Plus size={15} />
-                <span>{creating ? "创建中…" : "创建此话题"}</span>
-              </button>
-              <Link href={TOPICS_HUB_HREF} className="hk-topic-btn">
-                浏览全部话题
-              </Link>
+          <HeikaPageMotion variant="push">
+            <div className="hk-topic-empty">
+              <TopicIcon name={topicName} size="hero" variant="badge" />
+              <strong style={{ fontSize: 18, color: "var(--ink)" }}>#{topicName}</strong>
+              <span>该话题暂未创建</span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className="hk-topic-btn hk-topic-btn--primary"
+                  disabled={creating}
+                  onClick={() => void createMissingTopic()}
+                >
+                  <Plus size={15} />
+                  <span>{creating ? "创建中…" : "创建此话题"}</span>
+                </button>
+                <Link href={TOPICS_HUB_HREF} className="hk-topic-btn">
+                  浏览全部话题
+                </Link>
+              </div>
             </div>
-          </div>
+          </HeikaPageMotion>
         </main>
         {toast && (
           <div className="hk-topic-toast" role="status" aria-live="polite">
@@ -463,7 +466,7 @@ export default function TopicDetailClient({
             <button
               type="button"
               className="hk-topic-back"
-              onClick={() => goBack(router, TOPICS_HUB_HREF)}
+              onClick={() => goBack(router, TOPICS_HUB_HREF, { dir: "pop" })}
             >
               <ArrowLeft size={16} />
               <span>返回</span>
@@ -504,6 +507,7 @@ export default function TopicDetailClient({
         </div>
       </header>
 
+      <HeikaPageMotion variant="push">
       {topic && (() => {
         const accentHex = getTopicAmbientAccent(topic.iconKey, topic.coverAccent);
         const preset = TOPIC_COVER_PRESETS.find((item) => item.id === topic.coverTemplateId);
@@ -779,6 +783,7 @@ export default function TopicDetailClient({
           </div>
         )}
       </main>
+      </HeikaPageMotion>
 
       {topic && (
         <SharePanel

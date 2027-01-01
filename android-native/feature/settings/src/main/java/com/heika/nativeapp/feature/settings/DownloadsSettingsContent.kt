@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,10 +59,10 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 private enum class DownloadFilter(val label: String) {
-    ALL("全部"),
-    RUNNING("下载中"),
-    COMPLETED("已完成"),
-    FAILED("失败"),
+    ALL(HeikaLocale.t("全部")),
+    RUNNING(HeikaLocale.t("下载中")),
+    COMPLETED(HeikaLocale.t("已完成")),
+    FAILED(HeikaLocale.t("失败")),
 }
 
 @Composable
@@ -145,7 +146,7 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "已下载总量 · 保存位置：下载 / HEIKA",
+                            text = HeikaLocale.t("已下载总量 · 保存位置：下载 / HEIKA"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.5.sp,
                         )
@@ -171,9 +172,9 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SummaryStatPill("下载中", runningCount, if (runningCount > 0) goldAccent else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
-                    SummaryStatPill("已完成", completedCount, if (dark) Color(0xFF4ADE80) else Color(0xFF15803D), Modifier.weight(1f))
-                    SummaryStatPill("失败", failedCount, if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+                    SummaryStatPill(HeikaLocale.t("下载中"), runningCount, if (runningCount > 0) goldAccent else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
+                    SummaryStatPill(HeikaLocale.t("已完成"), completedCount, if (dark) Color(0xFF4ADE80) else Color(0xFF15803D), Modifier.weight(1f))
+                    SummaryStatPill(HeikaLocale.t("失败"), failedCount, if (failedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
                 }
 
                 HorizontalDivider(color = borderColor.copy(alpha = 0.6f), thickness = 0.6.dp)
@@ -185,13 +186,13 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "仅 Wi-Fi 下载",
+                            text = HeikaLocale.t("仅 Wi-Fi 下载"),
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            text = "开启后新建下载任务仅在 Wi-Fi 下进行",
+                            text = HeikaLocale.t("开启后新建下载任务仅在 Wi-Fi 下进行"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                         )
@@ -200,7 +201,7 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                         checked = wifiOnly,
                         onCheckedChange = { enabled ->
                             HeikaDownloadManager.setWifiOnly(context, enabled)
-                            HeikaNoticeBus.showSelection(if (enabled) "已开启仅 Wi-Fi 下载" else "已允许移动网络下载")
+                            HeikaNoticeBus.showSelection(if (enabled) HeikaLocale.t("已开启仅 Wi-Fi 下载") else HeikaLocale.t("已允许移动网络下载"))
                         },
                     )
                 }
@@ -274,13 +275,13 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                         )
                     }
                     Text(
-                        text = if (filter == DownloadFilter.ALL) "暂无下载记录" else "暂无「${filter.label}」任务",
+                        text = if (filter == DownloadFilter.ALL) HeikaLocale.t("暂无下载记录") else "暂无「${filter.label}」任务",
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "在应用内浏览网页下载安装包、文档或资源时，会自动归档到这里管理。",
+                        text = HeikaLocale.t("在应用内浏览网页下载安装包、文档或资源时，会自动归档到这里管理。"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -318,14 +319,14 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "清理已完成记录 ($completedCount)",
+                        text = HeikaLocale.t("清理已完成记录 ($completedCount)"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
                 Text(
-                    text = "仅清除列表记录，已保存到「下载 / HEIKA」的文件不会被删除。",
+                    text = HeikaLocale.t("仅清除列表记录，已保存到「下载 / HEIKA」的文件不会被删除。"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
@@ -340,10 +341,10 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
     pendingDelete?.let { target ->
         HeikaAlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text("删除下载记录") },
+            title = { Text(HeikaLocale.t("删除下载记录")) },
             text = {
                 Text(
-                    "「${target.fileName}」\n可以选择仅移除列表记录，或同时删除本地文件。",
+                    HeikaLocale.t("「${target.fileName}」\n可以选择仅移除列表记录，或同时删除本地文件。"),
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
                 )
@@ -354,20 +355,20 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
                         onClick = {
                             HeikaDownloadManager.deleteItem(context, target.id, deleteFile = false)
                             pendingDelete = null
-                            HeikaNoticeBus.show("已删除记录", HeikaNoticeKind.SUCCESS)
+                            HeikaNoticeBus.show(HeikaLocale.t("已删除记录"), HeikaNoticeKind.SUCCESS)
                         },
-                    ) { Text("仅删除记录") }
+                    ) { Text(HeikaLocale.t("仅删除记录")) }
                     TextButton(
                         onClick = {
                             HeikaDownloadManager.deleteItem(context, target.id, deleteFile = true)
                             pendingDelete = null
-                            HeikaNoticeBus.show("已删除记录和文件", HeikaNoticeKind.SUCCESS)
+                            HeikaNoticeBus.show(HeikaLocale.t("已删除记录和文件"), HeikaNoticeKind.SUCCESS)
                         },
-                    ) { Text("同时删除文件", color = MaterialTheme.colorScheme.error) }
+                    ) { Text(HeikaLocale.t("同时删除文件"), color = MaterialTheme.colorScheme.error) }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDelete = null }) { Text(HeikaLocale.t("取消")) }
             },
         )
     }
@@ -375,19 +376,19 @@ internal fun DownloadsSettingsContent(modifier: Modifier = Modifier) {
     if (clearConfirmOpen) {
         HeikaAlertDialog(
             onDismissRequest = { clearConfirmOpen = false },
-            title = { Text("清理已完成记录") },
-            text = { Text("将移除 $completedCount 条已完成记录，本地文件会保留在「下载 / HEIKA」。") },
+            title = { Text(HeikaLocale.t("清理已完成记录")) },
+            text = { Text(HeikaLocale.t("将移除 $completedCount 条已完成记录，本地文件会保留在「下载 / HEIKA」。")) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         HeikaDownloadManager.clearCompleted(context)
                         clearConfirmOpen = false
-                        HeikaNoticeBus.show("已清理已完成记录", HeikaNoticeKind.SUCCESS)
+                        HeikaNoticeBus.show(HeikaLocale.t("已清理已完成记录"), HeikaNoticeKind.SUCCESS)
                     },
-                ) { Text("确认清理") }
+                ) { Text(HeikaLocale.t("确认清理")) }
             },
             dismissButton = {
-                TextButton(onClick = { clearConfirmOpen = false }) { Text("取消") }
+                TextButton(onClick = { clearConfirmOpen = false }) { Text(HeikaLocale.t("取消")) }
             },
         )
     }
@@ -441,10 +442,10 @@ private fun DownloadTaskCard(
     }
     val statusText = remember(item) {
         when (item.status) {
-            HeikaDownloadItem.Status.RUNNING -> item.errorMessage?.takeIf { it.isNotBlank() } ?: "下载中"
-            HeikaDownloadItem.Status.COMPLETED -> "已完成"
-            HeikaDownloadItem.Status.FAILED -> item.errorMessage?.takeIf { it.isNotBlank() } ?: "下载失败"
-            HeikaDownloadItem.Status.CANCELLED -> "已取消"
+            HeikaDownloadItem.Status.RUNNING -> item.errorMessage?.takeIf { it.isNotBlank() } ?: HeikaLocale.t("下载中")
+            HeikaDownloadItem.Status.COMPLETED -> HeikaLocale.t("已完成")
+            HeikaDownloadItem.Status.FAILED -> item.errorMessage?.takeIf { it.isNotBlank() } ?: HeikaLocale.t("下载失败")
+            HeikaDownloadItem.Status.CANCELLED -> HeikaLocale.t("已取消")
         }
     }
     val statusColor = when (item.status) {
@@ -461,7 +462,7 @@ private fun DownloadTaskCard(
                 formatDownloadSize(item.downloadedBytes)
             item.totalBytes > 0 -> formatDownloadSize(item.totalBytes)
             item.downloadedBytes > 0 -> formatDownloadSize(item.downloadedBytes)
-            else -> "大小未知"
+            else -> HeikaLocale.t("大小未知")
         }
     }
 
@@ -573,30 +574,30 @@ private fun DownloadTaskCard(
         ) {
             when (item.status) {
                 HeikaDownloadItem.Status.RUNNING -> {
-                    TaskActionChip("取消", color = MaterialTheme.colorScheme.error, border = borderColor, onClick = onCancel)
+                    TaskActionChip(HeikaLocale.t("取消"), color = MaterialTheme.colorScheme.error, border = borderColor, onClick = onCancel)
                 }
                 HeikaDownloadItem.Status.COMPLETED -> {
                     TaskActionChip(
-                        label = if (item.isApk) "安装" else "打开",
+                        label = if (item.isApk) HeikaLocale.t("安装") else HeikaLocale.t("打开"),
                         color = goldAccent,
                         border = goldAccent.copy(alpha = 0.45f),
                         filled = true,
                         onClick = onOpen,
                     )
-                    TaskActionChip("分享", color = MaterialTheme.colorScheme.onSurface, border = borderColor, onClick = onShare)
-                    TaskActionChip("删除", color = MaterialTheme.colorScheme.onSurfaceVariant, border = borderColor, onClick = onDelete)
+                    TaskActionChip(HeikaLocale.t("分享"), color = MaterialTheme.colorScheme.onSurface, border = borderColor, onClick = onShare)
+                    TaskActionChip(HeikaLocale.t("删除"), color = MaterialTheme.colorScheme.onSurfaceVariant, border = borderColor, onClick = onDelete)
                 }
                 HeikaDownloadItem.Status.FAILED,
                 HeikaDownloadItem.Status.CANCELLED,
                 -> {
                     TaskActionChip(
-                        label = "重试",
+                        label = HeikaLocale.t("重试"),
                         color = goldAccent,
                         border = goldAccent.copy(alpha = 0.45f),
                         filled = true,
                         onClick = onRetry,
                     )
-                    TaskActionChip("删除", color = MaterialTheme.colorScheme.onSurfaceVariant, border = borderColor, onClick = onDelete)
+                    TaskActionChip(HeikaLocale.t("删除"), color = MaterialTheme.colorScheme.onSurfaceVariant, border = borderColor, onClick = onDelete)
                 }
             }
         }
@@ -662,10 +663,10 @@ private fun formatRelativeTime(timestampMs: Long): String {
     val hour = 60 * minute
     val day = 24 * hour
     return when {
-        diff < minute -> "刚刚"
-        diff < hour -> "${diff / minute} 分钟前"
-        diff < day -> "${diff / hour} 小时前"
-        diff < 2 * day -> "昨天"
+        diff < minute -> HeikaLocale.t("刚刚")
+        diff < hour -> HeikaLocale.t("${diff / minute} 分钟前")
+        diff < day -> HeikaLocale.t("${diff / hour} 小时前")
+        diff < 2 * day -> HeikaLocale.t("昨天")
         else -> SimpleDateFormat("MM-dd", Locale.US).format(Date(timestampMs))
     }
 }

@@ -1,13 +1,14 @@
 import { NextRequest } from "next/server";
 import { dbError, respond } from "@/lib/server/api";
-import { requireAdmin } from "@/lib/server/require-admin";
+import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
+import { isMissingColumnError } from "@/lib/server/comment-ai-screen";
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 export async function GET(req: NextRequest) {
   return respond(async () => {
-    await requireAdmin(req);
+    await requirePermission(req, "audit.read");
     const service = adminClient();
     const params = req.nextUrl.searchParams;
     const page = Math.max(1, Math.min(10000, Number(params.get("page")) || 1));
@@ -29,26 +30,43 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    let query = service
-      .from("moderation_audit_logs")
-      .select("id,actor_id,action,target_type,target_id,reason,details,created_at", { count: "exact" })
-      .order("created_at", { ascending: false });
-
-    if (actorIds) query = query.in("actor_id", actorIds);
-    if (targetType && targetType !== "all") query = query.eq("target_type", targetType);
-    if (actionPrefix && actionPrefix !== "all") query = query.ilike("action", `${actionPrefix.replace(/[\\%_]/g, "\\$&")}%`);
-    if (rawQ) {
-      if (UUID_RE.test(rawQ)) {
-        query = query.eq("target_id", rawQ.match(UUID_RE)![0]);
-      } else {
-        const safeQ = rawQ.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 80);
-        if (safeQ) query = query.or(`reason.ilike.%${safeQ}%,action.ilike.%${safeQ}%`);
+    const buildQuery = (fields: string) => {
+      let q = service
+        .from("moderation_audit_logs")
+        .select(fields, { count: "exact" })
+        .order("created_at", { ascending: false });
+      if (actorIds) q = q.in("actor_id", actorIds);
+      if (targetType && targetType !== "all") q = q.eq("target_type", targetType);
+      if (actionPrefix && actionPrefix !== "all") q = q.ilike("action", `${actionPrefix.replace(/[\\%_]/g, "\\$&")}%`);
+      if (rawQ) {
+        if (UUID_RE.test(rawQ)) {
+          q = q.eq("target_id", rawQ.match(UUID_RE)![0]);
+        } else {
+          const safeQ = rawQ.replace(/[%,_()."\\*;:\u0000-\u001f\u007f]/g, "").slice(0, 80);
+          if (safeQ) q = q.or(`reason.ilike.%${safeQ}%,action.ilike.%${safeQ}%`);
+        }
       }
-    }
+      return q.range((page - 1) * limit, page * limit - 1);
+    };
 
-    const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
-    dbError(error);
-    const rows = data || [];
+    let result = await buildQuery("id,actor_id,action,target_type,target_id,reason,details,rolled_back_at,rolled_back_by,created_at");
+    if (result.error && isMissingColumnError(result.error)) {
+      result = await buildQuery("id,actor_id,action,target_type,target_id,reason,details,created_at");
+    }
+    dbError(result.error);
+    const rows = (result.data || []) as unknown as Array<{
+      id: number;
+      actor_id: string | null;
+      action: string;
+      target_type: string;
+      target_id: string | null;
+      reason: string | null;
+      details: Record<string, unknown>;
+      rolled_back_at?: string | null;
+      rolled_back_by?: string | null;
+      created_at: string;
+    }>;
+    const count = result.count;
     const loadedActorIds = [...new Set(rows.map((row) => row.actor_id).filter((id): id is string => Boolean(id)))];
     const actors = loadedActorIds.length
       ? await service.from("profiles").select("id,nickname").in("id", loadedActorIds)

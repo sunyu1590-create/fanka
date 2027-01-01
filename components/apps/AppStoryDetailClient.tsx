@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cloudFetch } from "@/lib/cloud";
+import { goBack } from "@/lib/nav-history";
 import AppsShell from "./AppsShell";
 import { AppImage } from "./AppImage";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
@@ -63,11 +64,7 @@ export default function AppStoryDetailClient({ storyKey }: { storyKey: string })
   }, [storyKey, category]);
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push(`/apps${suffix}`);
-    }
+    goBack(router, `/apps${suffix}`, { dir: "pop" });
   };
 
   return (

@@ -234,12 +234,14 @@ data class UploadedAudioResult(
     val originalBytes: Long,
     val byteSize: Long,
     val mimeType: String,
+    val reused: Boolean = false,
 ) {
     companion object {
         const val MAX_SOURCE_BYTES = 200L * 1024L * 1024L
         const val MAX_UPLOAD_BYTES = 15L * 1024L * 1024L
         const val MAX_DURATION_SEC = 600
         const val CONSENT_PHRASE = "我已知晓并同意"
+        const val TERMS_VERSION = "v1-2026-12-25"
 
         fun from(json: JSONObject): UploadedAudioResult = UploadedAudioResult(
             path = json.optString("path"),
@@ -249,6 +251,7 @@ data class UploadedAudioResult(
             originalBytes = json.optLong("original_bytes", 0L),
             byteSize = json.optLong("byte_size", 0L),
             mimeType = json.optString("mime_type", "audio/mp4"),
+            reused = json.optBoolean("reused", false),
         )
     }
 }

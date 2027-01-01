@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,11 +109,11 @@ fun LiquidGlassSettingsScreen(
             .statusBarsPadding(),
     ) {
         BackHeader(
-            title = "液态玻璃效果",
+            title = HeikaLocale.t("液态玻璃效果"),
             onBack = onBack,
             trailing = {
                 HeikaGlassHeaderAction(
-                    text = "恢复默认",
+                    text = HeikaLocale.t("恢复默认"),
                     onClick = {
                         onToggleTurbo(false)
                         onSelectPreset(LiquidGlassPreset.Clear.id)
@@ -220,13 +221,13 @@ fun LiquidGlassSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "HEIKA · 光学折射实时预览",
+                            text = HeikaLocale.t("HEIKA · 光学折射实时预览"),
                             color = if (previewDark) Color.White.copy(alpha = 0.88f) else Color(0xFF151923),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "轻触下方玻璃胶囊，即可实时感受通透度与 Q 弹手感",
+                            text = HeikaLocale.t("轻触下方玻璃胶囊，即可实时感受通透度与 Q 弹手感"),
                             color = if (previewDark) Color.White.copy(alpha = 0.62f) else Color(0xFF334155),
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -237,9 +238,9 @@ fun LiquidGlassSettingsScreen(
 
                 // 左上角当前渲染状态徽标
                 val statusLabel = when {
-                    motion.turboPerformance -> "极速模式"
-                    config.shadersEnabled -> "液态折射中 · ${activePreset.label}"
-                    else -> "高斯模糊兜底"
+                    motion.turboPerformance -> HeikaLocale.t("极速模式")
+                    config.shadersEnabled -> HeikaLocale.t("液态折射中 · ${activePreset.label}")
+                    else -> HeikaLocale.t("高斯模糊兜底")
                 }
                 Box(
                     modifier = Modifier
@@ -268,7 +269,7 @@ fun LiquidGlassSettingsScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = if (previewDark) "深色背景" else "浅色背景",
+                        text = if (previewDark) HeikaLocale.t("深色背景") else HeikaLocale.t("浅色背景"),
                         color = if (previewDark) Color.White.copy(alpha = 0.92f) else Color(0xFF1A1D24),
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -281,7 +282,7 @@ fun LiquidGlassSettingsScreen(
                     LocalHeikaGlassPreset provides activePreset,
                     LocalHeikaGlassConfig provides config,
                 ) {
-                    val sampleTabs = listOf("探索", "应用", "消息", "我的")
+                    val sampleTabs = listOf(HeikaLocale.t("探索"), HeikaLocale.t("应用"), HeikaLocale.t("消息"), HeikaLocale.t("我的"))
                     HeikaLiquidGlassBox(
                         hazeState = previewHaze,
                         modifier = Modifier
@@ -363,9 +364,9 @@ fun LiquidGlassSettingsScreen(
         ) {
             // 2.1 液态玻璃总开关（关闭后自动兜底轻量高斯模糊）
             GlassToggleCard(
-                title = "液态玻璃光学效果",
+                title = HeikaLocale.t("液态玻璃光学效果"),
                 subtitle = if (glassEnabled) {
-                    "已开启：高通透玻璃 + AGSL 边缘折射与色散"
+                    HeikaLocale.t("已开启：高通透玻璃 + AGSL 边缘折射与色散")
                 } else if (motion.turboPerformance) {
                     "当前处于极速性能模式，已暂停模糊与折射"
                 } else {
@@ -388,13 +389,13 @@ fun LiquidGlassSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "官方精选预设",
+                        text = HeikaLocale.t("官方精选预设"),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "4 套高通透光学预设",
+                        text = HeikaLocale.t("4 套高通透光学预设"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         fontSize = 11.5.sp,
                     )
@@ -459,7 +460,7 @@ fun LiquidGlassSettingsScreen(
                                     if (selected) {
                                         Icon(
                                             imageVector = HeikaIcons.Check,
-                                            contentDescription = "当前选中",
+                                            contentDescription = HeikaLocale.t("当前选中"),
                                             tint = accent,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -503,20 +504,20 @@ fun LiquidGlassSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "自定义液态玻璃参数",
+                        text = HeikaLocale.t("自定义液态玻璃参数"),
                         color = MaterialTheme.colorScheme.onBackground,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (glassEnabled) "实时生效" else "开启液态玻璃后可调",
+                        text = if (glassEnabled) HeikaLocale.t("实时生效") else HeikaLocale.t("开启液态玻璃后可调"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         fontSize = 11.sp,
                     )
                 }
 
                 GlassSliderRow(
-                    label = "底色浓度（越低越通透）",
+                    label = HeikaLocale.t("底色浓度（越低越通透）"),
                     valueText = "${(config.tintAlpha * 100f).roundToInt()}%",
                     value = config.tintAlpha.coerceIn(0.02f, 0.45f),
                     valueRange = 0.02f..0.45f,
@@ -524,7 +525,7 @@ fun LiquidGlassSettingsScreen(
                     onValueChange = { onUpdate(config.copy(tintAlpha = it)) },
                 )
                 GlassSliderRow(
-                    label = "背景模糊半径",
+                    label = HeikaLocale.t("背景模糊半径"),
                     valueText = "${config.blurRadiusDp.roundToInt()} dp",
                     value = config.blurRadiusDp.coerceIn(0f, 32f),
                     valueRange = 0f..32f,
@@ -532,7 +533,7 @@ fun LiquidGlassSettingsScreen(
                     onValueChange = { onUpdate(config.copy(blurRadiusDp = it)) },
                 )
                 GlassSliderRow(
-                    label = "光学折射强度",
+                    label = HeikaLocale.t("光学折射强度"),
                     valueText = "${(config.refractionStrength * 100f).roundToInt()}%",
                     value = config.refractionStrength.coerceIn(0f, 2.4f),
                     valueRange = 0f..2.4f,
@@ -540,7 +541,7 @@ fun LiquidGlassSettingsScreen(
                     onValueChange = { onUpdate(config.copy(refractionStrength = it)) },
                 )
                 GlassSliderRow(
-                    label = "边缘高光与色散",
+                    label = HeikaLocale.t("边缘高光与色散"),
                     valueText = "${(config.rimBrightness * 100f).roundToInt()}%",
                     value = config.rimBrightness.coerceIn(0f, 1.8f),
                     valueRange = 0f..1.8f,
@@ -576,7 +577,7 @@ fun LiquidGlassSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
-                            text = "按钮 Q 弹反馈",
+                            text = HeikaLocale.t("按钮 Q 弹反馈"),
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -623,9 +624,9 @@ fun LiquidGlassSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val quickTiers = listOf(
-                            Triple("轻盈微弹", 0.55f, 0.50f),
-                            Triple("标准 Q 弹", 1.00f, 1.00f),
-                            Triple("强力果冻", 1.50f, 1.45f),
+                            Triple(HeikaLocale.t("轻盈微弹"), 0.55f, 0.50f),
+                            Triple(HeikaLocale.t("标准 Q 弹"), 1.00f, 1.00f),
+                            Triple(HeikaLocale.t("强力果冻"), 1.50f, 1.45f),
                         )
                         quickTiers.forEach { (label, jelly, bloom) ->
                             val isActive = kotlin.math.abs(config.jellyStrength - jelly) < 0.08f
@@ -663,7 +664,7 @@ fun LiquidGlassSettingsScreen(
                     }
 
                     GlassSliderRow(
-                        label = "Q 弹回弹力度",
+                        label = HeikaLocale.t("Q 弹回弹力度"),
                         valueText = "${(config.jellyStrength * 100f).roundToInt()}%",
                         value = config.jellyStrength.coerceIn(0f, 1.8f),
                         valueRange = 0f..1.8f,
@@ -674,7 +675,7 @@ fun LiquidGlassSettingsScreen(
                         },
                     )
                     GlassSliderRow(
-                        label = "按压水滴光晕",
+                        label = HeikaLocale.t("按压水滴光晕"),
                         valueText = "${(config.pressBloomStrength * 100f).roundToInt()}%",
                         value = config.pressBloomStrength.coerceIn(0f, 1.8f),
                         valueRange = 0f..1.8f,
@@ -689,8 +690,8 @@ fun LiquidGlassSettingsScreen(
 
             // 2.5 极速性能模式联动开关
             GlassToggleCard(
-                title = "极速性能模式",
-                subtitle = "开启后彻底关闭实时模糊与折射，最大限度降低 GPU 占用与发热",
+                title = HeikaLocale.t("极速性能模式"),
+                subtitle = HeikaLocale.t("开启后彻底关闭实时模糊与折射，最大限度降低 GPU 占用与发热"),
                 checked = motion.turboPerformance,
                 onCheckedChange = { enabled ->
                     onToggleTurbo(enabled)

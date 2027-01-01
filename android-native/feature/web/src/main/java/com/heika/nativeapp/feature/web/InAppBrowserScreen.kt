@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.web
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -113,8 +115,8 @@ class InAppBrowserViewModel @Inject constructor(
     fun submitReport(url: String, reason: String) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { appsRepo.submitLinkReport(url, reason) }
-                .onSuccess { HeikaNoticeBus.show("已收到你的举报，我们会尽快核查", HeikaNoticeKind.SUCCESS) }
-                .onFailure { err -> HeikaNoticeBus.show(err.message ?: "举报提交失败，请登录后重试", HeikaNoticeKind.ERROR) }
+                .onSuccess { HeikaNoticeBus.show(HeikaLocale.t("已收到你的举报，我们会尽快核查"), HeikaNoticeKind.SUCCESS) }
+                .onFailure { err -> HeikaNoticeBus.show(err.message ?: HeikaLocale.t("举报提交失败，请登录后重试"), HeikaNoticeKind.ERROR) }
         }
     }
 }
@@ -224,6 +226,7 @@ fun InAppBrowserScreen(
     var reportReason by remember { mutableStateOf("") }
     var externalWarningUrl by remember { mutableStateOf<String?>(null) }
     var sharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
+    var pendingSharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
     var securityDialogOpen by remember { mutableStateOf(false) }
     var securityInfo by remember { mutableStateOf<BrowserSecurityInfo?>(null) }
     var sslCert by remember { mutableStateOf<SslCertificate?>(null) }
@@ -241,7 +244,7 @@ fun InAppBrowserScreen(
     }
 
     val activeProtocolLabel = when {
-        !isHttps -> "HTTP 未加密"
+        !isHttps -> HeikaLocale.t("HTTP 未加密")
         securityInfo?.host == hostLabel && !securityInfo?.tlsProtocol.isNullOrBlank() -> securityInfo?.tlsProtocol.orEmpty()
         else -> "HTTPS"
     }
@@ -258,7 +261,7 @@ fun InAppBrowserScreen(
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
-            HeikaNoticeBus.show("没有可用的系统浏览器", HeikaNoticeKind.ERROR)
+            HeikaNoticeBus.show(HeikaLocale.t("没有可用的系统浏览器"), HeikaNoticeKind.ERROR)
         }
     }
 
@@ -284,11 +287,21 @@ fun InAppBrowserScreen(
         }
     }
 
+    LaunchedEffect(pendingSharePayload, moreOpen) {
+        val pending = pendingSharePayload ?: return@LaunchedEffect
+        if (!moreOpen) {
+            delay(40L)
+            sharePayload = pending
+            pendingSharePayload = null
+        }
+    }
+
     BackHandler {
         val wv = webViewRef
         when {
             externalWarningUrl != null -> externalWarningUrl = null
             sharePayload != null -> sharePayload = null
+            pendingSharePayload != null -> pendingSharePayload = null
             securityDialogOpen -> securityDialogOpen = false
             moreOpen -> moreOpen = false
             !needClearHistory && wv != null && wv.canGoBack() -> wv.goBack()
@@ -427,7 +440,7 @@ fun InAppBrowserScreen(
                             error: WebResourceError?,
                         ) {
                             if (request?.isForMainFrame == true) {
-                                loadError = error?.description?.toString()?.takeIf(String::isNotBlank) ?: "网页加载失败，请检查网络或用外部浏览器打开"
+                                loadError = error?.description?.toString()?.takeIf(String::isNotBlank) ?: HeikaLocale.t("网页加载失败，请检查网络或用外部浏览器打开")
                             }
                         }
 
@@ -514,7 +527,7 @@ fun InAppBrowserScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(HeikaIcons.Warning, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(28.dp))
-                    Text("网页暂时打不开", color = barInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("网页暂时打不开"), color = barInk, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         loadError.orEmpty(),
                         color = subInk,
@@ -536,7 +549,7 @@ fun InAppBrowserScreen(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("重试", color = barBg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("重试"), color = barBg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Box(
                             Modifier
@@ -547,7 +560,7 @@ fun InAppBrowserScreen(
                                 .clickable { requestOpenExternal(currentUrl) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("浏览器打开", color = barInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("浏览器打开"), color = barInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -571,7 +584,7 @@ fun InAppBrowserScreen(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = pageTitle.ifBlank { hostLabel.ifBlank { "网页" } },
+                        text = pageTitle.ifBlank { hostLabel.ifBlank { HeikaLocale.t("网页") } },
                         color = barInk,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -589,7 +602,7 @@ fun InAppBrowserScreen(
                     ) {
                         Icon(
                             imageVector = if (isHttps) HeikaIcons.Locked else HeikaIcons.Warning,
-                            contentDescription = if (isHttps) "加密连接详情" else "非加密连接详情",
+                            contentDescription = if (isHttps) HeikaLocale.t("加密连接详情") else HeikaLocale.t("非加密连接详情"),
                             tint = if (isHttps) Color(0xFF34D399).copy(alpha = 0.90f) else Color(0xFFF59E0B),
                             modifier = Modifier.size(10.5.dp),
                         )
@@ -659,7 +672,7 @@ fun InAppBrowserScreen(
                     .clickable { moreOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.More, contentDescription = "更多操作", tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
+                Icon(HeikaIcons.More, contentDescription = HeikaLocale.t("更多操作"), tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
             }
             Box(
                 modifier = Modifier
@@ -674,7 +687,7 @@ fun InAppBrowserScreen(
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.Close, contentDescription = "关闭网页", tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(14.5.dp))
+                Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭网页"), tint = barInk.copy(alpha = 0.90f), modifier = Modifier.size(14.5.dp))
             }
         }
 
@@ -698,10 +711,10 @@ fun InAppBrowserScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                MiniNavIcon(HeikaIcons.Back, "后退", enabled = canGoBack, tint = barInk) { webViewRef?.goBack() }
-                MiniNavIcon(HeikaIcons.Forward, "前进", enabled = canGoForward, tint = barInk) { webViewRef?.goForward() }
+                MiniNavIcon(HeikaIcons.Back, HeikaLocale.t("后退"), enabled = canGoBack, tint = barInk) { webViewRef?.goBack() }
+                MiniNavIcon(HeikaIcons.Forward, HeikaLocale.t("前进"), enabled = canGoForward, tint = barInk) { webViewRef?.goForward() }
                 Box(Modifier.width(0.6.dp).height(16.dp).background(capsuleBorder))
-                MiniNavIcon(HeikaIcons.Retry, "刷新", enabled = true, tint = barInk) { webViewRef?.reload() }
+                MiniNavIcon(HeikaIcons.Retry, HeikaLocale.t("刷新"), enabled = true, tint = barInk) { webViewRef?.reload() }
             }
         }
 
@@ -717,50 +730,63 @@ fun InAppBrowserScreen(
             ) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        hostLabel.ifBlank { "网页操作" },
+                        hostLabel.ifBlank { HeikaLocale.t("网页操作") },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BrowserActionTile(HeikaIcons.Share, "分享", Modifier.weight(1f)) {
-                            requestDismiss()
-                            val cleanTitle = pageTitle.ifBlank { hostLabel.ifBlank { "网页链接" } }
-                            sharePayload = HeikaSharePayload(
+                        BrowserActionTile(HeikaIcons.Share, HeikaLocale.t("分享"), Modifier.weight(1f)) {
+                            val rawTitle = pageTitle.trim()
+                            val isErrorTitle = loadError != null ||
+                                rawTitle.isBlank() ||
+                                rawTitle.equals("about:blank", ignoreCase = true) ||
+                                rawTitle.contains("网页无法打开") ||
+                                rawTitle.contains("网页暂时打不开") ||
+                                rawTitle.contains("Webpage not available", ignoreCase = true) ||
+                                rawTitle.contains("ERR_")
+                            val cleanTitle = if (isErrorTitle) {
+                                hostLabel.ifBlank { HeikaLocale.t("网页链接") }
+                            } else {
+                                rawTitle
+                            }
+                            val urlToShare = currentUrl.trim()
+                            pendingSharePayload = HeikaSharePayload(
                                 sheetTitle = "分享网页",
                                 title = cleanTitle,
-                                subtitle = hostLabel.ifBlank { currentUrl },
-                                badge = if (isHttps) "$activeProtocolLabel · 端内浏览器" else "网页链接 · 端内浏览器",
+                                subtitle = hostLabel.ifBlank { urlToShare },
+                                badge = if (isHttps) HeikaLocale.t("$activeProtocolLabel · 端内浏览器") else HeikaLocale.t("网页链接 · 端内浏览器"),
                                 thumbUrl = null,
-                                shareUrl = currentUrl,
-                                shareText = "$cleanTitle\n$currentUrl",
+                                shareUrl = urlToShare,
+                                shareText = if (cleanTitle == urlToShare) urlToShare else "$cleanTitle\n$urlToShare",
                                 resourceType = "link",
-                                resourceId = currentUrl,
+                                resourceId = urlToShare,
                             )
-                        }
-                        BrowserActionTile(HeikaIcons.Copy, "复制链接", Modifier.weight(1f)) {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("网页链接", currentUrl))
                             requestDismiss()
-                            HeikaNoticeBus.show("已复制链接", HeikaNoticeKind.SUCCESS)
                         }
-                        BrowserActionTile(HeikaIcons.Retry, "刷新", Modifier.weight(1f)) {
+                        BrowserActionTile(HeikaIcons.Copy, HeikaLocale.t("复制链接"), Modifier.weight(1f)) {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("网页链接"), currentUrl))
+                            requestDismiss()
+                            HeikaNoticeBus.show(HeikaLocale.t("已复制链接"), HeikaNoticeKind.SUCCESS)
+                        }
+                        BrowserActionTile(HeikaIcons.Retry, HeikaLocale.t("刷新"), Modifier.weight(1f)) {
                             webViewRef?.reload()
                             requestDismiss()
-                            HeikaNoticeBus.show("正在刷新网页", HeikaNoticeKind.INFO)
+                            HeikaNoticeBus.show(HeikaLocale.t("正在刷新网页"), HeikaNoticeKind.INFO)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BrowserActionTile(HeikaIcons.Upload, "推荐为应用", Modifier.weight(1f)) {
+                        BrowserActionTile(HeikaIcons.Upload, HeikaLocale.t("推荐为应用"), Modifier.weight(1f)) {
                             requestDismiss()
                             onRecommendAsApp(currentUrl)
                         }
-                        BrowserActionTile(HeikaIcons.Warning, "举报此链接", Modifier.weight(1f)) {
+                        BrowserActionTile(HeikaIcons.Warning, HeikaLocale.t("举报此链接"), Modifier.weight(1f)) {
                             requestDismiss()
                             reportDialogOpen = true
                         }
-                        BrowserActionTile(HeikaIcons.OpenInNew, "浏览器打开", Modifier.weight(1f)) {
+                        BrowserActionTile(HeikaIcons.OpenInNew, HeikaLocale.t("浏览器打开"), Modifier.weight(1f)) {
                             requestDismiss()
                             requestOpenExternal(currentUrl)
                         }
@@ -773,14 +799,14 @@ fun InAppBrowserScreen(
         if (reportDialogOpen) {
             HeikaAlertDialog(
                 onDismissRequest = { reportDialogOpen = false },
-                title = { Text("举报此链接") },
+                title = { Text(HeikaLocale.t("举报此链接")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(hostLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         OutlinedTextField(
                             value = reportReason,
                             onValueChange = { reportReason = it.take(300) },
-                            placeholder = { Text("请描述问题（如欺诈、钓鱼、色情低俗）") },
+                            placeholder = { Text(HeikaLocale.t("请描述问题（如欺诈、钓鱼、色情低俗）")) },
                             minLines = 2,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -795,10 +821,10 @@ fun InAppBrowserScreen(
                             reportDialogOpen = false
                             viewModel.submitReport(currentUrl, r)
                         },
-                    ) { Text("提交举报") }
+                    ) { Text(HeikaLocale.t("提交举报")) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { reportDialogOpen = false }) { Text("取消") }
+                    TextButton(onClick = { reportDialogOpen = false }) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }
@@ -828,13 +854,13 @@ fun InAppBrowserScreen(
                             tint = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
                             modifier = Modifier.size(18.dp),
                         )
-                        Text(if (isHttps) "安全连接信息" else "连接未加密")
+                        Text(if (isHttps) HeikaLocale.t("安全连接信息") else HeikaLocale.t("连接未加密"))
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SecurityInfoRow(
-                            label = "加密协议",
+                            label = HeikaLocale.t("加密协议"),
                             value = if (isHttps) {
                                 activeInfo?.tlsProtocol?.let { "$it (HTTPS)" } ?: "HTTPS"
                             } else {
@@ -842,47 +868,51 @@ fun InAppBrowserScreen(
                             },
                             valueColor = if (isHttps) Color(0xFF34D399) else Color(0xFFF59E0B),
                         )
-                        SecurityInfoRow(label = "主机域名", value = hostLabel.ifBlank { currentUrl })
+                        SecurityInfoRow(label = HeikaLocale.t("主机域名"), value = hostLabel.ifBlank { currentUrl })
                         if (isHttps) {
                             SecurityInfoRow(
-                                label = "证书颁发者",
+                                label = HeikaLocale.t("证书颁发者"),
                                 value = issuerText ?: if (cert != null) "已由系统信任根校验" else "等待网页证书信息",
                             )
                             if (!validUntilText.isNullOrBlank()) {
-                                SecurityInfoRow(label = "有效期至", value = validUntilText)
+                                SecurityInfoRow(label = HeikaLocale.t("有效期至"), value = validUntilText)
                             }
                         }
                         SecurityInfoRow(
-                            label = "往返延迟 (RTT)",
+                            label = HeikaLocale.t("往返延迟 (RTT)"),
                             value = activeInfo?.rttMs?.let { "${it} ms" } ?: if (activeInfo != null) "探测不可用" else "探测中…",
                         )
                         SecurityInfoRow(
-                            label = "首屏渲染耗时",
-                            value = firstPaintMs?.let { "${it} ms" } ?: "加载中…",
+                            label = HeikaLocale.t("首屏渲染耗时"),
+                            value = firstPaintMs?.let { "${it} ms" } ?: HeikaLocale.t("加载中…"),
                         )
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { securityDialogOpen = false }) { Text("知道了") }
+                    TextButton(onClick = { securityDialogOpen = false }) { Text(HeikaLocale.t("知道了")) }
                 },
             )
         }
 
         sharePayload?.let { payload ->
-            NativeEntityShareSheet(
-                payload = payload,
-                onDismiss = { sharePayload = null },
-            )
+            Box(Modifier.fillMaxSize().zIndex(50f)) {
+                NativeEntityShareSheet(
+                    payload = payload,
+                    onDismiss = { sharePayload = null },
+                )
+            }
         }
 
         externalWarningUrl?.let { targetUrl ->
-            LinkWarningPage(
-                url = targetUrl,
-                onDismiss = { externalWarningUrl = null },
-                confirmActionLabel = "继续用浏览器打开",
-                dismissActionLabel = "留在黑卡",
-                onConfirmOpenExternal = { launchSystemBrowser(targetUrl) },
-            )
+            Box(Modifier.fillMaxSize().zIndex(60f)) {
+                LinkWarningPage(
+                    url = targetUrl,
+                    onDismiss = { externalWarningUrl = null },
+                    confirmActionLabel = "继续用浏览器打开",
+                    dismissActionLabel = "留在黑卡",
+                    onConfirmOpenExternal = { launchSystemBrowser(targetUrl) },
+                )
+            }
         }
     }
 }
@@ -923,14 +953,14 @@ private fun BrowserLoadingSkeleton(
         Box(Modifier.fillMaxWidth(0.78f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(barColor))
         Spacer(Modifier.height(10.dp))
         Text(
-            if (slowHint) "「$hostLabel」响应较慢，可继续等待或切换系统浏览器" else "正在安全加载 $hostLabel…",
+            if (slowHint) HeikaLocale.t("「$hostLabel」响应较慢，可继续等待或切换系统浏览器") else HeikaLocale.t("正在安全加载 $hostLabel…"),
             color = ink,
             fontSize = 12.sp,
         )
         if (slowHint) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "刷新重试",
+                    HeikaLocale.t("刷新重试"),
                     color = if (dark) Color(0xFF0E1014) else Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -941,7 +971,7 @@ private fun BrowserLoadingSkeleton(
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 )
                 Text(
-                    "外部浏览器打开",
+                    HeikaLocale.t("外部浏览器打开"),
                     color = ink,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,

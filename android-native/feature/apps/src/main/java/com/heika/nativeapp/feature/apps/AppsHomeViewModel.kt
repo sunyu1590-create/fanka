@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
@@ -149,7 +150,7 @@ class AppsHomeViewModel @Inject constructor(
                 .onFailure { err ->
                     // 已有缓存内容时不盖掉屏幕，仅在无缓存时展示错误态
                     if (!hasCachedContent) {
-                        _state.update { it.copy(loading = false, error = err.message ?: "应用中心加载失败") }
+                        _state.update { it.copy(loading = false, error = err.message ?: HeikaLocale.t("应用中心加载失败")) }
                     }
                 }
         }

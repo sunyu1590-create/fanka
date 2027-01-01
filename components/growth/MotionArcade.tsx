@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { HEIKA_EASE, useHeikaMotion } from "@/components/motion/HeikaMotion";
 
 /**
  * Calm-on-touch entrance tile:
@@ -16,6 +17,8 @@ export function SpringTile({
   index?: number;
   className?: string;
 }) {
+  const { reduced } = useHeikaMotion();
+  if (reduced) return <div className={className}>{children}</div>;
   return (
     <motion.div
       className={className}
@@ -23,7 +26,7 @@ export function SpringTile({
       animate={{ opacity: 1, y: 0 }}
       transition={{
         duration: 0.34,
-        ease: [0.22, 1, 0.36, 1],
+        ease: HEIKA_EASE.iosDecel,
         delay: Math.min(index * 0.035, 0.24),
       }}
     >
@@ -45,6 +48,8 @@ export function PopReveal({
   className?: string;
   delay?: number;
 }) {
+  const { reduced } = useHeikaMotion();
+  if (reduced) return <div className={className}>{children}</div>;
   return (
     <motion.div
       className={className}
@@ -77,12 +82,13 @@ export function NumberTicker({
   suffix?: string;
   prefix?: string;
 }) {
+  const { reduced } = useHeikaMotion();
+  const target = Number.isFinite(value) ? value : 0;
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    const target = Number.isFinite(value) ? value : 0;
-    if (target === 0) {
-      setDisplay(0);
+    if (reduced || target === 0) {
+      setDisplay(target);
       return;
     }
     const start = performance.now();
@@ -95,12 +101,12 @@ export function NumberTicker({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [value, durationMs]);
+  }, [target, durationMs, reduced]);
 
   return (
     <>
       {prefix}
-      {display.toLocaleString("zh-CN")}
+      {(reduced ? target : display).toLocaleString("zh-CN")}
       {suffix}
     </>
   );
@@ -116,7 +122,8 @@ export function SparkleHalo({
   color?: string;
   active?: boolean;
 }) {
-  if (!active) return null;
+  const { reduced } = useHeikaMotion();
+  if (!active || reduced) return null;
   const dots = [
     { top: "10%", left: "14%", size: 8, delay: 0 },
     { top: "16%", left: "82%", size: 6, delay: 0.4 },
@@ -168,12 +175,20 @@ export function BlurRevealText({
   className?: string;
   delay?: number;
 }) {
+  const { reduced } = useHeikaMotion();
+  if (reduced) {
+    return (
+      <span className={className} style={{ display: "inline-block" }}>
+        {text}
+      </span>
+    );
+  }
   return (
     <motion.span
       className={className}
       initial={{ opacity: 0, filter: "blur(6px)", y: 6 }}
       animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
-      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.42, delay, ease: HEIKA_EASE.iosDecel }}
       style={{ display: "inline-block" }}
     >
       {text}
@@ -204,6 +219,7 @@ export function SlidingSegmentTabs<T extends string>({
   role?: string;
   ariaLabel?: string;
 }) {
+  const { reduced } = useHeikaMotion();
   return (
     <div className={`ea-seg-tabs ${className}`} role={role} aria-label={ariaLabel}>
       {items.map((item) => {
@@ -217,14 +233,17 @@ export function SlidingSegmentTabs<T extends string>({
             className={`ea-seg-tab${active ? " is-active" : ""}`}
             onClick={() => onChange(item.id)}
           >
-            {active && (
-              <motion.span
-                layoutId={layoutId}
-                className={`ea-seg-pill ${pillClassName}`}
-                transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.72 }}
-                aria-hidden="true"
-              />
-            )}
+            {active &&
+              (reduced ? (
+                <span className={`ea-seg-pill ${pillClassName}`} aria-hidden="true" />
+              ) : (
+                <motion.span
+                  layoutId={layoutId}
+                  className={`ea-seg-pill ${pillClassName}`}
+                  transition={{ type: "spring", stiffness: 460, damping: 36, mass: 0.72 }}
+                  aria-hidden="true"
+                />
+              ))}
             <span className="ea-seg-label">{item.label}</span>
           </button>
         );
@@ -247,6 +266,14 @@ export function SmoothPanel({
   distance?: number;
   children: ReactNode;
 }) {
+  const { reduced } = useHeikaMotion();
+  if (reduced) {
+    return (
+      <div key={panelKey} className={className}>
+        {children}
+      </div>
+    );
+  }
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
@@ -255,7 +282,7 @@ export function SmoothPanel({
         initial={{ opacity: 0, y: distance, filter: "blur(3px)" }}
         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
         exit={{ opacity: 0, y: -Math.round(distance * 0.5), filter: "blur(2px)" }}
-        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.22, ease: HEIKA_EASE.iosDecel }}
       >
         {children}
       </motion.div>
@@ -286,6 +313,7 @@ export function CrossFadeImage({
   onError?: () => void;
   ariaHidden?: boolean;
 }) {
+  const { reduced } = useHeikaMotion();
   const [shownSrc, setShownSrc] = useState(src);
   const [prevSrc, setPrevSrc] = useState<string | null>(null);
   const swapTimer = useRef<number | null>(null);
@@ -293,6 +321,11 @@ export function CrossFadeImage({
 
   useEffect(() => {
     if (!src || src === shownSrc) return;
+    if (reduced) {
+      setPrevSrc(null);
+      setShownSrc(src);
+      return;
+    }
     const id = ++reqId.current;
     const img = new Image();
     img.src = src;
@@ -318,7 +351,21 @@ export function CrossFadeImage({
       if (swapTimer.current !== null) window.clearTimeout(swapTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, [src, reduced]);
+
+  if (reduced) {
+    return (
+      <span className={`ea-xfade-wrap ${className}`} style={style} onClick={onClick} aria-hidden={ariaHidden}>
+        <img
+          src={src}
+          alt={alt}
+          className={`ea-xfade-img is-cur ${imgClassName}`}
+          draggable={false}
+          onError={onError}
+        />
+      </span>
+    );
+  }
 
   return (
     <span className={`ea-xfade-wrap ${className}`} style={style} onClick={onClick} aria-hidden={ariaHidden}>
@@ -341,7 +388,7 @@ export function CrossFadeImage({
         draggable={false}
         initial={prevSrc ? { opacity: 0, scale: 1.018 } : false}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.34, ease: HEIKA_EASE.iosDecel }}
         onError={onError}
       />
     </span>

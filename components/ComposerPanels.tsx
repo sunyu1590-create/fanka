@@ -283,6 +283,7 @@ type Media = {
   status: string;
   progress?: number;
   uploadPhase?: "uploading" | "processing";
+  error?: string;
   mediaKind?: "image" | "live_photo" | "video";
   motionUrl?: string;
 };
@@ -333,7 +334,7 @@ export const ComposerMediaStrip = memo(function ComposerMediaStrip({ images, cov
       {image.mediaKind==="live_photo"&&<span className="composer-kind-badge is-live" aria-label="实况动图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" strokeDasharray="2.5 2.5"/><circle cx="12" cy="12" r="5.4"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>LIVE</span>}
       {image.mediaKind==="video"&&<span className="composer-kind-badge is-video" aria-label="视频">视频</span>}
       {image.status==="uploading"&&<span className="composer-image-state">{image.uploadPhase === "processing" ? "服务器处理中…" : `上传 ${image.progress ?? 0}%`}<progress max={100} value={image.progress ?? 0} aria-label={`第 ${index+1} 个媒体上传 ${image.progress ?? 0}%`}/></span>}
-      {image.status==="failed"&&<button type="button" className="composer-image-retry" disabled={busy} onClick={()=>onRetry(image.id)}>失败 · 重试</button>}
+      {image.status==="failed"&&<button type="button" className="composer-image-retry" disabled={busy} title={image.error || "上传失败，点击重试"} onClick={()=>onRetry(image.id)}>{image.error?.includes("超时") ? "超时 · 重试" : "失败 · 重试"}</button>}
       {onRemove&&(image.status==="ready"||image.status==="failed"||image.status==="uploading")&&<button type="button" className="composer-image-cancel" disabled={busy} aria-label={image.status==="uploading"?`取消上传第 ${index+1} 个媒体`:`移除第 ${index+1} 个媒体`} title={image.status==="uploading"?"取消上传":"移除媒体"} onClick={(event)=>{event.stopPropagation();onRemove(image.id);}}>×</button>}
     </figure>)}
     {images.length<9&&<label className="composer-media-add"><ImagePlus size={23}/><span>添加媒体</span><input type="file" accept={ANY_IMAGE_ACCEPT} multiple disabled={busy} onChange={event=>{onAdd(event.target.files);event.currentTarget.value="";}}/></label>}

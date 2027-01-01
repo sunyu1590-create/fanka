@@ -1,32 +1,14 @@
 "use client";
 
+import { registerBackLayer, runTopBackLayer } from "@/lib/nav-token";
+
 /**
- * Lightweight LIFO back-handler stack shared by Explore subpages, modals,
- * fullscreen 3D viewer, and landscape game modes.
- * Works identically for in-page ← buttons and Android `system.back`.
+ * Explore back-layer helpers backed by the unified global LIFO back-layer stack
+ * in `@/lib/nav-token` so Explore modals, fullscreen 3D viewers, landscape modes,
+ * and site-wide sheets/dialogs always unwind in strict top-to-bottom order.
  */
-type BackHandler = () => boolean;
-
-const stack: BackHandler[] = [];
-
-export function registerExploreBackHandler(handler: BackHandler): () => void {
-  stack.push(handler);
-  return () => {
-    const idx = stack.lastIndexOf(handler);
-    if (idx !== -1) stack.splice(idx, 1);
-  };
-}
-
-export function runTopExploreBackHandler(): boolean {
-  for (let i = stack.length - 1; i >= 0; i -= 1) {
-    try {
-      if (stack[i]()) return true;
-    } catch {
-      /* ignore faulty handler */
-    }
-  }
-  return false;
-}
+export const registerExploreBackHandler = registerBackLayer;
+export const runTopExploreBackHandler = runTopBackLayer;
 
 /**
  * Convert pointer delta in viewport pixels into local percentages for a stage

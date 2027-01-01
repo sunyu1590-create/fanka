@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { cloudRequest } from "@/lib/cloud";
+import { cloudFetch, cloudRequest } from "@/lib/cloud";
+import type { GithubConnectionPublic, GithubSearchQuotaInfo } from "@/lib/server/github-live";
 import { browserDb } from "@/lib/browser-db";
+import { uploadAppPackageDirect } from "@/lib/apps-package-upload";
 import { useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import AppsShell from "./AppsShell";
 import ChoiceSelect from "../ChoiceSelect";
@@ -16,6 +18,7 @@ import {
   IpChevronDown,
   IpChevronRight,
   IpChevronUp,
+  IpCode,
   IpCopy,
   IpHistory,
   IpShield,
@@ -254,6 +257,11 @@ export default function AppsDeveloperClient() {
   const [memberFormOpen, setMemberFormOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [appsListOpen, setAppsListOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      setAppsListOpen(true);
+    }
+  }, []);
   const [readNotifIds, setReadNotifIds] = useState<string[]>([]);
   const [analyticsRange, setAnalyticsRange] = useState<"7d" | "30d">("7d");
   const [analyticsAppId, setAnalyticsAppId] = useState<string>("all");
@@ -280,6 +288,96 @@ export default function AppsDeveloperClient() {
   const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
   const uploadTargetAppRef = useRef<string | null>(null);
   const hiddenFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [ghConn, setGhConn] = useState<GithubConnectionPublic | null>(null);
+  const [ghQuota, setGhQuota] = useState<GithubSearchQuotaInfo | null>(null);
+  const [ghOauthConfigured, setGhOauthConfigured] = useState(true);
+  const [ghLoading, setGhLoading] = useState(true);
+  const [ghBusy, setGhBusy] = useState(false);
+
+  const loadGithubStatus = useCallback(async () => {
+    setGhLoading(true);
+    try {
+      const res = await cloudFetch("/api/v1/auth/github/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => ({}));
+      if (json?.data) {
+        setGhConn(json.data.connection || null);
+        setGhQuota(json.data.quota || null);
+        if (typeof json.data.oauthConfigured === "boolean") {
+          setGhOauthConfigured(json.data.oauthConfigured);
+        }
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      setGhLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGithubStatus();
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const bound = sp.get("gh_bound");
+    const login = sp.get("gh_login");
+    const err = sp.get("gh_err");
+    if (bound === "1") {
+      setNotice(login ? `已成功绑定 GitHub 账号 @${login}` : "已成功绑定 GitHub 账号");
+    } else if (err) {
+      setError(err);
+    }
+    if (bound || err) {
+      sp.delete("gh_bound");
+      sp.delete("gh_login");
+      sp.delete("gh_err");
+      const next = `${window.location.pathname}${sp.toString() ? `?${sp.toString()}` : ""}${window.location.hash || ""}`;
+      window.history.replaceState(null, "", next);
+    }
+  }, [loadGithubStatus, setError, setNotice]);
+
+  const handleGithubBind = async () => {
+    setGhBusy(true);
+    try {
+      const returnTo = `/apps/developer${suffix}`;
+      const res = await cloudFetch("/api/v1/auth/github/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ returnTo }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.data?.authorizeUrl) {
+        throw new Error(json.error || "无法发起 GitHub 授权");
+      }
+      window.location.href = String(json.data.authorizeUrl);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "发起 GitHub 授权失败");
+      setGhBusy(false);
+    }
+  };
+
+  const handleGithubUnbind = async () => {
+    const ok = await confirmInApp("解绑后将恢复每日免费体验额度，随时可以重新一键授权。确认解除 GitHub 账号绑定吗？", {
+      title: "解除 GitHub 账号绑定",
+      confirmLabel: "确认解绑",
+      cancelLabel: "取消",
+    });
+    if (!ok) return;
+    setGhBusy(true);
+    try {
+      const res = await cloudFetch("/api/v1/auth/github/status", { method: "DELETE" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || "解绑失败，请稍后重试");
+      }
+      setNotice("已解除 GitHub 账号绑定");
+      await loadGithubStatus();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "解绑失败");
+    } finally {
+      setGhBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -424,10 +522,6 @@ export default function AppsDeveloperClient() {
     setNotice("");
     setUploadProgress(0);
     try {
-      const form = new FormData();
-      form.append("appId", appId);
-      form.append("file", file);
-
       let token: string | null = null;
       try {
         const db = await browserDb();
@@ -440,29 +534,14 @@ export default function AppsDeveloperClient() {
         token = localStorage.getItem("heika-access-token");
       }
 
-      const json = await new Promise<{ data?: { file?: { fileName: string; sha256: string; scanStatus?: string } }; error?: string }>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        uploadXhrRef.current = xhr;
-        xhr.open("POST", "/api/v1/apps/upload");
-        if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
-        };
-        xhr.onload = () => {
-          try {
-            const parsed = JSON.parse(xhr.responseText || "{}");
-            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
-            else reject(new Error(parsed.error || "安装包上传失败"));
-          } catch {
-            reject(new Error("响应解析失败"));
-          }
-        };
-        xhr.onerror = () => reject(new Error("网络异常，上传失败"));
-        xhr.onabort = () => reject(new Error("已取消上传"));
-        xhr.send(form);
+      const f = await uploadAppPackageDirect({
+        appId,
+        file,
+        token,
+        onProgress: (pct) => setUploadProgress(pct),
+        onXhr: (xhr) => { uploadXhrRef.current = xhr; },
       });
-      const f = json.data?.file;
-      setNotice(`已上传：${f?.fileName || file.name} (${(f?.sha256 || "").slice(0, 10)})`);
+      setNotice(`已上传：${f.fileName || file.name} (${(f.sha256 || "").slice(0, 10)})`);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "上传失败");
@@ -996,6 +1075,110 @@ export default function AppsDeveloperClient() {
           );
         })()}
 
+        <section id="github-bind" className="apps-panel ghl-dev-bind-card" aria-label="GitHub 账号绑定">
+          <div className="ghl-dev-bind-head">
+            <div className="ghl-dev-bind-title">
+              <IpCode size={15} />
+              <strong>GitHub 账号绑定</strong>
+              {!ghLoading && (
+                <span className={`ghl-dev-status-pill${ghConn?.connected ? " is-connected" : ""}`}>
+                  {ghConn?.connected ? "已绑定" : "未绑定"}
+                </span>
+              )}
+            </div>
+            {ghConn?.connected && ghConn.githubLogin && (
+              <a
+                href={`https://github.com/${encodeURIComponent(ghConn.githubLogin)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ghl-dev-link"
+              >
+                访问主页 <IpExternal size={12} />
+              </a>
+            )}
+          </div>
+
+          {ghLoading ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div className="apps-skeleton" style={{ width: 38, height: 38, borderRadius: 11 }} />
+              <div style={{ flex: 1, display: "grid", gap: 6 }}>
+                <div className="apps-skeleton" style={{ width: "36%", height: 13 }} />
+                <div className="apps-skeleton" style={{ width: "62%", height: 11 }} />
+              </div>
+            </div>
+          ) : ghConn?.connected ? (
+            <div className="ghl-dev-bind-body">
+              <div className="ghl-dev-bind-user">
+                {ghConn.githubAvatarUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={ghConn.githubAvatarUrl}
+                    alt={ghConn.githubLogin || "GitHub"}
+                    className="ghl-dev-bind-avatar"
+                  />
+                ) : (
+                  <div className="ghl-dev-bind-avatar is-fallback">
+                    {(ghConn.githubLogin || "G").slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div style={{ minWidth: 0, display: "grid", gap: 2 }}>
+                  <strong style={{ fontSize: 14, color: "var(--apps-ink)" }}>
+                    @{ghConn.githubLogin}
+                  </strong>
+                  <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                    已解锁无限次 GitHub 实时搜索
+                    {ghConn.connectedAt ? ` · 绑定于 ${new Date(ghConn.connectedAt).toLocaleDateString("zh-CN")}` : ""}
+                  </span>
+                </div>
+              </div>
+              <div className="ghl-dev-bind-actions">
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 12, padding: "6px 12px" }}
+                  onClick={() => void handleGithubBind()}
+                  disabled={ghBusy}
+                >
+                  <IpRefresh size={12} /> 重新授权
+                </button>
+                <button
+                  type="button"
+                  className="apps-btn-ghost"
+                  style={{ fontSize: 12, padding: "6px 12px" }}
+                  onClick={() => void handleGithubUnbind()}
+                  disabled={ghBusy}
+                >
+                  解除绑定
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="ghl-dev-bind-body">
+              <div style={{ display: "grid", gap: 3 }}>
+                <span style={{ fontSize: 13, color: "var(--apps-ink)" }}>
+                  绑定 GitHub 账号后，可无限次使用应用中心 GitHub 实时探索与完整详情解析。
+                </span>
+                <span style={{ fontSize: 12, color: "var(--apps-ink-3)", fontVariantNumeric: "tabular-nums" }}>
+                  {ghQuota?.tier === "authed_unbound"
+                    ? `当前每日免费体验剩余 ${ghQuota.remaining ?? 0}/${ghQuota.limit ?? 2} 次`
+                    : "仅申请公开只读权限，可随时一键解绑"}
+                </span>
+              </div>
+              <div className="ghl-dev-bind-actions">
+                <button
+                  type="button"
+                  className="ghl-dev-bind-primary"
+                  onClick={() => void handleGithubBind()}
+                  disabled={ghBusy || !ghOauthConfigured}
+                >
+                  <IpCode size={13} />
+                  {ghBusy ? "跳转中…" : ghOauthConfigured ? "一键授权 GitHub" : "暂未开启 OAuth"}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
         {uploadProgress !== null && (
           <div className="apps-panel" style={{ gap: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, fontVariantNumeric: "tabular-nums" }}>
@@ -1063,7 +1246,8 @@ export default function AppsDeveloperClient() {
           </form>
           </div>
         ) : (
-          <>
+          <div className="dev-workbench-grid">
+            <div className="dev-workbench-main">
             {(data.transfers || []).some((t) => ["pending_recipient", "pending_owner", "pending_admin"].includes(t.status)) && (
               <section className="apps-panel" style={{ gap: 10 }}>
                 <strong style={{ fontSize: 14 }}>待处理的转让与认领（{(data.transfers || []).filter((t) => ["pending_recipient", "pending_owner", "pending_admin"].includes(t.status)).length}）</strong>
@@ -1175,131 +1359,28 @@ export default function AppsDeveloperClient() {
               </section>
             )}
 
-            {activeSeries.length > 0 && (
-              <section className="apps-panel dev-analytics-panel" aria-label="数据趋势与版本洞察">
-                <div className="dev-analytics-head">
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <IpHistory size={15} color="var(--apps-ink-2)" />
-                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600 }}>数据趋势与版本洞察</h2>
-                    <div className="dev-analytics-legend">
-                      <span className="legend-views"><i />浏览</span>
-                      <span className="legend-acq"><i />获取</span>
-                    </div>
+            <section className="apps-panel studio-entry-card" aria-label="应用创作者中心入口">
+              <Link href={`/apps/studio${suffix}`} className="studio-entry-link">
+                <div className="studio-entry-left">
+                  <div className="studio-entry-icon" aria-hidden="true">
+                    <IpHistory size={17} />
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    {data.apps.length > 1 && (
-                      <ChoiceSelect
-                        label="应用视角"
-                        value={analyticsAppId}
-                        onChange={setAnalyticsAppId}
-                        options={[
-                          { value: "all", label: "全部应用汇总" },
-                          ...data.apps.map((a) => ({
-                            value: a.id,
-                            label: a.revisions[0]?.name || a.slug,
-                          })),
-                        ]}
-                      />
-                    )}
-                    <div className="dev-filter-group" role="tablist" aria-label="趋势时间跨度">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={analyticsRange === "7d"}
-                        className={`dev-filter-pill${analyticsRange === "7d" ? " active" : ""}`}
-                        onClick={() => setAnalyticsRange("7d")}
-                      >
-                        7 天
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={analyticsRange === "30d"}
-                        className={`dev-filter-pill${analyticsRange === "30d" ? " active" : ""}`}
-                        onClick={() => setAnalyticsRange("30d")}
-                      >
-                        30 天
-                      </button>
+                  <div className="studio-entry-copy">
+                    <div className="studio-entry-title-row">
+                      <strong>应用创作者中心</strong>
+                      <span className="studio-entry-badge">工作台</span>
                     </div>
+                    <p>
+                      {data.apps.length} 款应用 · 近 7 天 {activeFunnel?.detailVisits ?? 0} 次浏览 ·{" "}
+                      {activeFunnel?.acquireClicks ?? 0} 次获取
+                    </p>
                   </div>
                 </div>
-
-                <div className="dev-analytics-chart-box">
-                  <svg viewBox="0 0 560 128" className="dev-analytics-svg" role="img" aria-label="应用浏览与获取趋势折线图">
-                    <defs>
-                      <linearGradient id="devViewsGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--apps-gold, #C5A665)" stopOpacity="0.26" />
-                        <stop offset="100%" stopColor="var(--apps-gold, #C5A665)" stopOpacity="0" />
-                      </linearGradient>
-                    </defs>
-                    <line x1="12" y1="22" x2="548" y2="22" className="dev-chart-grid" />
-                    <line x1="12" y1="68" x2="548" y2="68" className="dev-chart-grid" />
-                    <line x1="12" y1="114" x2="548" y2="114" className="dev-chart-grid" />
-                    {viewsAreaPoints && <polygon points={viewsAreaPoints} fill="url(#devViewsGrad)" />}
-                    {viewsPoints && <polyline points={viewsPoints} fill="none" stroke="var(--apps-gold, #C5A665)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
-                    {acqPoints && <polyline points={acqPoints} fill="none" stroke="#34D399" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
-                  </svg>
-                  <div className="dev-analytics-axis">
-                    <span>{activeSeries[0]?.label}</span>
-                    <span>{activeSeries[Math.floor(activeSeries.length / 2)]?.label}</span>
-                    <span>{activeSeries[activeSeries.length - 1]?.label}</span>
-                  </div>
-                </div>
-
-                {activeFunnel && (
-                  <div className="dev-funnel-grid" aria-label="渠道转化漏斗">
-                    {([
-                      ["发现页曝光", activeFunnel.discoverViews, 100],
-                      ["详情页访问", activeFunnel.detailVisits, Math.min(100, Math.round((activeFunnel.detailVisits / Math.max(1, activeFunnel.discoverViews)) * 100))],
-                      ["点击获取", activeFunnel.acquireClicks, Math.min(100, Math.round((activeFunnel.acquireClicks / Math.max(1, activeFunnel.discoverViews)) * 100))],
-                      ["实际下载", activeFunnel.actualDownloads, Math.min(100, Math.round((activeFunnel.actualDownloads / Math.max(1, activeFunnel.discoverViews)) * 100))],
-                    ] as const).map(([label, val, pct]) => (
-                      <div key={label} className="dev-funnel-step">
-                        <div className="dev-funnel-top">
-                          <span>{label}</span>
-                          <strong>{val}</strong>
-                        </div>
-                        <div className="dev-version-bar-track" style={{ width: "100%" }}>
-                          <div className="dev-version-bar-fill" style={{ width: `${Math.max(8, pct)}%` }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {versionSummary.length > 0 && (
-                  <div className="dev-version-summary">
-                    {versionSummary.map((item) => {
-                      const pct = Math.max(8, Math.round((item.acquisitions / maxVersionAcq) * 100));
-                      return (
-                        <div key={item.appId} className="dev-version-row">
-                          <div className="dev-version-meta">
-                            <strong>{item.appName}</strong>
-                            <span className="apps-tag-pill">v{item.latestVersion}</span>
-                            <span className="dev-version-sub">共 {item.versionCount} 个版本</span>
-                          </div>
-                          <div className="dev-version-bar-wrap">
-                            <div className="dev-version-bar-track">
-                              <div className="dev-version-bar-fill" style={{ width: `${pct}%` }} />
-                            </div>
-                            <span className="dev-version-nums">{item.acquisitions} 获取 · {item.views} 浏览</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {selectedAppAnalytics && selectedAppAnalytics.versions.length > 0 && (
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 6 }}>
-                        {selectedAppAnalytics.versions.map((ver) => (
-                          <span key={ver.versionName} className="apps-tag-pill">
-                            v{ver.versionName}{ver.isLatest ? " · 当前最新" : ""}{ver.status === "recalled" ? " · 已撤回" : ""}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </section>
-            )}
+                <span className="studio-entry-cta">
+                  进入 <IpChevronRight size={14} />
+                </span>
+              </Link>
+            </section>
 
             <section className="apps-panel">
               <div
@@ -1508,6 +1589,7 @@ export default function AppsDeveloperClient() {
                                       type="button"
                                       role="menuitem"
                                       className="dev-more-item"
+                                      title="支持 APK / APKS / XAPK / AAB / EXE / MSI / MSIX / DMG / PKG / DEB / RPM / AppImage / Flatpak / Snap / IPA / HAP / ZIP 等（≤ 600MB）"
                                       disabled={busy}
                                       onClick={() => triggerUploadForApp(a.id)}
                                     >
@@ -1723,7 +1805,9 @@ export default function AppsDeveloperClient() {
                 </>
               )}
             </section>
+            </div>
 
+            <aside className="dev-workbench-side" aria-label="快捷工具与合规管理">
             {data.apps.length > 0 && data.role !== "viewer" && (
               <section className="apps-panel" aria-label="内测码与灰度分发" style={{ gap: betaSectionExpanded ? 12 : 0 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1973,7 +2057,8 @@ export default function AppsDeveloperClient() {
                 </div>
               )}
             </section>
-          </>
+            </aside>
+          </div>
         )}
       </div>
 

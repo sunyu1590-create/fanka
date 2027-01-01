@@ -1,5 +1,6 @@
 package com.heika.nativeapp.auth
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -157,7 +158,7 @@ fun AccountScreen(
         withFrameNanos { }
         pendingSubmit = false
         if (!termsAgreed) {
-            viewModel.reportError("请先阅读并同意《用户协议》与《隐私政策》")
+            viewModel.reportError(HeikaLocale.t("请先阅读并同意《用户协议》与《隐私政策》"))
             return@LaunchedEffect
         }
         when (latestFlow) {
@@ -174,9 +175,9 @@ fun AccountScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("黑卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(HeikaLocale.t("黑卡"), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "返回",
+                    HeikaLocale.t("返回"),
                     Modifier.clickable { onBack() }.padding(6.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
@@ -189,18 +190,18 @@ fun AccountScreen(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("账号已登录", color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
+                    Text(HeikaLocale.t("账号已登录"), color = MaterialTheme.colorScheme.onBackground, fontSize = 23.sp)
                     Text(state.session?.email ?: state.session?.userId.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     HeikaLiquidGlassButton(
                         onClick = { viewModel.signOut(onBack) },
                         accent = true,
                         modifier = Modifier.fillMaxWidth().height(46.dp),
-                    ) { Text("退出登录", color = androidx.compose.ui.graphics.Color(0xFF14120C), fontWeight = FontWeight.SemiBold) }
+                    ) { Text(HeikaLocale.t("退出登录"), color = androidx.compose.ui.graphics.Color(0xFF14120C), fontWeight = FontWeight.SemiBold) }
 
                     Spacer(Modifier.height(6.dp))
-                    Text("本机账号", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("本机账号"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (state.accounts.size > 1) "切换后无需重新输入密码，最多保留 5 个账号。"
+                        if (state.accounts.size > 1) HeikaLocale.t("切换后无需重新输入密码，最多保留 5 个账号。")
                         else "登录过的账号会记在这里，下次一键切换，最多 5 个。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp,
                     )
@@ -221,19 +222,19 @@ fun AccountScreen(
                             Box(
                                 Modifier.size(30.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .12f)),
                                 contentAlignment = Alignment.Center,
-                            ) { Text((account.email ?: "探").take(1).uppercase(), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            ) { Text((account.email ?: HeikaLocale.t("探")).take(1).uppercase(), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
                                     account.email ?: account.userId.take(8),
                                     color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                if (current) Text("当前登录", color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp)
+                                if (current) Text(HeikaLocale.t("当前登录"), color = MaterialTheme.colorScheme.primary, fontSize = 9.5.sp)
                             }
                             if (current) {
-                                TextButton(enabled = !state.busy, onClick = { viewModel.forgetAccount(account.userId) }) { Text("移除记录", fontSize = 10.sp) }
+                                TextButton(enabled = !state.busy, onClick = { viewModel.forgetAccount(account.userId) }) { Text(HeikaLocale.t("移除记录"), fontSize = 10.sp) }
                             } else {
-                                TextButton(enabled = !state.busy, onClick = { viewModel.switchAccount(account.userId) }) { Text(if (state.busy) "切换中…" else "切换", fontSize = 10.5.sp) }
+                                TextButton(enabled = !state.busy, onClick = { viewModel.switchAccount(account.userId) }) { Text(if (state.busy) HeikaLocale.t("切换中…") else HeikaLocale.t("切换"), fontSize = 10.5.sp) }
                             }
                         }
                     }
@@ -241,7 +242,7 @@ fun AccountScreen(
                         enabled = !state.busy,
                         onClick = { addingAccount = true; email = ""; passwordField = TextFieldValue("") },
                         modifier = Modifier.fillMaxWidth().height(46.dp),
-                    ) { Text("登录其他账号", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Medium) }
+                    ) { Text(HeikaLocale.t("登录其他账号"), color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Medium) }
                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
@@ -252,8 +253,8 @@ fun AccountScreen(
                 ) {
                     if (flow == AccountFlow.LOGIN || flow == AccountFlow.EMAIL_CODE || flow == AccountFlow.SIGN_UP) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                            AuthTab("登录", selected = flow != AccountFlow.SIGN_UP) { viewModel.setFlow(AccountFlow.LOGIN) }
-                            AuthTab("注册", selected = flow == AccountFlow.SIGN_UP) {
+                            AuthTab(HeikaLocale.t("登录"), selected = flow != AccountFlow.SIGN_UP) { viewModel.setFlow(AccountFlow.LOGIN) }
+                            AuthTab(HeikaLocale.t("注册"), selected = flow == AccountFlow.SIGN_UP) {
                                 // 注册统一走网页版（原生只保留登录），避免两套注册 UI 各自维护。
                                 val launcher = onOpenSignupWeb
                                 if (launcher != null) launcher() else viewModel.setFlow(AccountFlow.SIGN_UP)
@@ -263,9 +264,9 @@ fun AccountScreen(
                     }
                     Text(
                         when (flow) {
-                            AccountFlow.SIGN_UP -> "前往网页版注册"
+                            AccountFlow.SIGN_UP -> HeikaLocale.t("前往网页版注册")
                             AccountFlow.RECOVERY_CODE -> if (addingAccount) "登录其他账号" else "找回密码"
-                            AccountFlow.EMAIL_CODE -> "邮箱验证码登录"
+                            AccountFlow.EMAIL_CODE -> HeikaLocale.t("邮箱验证码登录")
                             else -> if (addingAccount) "登录其他账号" else "欢迎回来"
                         },
                         color = MaterialTheme.colorScheme.onBackground,
@@ -294,7 +295,7 @@ fun AccountScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    "密码登录",
+                                    HeikaLocale.t("密码登录"),
                                     color = if (isPwd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     fontWeight = if (isPwd) FontWeight.SemiBold else FontWeight.Medium,
@@ -310,7 +311,7 @@ fun AccountScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    "邮箱验证码登录",
+                                    HeikaLocale.t("邮箱验证码登录"),
                                     color = if (!isPwd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 13.sp,
                                     fontWeight = if (!isPwd) FontWeight.SemiBold else FontWeight.Medium,
@@ -323,8 +324,8 @@ fun AccountScreen(
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it.take(254) },
-                            label = { Text(if (flow == AccountFlow.LOGIN) "邮箱或手机号" else "邮箱") },
-                            placeholder = { Text(if (flow == AccountFlow.LOGIN) "邮箱或 11 位手机号" else "name@example.com") },
+                            label = { Text(if (flow == AccountFlow.LOGIN) HeikaLocale.t("邮箱或手机号") else HeikaLocale.t("邮箱")) },
+                            placeholder = { Text(if (flow == AccountFlow.LOGIN) HeikaLocale.t("邮箱或 11 位手机号") else "name@example.com") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
@@ -332,11 +333,27 @@ fun AccountScreen(
                     }
                     if (flow == AccountFlow.EMAIL_CODE) {
                         var resendSeconds by remember { mutableIntStateOf(0) }
+                        var showCaptchaDialog by remember { mutableStateOf(false) }
+                        LaunchedEffect(state.codeSentTick) {
+                            if (state.codeSentTick > 0) {
+                                resendSeconds = 60
+                            }
+                        }
                         LaunchedEffect(resendSeconds) {
                             if (resendSeconds > 0) {
                                 kotlinx.coroutines.delay(1000L)
                                 resendSeconds -= 1
                             }
+                        }
+                        if (showCaptchaDialog) {
+                            WebCaptchaDialog(
+                                purpose = "login",
+                                onVerified = { ticket ->
+                                    showCaptchaDialog = false
+                                    viewModel.requestLoginCode(email, ticket)
+                                },
+                                onDismiss = { showCaptchaDialog = false },
+                            )
                         }
                         val canSendCode = !state.busy && email.isNotBlank() && resendSeconds == 0
                         val btnShape = RoundedCornerShape(12.dp)
@@ -348,8 +365,8 @@ fun AccountScreen(
                             OutlinedTextField(
                                 value = code,
                                 onValueChange = { value -> code = value.filter { it.isDigit() }.take(6) },
-                                label = { Text("邮箱验证码") },
-                                placeholder = { Text("6 位数字") },
+                                label = { Text(HeikaLocale.t("邮箱验证码")) },
+                                placeholder = { Text(HeikaLocale.t("6 位数字")) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
@@ -370,17 +387,17 @@ fun AccountScreen(
                                         shape = btnShape,
                                     )
                                     .clickable(enabled = canSendCode) {
-                                        resendSeconds = 60
-                                        viewModel.requestLoginCode(email)
+                                        focusManager.clearFocus()
+                                        showCaptchaDialog = true
                                     }
                                     .padding(horizontal = 14.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = when {
-                                        state.busy && resendSeconds == 60 -> "发送中…"
-                                        resendSeconds > 0 -> "${resendSeconds}s 后重发"
-                                        else -> "获取验证码"
+                                        state.busy && resendSeconds == 0 -> HeikaLocale.t("发送中…")
+                                        resendSeconds > 0 -> HeikaLocale.t("${resendSeconds}s 后重发")
+                                        else -> HeikaLocale.t("获取验证码")
                                     },
                                     color = if (canSendCode) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
@@ -392,14 +409,14 @@ fun AccountScreen(
                         }
                     }
                     if (flow == AccountFlow.RECOVERY_CODE) {
-                        OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, label = { Text("账号恢复码") }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = code, onValueChange = { code = it.take(64) }, label = { Text(HeikaLocale.t("账号恢复码")) }, singleLine = true, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth())
                     }
                     if (flow in setOf(AccountFlow.LOGIN, AccountFlow.RECOVERY_CODE)) {
                         OutlinedTextField(
                             value = passwordField,
                             onValueChange = { value -> if (value.text.length <= 128) passwordField = value },
-                            label = { Text(if (flow == AccountFlow.LOGIN) "密码" else "新密码（至少 8 位）") },
-                            placeholder = { Text("至少 8 位") },
+                            label = { Text(if (flow == AccountFlow.LOGIN) HeikaLocale.t("密码") else HeikaLocale.t("新密码（至少 8 位）")) },
+                            placeholder = { Text(HeikaLocale.t("至少 8 位")) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
@@ -409,7 +426,7 @@ fun AccountScreen(
                             }),
                             trailingIcon = {
                                 Text(
-                                    if (passwordVisible) "隐藏" else "显示",
+                                    if (passwordVisible) HeikaLocale.t("隐藏") else HeikaLocale.t("显示"),
                                     Modifier.clickable { passwordVisible = !passwordVisible }.padding(10.dp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.5.sp,
@@ -420,7 +437,7 @@ fun AccountScreen(
                         if (flow == AccountFlow.LOGIN) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Text(
-                                    "忘记密码？",
+                                    HeikaLocale.t("忘记密码？"),
                                     Modifier.clickable { viewModel.setFlow(AccountFlow.RECOVERY_CODE) }.padding(vertical = 2.dp),
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 12.sp,
@@ -440,13 +457,13 @@ fun AccountScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                "密码不太对？可改用邮箱验证码登录",
+                                HeikaLocale.t("密码不太对？可改用邮箱验证码登录"),
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "免记密码，保留当前邮箱一键获取 6 位验证码即可登录",
+                                HeikaLocale.t("免记密码，保留当前邮箱一键获取 6 位验证码即可登录"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp,
@@ -460,7 +477,7 @@ fun AccountScreen(
                                         .padding(horizontal = 13.dp, vertical = 7.dp),
                                 ) {
                                     Text(
-                                        "立即改用验证码",
+                                        HeikaLocale.t("立即改用验证码"),
                                         color = MaterialTheme.colorScheme.onPrimary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -474,24 +491,24 @@ fun AccountScreen(
                                             .clickable { viewModel.setFlow(AccountFlow.RECOVERY_CODE) }
                                             .padding(horizontal = 11.dp, vertical = 7.dp),
                                     ) {
-                                        Text("找回密码", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp)
+                                        Text(HeikaLocale.t("找回密码"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp)
                                     }
                                 }
                             }
                         }
                     }
                     if (flow == AccountFlow.RECOVERY_CODE) {
-                        OutlinedTextField(value = confirmation, onValueChange = { confirmation = it.take(128) }, label = { Text("确认密码") }, singleLine = true, shape = RoundedCornerShape(8.dp), visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = confirmation, onValueChange = { confirmation = it.take(128) }, label = { Text(HeikaLocale.t("确认密码")) }, singleLine = true, shape = RoundedCornerShape(8.dp), visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     }
                     if (flow == AccountFlow.SIGN_UP) {
                         Text(
-                            "注册已统一到网页版：邮箱验证、人机验证与密码设置都在网页里完成，完成后会自动登录本机。",
+                            HeikaLocale.t("注册已统一到网页版：邮箱验证、人机验证与密码设置都在网页里完成，完成后会自动登录本机。"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.5.sp,
                             lineHeight = 18.sp,
                         )
                         Text(
-                            "查看邮箱注册教程",
+                            HeikaLocale.t("查看邮箱注册教程"),
                             Modifier.clickable { helpLauncher?.invoke() }.padding(vertical = 4.dp),
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 12.sp,
@@ -509,22 +526,22 @@ fun AccountScreen(
                             TermsCheckbox(checked = termsAgreed)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
-                                    "我已阅读并同意",
+                                    HeikaLocale.t("我已阅读并同意"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "《用户协议》",
+                                        HeikaLocale.t("《用户协议》"),
                                         Modifier.clickable { legalLauncher?.invoke("terms") }.padding(vertical = 1.dp),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    Text("与", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 3.dp))
+                                    Text(HeikaLocale.t("与"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 3.dp))
                                     Text(
-                                        "《隐私政策》",
+                                        HeikaLocale.t("《隐私政策》"),
                                         Modifier.clickable { legalLauncher?.invoke("privacy") }.padding(vertical = 1.dp),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontSize = 12.sp,
@@ -558,10 +575,10 @@ fun AccountScreen(
                     ) {
                         if (state.busy) CircularProgressIndicator(Modifier.height(18.dp), color = if (canSubmit) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 2.dp)
                         else Text(when (flow) {
-                            AccountFlow.LOGIN -> "登录"
-                            AccountFlow.SIGN_UP -> "创建账号"
-                            AccountFlow.RECOVERY_CODE -> "验证恢复码并重置"
-                            AccountFlow.EMAIL_CODE -> "验证并登录"
+                            AccountFlow.LOGIN -> HeikaLocale.t("登录")
+                            AccountFlow.SIGN_UP -> HeikaLocale.t("创建账号")
+                            AccountFlow.RECOVERY_CODE -> HeikaLocale.t("验证恢复码并重置")
+                            AccountFlow.EMAIL_CODE -> HeikaLocale.t("验证并登录")
                         }, color = if (canSubmit) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                     }
                     when (flow) {
@@ -571,9 +588,9 @@ fun AccountScreen(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("还没有黑卡账号？", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                Text(HeikaLocale.t("还没有黑卡账号？"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 Text(
-                                    "立即注册",
+                                    HeikaLocale.t("立即注册"),
                                     Modifier.clickable { onOpenSignupWeb?.invoke() ?: viewModel.setFlow(AccountFlow.SIGN_UP) }.padding(horizontal = 4.dp, vertical = 4.dp),
                                     color = MaterialTheme.colorScheme.primary,
                                     fontSize = 12.sp,
@@ -582,15 +599,15 @@ fun AccountScreen(
                             }
                         }
                         AccountFlow.SIGN_UP -> Column {
-                            Text("已有账号，直接登录", Modifier.clickable { viewModel.setFlow(AccountFlow.LOGIN) }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp)
-                            Text("前往网页版注册", Modifier.clickable { onOpenSignupWeb?.invoke() }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                            Text(HeikaLocale.t("已有账号，直接登录"), Modifier.clickable { viewModel.setFlow(AccountFlow.LOGIN) }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp)
+                            Text(HeikaLocale.t("前往网页版注册"), Modifier.clickable { onOpenSignupWeb?.invoke() }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                         }
-                        AccountFlow.RECOVERY_CODE -> Text("改用邮箱验证码找回", Modifier.clickable { viewModel.setFlow(AccountFlow.EMAIL_CODE) }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                        AccountFlow.RECOVERY_CODE -> Text(HeikaLocale.t("改用邮箱验证码找回"), Modifier.clickable { viewModel.setFlow(AccountFlow.EMAIL_CODE) }.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                     }
                     if (addingAccount) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                             Text(
-                                "返回当前账号",
+                                HeikaLocale.t("返回当前账号"),
                                 Modifier.clickable { addingAccount = false; email = ""; passwordField = TextFieldValue("") }.padding(vertical = 6.dp, horizontal = 10.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
                             )
@@ -616,7 +633,7 @@ fun AccountScreen(
         var ans2 by remember(challenge.mfaTicket) { mutableStateOf("") }
         com.heika.nativeapp.ui.HeikaAlertDialog(
             onDismissRequest = { if (!state.busy) viewModel.dismissMfaChallenge() },
-            title = { Text("二级验证（Beta）") },
+            title = { Text(HeikaLocale.t("二级验证（Beta）")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -624,55 +641,55 @@ fun AccountScreen(
                             FilterChip(
                                 selected = selectedMethod == "totp",
                                 onClick = { selectedMethod = "totp"; mfaCode = "" },
-                                label = { Text("认证器", fontSize = 11.5.sp) },
+                                label = { Text(HeikaLocale.t("认证器"), fontSize = 11.5.sp) },
                             )
                         }
                         if (challenge.allowEmail) {
                             FilterChip(
                                 selected = selectedMethod == "email",
                                 onClick = { selectedMethod = "email"; mfaCode = "" },
-                                label = { Text("邮箱码", fontSize = 11.5.sp) },
+                                label = { Text(HeikaLocale.t("邮箱码"), fontSize = 11.5.sp) },
                             )
                         }
                         if (challenge.allowQuestions) {
                             FilterChip(
                                 selected = selectedMethod == "security_questions",
                                 onClick = { selectedMethod = "security_questions" },
-                                label = { Text("密保", fontSize = 11.5.sp) },
+                                label = { Text(HeikaLocale.t("密保"), fontSize = 11.5.sp) },
                             )
                         }
                     }
                     when (selectedMethod) {
                         "totp" -> {
-                            Text("请输入身份认证器当前显示的 6 位动态码。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(HeikaLocale.t("请输入身份认证器当前显示的 6 位动态码。"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             OutlinedTextField(
                                 value = mfaCode,
                                 onValueChange = { mfaCode = it.filter(Char::isDigit).take(6) },
-                                label = { Text("6 位动态码") },
+                                label = { Text(HeikaLocale.t("6 位动态码")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         "email" -> {
-                            Text("发送验证码至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(HeikaLocale.t("发送验证码至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}。"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
                                     value = mfaCode,
                                     onValueChange = { mfaCode = it.filter(Char::isDigit).take(6) },
-                                    label = { Text("6 位验证码") },
+                                    label = { Text(HeikaLocale.t("6 位验证码")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(enabled = !state.busy, onClick = { viewModel.sendMfaEmailCode() }) {
-                                    Text(if (state.mfaEmailSent) "重发" else "发送")
+                                    Text(if (state.mfaEmailSent) HeikaLocale.t("重发") else HeikaLocale.t("发送"))
                                 }
                             }
                         }
                         else -> {
-                            Text("1. ${challenge.questions.getOrNull(0) ?: "密保问题 1"}", fontSize = 12.sp)
-                            OutlinedTextField(value = ans1, onValueChange = { ans1 = it }, label = { Text("答案 1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Text("2. ${challenge.questions.getOrNull(1) ?: "密保问题 2"}", fontSize = 12.sp)
-                            OutlinedTextField(value = ans2, onValueChange = { ans2 = it }, label = { Text("答案 2") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Text(HeikaLocale.t("1. ${challenge.questions.getOrNull(0) ?: "密保问题 1"}"), fontSize = 12.sp)
+                            OutlinedTextField(value = ans1, onValueChange = { ans1 = it }, label = { Text(HeikaLocale.t("答案 1")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Text(HeikaLocale.t("2. ${challenge.questions.getOrNull(1) ?: "密保问题 2"}"), fontSize = 12.sp)
+                            OutlinedTextField(value = ans2, onValueChange = { ans2 = it }, label = { Text(HeikaLocale.t("答案 2")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -687,10 +704,10 @@ fun AccountScreen(
                             viewModel.verifyMfa(selectedMethod, code = mfaCode)
                         }
                     },
-                ) { Text(if (state.busy) "验证中…" else "确认登录") }
+                ) { Text(if (state.busy) HeikaLocale.t("验证中…") else HeikaLocale.t("确认登录")) }
             },
             dismissButton = {
-                TextButton(enabled = !state.busy, onClick = { viewModel.dismissMfaChallenge() }) { Text("取消") }
+                TextButton(enabled = !state.busy, onClick = { viewModel.dismissMfaChallenge() }) { Text(HeikaLocale.t("取消")) }
             },
         )
     }
@@ -766,9 +783,9 @@ private fun NewAccountRecoveryPage(codes: List<String>, onConfirm: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 30.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("最后一步。", color = MaterialTheme.colorScheme.onBackground, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        Text(HeikaLocale.t("最后一步。"), color = MaterialTheme.colorScheme.onBackground, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "账号已创建。请保存下面这组恢复码——它是目前唯一能找回密码的方式，忘记密码时我们无法代为重置。",
+            HeikaLocale.t("账号已创建。请保存下面这组恢复码——它是目前唯一能找回密码的方式，忘记密码时我们无法代为重置。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             lineHeight = 20.sp,
@@ -782,7 +799,7 @@ private fun NewAccountRecoveryPage(codes: List<String>, onConfirm: () -> Unit) {
             }
         }
         Text(
-            "每个码只能使用一次。请截图，或复制到密码管理器；离开本页后无法再次查看。",
+            HeikaLocale.t("每个码只能使用一次。请截图，或复制到密码管理器；离开本页后无法再次查看。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,
             lineHeight = 17.sp,
@@ -790,24 +807,24 @@ private fun NewAccountRecoveryPage(codes: List<String>, onConfirm: () -> Unit) {
         TextButton(
             onClick = {
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("HEIKA 账号恢复码", codes.joinToString("\n")))
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(HeikaLocale.t("HEIKA 账号恢复码"), codes.joinToString("\n")))
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("复制全部") }
+        ) { Text(HeikaLocale.t("复制全部")) }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = .7f)).clickable { saved = !saved }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Checkbox(checked = saved, onCheckedChange = { saved = it })
-            Text("我已妥善保存，知道丢失后无法找回", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+            Text(HeikaLocale.t("我已妥善保存，知道丢失后无法找回"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
         }
         HeikaLiquidGlassButton(
             enabled = saved,
             accent = saved,
             onClick = onConfirm,
             modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) { Text("进入黑卡", color = if (saved) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold) }
+        ) { Text(HeikaLocale.t("进入黑卡"), color = if (saved) androidx.compose.ui.graphics.Color(0xFF14120C) else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -831,8 +848,8 @@ private fun InvitationWelcomePage(invitation: org.json.JSONObject, onContinue: (
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("一封专属于你的邀请", color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (opened) "信已展开，慢慢读完这份欢迎。" else "封印已经为你准备好。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(HeikaLocale.t("一封专属于你的邀请"), color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (opened) HeikaLocale.t("信已展开，慢慢读完这份欢迎。") else HeikaLocale.t("封印已经为你准备好。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
         Box(
             Modifier.fillMaxWidth().height(224.dp).clip(RoundedCornerShape(3.dp)).clickable(enabled = !opened) { opened = true },
@@ -864,9 +881,9 @@ private fun InvitationWelcomePage(invitation: org.json.JSONObject, onContinue: (
                 val flap = Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width / 2f, size.height * .92f); close() }
                 drawPath(flap, envelopeBase.copy(alpha = if (opened) .88f else 1f))
             }
-            Text("黑卡邀请函", Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 23.dp), color = androidx.compose.ui.graphics.Color(0xFF56482D), fontSize = 11.sp, letterSpacing = 1.8.sp)
+            Text(HeikaLocale.t("黑卡邀请函"), Modifier.align(Alignment.TopStart).padding(start = 28.dp, top = 23.dp), color = androidx.compose.ui.graphics.Color(0xFF56482D), fontSize = 11.sp, letterSpacing = 1.8.sp)
             Text("✦", Modifier.align(Alignment.Center).padding(top = 2.dp), color = androidx.compose.ui.graphics.Color(0xFFFFF3D0), fontSize = 18.sp)
-            if (!opened) Text("轻触封印，打开这封信", Modifier.align(Alignment.BottomCenter).padding(bottom = 17.dp), color = androidx.compose.ui.graphics.Color(0xFF594B31), fontSize = 11.sp)
+            if (!opened) Text(HeikaLocale.t("轻触封印，打开这封信"), Modifier.align(Alignment.BottomCenter).padding(bottom = 17.dp), color = androidx.compose.ui.graphics.Color(0xFF594B31), fontSize = 11.sp)
         }
         AnimatedVisibility(
             visible = opened,
@@ -876,28 +893,28 @@ private fun InvitationWelcomePage(invitation: org.json.JSONObject, onContinue: (
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(paper).border(1.dp, androidx.compose.ui.graphics.Color(0xFFD6C69F), RoundedCornerShape(4.dp)).padding(horizontal = 23.dp, vertical = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("✦  一封来自黑卡的欢迎信", color = androidx.compose.ui.graphics.Color(0xFF9B7B3E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                Text("谢谢你，受邀而来。", color = androidx.compose.ui.graphics.Color(0xFF25231E), fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
-                Text("你好，欢迎来到黑卡。", color = androidx.compose.ui.graphics.Color(0xFF403B31), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("这封信想先认真地对你说一声谢谢。感谢愿意邀请你的人把黑卡介绍给你，也感谢你愿意接过这份邀请，成为社区的新朋友。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
-                Text("黑卡从一个简单的念头开始：让人们在一次次探索里遇见值得停留的内容，也让每一份真诚的分享都被看见。一个社区慢慢长大，靠的是愿意加入、愿意交流、愿意留下好内容的人。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
-                Text("你的账号已经获得「$badge」标识。其他用户可以在你的公开主页与私信资料旁看到它，知道你是通过社区邀请加入的。这份标识代表一次友好的引荐，也代表我们欢迎你在这里找到自己的位置。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
-                if (days > 0) Text("邀请码已为你的账号开通专业会员 $days 天。希望这段时间能让你更自在地体验黑卡的探索与创作功能。你可以慢慢熟悉这里；当灵感出现时，我们期待看到你愿意分享的故事、经验或作品。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
-                Text("如果你带着创作计划而来，欢迎把这里当作一个认真交流的地方；如果你想先四处看看，也完全没关系。无论从哪里开始，都希望你能发现新的想法，并遇见值得继续交流的人。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
-                Text("再次感谢你的加入。愿你在黑卡的每一次翻阅，都能遇见一点意料之外的惊喜。", color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                Text(HeikaLocale.t("✦  一封来自黑卡的欢迎信"), color = androidx.compose.ui.graphics.Color(0xFF9B7B3E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Text(HeikaLocale.t("谢谢你，受邀而来。"), color = androidx.compose.ui.graphics.Color(0xFF25231E), fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("你好，欢迎来到黑卡。"), color = androidx.compose.ui.graphics.Color(0xFF403B31), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("这封信想先认真地对你说一声谢谢。感谢愿意邀请你的人把黑卡介绍给你，也感谢你愿意接过这份邀请，成为社区的新朋友。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                Text(HeikaLocale.t("黑卡从一个简单的念头开始：让人们在一次次探索里遇见值得停留的内容，也让每一份真诚的分享都被看见。一个社区慢慢长大，靠的是愿意加入、愿意交流、愿意留下好内容的人。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                Text(HeikaLocale.t("你的账号已经获得「$badge」标识。其他用户可以在你的公开主页与私信资料旁看到它，知道你是通过社区邀请加入的。这份标识代表一次友好的引荐，也代表我们欢迎你在这里找到自己的位置。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                if (days > 0) Text(HeikaLocale.t("邀请码已为你的账号开通专业会员 $days 天。希望这段时间能让你更自在地体验黑卡的探索与创作功能。你可以慢慢熟悉这里；当灵感出现时，我们期待看到你愿意分享的故事、经验或作品。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                Text(HeikaLocale.t("如果你带着创作计划而来，欢迎把这里当作一个认真交流的地方；如果你想先四处看看，也完全没关系。无论从哪里开始，都希望你能发现新的想法，并遇见值得继续交流的人。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
+                Text(HeikaLocale.t("再次感谢你的加入。愿你在黑卡的每一次翻阅，都能遇见一点意料之外的惊喜。"), color = androidx.compose.ui.graphics.Color(0xFF625B4F), fontSize = 13.sp, lineHeight = 21.sp)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(3.dp)).background(androidx.compose.ui.graphics.Color(0xFFF4EEDC)).padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("本次邀请礼遇", color = androidx.compose.ui.graphics.Color(0xFF756748), fontSize = 10.sp)
-                        Text(if (days > 0) "专业会员 · $days 天" else badge, color = androidx.compose.ui.graphics.Color(0xFF403722), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("本次邀请礼遇"), color = androidx.compose.ui.graphics.Color(0xFF756748), fontSize = 10.sp)
+                        Text(if (days > 0) HeikaLocale.t("专业会员 · $days 天") else badge, color = androidx.compose.ui.graphics.Color(0xFF403722), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text(badge, color = androidx.compose.ui.graphics.Color(0xFF9B7B3E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 androidx.compose.material3.HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFD8CBAE))
-                Text("诚挚欢迎", Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF756D60), fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                Text("黑卡社区", Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF403B31), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                batch?.let { Text("邀请批次：$it", Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF756D60), fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End) }
+                Text(HeikaLocale.t("诚挚欢迎"), Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF756D60), fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(HeikaLocale.t("黑卡社区"), Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF403B31), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                batch?.let { Text(HeikaLocale.t("邀请批次：$it"), Modifier.fillMaxWidth(), color = androidx.compose.ui.graphics.Color(0xFF756D60), fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End) }
             }
         }
-        if (opened) Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("进入黑卡") }
+        if (opened) Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(HeikaLocale.t("进入黑卡")) }
     }
 }

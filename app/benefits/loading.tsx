@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function BenefitsLoading() {
-  return <PageSkeleton variant="explore" />;
+  return <SceneLoadingShell scene="benefits" delayMs={120} />;
 }

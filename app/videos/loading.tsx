@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function VideosLoading() {
-  return <PageSkeleton variant="video" />;
+  return <SceneLoadingShell scene="video" delayMs={120} />;
 }

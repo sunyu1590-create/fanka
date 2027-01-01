@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,7 +70,7 @@ class AppsDeveloperProfileViewModel @Inject constructor(
             _state.update { it.copy(loading = true, error = null) }
             runCatching { repo.developerProfile(slug) }
                 .onSuccess { d -> _state.update { it.copy(loading = false, data = d) } }
-                .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: "加载失败") } }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: HeikaLocale.t("加载失败")) } }
         }
     }
 }
@@ -96,7 +97,7 @@ fun AppsDeveloperProfileScreen(
                     CircularProgressIndicator(color = p.gold, modifier = Modifier.size(28.dp))
                 }
                 state.error != null || state.data == null -> Box(Modifier.fillMaxSize().padding(top = 100.dp)) {
-                    AppsEmptyBlock(state.error ?: "开发者不存在", "请稍后重试", "重试") { viewModel.load(slug) }
+                    AppsEmptyBlock(state.error ?: HeikaLocale.t("开发者不存在"), HeikaLocale.t("请稍后重试"), HeikaLocale.t("重试")) { viewModel.load(slug) }
                 }
                 else -> {
                     val data = state.data!!
@@ -168,7 +169,7 @@ fun AppsDeveloperProfileScreen(
         )
 
         BackHeader(
-            title = state.data?.developer?.name ?: "开发者主页",
+            title = state.data?.developer?.name ?: HeikaLocale.t("开发者主页"),
             onBack = onBack,
             hazeState = hazeState,
         )

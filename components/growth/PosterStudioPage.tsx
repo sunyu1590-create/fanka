@@ -15,6 +15,7 @@ import {
   Shuffle,
   Sparkles,
 } from "lucide-react";
+import { registerBackLayer } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { AchievementView, DailyOracle } from "@/lib/growth";
 import { STICKER_ARTWORK, BADGE_ARTWORK_BY_KEY } from "@/lib/badge-assets";
@@ -132,6 +133,14 @@ export default function PosterStudioPage() {
     setNotice(msg);
     window.setTimeout(() => setNotice((c) => (c === msg ? "" : c)), 2600);
   }, []);
+
+  useEffect(() => {
+    if (!galleryOpen) return;
+    return registerBackLayer(() => {
+      setGalleryOpen(false);
+      return true;
+    });
+  }, [galleryOpen]);
 
   // Load artistic web fonts once on mount (WenKai handwritten + Noto Serif SC)
   useEffect(() => {

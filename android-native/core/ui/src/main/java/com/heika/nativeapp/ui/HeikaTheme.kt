@@ -1,26 +1,36 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.heika.nativeapp.core.ui.R
+import java.util.concurrent.ConcurrentHashMap
 
 object HeikaRadii {
     /** 2026-11-21：与网页端统一——内容卡 16dp、设置分组 18dp、分类与按钮 11dp。 */
@@ -220,16 +230,180 @@ fun performHeikaHaptic(haptics: androidx.compose.ui.hapticfeedback.HapticFeedbac
 }
 
 val LocalHeikaDark = staticCompositionLocalOf { true }
+val LocalHeikaFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 
-/** Fonts are bundled locally; selectable families are restricted to packaged resources. */
+/** Built-in fonts are bundled locally; stylized SIL OFL 1.1 fonts load on demand from filesDir/fonts. */
 object HeikaFontCatalog {
-    val availableChoices = setOf("system", "oppo_sans")
-    private val families = mapOf(
-        "system" to FontFamily.Default,
-        "oppo_sans" to FontFamily(Font(R.font.oppo_sans_4_0, FontWeight.Normal)),
+    const val CUSTOM_PREFIX = HeikaFontDownloader.CUSTOM_FONT_PREFIX
+    val builtInChoices = setOf("system", "oppo_sans")
+    val remoteChoices = setOf(
+        "lxgw_wenkai",
+        "zhuque_fangsong",
+        "zhi_mang_xing",
+        "ma_shan_zheng",
+        "smiley_sans",
+        "yozai",
     )
-    fun normalize(choice: String): String = choice.takeIf { it in availableChoices } ?: "oppo_sans"
-    fun resolve(choice: String): FontFamily = families[normalize(choice)] ?: FontFamily.Default
+    val availableChoices = builtInChoices + remoteChoices
+    val scopeChoices = setOf("all", "title")
+
+    private val _revision = mutableIntStateOf(0)
+    val revision: Int get() = _revision.intValue
+
+    @Volatile
+    private var appContext: Context? = null
+    private val downloadedFamilies = ConcurrentHashMap<String, FontFamily>()
+    private val customFontNames = ConcurrentHashMap<String, String>()
+    private val checkedMissing = ConcurrentHashMap.newKeySet<String>()
+
+    private val oppoSansWeights = listOf(
+        FontWeight.Light,
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold,
+        FontWeight.ExtraBold,
+    )
+
+    @OptIn(ExperimentalTextApi::class)
+    private fun buildOppoSansFamily(): FontFamily = runCatching {
+        FontFamily(
+            oppoSansWeights.map { w ->
+                Font(
+                    resId = R.font.oppo_sans_4_0,
+                    weight = w,
+                    style = FontStyle.Normal,
+                    variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)),
+                )
+            },
+        )
+    }.getOrElse {
+        FontFamily(
+            oppoSansWeights.map { w ->
+                Font(resId = R.font.oppo_sans_4_0, weight = w, style = FontStyle.Normal)
+            },
+        )
+    }
+
+    private val oppoSansFamily by lazy { buildOppoSansFamily() }
+    private val builtInFamilies by lazy {
+        mapOf(
+            "system" to FontFamily.Default,
+            "oppo_sans" to oppoSansFamily,
+        )
+    }
+
+    fun isCustomFont(choice: String): Boolean {
+        if (!choice.startsWith(CUSTOM_PREFIX)) return false
+        return HeikaFontDownloader.normalizeCustomId(choice) != null
+    }
+
+    private fun canonicalKey(idOrChoice: String): String =
+        if (idOrChoice.startsWith(CUSTOM_PREFIX)) {
+            val safeId = HeikaFontDownloader.normalizeCustomId(idOrChoice)
+            if (safeId != null) "$CUSTOM_PREFIX$safeId" else idOrChoice
+        } else {
+            idOrChoice
+        }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        checkedMissing.clear()
+        runCatching {
+            HeikaFontDownloader.listCustomFonts(appContext!!).forEach { desc ->
+                customFontNames[desc.choiceId] = desc.name
+            }
+        }
+    }
+
+    fun reloadFont(context: Context, id: String) {
+        appContext = context.applicationContext
+        val key = canonicalKey(id)
+        checkedMissing.remove(key)
+        val loaded = if (isCustomFont(key)) {
+            HeikaFontDownloader.getCustomFont(context, key)?.let { customFontNames[key] = it.name }
+            runCatching { HeikaFontDownloader.loadCustomFontFamily(context, key) }.getOrNull()
+        } else {
+            runCatching { HeikaFontDownloader.loadDownloadedFontFamily(context, key) }.getOrNull()
+        }
+        if (loaded != null) {
+            downloadedFamilies[key] = loaded
+        } else {
+            downloadedFamilies.remove(key)
+            checkedMissing.add(key)
+        }
+        _revision.intValue += 1
+    }
+
+    fun updateCustomFontName(idOrChoice: String, name: String) {
+        val key = canonicalKey(idOrChoice)
+        customFontNames[key] = name
+        _revision.intValue += 1
+    }
+
+    fun evictFont(id: String) {
+        val key = canonicalKey(id)
+        downloadedFamilies.remove(key)
+        customFontNames.remove(key)
+        checkedMissing.add(key)
+        _revision.intValue += 1
+    }
+
+    fun evictAllDownloaded(includeCustomFonts: Boolean = false) {
+        if (includeCustomFonts) {
+            downloadedFamilies.clear()
+            customFontNames.clear()
+            checkedMissing.clear()
+        } else {
+            downloadedFamilies.keys.filter { !isCustomFont(it) }.forEach { downloadedFamilies.remove(it) }
+            checkedMissing.removeAll { !isCustomFont(it) }
+        }
+        _revision.intValue += 1
+    }
+
+    fun normalize(choice: String): String = when {
+        choice in availableChoices -> choice
+        isCustomFont(choice) -> canonicalKey(choice)
+        else -> "oppo_sans"
+    }
+    /** Title-only font scope was retired; map legacy values (including "title") safely to "all". */
+    fun normalizeScope(@Suppress("UNUSED_PARAMETER") scope: String): String = "all"
+
+    fun displayName(choice: String): String = when (val normalized = normalize(choice)) {
+        "system" -> HeikaLocale.t("系统默认")
+        "oppo_sans" -> "OPPO Sans 4.0"
+        else -> if (isCustomFont(normalized)) {
+            customFontNames[normalized]
+                ?: appContext?.let { ctx ->
+                    runCatching { HeikaFontDownloader.getCustomFont(ctx, normalized)?.name }.getOrNull()
+                        ?.also { customFontNames[normalized] = it }
+                }
+                ?: HeikaLocale.t("自定义字体")
+        } else {
+            HeikaFontDownloader.RESERVED_FONTS.firstOrNull { it.id == normalized }?.name ?: "OPPO Sans 4.0"
+        }
+    }
+
+    fun resolve(choice: String): FontFamily {
+        val normalized = normalize(choice)
+        builtInFamilies[normalized]?.let { return it }
+        downloadedFamilies[normalized]?.let { return it }
+        val ctx = appContext
+        if (ctx != null && normalized !in checkedMissing) {
+            val loaded = if (isCustomFont(normalized)) {
+                runCatching { HeikaFontDownloader.loadCustomFontFamily(ctx, normalized) }.getOrNull()
+            } else {
+                runCatching { HeikaFontDownloader.loadDownloadedFontFamily(ctx, normalized) }.getOrNull()
+            }
+            if (loaded != null) {
+                downloadedFamilies[normalized] = loaded
+                return loaded
+            } else {
+                checkedMissing.add(normalized)
+            }
+        }
+        return oppoSansFamily
+    }
 }
 
 object HeikaPageTransitions {
@@ -272,6 +446,7 @@ fun HeikaTheme(
     bodyTextScale: Float = 1f,
     titleTextScale: Float = 1f,
     themeSchedule: ThemeScheduleConfig = ThemeScheduleConfig(),
+    fontScope: String = "all",
     content: @Composable () -> Unit,
 ) {
     val currentHourState = androidx.compose.runtime.remember {
@@ -332,25 +507,37 @@ fun HeikaTheme(
         LocalHeikaBodyTextScale provides bodyTextScale.coerceIn(0.85f, 1.35f),
         LocalHeikaTitleTextScale provides titleTextScale.coerceIn(0.85f, 1.3f),
     ) {
-        val family = HeikaFontCatalog.resolve(fontChoice)
+        val fontRevision = HeikaFontCatalog.revision
+        val normalizedChoice = HeikaFontCatalog.normalize(fontChoice)
+        val titleFamily = remember(normalizedChoice, fontRevision) {
+            HeikaFontCatalog.resolve(normalizedChoice)
+        }
+        val bodyFamily = titleFamily
         val base = Typography()
         val typography = base.copy(
-            displayLarge = base.displayLarge.copy(fontFamily = family),
-            displayMedium = base.displayMedium.copy(fontFamily = family),
-            displaySmall = base.displaySmall.copy(fontFamily = family),
-            headlineLarge = base.headlineLarge.copy(fontFamily = family),
-            headlineMedium = base.headlineMedium.copy(fontFamily = family),
-            headlineSmall = base.headlineSmall.copy(fontFamily = family),
-            titleLarge = base.titleLarge.copy(fontFamily = family),
-            titleMedium = base.titleMedium.copy(fontFamily = family),
-            titleSmall = base.titleSmall.copy(fontFamily = family),
-            bodyLarge = base.bodyLarge.copy(fontFamily = family),
-            bodyMedium = base.bodyMedium.copy(fontFamily = family),
-            bodySmall = base.bodySmall.copy(fontFamily = family),
-            labelLarge = base.labelLarge.copy(fontFamily = family),
-            labelMedium = base.labelMedium.copy(fontFamily = family),
-            labelSmall = base.labelSmall.copy(fontFamily = family),
+            displayLarge = base.displayLarge.copy(fontFamily = titleFamily),
+            displayMedium = base.displayMedium.copy(fontFamily = titleFamily),
+            displaySmall = base.displaySmall.copy(fontFamily = titleFamily),
+            headlineLarge = base.headlineLarge.copy(fontFamily = titleFamily),
+            headlineMedium = base.headlineMedium.copy(fontFamily = titleFamily),
+            headlineSmall = base.headlineSmall.copy(fontFamily = titleFamily),
+            titleLarge = base.titleLarge.copy(fontFamily = titleFamily),
+            titleMedium = base.titleMedium.copy(fontFamily = titleFamily),
+            titleSmall = base.titleSmall.copy(fontFamily = titleFamily),
+            bodyLarge = base.bodyLarge.copy(fontFamily = bodyFamily),
+            bodyMedium = base.bodyMedium.copy(fontFamily = bodyFamily),
+            bodySmall = base.bodySmall.copy(fontFamily = bodyFamily),
+            labelLarge = base.labelLarge.copy(fontFamily = bodyFamily),
+            labelMedium = base.labelMedium.copy(fontFamily = bodyFamily),
+            labelSmall = base.labelSmall.copy(fontFamily = bodyFamily),
         )
-        MaterialTheme(colorScheme = scheme, shapes = HeikaShapes, typography = typography, content = content)
+        CompositionLocalProvider(LocalHeikaFontFamily provides bodyFamily) {
+            MaterialTheme(colorScheme = scheme, shapes = HeikaShapes, typography = typography) {
+                ProvideTextStyle(
+                    value = LocalTextStyle.current.copy(fontFamily = bodyFamily),
+                    content = content,
+                )
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.messages
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,29 +48,29 @@ import org.json.JSONObject
  * 提醒只做提示，不拦截消息、不改写原文、不自动弹窗。
  */
 internal val RISK_CATEGORY_TEXT = mapOf(
-    "offsite_contact" to "站外联系方式",
-    "privacy_leak" to "隐私信息",
-    "offsite_payment" to "站外转账",
-    "fraud" to "疑似诈骗",
-    "phishing" to "仿冒链接",
-    "credential_request" to "凭证索要",
-    "impersonation" to "身份冒充",
-    "dangerous_attachment" to "危险文件",
-    "harassment" to "攻击性语言",
-    "extortion" to "威胁勒索",
-    "minor_safety" to "未成年人保护",
-    "spam" to "推广内容",
-    "secret_leak" to "密钥泄露",
-    "account_anomaly" to "账号异常",
+    "offsite_contact" to HeikaLocale.t("站外联系方式"),
+    "privacy_leak" to HeikaLocale.t("隐私信息"),
+    "offsite_payment" to HeikaLocale.t("站外转账"),
+    "fraud" to HeikaLocale.t("疑似诈骗"),
+    "phishing" to HeikaLocale.t("仿冒链接"),
+    "credential_request" to HeikaLocale.t("凭证索要"),
+    "impersonation" to HeikaLocale.t("身份冒充"),
+    "dangerous_attachment" to HeikaLocale.t("危险文件"),
+    "harassment" to HeikaLocale.t("攻击性语言"),
+    "extortion" to HeikaLocale.t("威胁勒索"),
+    "minor_safety" to HeikaLocale.t("未成年人保护"),
+    "spam" to HeikaLocale.t("推广内容"),
+    "secret_leak" to HeikaLocale.t("密钥泄露"),
+    "account_anomaly" to HeikaLocale.t("账号异常"),
 )
 
 internal fun riskCategoryLabel(categories: List<String>, limit: Int = 2): String =
     categories.asSequence().mapNotNull { RISK_CATEGORY_TEXT[it] }.take(limit).joinToString(" · ")
 
 internal fun riskHeadline(level: Int): String = when {
-    level >= 3 -> "高度风险提醒"
-    level == 2 -> "请注意安全"
-    else -> "安全提醒"
+    level >= 3 -> HeikaLocale.t("高度风险提醒")
+    level == 2 -> HeikaLocale.t("请注意安全")
+    else -> HeikaLocale.t("安全提醒")
 }
 
 internal fun riskDefaultDetail(level: Int): String = if (level >= 3) {
@@ -105,7 +106,7 @@ internal fun RiskNotice(
                 modifier = Modifier.padding(top = 1.dp).size(11.dp),
             )
             Text(
-                "这条消息包含${label.ifBlank { "站外联系信息" }}，请谨慎处理。",
+                HeikaLocale.t("这条消息包含${label.ifBlank { "站外联系信息" }}，请谨慎处理。"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
                 lineHeight = 13.sp,
@@ -164,7 +165,7 @@ internal fun RiskNotice(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (expanded) "收起" else "处理 ›",
+                if (expanded) HeikaLocale.t("收起") else HeikaLocale.t("处理 ›"),
                 color = accent,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -192,7 +193,7 @@ internal fun RiskNotice(
                 ) {
                     if (onReport != null) {
                         Text(
-                            "举报消息",
+                            HeikaLocale.t("举报消息"),
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -205,7 +206,7 @@ internal fun RiskNotice(
                     }
                     if (onBlock != null) {
                         Text(
-                            "屏蔽对方",
+                            HeikaLocale.t("屏蔽对方"),
                             color = accent,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -223,18 +224,18 @@ internal fun RiskNotice(
 }
 
 private val SHARE_TYPE_LABEL = mapOf(
-    "post" to "作品",
-    "knowledge_article" to "知识文章",
-    "ai_tool" to "AI 工具",
-    "agent" to "智能体",
-    "video" to "视频",
-    "comment" to "视频评论",
-    "series" to "合集",
-    "collection" to "合集",
-    "ai_resource" to "AI 资源",
-    "profile" to "用户主页",
-    "app" to "应用",
-    "developer" to "开发者",
+    "post" to HeikaLocale.t("作品"),
+    "knowledge_article" to HeikaLocale.t("知识文章"),
+    "ai_tool" to HeikaLocale.t("AI 工具"),
+    "agent" to HeikaLocale.t("智能体"),
+    "video" to HeikaLocale.t("视频"),
+    "comment" to HeikaLocale.t("视频评论"),
+    "series" to HeikaLocale.t("合集"),
+    "collection" to HeikaLocale.t("合集"),
+    "ai_resource" to HeikaLocale.t("AI 资源"),
+    "profile" to HeikaLocale.t("用户主页"),
+    "app" to HeikaLocale.t("应用"),
+    "developer" to HeikaLocale.t("开发者"),
 )
 
 private fun plainShareSummary(value: String): String = value
@@ -282,7 +283,7 @@ internal fun DmShareCardView(
     val meta = shareField(snapshot.optString("meta"), 48)?.let { value ->
         SHARE_TYPE_LABEL[value] ?: value.takeUnless { it.matches(Regex("^[a-z][a-z0-9_]*$")) }
     }
-    val typeLabel = SHARE_TYPE_LABEL[type] ?: "分享"
+    val typeLabel = SHARE_TYPE_LABEL[type] ?: HeikaLocale.t("分享")
     var coverFailed by rememberSaveable(cover) { mutableStateOf(false) }
     val useSolidPanel = highContrastBackdrop || customPalette != null
     val cardShape = RoundedCornerShape(12.dp)
@@ -343,11 +344,11 @@ internal fun DmShareCardView(
                     buildString {
                         if (author != null) {
                             append(author)
-                            if (verified) append(" · 官方认证")
+                            if (verified) append(HeikaLocale.t(" · 官方认证"))
                             append(" · ")
                         }
                         append(meta ?: typeLabel)
-                        append(" · 黑卡 HEIKA")
+                        append(HeikaLocale.t(" · 黑卡 HEIKA"))
                     },
                     color = cardMetaColor,
                     fontSize = 9.sp,
@@ -359,7 +360,7 @@ internal fun DmShareCardView(
                 if (!unavailable) {
                     Icon(
                         HeikaIcons.OpenExternal,
-                        contentDescription = "打开$typeLabel",
+                        contentDescription = HeikaLocale.t("打开$typeLabel"),
                         tint = cardMetaColor,
                         modifier = Modifier.size(9.dp),
                     )

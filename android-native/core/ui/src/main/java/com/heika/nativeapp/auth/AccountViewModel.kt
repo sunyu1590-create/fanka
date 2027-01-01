@@ -1,5 +1,6 @@
 package com.heika.nativeapp.auth
 
+import com.heika.nativeapp.data.HeikaLocale
 import org.json.JSONObject
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
@@ -32,6 +33,7 @@ data class AccountUiState(
     val mfaChallenge: MfaChallenge? = null,
     val mfaEmailSent: Boolean = false,
     val passwordFailCount: Int = 0,
+    val codeSentTick: Int = 0,
 )
 
 @HiltViewModel
@@ -63,15 +65,15 @@ class AccountViewModel @Inject constructor(
         val session = runCatching { auth.switchAccount(userId) }.getOrNull()
         val accounts = auth.savedAccounts()
         mutableState.update {
-            if (session == null) it.copy(busy = false, error = "这个账号的登录已过期，请用密码重新登录")
-            else it.copy(busy = false, session = session, message = "已切换账号", accounts = accounts)
+            if (session == null) it.copy(busy = false, error = HeikaLocale.t("这个账号的登录已过期，请用密码重新登录"))
+            else it.copy(busy = false, session = session, message = HeikaLocale.t("已切换账号"), accounts = accounts)
         }
     }
 
     fun forgetAccount(userId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         runCatching { auth.forgetAccount(userId) }
         val accounts = auth.savedAccounts()
-        mutableState.update { it.copy(accounts = accounts, message = "已从本机移除") }
+        mutableState.update { it.copy(accounts = accounts, message = HeikaLocale.t("已从本机移除")) }
     }
 
     fun setFlow(flow: AccountFlow) = mutableState.update {
@@ -80,15 +82,15 @@ class AccountViewModel @Inject constructor(
 
     fun signIn(email: String, password: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (mutableState.value.busy) return@launch
-        if (email.isBlank() || password.isEmpty()) return@launch showError("请输入邮箱或手机号和密码")
+        if (email.isBlank() || password.isEmpty()) return@launch showError(HeikaLocale.t("请输入邮箱或手机号和密码"))
         mutableState.update { it.copy(busy = true, error = null, message = null) }
         try {
             val session = auth.signIn(email, password)
-            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, passwordFailCount = 0, message = "登录成功") }
+            mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, passwordFailCount = 0, message = HeikaLocale.t("登录成功")) }
         } catch (mfa: MfaRequiredException) {
-            mutableState.update { it.copy(busy = false, error = null, mfaChallenge = mfa.challenge, mfaEmailSent = false, passwordFailCount = 0, message = "已开启二级验证（Beta），请完成第二步验证") }
+            mutableState.update { it.copy(busy = false, error = null, mfaChallenge = mfa.challenge, mfaEmailSent = false, passwordFailCount = 0, message = HeikaLocale.t("已开启二级验证（Beta），请完成第二步验证")) }
         } catch (e: Exception) {
-            val msg = e.message ?: "登录失败，请稍后重试"
+            val msg = e.message ?: HeikaLocale.t("登录失败，请稍后重试")
             val isCredErr = msg.contains("密码") || msg.contains("凭据") || msg.contains("不正确") || msg.contains("Invalid login", ignoreCase = true)
             mutableState.update {
                 it.copy(
@@ -107,8 +109,8 @@ class AccountViewModel @Inject constructor(
         if (mutableState.value.busy) return@launch
         mutableState.update { it.copy(busy = true, error = null) }
         runCatching { auth.sendMfaEmailCode(challenge.mfaTicket) }
-            .onSuccess { mutableState.update { it.copy(busy = false, mfaEmailSent = true, message = "验证码已发送至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}") } }
-            .onFailure { err -> mutableState.update { it.copy(busy = false, error = err.message ?: "验证码发送失败") } }
+            .onSuccess { mutableState.update { it.copy(busy = false, mfaEmailSent = true, message = HeikaLocale.t("验证码已发送至 ${challenge.emailMasked.ifBlank { "绑定邮箱" }}")) } }
+            .onFailure { err -> mutableState.update { it.copy(busy = false, error = err.message ?: HeikaLocale.t("验证码发送失败")) } }
     }
 
     fun verifyMfa(method: String, code: String? = null, answers: List<String>? = null) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -117,26 +119,26 @@ class AccountViewModel @Inject constructor(
         mutableState.update { it.copy(busy = true, error = null) }
         runCatching { auth.verifyMfaLogin(challenge.mfaTicket, method, code, answers) }
             .onSuccess { session ->
-                mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, mfaEmailSent = false, message = "登录成功") }
+                mutableState.update { it.copy(session = session, loading = false, busy = false, error = null, mfaChallenge = null, mfaEmailSent = false, message = HeikaLocale.t("登录成功")) }
             }
             .onFailure { err ->
-                mutableState.update { it.copy(busy = false, error = err.message ?: "二级验证失败") }
+                mutableState.update { it.copy(busy = false, error = err.message ?: HeikaLocale.t("二级验证失败")) }
             }
     }
 
     /** 用户确认已保存恢复码后，放行进入主界面。 */
     fun acknowledgeRecoveryCodes() = mutableState.update {
         if (it.pendingRecoveryCodes.isEmpty()) it
-        else it.copy(pendingRecoveryCodes = emptyList(), invitationWelcomePending = it.pendingInvitation != null, message = if (it.pendingInvitation == null) "账号已创建，欢迎来到黑卡。" else null)
+        else it.copy(pendingRecoveryCodes = emptyList(), invitationWelcomePending = it.pendingInvitation != null, message = if (it.pendingInvitation == null) HeikaLocale.t("账号已创建，欢迎来到黑卡。") else null)
     }
 
     fun acknowledgeInvitationWelcome() = mutableState.update {
-        it.copy(invitationWelcomePending = false, pendingInvitation = null, message = "账号已创建，欢迎来到黑卡。")
+        it.copy(invitationWelcomePending = false, pendingInvitation = null, message = HeikaLocale.t("账号已创建，欢迎来到黑卡。"))
     }
 
     fun signInWithEmailCode(email: String, code: String, nickname: String, inviteCode: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (mutableState.value.busy) return@launch
-        if (email.isBlank()) return@launch showError("请输入邮箱")
+        if (email.isBlank()) return@launch showError(HeikaLocale.t("请输入邮箱"))
         if (!Regex("^\\d{6}$").matches(code.trim())) return@launch showError("请输入 6 位数字验证码")
         perform({ auth.signInWithEmailCode(email, code, nickname, inviteCode) }) { result ->
             if (result.created) {
@@ -145,38 +147,39 @@ class AccountViewModel @Inject constructor(
                 mutableState.value = AccountUiState(
                     session = result.session,
                     loading = false,
-                    message = if (codes.isEmpty() && result.invitation == null) "账号已创建，欢迎来到黑卡。" else null,
+                    message = if (codes.isEmpty() && result.invitation == null) HeikaLocale.t("账号已创建，欢迎来到黑卡。") else null,
                     pendingRecoveryCodes = codes,
                     pendingInvitation = result.invitation,
                     invitationWelcomePending = codes.isEmpty() && result.invitation != null,
                 )
             } else {
-                mutableState.update { it.copy(busy = false, session = result.session, message = "登录成功", error = null) }
+                mutableState.update { it.copy(busy = false, session = result.session, message = HeikaLocale.t("登录成功"), error = null) }
             }
         }
     }
 
-    fun requestLoginCode(email: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        if (email.isBlank()) return@launch showError("请输入邮箱")
+    fun requestLoginCode(email: String, captchaTicket: String? = null) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (email.isBlank()) return@launch showError(HeikaLocale.t("请输入邮箱"))
         mutableState.update { it.copy(busy = true, error = null, message = null) }
         try {
-            auth.requestEmailCode(email, "login")
+            auth.requestEmailCode(email, "login", captchaTicket)
             mutableState.update {
                 it.copy(
                     busy = false,
                     verificationEmail = email.trim(),
-                    message = "验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动建号。",
+                    codeSentTick = it.codeSentTick + 1,
+                    message = HeikaLocale.t("验证码已发送到邮箱，5 分钟内有效。新邮箱验证后会自动建号。"),
                 )
             }
         } catch (error: Exception) {
-            mutableState.update { it.copy(busy = false, error = error.message ?: "验证码发送失败，请稍后重试。") }
+            mutableState.update { it.copy(busy = false, error = error.message ?: HeikaLocale.t("验证码发送失败，请稍后重试。")) }
         }
     }
 
     fun recoverWithCode(email: String, code: String, password: String, confirm: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        if (password != confirm) return@launch showError("两次输入的密码不一致")
+        if (password != confirm) return@launch showError(HeikaLocale.t("两次输入的密码不一致"))
         perform({ auth.recoverWithCode(email, code, password) }) {
-            mutableState.value = AccountUiState(session = null, loading = false, flow = AccountFlow.LOGIN, message = "密码已更新，请使用新密码登录。")
+            mutableState.value = AccountUiState(session = null, loading = false, flow = AccountFlow.LOGIN, message = HeikaLocale.t("密码已更新，请使用新密码登录。"))
         }
     }
 
@@ -195,9 +198,9 @@ class AccountViewModel @Inject constructor(
             mutableState.update { it.copy(busy = false) }
         } catch (error: Exception) {
             val message = error.message?.takeIf { it.isNotBlank() } ?: when (error) {
-                is java.net.SocketTimeoutException -> "网络超时，请稍后重试"
-                is java.io.IOException -> "网络不稳定，请检查网络后重试"
-                else -> "操作失败，请重试"
+                is java.net.SocketTimeoutException -> HeikaLocale.t("网络超时，请稍后重试")
+                is java.io.IOException -> HeikaLocale.t("网络不稳定，请检查网络后重试")
+                else -> HeikaLocale.t("操作失败，请重试")
             }
             mutableState.update { it.copy(busy = false, error = message) }
         }

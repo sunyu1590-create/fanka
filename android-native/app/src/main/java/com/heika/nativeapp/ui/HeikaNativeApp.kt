@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.runtime.saveable.rememberSaveable
 
 import android.content.Intent
@@ -25,6 +26,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,8 +102,10 @@ import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaCollection
 import com.heika.nativeapp.feature.apps.AppDetailScreen
 import com.heika.nativeapp.feature.apps.AppsAcquisitionsScreen
+import com.heika.nativeapp.feature.apps.AppsCreatorStudioScreen
 import com.heika.nativeapp.feature.apps.AppsDeveloperProfileScreen
 import com.heika.nativeapp.feature.apps.AppsDeveloperScreen
+import com.heika.nativeapp.feature.apps.GithubAppDetailScreen
 import com.heika.nativeapp.feature.apps.AppsDiscoverScreen
 import com.heika.nativeapp.feature.apps.AppsHomeScreen
 import com.heika.nativeapp.feature.apps.AppsPublishScreen
@@ -235,7 +240,7 @@ fun HeikaNativeApp(
                 dismissed = smartDismissed,
                 onEnableTurbo = {
                     rootSettingsVm.setTurboPerformance(true)
-                    HeikaNoticeBus.show("已开启极速性能模式", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已开启极速性能模式"), HeikaNoticeKind.SUCCESS)
                 },
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
             )
@@ -246,7 +251,7 @@ fun HeikaNativeApp(
                 dismissed = smartDismissed,
                 onEnableDataSaver = {
                     rootSettingsVm.setDataSaver(true)
-                    HeikaNoticeBus.show("已开启移动网络省流加载", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已开启移动网络省流加载"), HeikaNoticeKind.SUCCESS)
                 },
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
             )
@@ -258,7 +263,7 @@ fun HeikaNativeApp(
                 dismissed = smartDismissed,
                 onOptimizeDim = {
                     rootSettingsVm.setGlobalBackground(globalBg.copy(dimAlpha = 0.48f))
-                    HeikaNoticeBus.show("已优化背景遮罩对比度", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已优化背景遮罩对比度"), HeikaNoticeKind.SUCCESS)
                 },
                 onDismissForever = rootSettingsVm::dismissSmartPrompt,
             )
@@ -418,7 +423,7 @@ fun HeikaNativeApp(
         val openSharedContent: (String) -> Unit = remember(nav, openDestination) {
             { link ->
                 when (val target = parseSharedContentLink(link)) {
-                    null -> nav.navigate("destination-error?message=${Uri.encode("内容不可用")}")
+                    null -> nav.navigate(HeikaLocale.t("destination-error?message=${Uri.encode("内容不可用")}"))
                     is SharedContentTarget.Post ->
                         if (target.clientId != null) openDestination(HeikaDestination.CommunityPost(id = target.clientId))
                         else openDestination(HeikaDestination.CommunityPost(id = 0, cloudId = target.id))
@@ -706,6 +711,7 @@ fun HeikaNativeApp(
                         onSeries = { id -> nav.navigate("collection/${Uri.encode(id)}") },
                         onOpenApps = { navigateToAppsWithTransition() },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenGithubDetail = { owner, repo -> nav.navigate("apps-github/${Uri.encode(owner)}/${Uri.encode(repo)}") },
                         onOpenTopic = { name -> nav.navigate("topic/${Uri.encode(name)}") },
                         onOpenTopicsHub = { nav.navigate("topics?tab=hot") },
                         onOpenVideoFeed = { id -> nav.navigate("videos?start=${Uri.encode(id)}") },
@@ -832,6 +838,7 @@ fun HeikaNativeApp(
                         initialChannel = args?.getString("channel").orEmpty(),
                         onOpenHome = { navigateAppsTab("apps-home") },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenGithubDetail = { owner, repo -> nav.navigate("apps-github/${Uri.encode(owner)}/${Uri.encode(repo)}") },
                         onOpenAcquisitions = { navigateAppsTab("apps-acquisitions") },
                         onOpenDeveloper = { navigateAppsTab("apps-developer") },
                         onOpenPublish = { nav.navigate("apps-publish") },
@@ -884,8 +891,40 @@ fun HeikaNativeApp(
                         },
                         onOpenDeveloperProfile = { devSlug -> nav.navigate("apps-developer-profile/${Uri.encode(devSlug)}") },
                         onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                        onOpenStudio = { nav.navigate("apps-studio") },
                         onBackToMain = { returnFromAppsWithTransition() },
                         onOpenMall = { nav.navigate("mall?path=${Uri.encode("/store?app=1")}") },
+                    )
+                }
+                heikaDepthRoute("apps-studio") {
+                    AppsCreatorStudioScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDeveloper = { nav.navigate("apps-developer") { launchSingleTop = true } },
+                        onOpenPublish = { nav.navigate("apps-publish") },
+                        onOpenAppDetail = { slug -> nav.navigate("apps-detail/${Uri.encode(slug)}") },
+                    )
+                }
+                heikaDepthRoute(
+                    route = "apps-github/{owner}/{repo}",
+                    arguments = listOf(
+                        navArgument("owner") { type = NavType.StringType },
+                        navArgument("repo") { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    val ghOwner = entry.arguments?.getString("owner").orEmpty()
+                    val ghRepo = entry.arguments?.getString("repo").orEmpty()
+                    GithubAppDetailScreen(
+                        owner = ghOwner,
+                        repoName = ghRepo,
+                        onBack = { nav.popBackStack() },
+                        onOpenAppDetail = { slug ->
+                            nav.navigate("apps-detail/${Uri.encode(slug)}") {
+                                popUpTo("apps-github/{owner}/{repo}") { inclusive = true }
+                            }
+                        },
+                        onOpenWebPublish = { webPath ->
+                            nav.navigate("apps-web-publish?path=${Uri.encode(webPath)}")
+                        },
                     )
                 }
                 heikaDepthRoute(
@@ -919,7 +958,7 @@ fun HeikaNativeApp(
                     val path = entry.arguments?.getString("path").orEmpty()
                         .ifBlank { "/apps/developer/publish?app=1&from=app" }
                     NativeWebScreen(
-                        title = "网页端发布应用",
+                        title = HeikaLocale.t("网页端发布应用"),
                         path = path,
                         sessionJson = publishWebState.sessionJson,
                         bridgeTicket = publishWebState.ticket,
@@ -953,7 +992,7 @@ fun HeikaNativeApp(
                     val storeWebState by storeWebViewModel.state.collectAsState()
                     val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/store?app=1" }
                     NativeWebScreen(
-                        title = "商城",
+                        title = HeikaLocale.t("商城"),
                         path = path,
                         sessionJson = storeWebState.sessionJson,
                         bridgeTicket = storeWebState.ticket,
@@ -1076,9 +1115,9 @@ fun HeikaNativeApp(
                             HeikaShareBus.open(
                                 HeikaSharePayload(
                                     sheetTitle = "分享视频",
-                                    title = video.title.ifBlank { "黑卡视频" },
+                                    title = video.title.ifBlank { HeikaLocale.t("黑卡视频") },
                                     subtitle = video.authorName,
-                                    badge = "黑卡 HEIKA · 视频",
+                                    badge = HeikaLocale.t("黑卡 HEIKA · 视频"),
                                     thumbUrl = video.posterUrl,
                                     shareUrl = shareUrl,
                                     shareText = listOf(video.title, video.body.take(120), shareUrl).filter(String::isNotBlank).joinToString("\n"),
@@ -1210,7 +1249,7 @@ fun HeikaNativeApp(
                     val membershipWebVm: WebContainerViewModel = hiltViewModel()
                     val webState by membershipWebVm.state.collectAsState()
                     NativeWebScreen(
-                        title = "会员中心",
+                        title = HeikaLocale.t("会员中心"),
                         path = "/membership?app=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1224,7 +1263,7 @@ fun HeikaNativeApp(
                     val supportWebVm: WebContainerViewModel = hiltViewModel()
                     val webState by supportWebVm.state.collectAsState()
                     NativeWebScreen(
-                        title = "客服中心",
+                        title = HeikaLocale.t("客服中心"),
                         path = "/support?app=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1452,7 +1491,7 @@ fun HeikaNativeApp(
                     val webState by webViewModel.state.collectAsState()
                     val path = entry.arguments?.getString("path").orEmpty().ifBlank { "/?app=1" }
                     NativeWebScreen(
-                        title = "封面设置",
+                        title = HeikaLocale.t("封面设置"),
                         path = path,
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1506,7 +1545,7 @@ fun HeikaNativeApp(
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     NativeWebScreen(
-                        title = "编辑个人资料",
+                        title = HeikaLocale.t("编辑个人资料"),
                         path = "/?app=1&mine=profile&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1529,7 +1568,7 @@ fun HeikaNativeApp(
                     val profileEntry = remember(currentEntry) { nav.getBackStackEntry("profile") }
                     val profileViewModel: ProfileViewModel = androidx.hilt.navigation.compose.hiltViewModel(profileEntry)
                     NativeWebScreen(
-                        title = "编辑个人资料",
+                        title = HeikaLocale.t("编辑个人资料"),
                         path = "/?app=1&mine=profile&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1552,7 +1591,7 @@ fun HeikaNativeApp(
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
-                        title = "管理后台",
+                        title = HeikaLocale.t("管理后台"),
                         path = "/?app=1&admin=1&requireAuth=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1737,7 +1776,7 @@ fun HeikaNativeApp(
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
-                        title = "用户协议",
+                        title = HeikaLocale.t("用户协议"),
                         path = "/legal/terms?app=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1751,7 +1790,7 @@ fun HeikaNativeApp(
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
-                        title = "隐私政策",
+                        title = HeikaLocale.t("隐私政策"),
                         path = "/legal/privacy?app=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1774,7 +1813,7 @@ fun HeikaNativeApp(
                         }
                     }
                     NativeWebScreen(
-                        title = "创建账号",
+                        title = HeikaLocale.t("创建账号"),
                         path = "/?app=1&auth=signup",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1796,7 +1835,7 @@ fun HeikaNativeApp(
                     val webViewModel: WebContainerViewModel = hiltViewModel()
                     val webState by webViewModel.state.collectAsState()
                     NativeWebScreen(
-                        title = "邮箱注册教程",
+                        title = HeikaLocale.t("邮箱注册教程"),
                         path = "/help/register?app=1",
                         sessionJson = webState.sessionJson,
                         bridgeTicket = webState.ticket,
@@ -1808,10 +1847,10 @@ fun HeikaNativeApp(
                 }
                 heikaDepthRoute(
                     route = "destination-error?message={message}",
-                    arguments = listOf(navArgument("message") { type = NavType.StringType; defaultValue = "目标页面无法打开" }),
+                    arguments = listOf(navArgument("message") { type = NavType.StringType; defaultValue = HeikaLocale.t("目标页面无法打开") }),
                 ) { entry ->
                     Column(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background).statusBarsPadding()) {
-                        BackHeader("页面无法打开", { nav.popBackStack() })
+                        BackHeader(HeikaLocale.t("页面无法打开"), { nav.popBackStack() })
                         androidx.compose.material3.Text(
                             entry.arguments?.getString("message") ?: "目标页面无法打开",
                             Modifier.padding(horizontal = 22.dp, vertical = 18.dp),
@@ -2019,18 +2058,72 @@ fun HeikaNativeApp(
                 portal = rootSheetPortal,
                 modifier = Modifier.fillMaxSize().zIndex(46f),
             )
-            networkNotice?.let { notice ->
-                NetworkAccessNoticeBanner(
-                    state = notice,
-                    onRecheck = networkRegionNoticeViewModel::recheck,
-                    onOpenDiagnostic = {
-                        networkRegionNoticeViewModel.dismissForNow()
-                        nav.navigate("network-diagnostic")
-                    },
-                    onDismiss = networkRegionNoticeViewModel::dismissForNow,
-                    onDisable = networkRegionNoticeViewModel::doNotRemind,
-                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+            val networkMotionReduced = rememberMotionReduced()
+            var lastNetworkNotice by remember { mutableStateOf<NetworkNoticeState?>(null) }
+            LaunchedEffect(networkNotice) {
+                if (networkNotice != null) lastNetworkNotice = networkNotice
+            }
+            val displayNetworkNotice = networkNotice ?: lastNetworkNotice
+            AnimatedVisibility(
+                visible = networkNotice != null && displayNetworkNotice != null,
+                modifier = Modifier.fillMaxSize().zIndex(52f),
+                enter = if (networkMotionReduced) {
+                    fadeIn(tween(90))
+                } else {
+                    fadeIn(tween(220, easing = HeikaMotion.iosDecel))
+                },
+                exit = if (networkMotionReduced) {
+                    fadeOut(tween(70))
+                } else {
+                    fadeOut(tween(170, easing = HeikaMotion.iosStandard))
+                },
+            ) {
+                displayNetworkNotice?.let { notice ->
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.56f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = networkRegionNoticeViewModel::dismissForNow,
+                                ),
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp)
+                                .then(
+                                    if (networkMotionReduced) {
+                                        Modifier
+                                    } else {
+                                        Modifier.animateEnterExit(
+                                            enter = scaleIn(
+                                                animationSpec = tween(240, easing = HeikaMotion.iosDecel),
+                                                initialScale = 0.94f,
+                                            ),
+                                            exit = scaleOut(
+                                                animationSpec = tween(170, easing = HeikaMotion.iosStandard),
+                                                targetScale = 0.96f,
+                                            ),
+                                        )
+                                    },
+                                ),
+                        ) {
+                            NetworkAccessNoticeBanner(
+                                state = notice,
+                                onRecheck = networkRegionNoticeViewModel::recheck,
+                                onOpenDiagnostic = {
+                                    networkRegionNoticeViewModel.dismissForNow()
+                                    nav.navigate("network-diagnostic")
+                                },
+                                onDismiss = networkRegionNoticeViewModel::dismissForNow,
+                                onDisable = networkRegionNoticeViewModel::doNotRemind,
+                            )
+                        }
+                    }
+                }
             }
             appUpdate?.let { update ->
                 val forced = update.isForced
@@ -2041,15 +2134,15 @@ fun HeikaNativeApp(
                         dismissOnClickOutside = !forced,
                     ),
                     title = {
-                        Text(if (forced) "需要升级至最新版本 ${update.version}" else "发现新版本 ${update.version}")
+                        Text(if (forced) HeikaLocale.t("需要升级至最新版本 ${update.version}") else HeikaLocale.t("发现新版本 ${update.version}"))
                     },
                     text = {
                         Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                             Text(buildString {
                                 if (forced) {
-                                    append("当前版本 ${BuildConfig.VERSION_NAME} 已落后 ${update.versionsBehind} 个版本，为保障功能与安全，必须升级后才能继续使用。\n\n")
+                                    append(HeikaLocale.t("当前版本 ${BuildConfig.VERSION_NAME} 已落后 ${update.versionsBehind} 个版本，为保障功能与安全，必须升级后才能继续使用。\n\n"))
                                 } else {
-                                    append("当前版本 ${BuildConfig.VERSION_NAME}，服务器已发布 ${update.version}。")
+                                    append(HeikaLocale.t("当前版本 ${BuildConfig.VERSION_NAME}，服务器已发布 ${update.version}。"))
                                 }
                                 if (update.notes.isNotEmpty()) {
                                     if (!forced) append("\n\n")
@@ -2081,10 +2174,10 @@ fun HeikaNativeApp(
                         ) {
                             Text(
                                 when {
-                                    appUpdateDownload.downloading -> "下载中…"
-                                    appUpdateDownload.error != null -> "浏览器下载"
-                                    forced -> "立即升级"
-                                    else -> "立即更新"
+                                    appUpdateDownload.downloading -> HeikaLocale.t("下载中…")
+                                    appUpdateDownload.error != null -> HeikaLocale.t("浏览器下载")
+                                    forced -> HeikaLocale.t("立即升级")
+                                    else -> HeikaLocale.t("立即更新")
                                 },
                             )
                         }
@@ -2093,9 +2186,9 @@ fun HeikaNativeApp(
                         if (forced) {
                             TextButton(onClick = {
                                 (context as? android.app.Activity)?.finishAffinity()
-                            }) { Text("退出应用", color = Color(0xFFE0685F)) }
+                            }) { Text(HeikaLocale.t("退出应用"), color = Color(0xFFE0685F)) }
                         } else {
-                            TextButton(onClick = appUpdateViewModel::snooze) { Text("稍后") }
+                            TextButton(onClick = appUpdateViewModel::snooze) { Text(HeikaLocale.t("稍后")) }
                         }
                     },
                 )
@@ -2168,13 +2261,13 @@ private fun HeikaPost.destination(): HeikaDestination =
 private fun shareNativeApp(context: android.content.Context, app: HeikaAppItem) {
     val url = "https://heika.cloud/apps/${Uri.encode(app.slug)}"
     val summary = app.tagline.ifBlank { app.description }.take(180)
-    val text = listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { "开发者：$it" }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n")
+    val text = listOf(app.name, summary, app.developer?.name?.takeIf { it.isNotBlank() }?.let { HeikaLocale.t("开发者：$it") }.orEmpty(), url).filter(String::isNotBlank).joinToString("\n")
     HeikaShareBus.open(
         HeikaSharePayload(
             sheetTitle = "分享应用",
             title = app.name,
-            subtitle = app.developer?.name?.takeIf { it.isNotBlank() } ?: summary.ifBlank { "黑卡应用中心" },
-            badge = "黑卡 HEIKA · 应用中心",
+            subtitle = app.developer?.name?.takeIf { it.isNotBlank() } ?: summary.ifBlank { HeikaLocale.t("黑卡应用中心") },
+            badge = HeikaLocale.t("黑卡 HEIKA · 应用中心"),
             thumbUrl = app.iconUrl,
             shareUrl = url,
             shareText = text,
@@ -2261,6 +2354,19 @@ private fun AppsNativePathHost(
             animatedVisibilityScope = animatedVisibilityScope,
             sharedElementsEnabled = sharedElementsEnabled,
         )
+        sub[0] == "github" && sub.size >= 3 -> GithubAppDetailScreen(
+            owner = sub[1],
+            repoName = sub[2],
+            onBack = onBackToMain,
+            onOpenAppDetail = onOpenAppDetail,
+            onOpenWebPublish = onOpenWebPublish,
+        )
+        sub[0] == "studio" -> AppsCreatorStudioScreen(
+            onBack = onBackToMain,
+            onOpenDeveloper = onOpenDeveloper,
+            onOpenPublish = { onOpenPublish(null) },
+            onOpenAppDetail = onOpenAppDetail,
+        )
         sub[0] == "developer" && sub.getOrNull(1) == "publish" -> AppsPublishScreen(
             editAppId = parsed?.getQueryParameter("edit") ?: parsed?.getQueryParameter("appId"),
             onBack = onBackToMain,
@@ -2303,13 +2409,13 @@ private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
         "https://heika.cloud/?post=${post.id}"
     }
     val summary = post.aiSummary ?: post.body.replace(Regex("[#>*_`\\[\\]()]"), " ").replace(Regex("\\s+"), " ").trim().take(180)
-    val text = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n")
+    val text = listOf(post.title, summary, HeikaLocale.t("作者：${post.author}"), url).filter(String::isNotBlank).joinToString("\n")
     HeikaShareBus.open(
         HeikaSharePayload(
             sheetTitle = "分享作品",
             title = post.title,
             subtitle = post.author,
-            badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+            badge = if (post.channel == "ai") HeikaLocale.t("黑卡 HEIKA · AI 资源") else HeikaLocale.t("黑卡 HEIKA · 内容社区"),
             thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
             shareUrl = url,
             shareText = text,
@@ -2322,15 +2428,15 @@ private fun shareNativePost(context: android.content.Context, post: HeikaPost) {
 private fun shareNativeCollection(context: android.content.Context, collection: HeikaCollection) {
     val url = "https://heika.cloud/?series=${Uri.encode(collection.id)}"
     val summary = collection.description.take(180)
-    val text = listOf(collection.title, "${collection.kindLabel} · ${collection.statusLabel} · ${collection.publishedCount} 章", summary, "作者：${collection.creatorName}", url)
+    val text = listOf(collection.title, HeikaLocale.t("${collection.kindLabel} · ${collection.statusLabel} · ${collection.publishedCount} 章"), summary, HeikaLocale.t("作者：${collection.creatorName}"), url)
         .filter(String::isNotBlank)
         .joinToString("\n")
     HeikaShareBus.open(
         HeikaSharePayload(
             sheetTitle = "分享合集",
             title = collection.title,
-            subtitle = "${collection.creatorName} · ${collection.publishedCount} 章",
-            badge = "黑卡 HEIKA · ${collection.kindLabel}",
+            subtitle = HeikaLocale.t("${collection.creatorName} · ${collection.publishedCount} 章"),
+            badge = HeikaLocale.t("黑卡 HEIKA · ${collection.kindLabel}"),
             thumbUrl = collection.coverUrl,
             shareUrl = url,
             shareText = text,
@@ -2357,18 +2463,18 @@ private fun navigateTopLevel(nav: androidx.navigation.NavHostController, target:
 /** APP 内网页容器的目标页：只直达功能子页，不经过网页首页。
  *  装扮与创意工坊已改原生（DecorCenterScreen），不再从这里进入。 */
 private fun webStageText(stage: String): String = when (stage) {
-    "restoring" -> "正在恢复登录状态…"
-    "ticket" -> "正在同步网页登录态…"
-    "finishing" -> "正在准备网页…"
-    else -> "正在准备网页…"
+    "restoring" -> HeikaLocale.t("正在恢复登录状态…")
+    "ticket" -> HeikaLocale.t("正在同步网页登录态…")
+    "finishing" -> HeikaLocale.t("正在准备网页…")
+    else -> HeikaLocale.t("正在准备网页…")
 }
 
 private fun webTitle(feature: String): String = when (feature) {
-    "missions" -> "今日任务"
-    "explore-center" -> "探索乐园"
-    "atlas" -> "翻卡图鉴"
-    "benefits" -> "福利中心"
-    else -> "黑卡"
+    "missions" -> HeikaLocale.t("今日任务")
+    "explore-center" -> HeikaLocale.t("探索乐园")
+    "atlas" -> HeikaLocale.t("翻卡图鉴")
+    "benefits" -> HeikaLocale.t("福利中心")
+    else -> HeikaLocale.t("黑卡")
 }
 
 private fun webPath(feature: String): String = when (feature) {

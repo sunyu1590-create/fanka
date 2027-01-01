@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -224,7 +225,7 @@ fun CreatorStatusPill(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             lineHeight = 11.sp,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
         )
     }
 }
@@ -289,6 +290,7 @@ fun CreatorCompactPill(
             style = TextStyle(
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 fontFeatureSettings = "tnum",
+                fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
             ),
         )
     }
@@ -328,6 +330,7 @@ fun CreatorDeltaBadge(
             style = TextStyle(
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                 fontFeatureSettings = "tnum",
+                fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
             ),
         )
     }
@@ -425,7 +428,7 @@ fun CreatorCoverBadge(
             ) {
                 CreatorLayersIcon(color = Color.White, size = 9.dp)
                 Text(
-                    text = "${work.imageCount}张",
+                    text = HeikaLocale.t("${work.imageCount}张"),
                     color = Color.White,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Medium,

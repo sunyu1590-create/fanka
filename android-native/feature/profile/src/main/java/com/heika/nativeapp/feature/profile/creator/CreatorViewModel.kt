@@ -1,13 +1,17 @@
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
+import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.heika.nativeapp.auth.AuthRepository
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import com.heika.nativeapp.ui.HeikaNoticeBus
 import com.heika.nativeapp.ui.HeikaNoticeKind
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -16,6 +20,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** SharedPreferences-backed store persisting dismissed Creator Center red-dot signatures per account. */
+internal class CreatorDotStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("heika_creator_dots_v1", Context.MODE_PRIVATE)
+    private val keys = listOf("analytics", "overview", "works", "fans", "rewards", "boost", "inspiration", "check")
+
+    fun loadSeen(accountId: String): Map<String, String> {
+        val prefix = "${accountId.ifBlank { "guest" }}:"
+        return buildMap {
+            keys.forEach { key ->
+                val value = prefs.getString("$prefix$key", null)
+                if (!value.isNullOrBlank()) put(key, value)
+            }
+        }
+    }
+
+    fun markSeen(accountId: String, key: String, signature: String) {
+        if (key.isBlank() || signature.isBlank()) return
+        val prefix = "${accountId.ifBlank { "guest" }}:"
+        prefs.edit().putString("$prefix$key", signature).apply()
+    }
+}
 
 @Immutable
 data class CreatorUiState(
@@ -51,7 +77,25 @@ data class CreatorUiState(
     val claimingKey: String? = null,
     val claimingPerkKey: String? = null,
     val protectingStreak: Boolean = false,
+    val boostCards: List<CreatorBoostCard> = emptyList(),
+    val boostSummary: CreatorBoostSummary? = null,
+    val contributionTier: CreatorContributionTier? = null,
+    val eligiblePosts: List<CreatorBoostEligiblePost> = emptyList(),
+    val expiringCards: List<CreatorBoostCard> = emptyList(),
+    val breakoutPosts: List<CreatorBoostEligiblePost> = emptyList(),
+    val boostLoading: Boolean = false,
+    val boostError: String? = null,
+    val boostFilter: String = "available",
+    val usingBoostCard: Boolean = false,
+    val checkingIn: Boolean = false,
+    val compareSelectedIds: List<String> = emptyList(),
+    val boostSheetOpen: Boolean = false,
+    val boostSheetPreselectedPostId: String? = null,
+    val boostSheetPreselectedPostTitle: String? = null,
     val dismissedTipIds: Set<String> = emptySet(),
+    val seenDotSignatures: Map<String, String> = emptyMap(),
+    val resolvedRedDots: CreatorRedDots = CreatorRedDots(),
+    val unreadNotificationCount: Int = 0,
     val notice: String? = null,
     val toolsSheetOpen: Boolean = false,
     val metricsDialogOpen: Boolean = false,
@@ -59,8 +103,12 @@ data class CreatorUiState(
 
 @HiltViewModel
 class CreatorViewModel @Inject constructor(
+    @ApplicationContext appContext: Context,
     private val repository: HeikaRepository,
+    private val auth: AuthRepository,
 ) : ViewModel() {
+    private val dotStore = CreatorDotStore(appContext)
+    private var dotAccountId: String = ""
     private val mutableState = MutableStateFlow(CreatorUiState())
     val state = mutableState.asStateFlow()
 
@@ -68,13 +116,72 @@ class CreatorViewModel @Inject constructor(
     private var homeInspJob: Job? = null
     private var inspJob: Job? = null
     private var checkJob: Job? = null
+    private var boostJob: Job? = null
     private var noticeJob: Job? = null
     private var loadedInspTab: CreatorInspirationTab? = null
     private var checkLoadedOnce: Boolean = false
+    private var boostLoadedOnce: Boolean = false
 
     init {
+        viewModelScope.launch(HeikaCoroutineGuard) { ensureDotStoreAccount() }
         loadAnalytics()
+        loadBoostCards()
         loadHomeInspiration(CreatorInspirationTab.EVENTS)
+        refreshUnreadNotifications()
+    }
+
+    private suspend fun ensureDotStoreAccount(): Map<String, String> {
+        val currentId = auth.current()?.userId.orEmpty()
+        if (currentId != dotAccountId || mutableState.value.seenDotSignatures.isEmpty()) {
+            dotAccountId = currentId
+            val loaded = dotStore.loadSeen(currentId)
+            mutableState.update { cur ->
+                cur.copy(
+                    seenDotSignatures = loaded,
+                    resolvedRedDots = resolveRedDots(cur.analytics, cur.boostSummary, loaded),
+                )
+            }
+            return loaded
+        }
+        return mutableState.value.seenDotSignatures
+    }
+
+    private fun markDotSeen(key: String) {
+        val snap = mutableState.value
+        val sigs = computeCreatorDotSignatures(snap.analytics, snap.boostSummary)
+        val sig = sigs[key] ?: return
+        val cachedAccountId = dotAccountId
+        mutableState.update { cur ->
+            val nextSeen = cur.seenDotSignatures + (key to sig)
+            cur.copy(
+                seenDotSignatures = nextSeen,
+                resolvedRedDots = resolveRedDots(cur.analytics, cur.boostSummary, nextSeen),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            val accountId = auth.current()?.userId.orEmpty().ifBlank { cachedAccountId }
+            dotAccountId = accountId
+            dotStore.markSeen(accountId, key, sig)
+        }
+    }
+
+    fun refreshUnreadNotifications() {
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            if (auth.current() == null) {
+                mutableState.update { it.copy(unreadNotificationCount = 0) }
+                return@launch
+            }
+            runCatching { repository.loadNotifications(tab = "all", page = 1, limit = 1) }
+                .onSuccess { res ->
+                    val count = res.optJSONObject("unreadCounts")?.optInt("all", 0)
+                        ?: res.optInt("unread", 0)
+                    mutableState.update { it.copy(unreadNotificationCount = count.coerceAtLeast(0)) }
+                }
+        }
+    }
+
+    fun clearNotificationDot() {
+        mutableState.update { it.copy(unreadNotificationCount = 0) }
     }
 
     fun selectMainTab(
@@ -100,22 +207,77 @@ class CreatorViewModel @Inject constructor(
                 }
             }
             CreatorMainTab.INSPIRATION -> {
+                markDotSeen("inspiration")
                 val target = mutableState.value.inspirationTab
                 if (loadedInspTab != target || mutableState.value.inspItems.isEmpty()) {
                     loadInspiration(target)
                 }
             }
             CreatorMainTab.CHECK -> {
+                markDotSeen("check")
                 if (!checkLoadedOnce && !mutableState.value.unauth) {
                     loadCheck()
                 }
             }
-            CreatorMainTab.ANALYTICS -> Unit
+            CreatorMainTab.ANALYTICS -> {
+                markDotSeen("analytics")
+                if (sub != null) {
+                    markDotSeen(sub.key)
+                }
+            }
         }
     }
 
     fun selectSubTab(sub: CreatorAnalyticsSub) {
         mutableState.update { it.copy(subTab = sub) }
+        markDotSeen(sub.key)
+        if (sub == CreatorAnalyticsSub.BOOST && !boostLoadedOnce && !mutableState.value.unauth) {
+            loadBoostCards()
+        }
+    }
+
+    fun selectBoostFilter(filter: String) {
+        mutableState.update { it.copy(boostFilter = filter) }
+    }
+
+    fun toggleCompareWork(workId: String) {
+        if (workId.isBlank()) return
+        mutableState.update { cur ->
+            val current = cur.compareSelectedIds
+            val next = when {
+                workId in current -> current - workId
+                current.size < 2 -> current + workId
+                else -> listOf(current.last(), workId)
+            }
+            cur.copy(compareSelectedIds = next)
+        }
+    }
+
+    fun clearCompareWorks() {
+        mutableState.update { it.copy(compareSelectedIds = emptyList()) }
+    }
+
+    fun openBoostSheet(postId: String? = null, postTitle: String? = null) {
+        mutableState.update {
+            it.copy(
+                boostSheetOpen = true,
+                boostSheetPreselectedPostId = postId?.takeIf(String::isNotBlank),
+                boostSheetPreselectedPostTitle = postTitle?.takeIf(String::isNotBlank),
+            )
+        }
+        if (!mutableState.value.unauth) {
+            loadBoostCards(isRefresh = boostLoadedOnce)
+        }
+    }
+
+    fun dismissBoostSheet() {
+        mutableState.update {
+            it.copy(
+                boostSheetOpen = false,
+                boostSheetPreselectedPostId = null,
+                boostSheetPreselectedPostTitle = null,
+            )
+        }
     }
 
     fun selectDays(days: CreatorRangeDays) {
@@ -185,11 +347,133 @@ class CreatorViewModel @Inject constructor(
 
     fun refreshAll() {
         loadAnalytics(isRefresh = true)
+        loadBoostCards(isRefresh = true)
+        refreshUnreadNotifications()
         when (mutableState.value.mainTab) {
             CreatorMainTab.HOME -> loadHomeInspiration(mutableState.value.homeInspSub)
             CreatorMainTab.INSPIRATION -> loadInspiration(mutableState.value.inspirationTab)
             CreatorMainTab.CHECK -> loadCheck()
             CreatorMainTab.ANALYTICS -> Unit
+        }
+    }
+
+    fun loadBoostCards(isRefresh: Boolean = false) {
+        boostJob?.cancel()
+        boostJob = viewModelScope.launch(HeikaCoroutineGuard) {
+            mutableState.update {
+                it.copy(
+                    boostLoading = if (!isRefresh && it.boostSummary == null) true else it.boostLoading,
+                    boostError = null,
+                )
+            }
+            try {
+                val json = repository.loadCreatorBoostCards()
+                boostLoadedOnce = true
+                if (json == null) {
+                    mutableState.update { it.copy(boostLoading = false, boostError = null) }
+                } else {
+                    val bag = CreatorParsers.parseBoostCards(json)
+                    val seen = ensureDotStoreAccount()
+                    mutableState.update {
+                        it.copy(
+                            boostCards = bag.cards,
+                            boostSummary = bag.summary,
+                            contributionTier = bag.contributionTier,
+                            eligiblePosts = bag.eligiblePosts,
+                            expiringCards = bag.expiringCards,
+                            breakoutPosts = bag.breakoutPosts,
+                            boostLoading = false,
+                            boostError = null,
+                            resolvedRedDots = resolveRedDots(it.analytics, bag.summary, seen),
+                        )
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                mutableState.update {
+                    it.copy(
+                        boostLoading = false,
+                        boostError = e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("无法加载流量卡包"),
+                    )
+                }
+            }
+        }
+    }
+
+    fun useBoostCard(cardId: String, postId: String) {
+        if (mutableState.value.usingBoostCard || cardId.isBlank() || postId.isBlank()) return
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            mutableState.update { it.copy(usingBoostCard = true) }
+            try {
+                val res = repository.useCreatorBoostCard(cardId, postId)
+                val msg = res.optString("message").takeIf(String::isNotBlank) ?: "已开启 7 天流量加速"
+                HeikaNoticeBus.show(msg, HeikaNoticeKind.SUCCESS)
+                dismissBoostSheet()
+                loadBoostCards(isRefresh = true)
+                loadAnalytics(isRefresh = true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                HeikaNoticeBus.show(
+                    e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("使用流量卡失败，请稍后重试"),
+                    HeikaNoticeKind.ERROR,
+                )
+            } finally {
+                mutableState.update { it.copy(usingBoostCard = false) }
+            }
+        }
+    }
+
+    fun performDailyCheckin() {
+        if (mutableState.value.checkingIn) return
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            mutableState.update { it.copy(checkingIn = true) }
+            try {
+                val res = repository.performDailyBoostCheckin()
+                val already = res.optBoolean("alreadyCheckedIn", false)
+                val granted = res.optBoolean("grantedCard", false) || res.optJSONObject("grantedCard") != null
+                val grantedTitle = res.optString("grantedCardTitle").takeIf { it.isNotBlank() && it != "null" } ?: "加速卡"
+                val msg = when {
+                    already -> HeikaLocale.t("今日已签到")
+                    granted -> HeikaLocale.t("签到成功！已获得 1 张 $grantedTitle")
+                    else -> {
+                        val progress = res.optInt("cycleProgress", 0)
+                        val remain = (4 - progress).coerceAtLeast(0)
+                        if (remain > 0) "签到成功，再签 $remain 天得加速卡" else "签到成功"
+                    }
+                }
+                res.optJSONObject("overview")?.let { ov ->
+                    val bag = CreatorParsers.parseBoostCards(ov)
+                    val seen = ensureDotStoreAccount()
+                    boostLoadedOnce = true
+                    mutableState.update {
+                        it.copy(
+                            boostCards = bag.cards,
+                            boostSummary = bag.summary,
+                            contributionTier = bag.contributionTier ?: it.contributionTier,
+                            eligiblePosts = bag.eligiblePosts,
+                            expiringCards = bag.expiringCards,
+                            breakoutPosts = bag.breakoutPosts,
+                            resolvedRedDots = resolveRedDots(it.analytics, bag.summary, seen),
+                        )
+                    }
+                }
+                HeikaNoticeBus.show(msg, if (already) HeikaNoticeKind.INFO else HeikaNoticeKind.SUCCESS)
+                if (res.optJSONObject("overview") == null) {
+                    loadBoostCards(isRefresh = true)
+                }
+                loadAnalytics(isRefresh = true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
+                HeikaNoticeBus.show(
+                    e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("签到失败，请稍后重试"),
+                    HeikaNoticeKind.ERROR,
+                )
+            } finally {
+                mutableState.update { it.copy(checkingIn = false) }
+            }
         }
     }
 
@@ -223,6 +507,7 @@ class CreatorViewModel @Inject constructor(
                     }
                 } else {
                     val parsed = CreatorParsers.parseAnalytics(json)
+                    val seen = ensureDotStoreAccount()
                     mutableState.update {
                         it.copy(
                             loading = false,
@@ -230,6 +515,7 @@ class CreatorViewModel @Inject constructor(
                             unauth = false,
                             analytics = parsed,
                             error = null,
+                            resolvedRedDots = resolveRedDots(parsed, it.boostSummary, seen),
                         )
                     }
                     if (itNeedsHomeInsp()) {
@@ -243,7 +529,7 @@ class CreatorViewModel @Inject constructor(
                     it.copy(
                         loading = false,
                         refreshing = false,
-                        error = e.message?.takeIf(String::isNotBlank) ?: "无法加载创作者数据",
+                        error = e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("无法加载创作者数据"),
                     )
                 }
             }
@@ -298,7 +584,7 @@ class CreatorViewModel @Inject constructor(
                 mutableState.update {
                     it.copy(
                         inspLoading = false,
-                        inspError = e.message?.takeIf(String::isNotBlank) ?: "加载创作灵感失败",
+                        inspError = e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("加载创作灵感失败"),
                     )
                 }
             }
@@ -335,7 +621,7 @@ class CreatorViewModel @Inject constructor(
                 mutableState.update {
                     it.copy(
                         checkLoading = false,
-                        checkError = e.message?.takeIf(String::isNotBlank) ?: "加载账号检测失败",
+                        checkError = e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("加载账号检测失败"),
                     )
                 }
             }
@@ -369,7 +655,7 @@ class CreatorViewModel @Inject constructor(
                 mutableState.update {
                     it.copy(
                         precheckLoading = false,
-                        precheckError = e.message?.takeIf(String::isNotBlank) ?: "预检失败，请稍后重试",
+                        precheckError = e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("预检失败，请稍后重试"),
                     )
                 }
             }
@@ -382,12 +668,12 @@ class CreatorViewModel @Inject constructor(
             mutableState.update { it.copy(claimingKey = missionKey) }
             try {
                 repository.claimCreatorMission(missionKey)
-                showNotice("任务奖励已领取")
+                showNotice(HeikaLocale.t("任务奖励已领取"))
                 loadAnalytics(isRefresh = true)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Throwable) {
-                showNotice(e.message?.takeIf(String::isNotBlank) ?: "领取失败，请稍后重试")
+                showNotice(e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("领取失败，请稍后重试"))
             } finally {
                 mutableState.update { it.copy(claimingKey = null) }
             }
@@ -408,7 +694,7 @@ class CreatorViewModel @Inject constructor(
                 throw ce
             } catch (e: Throwable) {
                 HeikaNoticeBus.show(
-                    e.message?.takeIf(String::isNotBlank) ?: "领取权益失败，请稍后重试",
+                    e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("领取权益失败，请稍后重试"),
                     HeikaNoticeKind.ERROR,
                 )
             } finally {
@@ -423,13 +709,13 @@ class CreatorViewModel @Inject constructor(
             mutableState.update { it.copy(protectingStreak = true) }
             try {
                 repository.protectCreatorStreak()
-                HeikaNoticeBus.show("已使用连更保护卡，今日连更已保住", HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(HeikaLocale.t("已使用连更保护卡，今日连更已保住"), HeikaNoticeKind.SUCCESS)
                 loadAnalytics(isRefresh = true)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Throwable) {
                 HeikaNoticeBus.show(
-                    e.message?.takeIf(String::isNotBlank) ?: "使用保护卡失败，请稍后重试",
+                    e.message?.takeIf(String::isNotBlank) ?: HeikaLocale.t("使用保护卡失败，请稍后重试"),
                     HeikaNoticeKind.ERROR,
                 )
             } finally {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -22,6 +22,11 @@ import CommandPalette from "./CommandPalette";
 import LowSpecPerfBanner from "./LowSpecPerfBanner";
 import AppCollectionsPanel from "./AppCollectionsDrawer";
 import { isAppEmbedRuntime, rememberAppEmbedEntry } from "@/lib/native-bridge";
+import { isAppCenterHubPath } from "@/lib/loading-scenes";
+import { navigatePush } from "@/lib/nav-history";
+import { cancelActiveShell } from "@/lib/nav-transition";
+import { registerBackLayer, splitPathAndQuery } from "@/lib/nav-token";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import "./apps.css";
 
 export default function AppsShell({
@@ -34,7 +39,7 @@ export default function AppsShell({
   children: ReactNode;
   showBottomNav?: boolean;
   detailBack?: { onBack: () => void; label?: string };
-  detailTitle?: { name: string; iconUrl?: string | null; visible?: boolean };
+  detailTitle?: { name: string; iconUrl?: string | null; visible?: boolean; hideIcon?: boolean };
   detailMoreMenu?: ReactNode;
 }) {
   const router = useRouter();
@@ -81,10 +86,42 @@ export default function AppsShell({
   }, [collectionsOpen]);
 
   useEffect(() => {
+    if (!cmdkOpen) return;
+    return registerBackLayer(() => {
+      setCmdkOpen(false);
+      return true;
+    });
+  }, [cmdkOpen]);
+
+  useEffect(() => {
+    if (!collectionsOpen) return;
+    return registerBackLayer(() => {
+      setCollectionsOpen(false);
+      return true;
+    });
+  }, [collectionsOpen]);
+
+  useEffect(() => {
     if (!shellNotice) return;
     const t = window.setTimeout(() => setShellNotice(""), 2600);
     return () => window.clearTimeout(t);
   }, [shellNotice]);
+
+  useEffect(() => {
+    cancelActiveShell();
+  }, [pathname, searchParams]);
+
+  const handleNavItemClick = (event: MouseEvent<HTMLAnchorElement>, href: string, active: boolean) => {
+    if (!active) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const currentClean = splitPathAndQuery(`${window.location.pathname}${window.location.search}`).clean;
+    const targetClean = splitPathAndQuery(href).clean;
+    if (currentClean === targetClean) {
+      event.preventDefault();
+      cancelActiveShell();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const navItems = [
     { href: `/apps${suffix}`, match: "/apps", label: "首页", icon: IpHome, exact: true },
@@ -113,7 +150,7 @@ export default function AppsShell({
       qs.set("app", "1");
       qs.set("from", "app");
     }
-    router.push(`/apps/discover?${qs.toString()}`);
+    navigatePush(router, `/apps/discover?${qs.toString()}`);
   };
 
   const isDetailMode = Boolean(detailBack);
@@ -139,13 +176,15 @@ export default function AppsShell({
             </div>
             {detailTitle && (
               <div className={`apc-header-detail-title${detailTitle.visible ? " is-visible" : ""}`}>
-                <AppImage
-                  src={detailTitle.iconUrl}
-                  alt=""
-                  squircle
-                  fallbackSize={12}
-                  style={{ width: 24, height: 24, borderRadius: 6, objectFit: "cover", flexShrink: 0 }}
-                />
+                {!detailTitle.hideIcon && (
+                  <AppImage
+                    src={detailTitle.iconUrl}
+                    alt=""
+                    squircle
+                    fallbackSize={12}
+                    style={{ width: 24, height: 24, borderRadius: 6, objectFit: "cover", flexShrink: 0 }}
+                  />
+                )}
                 <strong>{detailTitle.name}</strong>
               </div>
             )}
@@ -158,8 +197,11 @@ export default function AppsShell({
                   <Link
                     key={item.match}
                     href={item.href}
+                    data-nav-tab="1"
+                    data-no-vt="1"
                     className={`apps-desktop-nav-link${active ? " active" : ""}`}
                     aria-current={active ? "page" : undefined}
+                    onClick={(event) => handleNavItemClick(event, item.href, active)}
                   >
                     <span>{item.label}</span>
                   </Link>
@@ -232,7 +274,9 @@ export default function AppsShell({
             {shellNotice}
           </p>
         )}
-        {children}
+        <HeikaPageMotion key={pathname} variant={isAppCenterHubPath(pathname) ? "tab" : "push"}>
+          {children}
+        </HeikaPageMotion>
       </main>
 
       <CommandPalette open={cmdkOpen} onClose={() => setCmdkOpen(false)} suffix={suffix} />
@@ -280,10 +324,13 @@ export default function AppsShell({
               <Link
                 key={item.match}
                 href={item.href}
+                data-nav-tab="1"
+                data-no-vt="1"
                 title={item.label}
                 aria-label={item.label}
                 className={`apc-bottom-item${active ? " active" : ""}`}
                 aria-current={active ? "page" : undefined}
+                onClick={(event) => handleNavItemClick(event, item.href, active)}
               >
                 <Icon size={22} />
               </Link>

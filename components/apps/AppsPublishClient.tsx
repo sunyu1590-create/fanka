@@ -9,6 +9,7 @@ import { browserDb } from "@/lib/browser-db";
 import { cloudRequest } from "@/lib/cloud";
 import { runAppPrecheck } from "@/lib/apps-precheck";
 import { uploadMediaWithRetry } from "@/lib/media-upload";
+import { uploadAppPackageDirect } from "@/lib/apps-package-upload";
 import {
   ANY_IMAGE_ACCEPT,
   compressAppCenterImage,
@@ -327,12 +328,13 @@ export default function AppsPublishClient() {
   const suffix = searchParams?.get("app") === "1" ? "?app=1" : "";
   const queryAppId = searchParams?.get("appId") || "";
   const queryFromPost = searchParams?.get("from_post") || "";
+  const queryGithub = (searchParams?.get("github") || "").trim();
   const queryFromApp = searchParams?.get("from") === "app";
   const isAppEmbed = queryFromApp || searchParams?.get("app") === "1";
 
   const [loading, setLoading] = useState(true);
   const [devData, setDevData] = useState<DeveloperInit | null>(null);
-  const [phase, setPhase] = useState<"intro" | "editor" | "done">(queryAppId ? "editor" : "intro");
+  const [phase, setPhase] = useState<"intro" | "editor" | "done">(queryAppId || queryGithub ? "editor" : "intro");
   const [step, setStep] = useState(0);
   const [allStepsMode, setAllStepsMode] = useState(false);
   const [descPreview, setDescPreview] = useState(false);
@@ -397,6 +399,17 @@ export default function AppsPublishClient() {
       localPreviewUrlsRef.current = [];
     };
   }, []);
+
+  useEffect(() => {
+    if (githubPrefillRef.current || queryAppId || !queryGithub) return;
+    if (!/^https?:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(queryGithub)) return;
+    githubPrefillRef.current = true;
+    setGithubSyncUrl(queryGithub);
+    setSourceType("repost");
+    setOriginalUrl((prev) => prev || queryGithub);
+    setPhase("editor");
+    setFeedback("已预填 GitHub 仓库地址，点击「AI 一键导入」即可自动补全应用资料");
+  }, [queryAppId, queryGithub]);
   const [appDesc, setAppDesc] = useState("");
   const [featureItems, setFeatureItems] = useState<string[]>([]);
   const [newFeatureInput, setNewFeatureInput] = useState("");
@@ -407,7 +420,8 @@ export default function AppsPublishClient() {
   const [appPriceCoins, setAppPriceCoins] = useState<number>(0);
   const [storeProductIds, setStoreProductIds] = useState<string[]>([]);
   const [versionName, setVersionName] = useState("1.0.0");
-  const [githubSyncUrl, setGithubSyncUrl] = useState("");
+  const [githubSyncUrl, setGithubSyncUrl] = useState(queryGithub);
+  const githubPrefillRef = useRef(false);
   const [githubSyncBusy, setGithubSyncBusy] = useState(false);
   const [ghUseAi, setGhUseAi] = useState(true);
   const [ghFetchImages, setGhFetchImages] = useState(true);
@@ -1358,26 +1372,13 @@ export default function AppsPublishClient() {
         const { data } = await db.auth.getSession();
         token = data.session?.access_token || null;
       } catch { /* fallback */ }
-      const form = new FormData();
-      form.append("appId", editingAppId);
-      form.append("file", file);
-      const json = await new Promise<{ data?: { file?: { fileName: string; sha256: string } } }>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/v1/apps/upload");
-        if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-        xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) setPkgProgress(Math.round((ev.loaded / ev.total) * 100)); };
-        xhr.onload = () => {
-          try {
-            const parsed = JSON.parse(xhr.responseText || "{}");
-            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
-            else reject(new Error(parsed.error || "安装包上传失败"));
-          } catch { reject(new Error("响应解析失败")); }
-        };
-        xhr.onerror = () => reject(new Error("网络异常，上传失败"));
-        xhr.send(form);
+      const f = await uploadAppPackageDirect({
+        appId: editingAppId,
+        file,
+        token,
+        onProgress: (pct) => setPkgProgress(pct),
       });
-      const f = json.data?.file;
-      setPkgNotice(`已托管：${f?.fileName || file.name}（SHA-256 ${(f?.sha256 || "").slice(0, 10)}…）`);
+      setPkgNotice(`已托管：${f.fileName || file.name}（SHA-256 ${(f.sha256 || "").slice(0, 10)}…）`);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : "安装包上传失败");
     } finally {
@@ -1518,7 +1519,7 @@ export default function AppsPublishClient() {
             {!isAppEmbed && (
               <button
                 type="button"
-                onClick={() => goBack(router, `/apps/developer${suffix}`)}
+                onClick={() => goBack(router, `/apps/developer${suffix}`, { dir: "pop" })}
                 className="apps-btn-ghost apps-pub-hdr-btn"
               >
                 <IpArrowLeft size={14} /> <span>返回</span>
@@ -2987,14 +2988,15 @@ export default function AppsPublishClient() {
 
                   <div className="apps-field">
                     <div className="apps-label-row">
-                      <span className="apps-label">黑卡托管安装包（选填，≤ 100MB）</span>
+                      <span className="apps-label">黑卡托管安装包（选填，≤ 600MB）</span>
                       {pkgProgress !== null && <span className="apps-pub-counter">上传中 {pkgProgress}%</span>}
                     </div>
                     <label className="apps-upload-dropzone" style={{ cursor: editingAppId ? "pointer" : "not-allowed", opacity: editingAppId ? 1 : 0.7 }}>
                       <IpUpload size={18} />
-                      <span>{editingAppId ? "选择安装包直接托管（自动病毒扫描 + SHA-256）" : "先点击底部「存草稿」，即可在此直接上传安装包"}</span>
+                      <span>{editingAppId ? "选择安装包直接托管（SHA-256 校验 + 安全复核上架）" : "先点击底部「存草稿」，即可在此直接上传安装包"}</span>
                       <input type="file" hidden disabled={!editingAppId || pkgProgress !== null} onChange={(e) => { const f = e.target.files?.[0]; e.currentTarget.value = ""; if (f) void uploadInstallPackage(f); }} />
                     </label>
+                    <span style={{ fontSize: 11, opacity: 0.72 }}>支持 APK / APKS / XAPK / AAB / EXE / MSI / MSIX / DMG / PKG / DEB / RPM / AppImage / Flatpak / Snap / IPA / HAP / ZIP 等，≤ 600MB</span>
                     {pkgProgress !== null && <div className="apps-quota-track"><div className="apps-quota-fill" style={{ width: `${pkgProgress}%` }} /></div>}
                     {pkgNotice && <span style={{ fontSize: 12, color: "var(--apps-gold)" }}>{pkgNotice}</span>}
                   </div>

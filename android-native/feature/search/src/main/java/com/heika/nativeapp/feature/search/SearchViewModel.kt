@@ -1,9 +1,11 @@
 package com.heika.nativeapp.feature.search
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.AppsRepository
+import com.heika.nativeapp.data.GithubLiveSearchItem
 import com.heika.nativeapp.data.HeikaAppItem
 import com.heika.nativeapp.data.HeikaDirectHit
 import com.heika.nativeapp.data.HeikaPost
@@ -66,6 +68,8 @@ data class SearchState(
     val series: List<SearchSeriesHit> = emptyList(),
     val people: List<SearchPerson> = emptyList(),
     val apps: List<HeikaAppItem> = emptyList(),
+    val githubApps: List<GithubLiveSearchItem> = emptyList(),
+    val githubAppsLoading: Boolean = false,
     val topics: List<SearchTopic> = emptyList(),
     val hotTopics: List<SearchTopic> = emptyList(),
     val recentSearches: List<String> = emptyList(),
@@ -144,6 +148,7 @@ class SearchViewModel @Inject constructor(
                 query = query,
                 submittedQuery = "",
                 posts = emptyList(), videos = emptyList(), aiPosts = emptyList(), series = emptyList(), people = emptyList(), topics = emptyList(),
+                apps = emptyList(), githubApps = emptyList(), githubAppsLoading = false,
                 counts = emptyMap(), suggestions = emptyList(), completions = emptyList(), directHits = emptyList(),
                 intents = localIntents, correction = null,
                 loading = false, loadingMore = false, hasMore = false, error = null,
@@ -221,21 +226,21 @@ class SearchViewModel @Inject constructor(
         val list = mutableListOf<HeikaSearchIntentItem>()
         val upper = trimmed.uppercase()
         if (upper.length == 8 && upper.all { it in '0'..'9' || it in 'A'..'Z' }) {
-            list += HeikaSearchIntentItem("user_code", upper, "直达用户编号 · $upper", "用户主页")
+            list += HeikaSearchIntentItem("user_code", upper, HeikaLocale.t("直达用户编号 · $upper"), HeikaLocale.t("用户主页"))
         }
         val ql = trimmed.lowercase()
         val shortcuts = listOf(
-            Triple("appearance", "外观与深浅模式", listOf("深色", "浅色", "暗黑", "夜间", "外观", "主题", "字体", "dark", "light")),
-            Triple("motion", "动效与液态玻璃", listOf("液态玻璃", "玻璃", "模糊", "动效", "动画", "性能", "glass", "blur")),
-            Triple("notifications", "通知与消息提醒", listOf("通知", "提醒", "推送", "免打扰", "声音")),
-            Triple("privacy", "隐私与安全设置", listOf("隐私", "安全", "拉黑", "屏蔽", "密码", "设备")),
-            Triple("storage", "缓存与存储空间", listOf("缓存", "清理", "存储", "空间", "离线", "预加载")),
-            Triple("about", "关于黑卡与版本更新", listOf("关于", "版本", "更新", "日志", "检查更新")),
-            Triple("feedback", "意见反馈与客服", listOf("反馈", "客服", "建议", "报错")),
+            Triple("appearance", HeikaLocale.t("外观与深浅模式"), listOf(HeikaLocale.t("深色"), HeikaLocale.t("浅色"), HeikaLocale.t("暗黑"), HeikaLocale.t("夜间"), HeikaLocale.t("外观"), HeikaLocale.t("主题"), HeikaLocale.t("字体"), "dark", "light")),
+            Triple("motion", HeikaLocale.t("动效与液态玻璃"), listOf(HeikaLocale.t("液态玻璃"), HeikaLocale.t("玻璃"), HeikaLocale.t("模糊"), HeikaLocale.t("动效"), HeikaLocale.t("动画"), HeikaLocale.t("性能"), "glass", "blur")),
+            Triple("notifications", HeikaLocale.t("通知与消息提醒"), listOf(HeikaLocale.t("通知"), HeikaLocale.t("提醒"), HeikaLocale.t("推送"), HeikaLocale.t("免打扰"), HeikaLocale.t("声音"))),
+            Triple("privacy", HeikaLocale.t("隐私与安全设置"), listOf(HeikaLocale.t("隐私"), HeikaLocale.t("安全"), HeikaLocale.t("拉黑"), HeikaLocale.t("屏蔽"), HeikaLocale.t("密码"), HeikaLocale.t("设备"))),
+            Triple("storage", HeikaLocale.t("缓存与存储空间"), listOf(HeikaLocale.t("缓存"), HeikaLocale.t("清理"), HeikaLocale.t("存储"), HeikaLocale.t("空间"), HeikaLocale.t("离线"), HeikaLocale.t("预加载"))),
+            Triple("about", HeikaLocale.t("关于黑卡与版本更新"), listOf(HeikaLocale.t("关于"), HeikaLocale.t("版本"), HeikaLocale.t("更新"), HeikaLocale.t("日志"), HeikaLocale.t("检查更新"))),
+            Triple("feedback", HeikaLocale.t("意见反馈与客服"), listOf(HeikaLocale.t("反馈"), HeikaLocale.t("客服"), HeikaLocale.t("建议"), HeikaLocale.t("报错"))),
         )
         for ((section, label, keywords) in shortcuts) {
             if (keywords.any { ql == it || it.contains(ql) || ql.contains(it) }) {
-                list += HeikaSearchIntentItem("setting", label, label, "设置", section)
+                list += HeikaSearchIntentItem("setting", label, label, HeikaLocale.t("设置"), section)
                 if (list.size >= 3) break
             }
         }
@@ -314,7 +319,7 @@ class SearchViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mutableState.update { it.copy(loadingHotTopics = false, hotTopicsError = error.message ?: "话题暂时无法加载") }
+                mutableState.update { it.copy(loadingHotTopics = false, hotTopicsError = error.message ?: HeikaLocale.t("话题暂时无法加载")) }
             }
         }
     }
@@ -327,10 +332,12 @@ class SearchViewModel @Inject constructor(
         val ticket = ++generation
         val tab = tabOf(current.kind)
         val sort = current.sort
+        val fetchGithub = current.kind == "apps" || current.kind == "all"
         mutableState.update {
             it.copy(
                 submittedQuery = query, posts = emptyList(), aiPosts = emptyList(), series = emptyList(),
                 people = emptyList(), topics = emptyList(), suggestions = emptyList(),
+                githubApps = emptyList(), githubAppsLoading = fetchGithub,
                 loading = true, loadingMore = false, hasMore = false, page = 1, error = null,
             )
         }
@@ -338,19 +345,38 @@ class SearchViewModel @Inject constructor(
             try {
                 preferences.addRecentSearch(query)
                 if (current.kind == "apps") {
-                    val appRes = appsRepository.searchUnified(query)
-                    if (ticket != generation) return@launch
-                    mutableState.update { st ->
-                        st.copy(
-                            apps = appRes.apps,
-                            counts = st.counts + ("apps" to appRes.apps.size),
-                            loading = false,
-                            hasMore = false,
-                        )
+                    coroutineScope {
+                        val localDeferred = async { runCatching { appsRepository.searchUnified(query) }.getOrNull() }
+                        val ghDeferred = async { runCatching { appsRepository.searchGithubLive(query) }.getOrNull() }
+                        val appRes = localDeferred.await()
+                        if (ticket != generation) return@coroutineScope
+                        val localApps = appRes?.apps.orEmpty()
+                        mutableState.update { st ->
+                            st.copy(
+                                apps = localApps,
+                                counts = st.counts + ("apps" to localApps.size),
+                                loading = false,
+                                hasMore = false,
+                            )
+                        }
+                        val ghRes = ghDeferred.await()
+                        if (ticket == generation) {
+                            val ghItems = ghRes?.items.orEmpty()
+                            mutableState.update { st ->
+                                st.copy(
+                                    githubApps = ghItems,
+                                    githubAppsLoading = false,
+                                    counts = st.counts + ("apps" to (st.apps.size + ghItems.size)),
+                                )
+                            }
+                        }
                     }
                 } else {
                     coroutineScope {
                         val appsDeferred = async { runCatching { appsRepository.searchUnified(query) }.getOrNull() }
+                        val ghDeferred = if (fetchGithub) {
+                            async { runCatching { appsRepository.searchGithubLive(query) }.getOrNull() }
+                        } else null
                         val payload = repository.searchUnified(query, tab, sort, 1, 12, current.scope)
                         if (ticket != generation) return@coroutineScope
                         apply(payload, append = false)
@@ -363,12 +389,25 @@ class SearchViewModel @Inject constructor(
                                 )
                             }
                         }
+                        if (ghDeferred != null) {
+                            val ghRes = ghDeferred.await()
+                            if (ticket == generation) {
+                                val ghItems = ghRes?.items.orEmpty()
+                                mutableState.update { st ->
+                                    st.copy(
+                                        githubApps = ghItems,
+                                        githubAppsLoading = false,
+                                        counts = st.counts + ("apps" to (st.apps.size + ghItems.size)),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (ticket == generation) mutableState.update { it.copy(loading = false, loadingMore = false, error = error.message ?: "搜索失败，请重试") }
+                if (ticket == generation) mutableState.update { it.copy(loading = false, loadingMore = false, githubAppsLoading = false, error = error.message ?: HeikaLocale.t("搜索失败，请重试")) }
             }
         }
     }
@@ -389,7 +428,7 @@ class SearchViewModel @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (ticket == generation) mutableState.update { it.copy(loadingMore = false, error = error.message ?: "加载更多失败") }
+                if (ticket == generation) mutableState.update { it.copy(loadingMore = false, error = error.message ?: HeikaLocale.t("加载更多失败")) }
             }
         }
     }
@@ -457,9 +496,9 @@ class SearchViewModel @Inject constructor(
         excerpt = row.optString("excerpt"),
         cover = row.optString("cover").takeIf(String::isNotBlank),
         kindLabel = when (row.optString("kind")) {
-            "tutorial" -> "教程"
-            "resource" -> "资源"
-            else -> "连载"
+            "tutorial" -> HeikaLocale.t("教程")
+            "resource" -> HeikaLocale.t("资源")
+            else -> HeikaLocale.t("连载")
         },
         author = row.optJSONObject("author")?.optString("name").orEmpty().ifBlank { "黑卡作者" },
         authorAvatar = row.optJSONObject("author")?.optString("avatar")?.takeIf { it.isNotBlank() },

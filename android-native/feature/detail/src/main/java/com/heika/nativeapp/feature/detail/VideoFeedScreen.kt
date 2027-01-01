@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -16,6 +17,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
@@ -33,6 +35,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -82,8 +85,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.heika.nativeapp.data.AudioNormalizePrefs
 import com.heika.nativeapp.data.HeikaAdItem
@@ -98,6 +104,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -140,6 +147,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -159,6 +167,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.window.Popup
 import android.view.LayoutInflater
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -186,8 +195,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
 import com.heika.nativeapp.ui.heikaGaussianBlur
+import com.heika.nativeapp.ui.rememberMotionReduced
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -311,17 +325,112 @@ fun VideoFeedScreen(
     var miniArticleEntry by remember { mutableStateOf<HeikaVideoFeedEntry?>(null) }
     var articlePreviewGallery by remember { mutableStateOf<Pair<List<HeikaMediaItem>, Int>?>(null) }
     var prefsSheetOpen by remember { mutableStateOf(false) }
-    val bgmPlayer = remember(context) {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(com.heika.nativeapp.ui.HeikaVideoMediaCache.mediaSourceFactory(context))
-            .build()
-            .apply {
-                repeatMode = Player.REPEAT_MODE_ONE
-            }
-    }
+    val bgmPlayer = remember(context) { createLowLatencyBgmPlayer(context) }
     com.heika.nativeapp.ui.rememberHeikaLoudnessController(bgmPlayer)
+    var bgmBuffering by remember { mutableStateOf(false) }
+    var bgmBufferedPct by remember { mutableStateOf<Int?>(null) }
+    var bgmReadyFlashSeq by remember { mutableIntStateOf(0) }
+    var bgmError by remember { mutableStateOf<String?>(null) }
+    var bgmPlaying by remember { mutableStateOf(false) }
+    var bgmPositionMs by remember { mutableLongStateOf(0L) }
+    var bgmDurationMs by remember { mutableLongStateOf(0L) }
+    var bgmActiveUrl by remember { mutableStateOf<String?>(null) }
+    var bgmActivePostId by remember { mutableStateOf<String?>(null) }
+    var bgmScrubbing by remember { mutableStateOf(false) }
+    var bgmRetrySeq by remember { mutableIntStateOf(0) }
+    val audioEpoch = remember { mutableLongStateOf(0L) }
+    val activeAudioPage = remember { mutableIntStateOf(-1) }
+    val bgmWasBufferingRef = remember { booleanArrayOf(false) }
+    val bgmStoppedByDepartureRef = remember { booleanArrayOf(false) }
+    val videoPausedByDepartureRef = remember { booleanArrayOf(false) }
+    val lastBgmRetrySeqRef = remember { intArrayOf(0) }
+    val lastVideoSettledPageRef = remember { intArrayOf(-1) }
+
+    fun hardStopBgm() {
+        audioEpoch.longValue += 1L
+        activeAudioPage.intValue = -1
+        bgmActiveUrl = null
+        bgmActivePostId = null
+        bgmBuffering = false
+        bgmBufferedPct = null
+        bgmError = null
+        bgmPlaying = false
+        bgmPositionMs = 0L
+        bgmDurationMs = 0L
+        bgmScrubbing = false
+        bgmWasBufferingRef[0] = false
+        runCatching {
+            bgmPlayer.stop()
+            bgmPlayer.clearMediaItems()
+        }
+    }
+
     DisposableEffect(bgmPlayer) {
-        onDispose { runCatching { bgmPlayer.release() } }
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (bgmActiveUrl == null) return
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        bgmBuffering = true
+                        bgmWasBufferingRef[0] = true
+                        bgmError = null
+                    }
+                    Player.STATE_READY -> {
+                        bgmBuffering = false
+                        bgmError = null
+                        val dur = bgmPlayer.duration
+                        if (dur > 0L && dur != C.TIME_UNSET) {
+                            bgmDurationMs = dur
+                            bgmBufferedPct = bgmPlayer.bufferedPercentage.coerceIn(0, 100)
+                        }
+                        if (bgmWasBufferingRef[0]) {
+                            bgmWasBufferingRef[0] = false
+                            bgmReadyFlashSeq += 1
+                        }
+                        bgmPlaying = bgmPlayer.isPlaying
+                    }
+                    Player.STATE_IDLE, Player.STATE_ENDED -> {
+                        bgmBuffering = false
+                        bgmPlaying = bgmPlayer.isPlaying
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (bgmActiveUrl != null) {
+                    bgmPlaying = isPlaying
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (bgmActiveUrl != null) {
+                    bgmBuffering = false
+                    bgmPlaying = false
+                    bgmWasBufferingRef[0] = false
+                    bgmError = error.localizedMessage ?: HeikaLocale.t("加载失败")
+                }
+            }
+        }
+        bgmPlayer.addListener(listener)
+        onDispose {
+            bgmPlayer.removeListener(listener)
+            hardStopBgm()
+            runCatching { bgmPlayer.release() }
+        }
+    }
+    LaunchedEffect(bgmActiveUrl, bgmScrubbing) {
+        val activeUrl = bgmActiveUrl ?: return@LaunchedEffect
+        while (bgmActiveUrl == activeUrl) {
+            if (!bgmScrubbing) {
+                val pos = bgmPlayer.currentPosition.coerceAtLeast(0L)
+                val dur = bgmPlayer.duration.let { if (it > 0L && it != C.TIME_UNSET) it else 0L }
+                val bufPct = if (dur > 0L) bgmPlayer.bufferedPercentage.coerceIn(0, 100) else null
+                bgmPositionMs = pos
+                if (dur > 0L) bgmDurationMs = dur
+                bgmBufferedPct = bufPct
+            }
+            delay(250L)
+        }
     }
     LaunchedEffect(controller.isMuted) {
         bgmPlayer.volume = if (controller.isMuted) 0f else 1f
@@ -329,6 +438,7 @@ fun VideoFeedScreen(
     var isHolding2x by remember { mutableStateOf(false) }
     var expandedBodyIds by remember { mutableStateOf(setOf<String>()) }
     var commentDraft by remember { mutableStateOf("") }
+    var commentRefPickerOpen by remember { mutableStateOf(false) }
     var replyTarget by remember { mutableStateOf<VideoCommentUi?>(null) }
     var lastTapMs by remember { mutableStateOf(0L) }
     var lastTapPos by remember { mutableStateOf(Offset.Zero) }
@@ -418,6 +528,10 @@ fun VideoFeedScreen(
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
     var articleZoomed by remember { mutableStateOf(false) }
     var articleOnLastSlide by remember { mutableStateOf(true) }
+    var pausedArticleIds by remember { mutableStateOf(setOf<String>()) }
+    var authorPeekProgress by remember { mutableFloatStateOf(0f) }
+    var authorPeekThresholdHit by remember { mutableStateOf(false) }
+    val isAnyOverlayOpen = drawerEntry != null || moreEntry != null || articleFullscreenEntry != null || articlePreviewGallery != null || prefsSheetOpen
     var handledInitialCommentId by remember { mutableStateOf<String?>(null) }
     var pendingJumpCommentId by remember { mutableStateOf<String?>(null) }
     var highlightedCommentId by remember { mutableStateOf<String?>(null) }
@@ -491,7 +605,16 @@ fun VideoFeedScreen(
         }
     }
 
+    val settledPageRef = remember { intArrayOf(0) }
+
+    fun toggleArticlePause(target: HeikaVideoFeedEntry) {
+        val willPause = target.id !in pausedArticleIds
+        pausedArticleIds = if (willPause) pausedArticleIds + target.id else pausedArticleIds - target.id
+        performTickHaptic()
+    }
+
     fun exitAndStop() {
+        hardStopBgm()
         if (!controller.isFloating) {
             controller.stopAndClear()
         }
@@ -514,6 +637,8 @@ fun VideoFeedScreen(
     DisposableEffect(controller) {
         onDispose {
             // 退出视频流即销毁全部时间进度记忆与历史持久化脏数据
+            pausedArticleIds = emptySet()
+            hardStopBgm()
             sessionVideoPos.clear()
             context.getSharedPreferences("heika_video_pos", Context.MODE_PRIVATE).edit().clear().apply()
             if (!controller.isFloating) {
@@ -522,12 +647,29 @@ fun VideoFeedScreen(
         }
     }
 
+    val currentItemsState by rememberUpdatedState(items)
+    val currentPausedArticleIdsState by rememberUpdatedState(pausedArticleIds)
+    val currentOverlayOpenState by rememberUpdatedState(isAnyOverlayOpen)
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
-            if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) && !controller.isFloating) {
-                if (controller.isPlaying) controller.player().pause()
-                isHolding2x = false
-                controller.setSpeed(playbackSpeed)
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                runCatching { bgmPlayer.pause() }
+                if (!controller.isFloating) {
+                    if (controller.isPlaying) controller.player().pause()
+                    isHolding2x = false
+                    controller.setSpeed(playbackSpeed)
+                }
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                val activeEntry = currentItemsState.getOrNull(settledPageRef[0])
+                if (activeEntry != null && activeEntry.isArticle && !activeEntry.bgmUrl.isNullOrBlank() &&
+                    activeEntry.id !in currentPausedArticleIdsState && !currentOverlayOpenState &&
+                    bgmActiveUrl == activeEntry.bgmUrl && bgmError == null
+                ) {
+                    runCatching {
+                        bgmPlayer.volume = if (controller.isMuted) 0f else 1f
+                        bgmPlayer.playWhenReady = true
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -539,7 +681,10 @@ fun VideoFeedScreen(
             articlePreviewGallery != null -> articlePreviewGallery = null
             articleFullscreenEntry != null -> articleFullscreenEntry = null
             moreEntry != null -> moreEntry = null
-            drawerEntry != null -> drawerEntry = null
+            drawerEntry != null -> {
+                commentRefPickerOpen = false
+                drawerEntry = null
+            }
             isFullscreen -> isFullscreen = false
             cleanMode -> cleanMode = false
             zoomScale > 1.05f -> { zoomScale = 1f; zoomOffset = Offset.Zero }
@@ -582,7 +727,7 @@ fun VideoFeedScreen(
                 )
             }
             Text(
-                "正在加载视频流…",
+                HeikaLocale.t("正在加载视频流…"),
                 color = Color.White.copy(alpha = 0.80f),
                 fontSize = 13.sp,
                 modifier = Modifier
@@ -606,9 +751,9 @@ fun VideoFeedScreen(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("暂无视频内容", color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp)
+                Text(HeikaLocale.t("暂无视频内容"), color = Color.White.copy(alpha = 0.78f), fontSize = 14.sp)
                 Text(
-                    "返回",
+                    HeikaLocale.t("返回"),
                     color = Color.White,
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -625,6 +770,7 @@ fun VideoFeedScreen(
     val totalPages = items.size + 1
     val safeStart = startIndex.coerceIn(0, items.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeStart, pageCount = { totalPages })
+    androidx.compose.runtime.SideEffect { settledPageRef[0] = pagerState.settledPage }
     val currentActiveEntry = items.getOrNull(pagerState.currentPage)
 
     LaunchedEffect(initialCommentId, items) {
@@ -679,14 +825,53 @@ fun VideoFeedScreen(
         }
     }
 
-    // 关键修复：按 settledPage 切换播放，避免滑动中途 50% 偏移时立刻销毁上一页 PlayerView 导致上一张封面回闪
-    LaunchedEffect(pagerState.settledPage, items, wifiOnlyPreload) {
+    // 滑动起手即销毁上一页 BGM 并暂停离屏视频，杜绝翻页串音与双路重叠播放
+    LaunchedEffect(pagerState) {
+        snapshotFlow { Triple(pagerState.currentPage, pagerState.currentPageOffsetFraction, pagerState.isScrollInProgress) }
+            .distinctUntilChanged()
+            .collect { (page, offset, scrolling) ->
+                val activePage = activeAudioPage.intValue
+                val settled = pagerState.settledPage
+                if (scrolling && (page != settled || abs(offset) > 0.18f || (activePage >= 0 && page != activePage))) {
+                    if (activePage >= 0 || bgmActiveUrl != null) {
+                        bgmStoppedByDepartureRef[0] = true
+                        hardStopBgm()
+                    }
+                    if (!controller.isFloating && controller.isPlaying) {
+                        videoPausedByDepartureRef[0] = true
+                        runCatching { controller.player().pause() }
+                    }
+                } else if (!scrolling && activePage >= 0 && page != activePage) {
+                    hardStopBgm()
+                } else if (!scrolling && page == settled && abs(offset) <= 0.01f) {
+                    val cur = currentItemsState.getOrNull(settled)
+                    if (bgmStoppedByDepartureRef[0]) {
+                        bgmStoppedByDepartureRef[0] = false
+                        if (cur != null && cur.isArticle && !cur.bgmUrl.isNullOrBlank() &&
+                            cur.id !in currentPausedArticleIdsState && !currentOverlayOpenState && bgmActiveUrl == null
+                        ) {
+                            bgmRetrySeq += 1
+                        }
+                    }
+                    if (videoPausedByDepartureRef[0]) {
+                        videoPausedByDepartureRef[0] = false
+                        if (cur != null && !cur.isArticle && !currentOverlayOpenState && !controller.isFloating && lastVideoSettledPageRef[0] == settled) {
+                            runCatching { controller.player().play() }
+                        }
+                    }
+                }
+            }
+    }
+
+    // 停稳页的非音频状态复位（不直接操作播放器，避免与统一音频状态机竞争）
+    LaunchedEffect(pagerState.settledPage, items) {
         val settled = pagerState.settledPage
         if (lastSettledPage != -1 && lastSettledPage != settled) {
             performTickHaptic()
         }
         lastSettledPage = settled
-        // 滑动距离超过 10 条即移除临时进度记忆
+        bgmStoppedByDepartureRef[0] = false
+        videoPausedByDepartureRef[0] = false
         val posIter = sessionVideoPos.entries.iterator()
         while (posIter.hasNext()) {
             val entry = posIter.next()
@@ -695,33 +880,104 @@ fun VideoFeedScreen(
             }
         }
         heartBursts.clear()
-        val current = items.getOrNull(settled)
+        pausedArticleIds = emptySet()
+        authorPeekProgress = 0f
+        authorPeekThresholdHit = false
         zoomScale = 1f
         zoomOffset = Offset.Zero
         articleZoomed = false
         scrubbing = false
         isHolding2x = false
         controller.setSpeed(playbackSpeed)
+    }
+
+    // 唯一统一音频状态机（audioEpoch 互斥，彻底消除双 LaunchedEffect 竞争与翻页串音）
+    LaunchedEffect(pagerState.settledPage, items, isAnyOverlayOpen, pausedArticleIds, wifiOnlyPreload, bgmRetrySeq) {
+        val settled = pagerState.settledPage
+        val current = items.getOrNull(settled)
+        val windowVideoUrls = items.map { if (it.isArticle) "" else (it.hlsUrl?.takeIf(String::isNotBlank) ?: it.videoUrl) }
+        val windowBgmUrls = items.map { if (it.isArticle) it.bgmUrl.orEmpty() else "" }
+        com.heika.nativeapp.ui.HeikaVideoMediaCache.updateVideoFeedWindow(
+            context = context,
+            currentIndex = settled,
+            urls = windowVideoUrls,
+            wifiOnlyNext3 = wifiOnlyPreload,
+            bgmUrls = windowBgmUrls,
+        )
         if (current == null) {
+            lastVideoSettledPageRef[0] = -1
+            hardStopBgm()
             pauseIfNotFloating()
-            runCatching { bgmPlayer.pause() }
             return@LaunchedEffect
         }
         if (current.isArticle) {
-            pauseIfNotFloating()
-            if (!current.bgmUrl.isNullOrBlank()) {
+            lastVideoSettledPageRef[0] = -1
+            val targetBgmUrl = current.bgmUrl?.takeIf(String::isNotBlank)
+            if (targetBgmUrl != null) {
+                // 若正在浮窗播放视频且当前图文带配乐，也先暂停浮窗视频防止双路叠音
+                runCatching { controller.player().pause() }
+            } else {
+                pauseIfNotFloating()
+            }
+            if (targetBgmUrl == null) {
+                hardStopBgm()
+                return@LaunchedEffect
+            }
+            val shouldPlay = current.id !in pausedArticleIds && !isAnyOverlayOpen
+            if (!shouldPlay) {
+                if (activeAudioPage.intValue == settled && bgmActiveUrl == targetBgmUrl) {
+                    runCatching { bgmPlayer.pause() }
+                } else {
+                    hardStopBgm()
+                }
+                return@LaunchedEffect
+            }
+            val alreadyLoadedSame = activeAudioPage.intValue == settled &&
+                bgmActiveUrl == targetBgmUrl &&
+                bgmActivePostId == current.id &&
+                bgmError == null &&
+                bgmRetrySeq == lastBgmRetrySeqRef[0] &&
+                bgmPlayer.currentMediaItem?.localConfiguration?.uri?.toString() == targetBgmUrl
+            if (alreadyLoadedSame) {
                 runCatching {
-                    bgmPlayer.setMediaItem(MediaItem.fromUri(current.bgmUrl))
-                    bgmPlayer.prepare()
                     bgmPlayer.volume = if (controller.isMuted) 0f else 1f
                     bgmPlayer.playWhenReady = true
                 }
-            } else {
-                runCatching { bgmPlayer.pause() }
+                return@LaunchedEffect
+            }
+            lastBgmRetrySeqRef[0] = bgmRetrySeq
+            val myEpoch = ++audioEpoch.longValue
+            activeAudioPage.intValue = settled
+            bgmActiveUrl = targetBgmUrl
+            bgmActivePostId = current.id
+            bgmBuffering = true
+            bgmBufferedPct = null
+            bgmError = null
+            bgmPlaying = false
+            bgmPositionMs = 0L
+            bgmDurationMs = (current.bgmDurationSec ?: 0) * 1000L
+            bgmWasBufferingRef[0] = true
+            if (myEpoch != audioEpoch.longValue) return@LaunchedEffect
+            runCatching {
+                bgmPlayer.stop()
+                bgmPlayer.clearMediaItems()
+                bgmPlayer.setMediaItem(MediaItem.fromUri(targetBgmUrl))
+                bgmPlayer.prepare()
+                bgmPlayer.volume = if (controller.isMuted) 0f else 1f
+                bgmPlayer.playWhenReady = true
+            }.onFailure { err ->
+                if (myEpoch == audioEpoch.longValue) {
+                    bgmBuffering = false
+                    bgmWasBufferingRef[0] = false
+                    bgmError = err.localizedMessage ?: HeikaLocale.t("加载失败")
+                }
             }
             return@LaunchedEffect
         }
-        runCatching { bgmPlayer.pause() }
+        // 视频页：先彻底销毁 BGM，再准备播放视频
+        hardStopBgm()
+        if (lastVideoSettledPageRef[0] == settled) return@LaunchedEffect
+        lastVideoSettledPageRef[0] = settled
         val preferredUrl = current.hlsUrl?.takeIf(String::isNotBlank) ?: current.videoUrl
         val fallbackMp4 = current.videoUrl.takeIf { preferredUrl != it }
         controller.prepareAndPlay(
@@ -739,11 +995,9 @@ fun VideoFeedScreen(
             val dur = controller.durationMs
             if (dur >= 30_000L && savedSec * 1000L < dur - 4_000L) {
                 controller.seekTo(savedSec * 1000L)
-                HeikaNoticeBus.show("已恢复至 ${savedSec / 60}:${"%02d".format(savedSec % 60)}", HeikaNoticeKind.INFO)
+                HeikaNoticeBus.show(HeikaLocale.t("已恢复至 ${savedSec / 60}:${"%02d".format(savedSec % 60)}"), HeikaNoticeKind.INFO)
             }
         }
-        val windowUrls = items.map { it.hlsUrl?.takeIf(String::isNotBlank) ?: it.videoUrl }
-        controller.updateVideoFeedWindow(settled, windowUrls, wifiOnlyPreload)
     }
 
     LaunchedEffect(pagerState.currentPage, controller.currentPositionMs, controller.durationMs) {
@@ -873,9 +1127,9 @@ fun VideoFeedScreen(
                                 Icon(HeikaIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
                             }
                             Spacer(Modifier.height(2.dp))
-                            Text("当前已刷完", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("当前已刷完"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "已看完本轮 ${items.size} 条视频",
+                                HeikaLocale.t("已看完本轮 ${items.size} 条视频"),
                                 color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 13.sp,
                             )
@@ -893,7 +1147,7 @@ fun VideoFeedScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(HeikaIcons.Retry, contentDescription = null, tint = Color(0xFF0B0D11), modifier = Modifier.size(14.dp))
-                                    Text("从头再看", color = Color(0xFF0B0D11), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("从头再看"), color = Color(0xFF0B0D11), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 Box(
                                     modifier = Modifier
@@ -906,7 +1160,7 @@ fun VideoFeedScreen(
                                         }
                                         .padding(horizontal = 18.dp, vertical = 9.dp),
                                 ) {
-                                    Text("返回发现", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(HeikaLocale.t("返回发现"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -958,54 +1212,114 @@ fun VideoFeedScreen(
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                if (size.width <= 0 || down.position.x < size.width * 0.75f) return@awaitEachGesture
                                 val downMs = android.os.SystemClock.uptimeMillis()
                                 var lockedHorizontalLeft = false
                                 var lastDx = 0f
                                 var aborted = false
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val pressed = ev.changes.filter { it.pressed }
-                                    if (ev.changes.size >= 2) {
-                                        aborted = true
-                                        break
-                                    }
-                                    if (pressed.isEmpty()) break
-                                    val p = pressed[0]
-                                    val delta = p.position - down.position
-                                    lastDx = delta.x
-                                    if (!lockedHorizontalLeft) {
-                                        if (abs(delta.y) > slop && abs(delta.y) >= abs(delta.x)) {
+                                try {
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val pressed = ev.changes.filter { it.pressed }
+                                        if (ev.changes.size >= 2) {
                                             aborted = true
                                             break
                                         }
-                                        if (delta.x > slop) {
-                                            aborted = true
-                                            break
+                                        if (pressed.isEmpty()) break
+                                        val p = pressed[0]
+                                        val delta = p.position - down.position
+                                        lastDx = delta.x
+                                        if (!lockedHorizontalLeft) {
+                                            if (abs(delta.y) > slop && abs(delta.y) >= abs(delta.x)) {
+                                                aborted = true
+                                                break
+                                            }
+                                            if (delta.x > slop) {
+                                                aborted = true
+                                                break
+                                            }
+                                            if (delta.x < -slop && abs(delta.x) > abs(delta.y) * 1.35f) {
+                                                lockedHorizontalLeft = true
+                                            }
                                         }
-                                        if (delta.x < -slop && abs(delta.x) > abs(delta.y) * 1.35f) {
-                                            lockedHorizontalLeft = true
+                                        if (lockedHorizontalLeft) {
+                                            if (p.isConsumed) {
+                                                aborted = true
+                                                break
+                                            }
+                                            p.consume()
+                                            val progress = ((-delta.x) / authorSwipeThresholdPx).coerceIn(0f, 1.25f)
+                                            authorPeekProgress = progress
+                                            if (progress >= 1f && !authorPeekThresholdHit) {
+                                                authorPeekThresholdHit = true
+                                                performTickHaptic()
+                                            } else if (progress < 0.85f && authorPeekThresholdHit) {
+                                                authorPeekThresholdHit = false
+                                            }
                                         }
                                     }
-                                    if (lockedHorizontalLeft && p.isConsumed) {
-                                        aborted = true
-                                        break
+                                    if (!aborted && lockedHorizontalLeft) {
+                                        val dtSec = ((android.os.SystemClock.uptimeMillis() - downMs).coerceAtLeast(16L)) / 1000f
+                                        val vx = lastDx / dtSec
+                                        val triggered = lastDx <= -authorSwipeThresholdPx ||
+                                            (vx <= -authorFlingVelocityPx && lastDx <= -authorFlingMinDistPx)
+                                        if (triggered) {
+                                            performTickHaptic()
+                                            pauseIfNotFloating()
+                                            runCatching { bgmPlayer.pause() }
+                                            onOpenAuthor(entry.authorId)
+                                        }
                                     }
-                                }
-                                if (!aborted && lockedHorizontalLeft) {
-                                    val dtSec = ((android.os.SystemClock.uptimeMillis() - downMs).coerceAtLeast(16L)) / 1000f
-                                    val vx = lastDx / dtSec
-                                    val triggered = lastDx <= -authorSwipeThresholdPx ||
-                                        (vx <= -authorFlingVelocityPx && lastDx <= -authorFlingMinDistPx)
-                                    if (triggered) {
-                                        performTickHaptic()
-                                        pauseIfNotFloating()
-                                        runCatching { bgmPlayer.pause() }
-                                        onOpenAuthor(entry.authorId)
-                                    }
+                                } finally {
+                                    authorPeekProgress = 0f
+                                    authorPeekThresholdHit = false
                                 }
                             }
                         },
                 ) {
+                    // 右侧 1/4 边缘左滑看作者轻量提示胶囊（仅拖拽中贴边浮现，无预览大卡片、无拦截点击）
+                    if (isActive && authorPeekProgress > 0.02f) {
+                        val clamped = authorPeekProgress.coerceIn(0f, 1f)
+                        val thresholdMet = clamped >= 1f
+                        val peekShape = RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
+                        val peekAccent = if (thresholdMet) Color(0xFFD0B571) else Color.White
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .zIndex(35f)
+                                .height(23.dp)
+                                .graphicsLayer {
+                                    translationX = (1f - clamped) * 44.dp.toPx()
+                                    alpha = (clamped * 1.45f).coerceIn(0f, 1f)
+                                }
+                                .clip(peekShape)
+                                .background(Color(0xC214161D))
+                                .border(0.6.dp, peekAccent.copy(alpha = if (thresholdMet) 0.55f else 0.28f), peekShape)
+                                .padding(start = 7.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = HeikaIcons.ChevronLeft,
+                                contentDescription = null,
+                                tint = peekAccent.copy(alpha = 0.94f),
+                                modifier = Modifier.size(11.dp),
+                            )
+                            Text(
+                                text = if (thresholdMet) HeikaLocale.t("松开看作者") else HeikaLocale.t("左滑看作者"),
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(
+                                    color = peekAccent.copy(alpha = 0.94f),
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
+                                ),
+                            )
+                        }
+                    }
                     val bgMotion = LocalHeikaMotion.current
                     val bgBlurEnabled = bgMotion.glass && !bgMotion.turboPerformance && bgMotion.mode != "reduce"
                     if (!entry.posterUrl.isNullOrBlank()) {
@@ -1047,6 +1361,8 @@ fun VideoFeedScreen(
                             entry = entry,
                             isActive = isActive,
                             isObscured = isOverlayObscuringFeed,
+                            isPaused = entry.id in pausedArticleIds,
+                            onTogglePause = { toggleArticlePause(entry) },
                             pacePredictEnabled = streamPrefs.pacePredict,
                             recentSkimCount = recentSkimCount,
                             recentDeepCount = recentDeepCount,
@@ -1057,11 +1373,26 @@ fun VideoFeedScreen(
                                 }
                             },
                             liked = liked,
-                            bgmMuted = controller.isMuted,
+                            bgmPlaying = isActive && bgmActivePostId == entry.id && bgmPlaying,
+                            bgmBuffering = isActive && bgmActivePostId == entry.id && bgmBuffering,
+                            bgmBufferedPct = if (isActive && bgmActivePostId == entry.id) bgmBufferedPct else null,
+                            bgmReadyFlashSeq = if (isActive && bgmActivePostId == entry.id) bgmReadyFlashSeq else 0,
+                            bgmError = if (isActive && bgmActivePostId == entry.id) bgmError else null,
+                            bgmPositionMs = if (isActive && bgmActivePostId == entry.id) bgmPositionMs else 0L,
+                            bgmDurationMs = if (isActive && bgmActivePostId == entry.id && bgmDurationMs > 0L) bgmDurationMs else (entry.bgmDurationSec ?: 0) * 1000L,
+                            onBgmRetry = {
+                                bgmError = null
+                                pausedArticleIds = pausedArticleIds - entry.id
+                                bgmRetrySeq += 1
+                            },
+                            onBgmScrubbingChange = { scrubbingNow -> bgmScrubbing = scrubbingNow },
+                            onBgmSeekTo = { targetMs ->
+                                runCatching { bgmPlayer.seekTo(targetMs) }
+                                bgmPositionMs = targetMs
+                            },
                             hasPrevPage = page > 0,
                             hasNextPage = page < totalPages - 1,
                             hazeState = videoHazeState,
-                            onToggleMute = toggleFeedMute,
                             onDoubleTapLike = { offset ->
                                 spawnHeartBurst(offset)
                                 performConfirmHaptic()
@@ -1112,17 +1443,17 @@ fun VideoFeedScreen(
                                     controller.prepareAndPlay(
                                         FloatingVideoItem(
                                             url = entry.bgmUrl,
-                                            title = entry.title.ifBlank { "图文配乐" },
+                                            title = entry.title.ifBlank { HeikaLocale.t("图文配乐") },
                                             posterUrl = entry.posterUrl ?: entry.images.firstOrNull(),
                                         ),
                                         autoPlay = true,
                                     )
                                     controller.enterFloating()
-                                    runCatching { bgmPlayer.pause() }
+                                    hardStopBgm()
                                     onBack()
                                 } else {
                                     miniArticleEntry = entry
-                                    HeikaNoticeBus.show("已收起为继续阅读卡片", HeikaNoticeKind.INFO)
+                                    HeikaNoticeBus.show(HeikaLocale.t("已收起为继续阅读卡片"), HeikaNoticeKind.INFO)
                                     if (page < totalPages - 1) {
                                         scope.launch { pagerState.animateScrollToPage(page + 1) }
                                     }
@@ -1397,7 +1728,7 @@ fun VideoFeedScreen(
                         ) {
                             Icon(
                                 imageVector = HeikaIcons.Play,
-                                contentDescription = "播放",
+                                contentDescription = HeikaLocale.t("播放"),
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp),
                             )
@@ -1545,7 +1876,7 @@ fun VideoFeedScreen(
                                     ) {
                                         Icon(
                                             imageVector = if (following) HeikaIcons.Check else HeikaIcons.Add,
-                                            contentDescription = if (following) "已关注" else "关注",
+                                            contentDescription = if (following) HeikaLocale.t("已关注") else HeikaLocale.t("关注"),
                                             tint = if (following) Color.White else Color(0xFF0B0D11),
                                             modifier = Modifier.size(13.dp),
                                         )
@@ -1592,7 +1923,7 @@ fun VideoFeedScreen(
                             VideoRailCleanButton(
                                 icon = HeikaIcons.More,
                                 tint = Color.White,
-                                label = "更多",
+                                label = HeikaLocale.t("更多"),
                                 shadow = railTextShadow,
                                 compact = isCompactHeight,
                             ) {
@@ -1628,7 +1959,7 @@ fun VideoFeedScreen(
                             ) {
                                 Text(
                                     "@${entry.authorName}",
-                                    style = TextStyle(shadow = railTextShadow),
+                                    style = TextStyle(shadow = railTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                     color = Color.White,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1640,7 +1971,7 @@ fun VideoFeedScreen(
                                 if (relTime.isNotBlank()) {
                                     Text(
                                         "· $relTime",
-                                        style = TextStyle(shadow = railTextShadow),
+                                        style = TextStyle(shadow = railTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                         color = Color.White.copy(alpha = 0.72f),
                                         fontSize = 12.sp,
                                     )
@@ -1649,7 +1980,7 @@ fun VideoFeedScreen(
                             if (entry.title.isNotBlank()) {
                                 Text(
                                     entry.title,
-                                    style = TextStyle(shadow = railTextShadow),
+                                    style = TextStyle(shadow = railTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                     color = Color.White.copy(alpha = 0.96f),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
@@ -1660,7 +1991,7 @@ fun VideoFeedScreen(
                             if (hasLongBody && !isCompactHeight) {
                                 Text(
                                     entry.body,
-                                    style = TextStyle(shadow = railTextShadow),
+                                    style = TextStyle(shadow = railTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                     color = Color.White.copy(alpha = 0.84f),
                                     fontSize = 12.5.sp,
                                     lineHeight = 18.sp,
@@ -1671,7 +2002,7 @@ fun VideoFeedScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (hasLongBody && !isCompactHeight) {
                                     Text(
-                                        if (bodyExpanded) "收起" else "展开",
+                                        if (bodyExpanded) HeikaLocale.t("收起") else HeikaLocale.t("展开"),
                                         color = Color.White.copy(alpha = 0.82f),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
@@ -1681,7 +2012,7 @@ fun VideoFeedScreen(
                                     )
                                 }
                                 Text(
-                                    "详情 ↗",
+                                    HeikaLocale.t("详情 ↗"),
                                     color = Color.White.copy(alpha = 0.86f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -1700,7 +2031,7 @@ fun VideoFeedScreen(
                                     entry.topics.take(2).forEach { topic ->
                                         Text(
                                             "#$topic",
-                                            style = TextStyle(shadow = railTextShadow),
+                                            style = TextStyle(shadow = railTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                                             color = Color.White.copy(alpha = 0.88f),
                                             fontSize = 12.sp,
                                             maxLines = 1,
@@ -1730,7 +2061,7 @@ fun VideoFeedScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(HeikaIcons.Album, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                    Text("合集 · ${entry.seriesTitle}", color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(HeikaLocale.t("合集 · ${entry.seriesTitle}"), color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (primaryApp != null && !isCompactHeight) {
@@ -1758,7 +2089,7 @@ fun VideoFeedScreen(
                                         )
                                     }
                                     Text(
-                                        "应用 · ${primaryApp.name}",
+                                        HeikaLocale.t("应用 · ${primaryApp.name}"),
                                         color = Color.White,
                                         fontSize = 12.sp,
                                     )
@@ -1791,7 +2122,7 @@ fun VideoFeedScreen(
                     hazeState = videoHazeState,
                     size = 40.dp,
                 ) {
-                    Icon(HeikaIcons.ArrowBack, contentDescription = "返回", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.ArrowBack, contentDescription = HeikaLocale.t("返回"), tint = Color.White, modifier = Modifier.size(18.dp))
                 }
 
                 if (!isFullscreen) {
@@ -1802,7 +2133,7 @@ fun VideoFeedScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "文章详情",
+                                HeikaLocale.t("文章详情"),
                                 color = Color.White.copy(alpha = 0.86f),
                                 fontSize = 13.sp,
                                 modifier = Modifier
@@ -1854,7 +2185,7 @@ fun VideoFeedScreen(
                 HeikaLiquidGlassIconButton(onClick = toggleFeedMute, hazeState = videoHazeState, size = 40.dp) {
                     Icon(
                         if (controller.isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                        contentDescription = "静音切换",
+                        contentDescription = HeikaLocale.t("静音切换"),
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1886,7 +2217,7 @@ fun VideoFeedScreen(
                     .clickable { cleanMode = false }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                Text("退出清屏", color = Color.White, fontSize = 12.sp)
+                Text(HeikaLocale.t("退出清屏"), color = Color.White, fontSize = 12.sp)
             }
         }
 
@@ -1902,7 +2233,7 @@ fun VideoFeedScreen(
                     .clickable { zoomScale = 1f; zoomOffset = Offset.Zero }
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
-                Text("${String.format("%.1f", zoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
+                Text(HeikaLocale.t("${String.format("%.1f", zoomScale)}× · 复位"), color = Color.White, fontSize = 12.sp)
             }
         }
 
@@ -1922,7 +2253,7 @@ fun VideoFeedScreen(
                     .border(0.8.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp)),
             ) {
                 Text(
-                    "2× 倍速播放中",
+                    HeikaLocale.t("2× 倍速播放中"),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1967,10 +2298,10 @@ fun VideoFeedScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("分享给", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text(HeikaLocale.t("分享给"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Icon(
                                 HeikaIcons.Close,
-                                contentDescription = "关闭",
+                                contentDescription = HeikaLocale.t("关闭"),
                                 tint = Color.White.copy(alpha = 0.72f),
                                 modifier = Modifier.size(20.dp).clickable { requestDismiss() },
                             )
@@ -1978,14 +2309,14 @@ fun VideoFeedScreen(
                         Spacer(Modifier.height(8.dp))
                         if (contactsLoading) {
                             Text(
-                                "加载最近联系人…",
+                                HeikaLocale.t("加载最近联系人…"),
                                 color = Color.White.copy(alpha = 0.56f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             )
                         } else if (shareContacts.isEmpty()) {
                             Text(
-                                "点击下方「分享」发送给好友或导出海报",
+                                HeikaLocale.t("点击下方「分享」发送给好友或导出海报"),
                                 color = Color.White.copy(alpha = 0.56f),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -2008,6 +2339,7 @@ fun VideoFeedScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        var avatarFailed by remember(contact.avatarUrl) { mutableStateOf(false) }
                                         Box(
                                             modifier = Modifier
                                                 .size(46.dp)
@@ -2015,16 +2347,20 @@ fun VideoFeedScreen(
                                                 .background(Color.White.copy(alpha = 0.12f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            if (!contact.avatarUrl.isNullOrBlank()) {
+                                            Text(
+                                                contact.nickname.take(1).ifBlank { "探" },
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (!contact.avatarUrl.isNullOrBlank() && !avatarFailed) {
                                                 AsyncImage(
                                                     model = contact.avatarUrl,
                                                     imageLoader = LocalHeikaImageLoader.current,
                                                     contentDescription = contact.nickname,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize(),
+                                                    onState = { avatarFailed = it is coil3.compose.AsyncImagePainter.State.Error },
                                                 )
-                                            } else {
-                                                Text(contact.nickname.take(1), color = Color.White, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                         Text(
@@ -2051,12 +2387,12 @@ fun VideoFeedScreen(
                                 .padding(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            MoreActionTile(HeikaIcons.Share, "分享") {
+                            MoreActionTile(HeikaIcons.Share, HeikaLocale.t("分享")) {
                                 val target = activeMore
                                 requestDismiss()
                                 onShare(target)
                             }
-                            MoreActionTile(HeikaIcons.Play, "小窗") {
+                            MoreActionTile(HeikaIcons.Play, HeikaLocale.t("小窗")) {
                                 val target = activeMore
                                 requestDismiss()
                                 if (target.isArticle) {
@@ -2064,7 +2400,7 @@ fun VideoFeedScreen(
                                         controller.prepareAndPlay(
                                             FloatingVideoItem(
                                                 url = target.bgmUrl,
-                                                title = target.title.ifBlank { "图文配乐" },
+                                                title = target.title.ifBlank { HeikaLocale.t("图文配乐") },
                                                 posterUrl = target.posterUrl ?: target.images.firstOrNull(),
                                             ),
                                             autoPlay = true,
@@ -2074,22 +2410,22 @@ fun VideoFeedScreen(
                                         onBack()
                                     } else {
                                         miniArticleEntry = target
-                                        HeikaNoticeBus.show("已收起为继续阅读卡片", HeikaNoticeKind.INFO)
+                                        HeikaNoticeBus.show(HeikaLocale.t("已收起为继续阅读卡片"), HeikaNoticeKind.INFO)
                                     }
                                 } else {
                                     controller.enterFloating()
                                     onBack()
                                 }
                             }
-                            MoreActionTile(HeikaIcons.Copy, "复制链接") {
+                            MoreActionTile(HeikaIcons.Copy, HeikaLocale.t("复制链接")) {
                                 val linkKey = if (activeMore.clientId > 0) activeMore.clientId.toString() else activeMore.id
                                 val shareUrl = "https://heika.cloud/videos?start=$linkKey"
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("HEIKA 视频链接", shareUrl))
-                                HeikaNoticeBus.show("视频链接已复制", HeikaNoticeKind.SUCCESS)
+                                cm.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("HEIKA 视频链接"), shareUrl))
+                                HeikaNoticeBus.show(HeikaLocale.t("视频链接已复制"), HeikaNoticeKind.SUCCESS)
                                 requestDismiss()
                             }
-                            MoreActionTile(HeikaIcons.OpenExternal, "查看详情") {
+                            MoreActionTile(HeikaIcons.OpenExternal, HeikaLocale.t("查看详情")) {
                                 val target = activeMore
                                 requestDismiss()
                                 pauseIfNotFloating()
@@ -2113,21 +2449,21 @@ fun VideoFeedScreen(
                                 fillMode = next
                                 prefs.edit().putBoolean("fill_mode", next).apply()
                             }
-                            MoreActionTile(HeikaIcons.Retry, "自动连播", active = autoplayNext) {
+                            MoreActionTile(HeikaIcons.Retry, HeikaLocale.t("自动连播"), active = autoplayNext) {
                                 val next = !autoplayNext
                                 autoplayNext = next
                                 prefs.edit().putBoolean("autoplay_next", next).apply()
                             }
-                            MoreActionTile(HeikaIcons.Download, "仅Wi-Fi·6", active = wifiOnlyPreload) {
+                            MoreActionTile(HeikaIcons.Download, HeikaLocale.t("仅Wi-Fi·6"), active = wifiOnlyPreload) {
                                 val next = !wifiOnlyPreload
                                 wifiOnlyPreload = next
                                 prefs.edit().putBoolean("wifi_only_preload", next).apply()
                             }
-                            MoreActionTile(HeikaIcons.Delete, "清缓存", subLabel = cacheSizeShort) {
+                            MoreActionTile(HeikaIcons.Delete, HeikaLocale.t("清缓存"), subLabel = cacheSizeShort) {
                                 scope.launch {
                                     controller.clearVideoCache()
                                     cacheSizeShort = "0K"
-                                    HeikaNoticeBus.show("已清理视频缓存", HeikaNoticeKind.SUCCESS)
+                                    HeikaNoticeBus.show(HeikaLocale.t("已清理视频缓存"), HeikaNoticeKind.SUCCESS)
                                 }
                             }
                         }
@@ -2143,7 +2479,7 @@ fun VideoFeedScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("倍速", color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("倍速"), color = Color.White.copy(alpha = 0.88f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
                                     val selected = kotlin.math.abs(playbackSpeed - sp) < 0.05f
@@ -2222,7 +2558,7 @@ fun VideoFeedScreen(
                 val match = liveComments.firstOrNull { it.id == pendingCid }
                 if (match == null) {
                     pendingJumpCommentId = null
-                    HeikaNoticeBus.show("该评论已删除或暂不可见", HeikaNoticeKind.INFO)
+                    HeikaNoticeBus.show(HeikaLocale.t("该评论已删除或暂不可见"), HeikaNoticeKind.INFO)
                 } else {
                     val rootId = rootIdByCommentId[match.id] ?: match.id
                     if (rootId != match.id) {
@@ -2240,7 +2576,10 @@ fun VideoFeedScreen(
 
             HeikaBottomSheetHost(
                 visible = true,
-                onDismiss = { drawerEntry = null },
+                onDismiss = {
+                    commentRefPickerOpen = false
+                    drawerEntry = null
+                },
                 scrimAlpha = if (isLandscape) 0.52f else 0.24f,
                 modifier = Modifier.zIndex(50f),
             ) { requestDismiss ->
@@ -2279,14 +2618,14 @@ fun VideoFeedScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "评论 ($drawerCount)",
+                                HeikaLocale.t("评论 ($drawerCount)"),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                             )
                             Icon(
                                 HeikaIcons.Close,
-                                contentDescription = "关闭",
+                                contentDescription = HeikaLocale.t("关闭"),
                                 tint = Color.White.copy(alpha = 0.72f),
                                 modifier = Modifier.size(20.dp).clickable { requestDismiss() },
                             )
@@ -2337,7 +2676,7 @@ fun VideoFeedScreen(
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                "${activeDrawer.authorName} 发布资源",
+                                                HeikaLocale.t("${activeDrawer.authorName} 发布资源"),
                                                 color = Color.White.copy(alpha = 0.56f),
                                                 fontSize = 11.sp,
                                                 maxLines = 1,
@@ -2357,7 +2696,7 @@ fun VideoFeedScreen(
                                                 .background(Color(0xFFF2F4F7))
                                                 .padding(horizontal = 14.dp, vertical = 5.dp),
                                         ) {
-                                            Text("获取", color = Color(0xFF0B0D11), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(HeikaLocale.t("获取"), color = Color(0xFF0B0D11), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -2366,13 +2705,13 @@ fun VideoFeedScreen(
                             if (isCommentsLoading && liveComments.isNullOrEmpty()) {
                                 item(key = "comments-loading") {
                                     Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                                        Text("加载评论中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                                        Text(HeikaLocale.t("加载评论中…"), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
                                     }
                                 }
                             } else if (liveComments.isNullOrEmpty()) {
                                 item(key = "comments-empty") {
                                     Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                                        Text("还没有评论，来抢个沙发", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
+                                        Text(HeikaLocale.t("还没有评论，来抢个沙发"), fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f))
                                     }
                                 }
                             } else {
@@ -2430,7 +2769,7 @@ fun VideoFeedScreen(
                                                     Text(comment.authorName, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.72f))
                                                     if (comment.pinned) {
                                                         Text(
-                                                            "作者置顶",
+                                                            HeikaLocale.t("作者置顶"),
                                                             fontSize = 10.sp,
                                                             color = Color(0xFFF2F4F7),
                                                             modifier = Modifier
@@ -2444,14 +2783,44 @@ fun VideoFeedScreen(
                                                     Text(comment.createdAt, fontSize = 11.sp, color = Color.White.copy(alpha = 0.45f))
                                                 }
                                             }
-                                            Text(comment.body, fontSize = 13.5.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
+                                            CommentInlineText(
+                                                text = comment.body,
+                                                color = Color.White.copy(alpha = 0.92f),
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 20.sp,
+                                                accentColor = Color(0xFFD8BA7A),
+                                                darkSurface = true,
+                                                onOpenPost = { id ->
+                                                    requestDismiss()
+                                                    pauseIfNotFloating()
+                                                    onOpenAd("https://heika.cloud/p/${Uri.encode(id)}")
+                                                },
+                                                onOpenApp = { slug ->
+                                                    requestDismiss()
+                                                    pauseIfNotFloating()
+                                                    onOpenLinkedApp(slug)
+                                                },
+                                                onOpenUrl = { url ->
+                                                    val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                                                    val host = parsed?.host?.lowercase().orEmpty()
+                                                    val path = parsed?.path.orEmpty()
+                                                    val isInternal = host.isEmpty() || host == "heika.cloud" || host == "www.heika.cloud"
+                                                    if (isInternal && (path.startsWith("/p/") || path.startsWith("/posts/") || path.startsWith("/apps/") || path.startsWith("/videos"))) {
+                                                        requestDismiss()
+                                                        pauseIfNotFloating()
+                                                        onOpenAd(url)
+                                                    } else if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url, requireExternalWarning = true)) {
+                                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                                    }
+                                                },
+                                            )
                                             Row(
                                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
-                                                    "回复",
+                                                    HeikaLocale.t("回复"),
                                                     fontSize = 11.5.sp,
                                                     color = Color.White.copy(alpha = 0.56f),
                                                     modifier = Modifier.clickable {
@@ -2468,7 +2837,7 @@ fun VideoFeedScreen(
                                                 ) {
                                                     Icon(
                                                         if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                                                        contentDescription = "赞",
+                                                        contentDescription = HeikaLocale.t("赞"),
                                                         tint = if (comment.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.56f),
                                                         modifier = Modifier.size(13.dp),
                                                     )
@@ -2508,16 +2877,16 @@ fun VideoFeedScreen(
                                                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
                                                     ) {
                                                         DropdownMenuItem(
-                                                            text = { Text("复制评论", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            text = { Text(HeikaLocale.t("复制评论"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                             onClick = {
                                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                                 cm?.setPrimaryClip(ClipData.newPlainText("comment", comment.body))
-                                                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                                                HeikaNoticeBus.show(HeikaLocale.t("评论已复制"), HeikaNoticeKind.SUCCESS)
                                                                 menuExpanded = false
                                                             },
                                                         )
                                                         DropdownMenuItem(
-                                                            text = { Text("转发给好友", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            text = { Text(HeikaLocale.t("转发给好友"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                             onClick = {
                                                                 menuExpanded = false
                                                                 if (shareContacts.isEmpty()) onOpenMore(activeDrawer)
@@ -2527,17 +2896,17 @@ fun VideoFeedScreen(
                                                             },
                                                         )
                                                         DropdownMenuItem(
-                                                            text = { Text("复制评论链接", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                            text = { Text(HeikaLocale.t("复制评论链接"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                             onClick = {
                                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                                 cm?.setPrimaryClip(ClipData.newPlainText("comment_url", commentUrl))
-                                                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                                                HeikaNoticeBus.show(HeikaLocale.t("评论链接已复制"), HeikaNoticeKind.SUCCESS)
                                                                 menuExpanded = false
                                                             },
                                                         )
                                                         if (isPostAuthor) {
                                                             DropdownMenuItem(
-                                                                text = { Text(if (comment.pinned) "取消置顶" else "设为置顶", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                text = { Text(if (comment.pinned) HeikaLocale.t("取消置顶") else HeikaLocale.t("设为置顶"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                                 onClick = {
                                                                     menuExpanded = false
                                                                     onTogglePinComment(activeDrawer.id, comment)
@@ -2547,7 +2916,7 @@ fun VideoFeedScreen(
                                                         if (canDelete) {
                                                             val confirming = confirmDeleteCommentId == comment.id
                                                             DropdownMenuItem(
-                                                                text = { Text(if (confirming) "确认删除" else "删除评论", fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
+                                                                text = { Text(if (confirming) HeikaLocale.t("确认删除") else HeikaLocale.t("删除评论"), fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
                                                                 onClick = {
                                                                     if (confirming) {
                                                                         confirmDeleteCommentId = null
@@ -2604,14 +2973,44 @@ fun VideoFeedScreen(
                                                                     Text(reply.createdAt, fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.42f))
                                                                 }
                                                             }
-                                                            Text(reply.body, fontSize = 12.5.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.88f))
+                                                            CommentInlineText(
+                                                                text = reply.body,
+                                                                color = Color.White.copy(alpha = 0.88f),
+                                                                fontSize = 12.5.sp,
+                                                                lineHeight = 18.sp,
+                                                                accentColor = Color(0xFFD8BA7A),
+                                                                darkSurface = true,
+                                                                onOpenPost = { id ->
+                                                                    requestDismiss()
+                                                                    pauseIfNotFloating()
+                                                                    onOpenAd("https://heika.cloud/p/${Uri.encode(id)}")
+                                                                },
+                                                                onOpenApp = { slug ->
+                                                                    requestDismiss()
+                                                                    pauseIfNotFloating()
+                                                                    onOpenLinkedApp(slug)
+                                                                },
+                                                                onOpenUrl = { url ->
+                                                                    val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                                                                    val host = parsed?.host?.lowercase().orEmpty()
+                                                                    val path = parsed?.path.orEmpty()
+                                                                    val isInternal = host.isEmpty() || host == "heika.cloud" || host == "www.heika.cloud"
+                                                                    if (isInternal && (path.startsWith("/p/") || path.startsWith("/posts/") || path.startsWith("/apps/") || path.startsWith("/videos"))) {
+                                                                        requestDismiss()
+                                                                        pauseIfNotFloating()
+                                                                        onOpenAd(url)
+                                                                    } else if (!com.heika.nativeapp.ui.InAppBrowserBus.open(url, requireExternalWarning = true)) {
+                                                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                                                    }
+                                                                },
+                                                            )
                                                             Row(
                                                                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                                 verticalAlignment = Alignment.CenterVertically,
                                                             ) {
                                                                 Text(
-                                                                    "回复",
+                                                                    HeikaLocale.t("回复"),
                                                                     fontSize = 11.sp,
                                                                     color = Color.White.copy(alpha = 0.54f),
                                                                     modifier = Modifier.clickable {
@@ -2628,7 +3027,7 @@ fun VideoFeedScreen(
                                                                 ) {
                                                                     Icon(
                                                                         if (reply.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                                                                        contentDescription = "赞",
+                                                                        contentDescription = HeikaLocale.t("赞"),
                                                                         tint = if (reply.liked) Color(0xFFFF5B6E) else Color.White.copy(alpha = 0.54f),
                                                                         modifier = Modifier.size(12.dp),
                                                                     )
@@ -2668,16 +3067,16 @@ fun VideoFeedScreen(
                                                                             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
                                                                     ) {
                                                                         DropdownMenuItem(
-                                                                            text = { Text("复制评论", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            text = { Text(HeikaLocale.t("复制评论"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                                             onClick = {
                                                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                                                 cm?.setPrimaryClip(ClipData.newPlainText("comment", reply.body))
-                                                                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                                                                HeikaNoticeBus.show(HeikaLocale.t("评论已复制"), HeikaNoticeKind.SUCCESS)
                                                                                 replyMenuExpanded = false
                                                                             },
                                                                         )
                                                                         DropdownMenuItem(
-                                                                            text = { Text("转发给好友", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            text = { Text(HeikaLocale.t("转发给好友"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                                             onClick = {
                                                                                 replyMenuExpanded = false
                                                                                 if (shareContacts.isEmpty()) onOpenMore(activeDrawer)
@@ -2687,18 +3086,18 @@ fun VideoFeedScreen(
                                                                             },
                                                                         )
                                                                         DropdownMenuItem(
-                                                                            text = { Text("复制评论链接", fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
+                                                                            text = { Text(HeikaLocale.t("复制评论链接"), fontSize = 13.sp, color = Color(0xEAF2F4F7)) },
                                                                             onClick = {
                                                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                                                                 cm?.setPrimaryClip(ClipData.newPlainText("comment_url", replyUrl))
-                                                                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                                                                HeikaNoticeBus.show(HeikaLocale.t("评论链接已复制"), HeikaNoticeKind.SUCCESS)
                                                                                 replyMenuExpanded = false
                                                                             },
                                                                         )
                                                                         if (canDeleteReply) {
                                                                             val confirming = confirmDeleteCommentId == reply.id
                                                                             DropdownMenuItem(
-                                                                                text = { Text(if (confirming) "确认删除" else "删除评论", fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
+                                                                                text = { Text(if (confirming) HeikaLocale.t("确认删除") else HeikaLocale.t("删除评论"), fontSize = 13.sp, color = Color(0xFFFF6B6B), fontWeight = FontWeight.Medium) },
                                                                                 onClick = {
                                                                                     if (confirming) {
                                                                                         confirmDeleteCommentId = null
@@ -2717,7 +3116,7 @@ fun VideoFeedScreen(
                                                     }
                                                     if (hiddenCount > 0) {
                                                         Text(
-                                                            "展开其余 $hiddenCount 条回复",
+                                                            HeikaLocale.t("展开其余 $hiddenCount 条回复"),
                                                             fontSize = 11.5.sp,
                                                             color = Color.White.copy(alpha = 0.65f),
                                                             modifier = Modifier.clickable {
@@ -2726,7 +3125,7 @@ fun VideoFeedScreen(
                                                         )
                                                     } else if (replies.size > 2) {
                                                         Text(
-                                                            "收起回复",
+                                                            HeikaLocale.t("收起回复"),
                                                             fontSize = 11.5.sp,
                                                             color = Color.White.copy(alpha = 0.65f),
                                                             modifier = Modifier.clickable {
@@ -2749,8 +3148,8 @@ fun VideoFeedScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("回复 @${rt.authorName}", color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp)
-                                Text("取消", color = Color.White.copy(alpha = 0.7f), fontSize = 11.5.sp, modifier = Modifier.clickable { replyTarget = null })
+                                Text(HeikaLocale.t("回复 @${rt.authorName}"), color = Color.White.copy(alpha = 0.65f), fontSize = 11.5.sp)
+                                Text(HeikaLocale.t("取消"), color = Color.White.copy(alpha = 0.7f), fontSize = 11.5.sp, modifier = Modifier.clickable { replyTarget = null })
                             }
                         }
                         Row(
@@ -2758,6 +3157,24 @@ fun VideoFeedScreen(
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                                    .clickable(enabled = !commentSending) {
+                                        commentRefPickerOpen = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    HeikaIcons.Add,
+                                    contentDescription = HeikaLocale.t("引用文章或应用"),
+                                    tint = Color.White.copy(alpha = 0.84f),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -2770,7 +3187,7 @@ fun VideoFeedScreen(
                             ) {
                                 if (commentDraft.isEmpty()) {
                                     Text(
-                                        "写下你的评论…",
+                                        HeikaLocale.t("写下你的评论…"),
                                         fontSize = 13.5.sp,
                                         color = Color.White.copy(alpha = 0.45f),
                                         maxLines = 1,
@@ -2783,6 +3200,7 @@ fun VideoFeedScreen(
                                         color = Color.White,
                                         fontSize = 13.5.sp,
                                         lineHeight = 19.sp,
+                                        fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                     ),
                                     cursorBrush = SolidColor(Color(0xFFD8BA7A)),
                                     maxLines = 4,
@@ -2807,7 +3225,7 @@ fun VideoFeedScreen(
                             ) {
                                 Icon(
                                     HeikaIcons.ArrowUp,
-                                    contentDescription = "发送评论",
+                                    contentDescription = HeikaLocale.t("发送评论"),
                                     tint = Color(0xFF0B0D11),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -2816,6 +3234,23 @@ fun VideoFeedScreen(
                     }
                 }
             }
+            CommentReferencePickerSheet(
+                visible = commentRefPickerOpen,
+                currentCount = countCommentReferences(commentDraft),
+                darkSurface = true,
+                onSelectToken = { token ->
+                    val (next, added) = appendCommentReference(commentDraft, token)
+                    if (added) {
+                        commentDraft = next
+                    } else {
+                        HeikaNoticeBus.show(
+                            HeikaLocale.t("每条评论最多引用 $MAX_COMMENT_REFERENCES 个内容或已达字数上限"),
+                            HeikaNoticeKind.WARNING,
+                        )
+                    }
+                },
+                onDismiss = { commentRefPickerOpen = false },
+            )
         }
 
         // 单条评论「···」操作面板：复制、转发好友、复制直达链接、系统分享、作者置顶、删除
@@ -2851,13 +3286,13 @@ fun VideoFeedScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                if (commentForwardMode) "转发评论给好友" else "评论操作",
+                                if (commentForwardMode) HeikaLocale.t("转发评论给好友") else HeikaLocale.t("评论操作"),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                             )
                             Text(
-                                "关闭",
+                                HeikaLocale.t("关闭"),
                                 fontSize = 13.sp,
                                 color = Color.White.copy(alpha = 0.66f),
                                 modifier = Modifier.clickable {
@@ -2884,9 +3319,9 @@ fun VideoFeedScreen(
                         }
                         if (commentForwardMode) {
                             if (contactsLoading) {
-                                Text("加载最近联系人…", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
+                                Text(HeikaLocale.t("加载最近联系人…"), fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
                             } else if (shareContacts.isEmpty()) {
-                                Text("暂无最近联系人，可先复制评论或直达链接", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
+                                Text(HeikaLocale.t("暂无最近联系人，可先复制评论或直达链接"), fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.56f))
                             } else {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -2903,6 +3338,7 @@ fun VideoFeedScreen(
                                                 }
                                             },
                                         ) {
+                                            var avatarFailed by remember(contact.avatarUrl) { mutableStateOf(false) }
                                             Box(
                                                 modifier = Modifier
                                                     .size(44.dp)
@@ -2910,16 +3346,21 @@ fun VideoFeedScreen(
                                                     .background(Color.White.copy(alpha = 0.14f)),
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                if (!contact.avatarUrl.isNullOrBlank()) {
+                                                Text(
+                                                    contact.nickname.take(1).ifBlank { "探" },
+                                                    color = Color.White,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                if (!contact.avatarUrl.isNullOrBlank() && !avatarFailed) {
                                                     AsyncImage(
                                                         model = contact.avatarUrl,
                                                         imageLoader = LocalHeikaImageLoader.current,
                                                         contentDescription = contact.nickname,
                                                         contentScale = ContentScale.Crop,
                                                         modifier = Modifier.fillMaxSize(),
+                                                        onState = { avatarFailed = it is coil3.compose.AsyncImagePainter.State.Error },
                                                     )
-                                                } else {
-                                                    Text(contact.nickname.take(1), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                             }
                                             Text(
@@ -2953,23 +3394,23 @@ fun VideoFeedScreen(
                                     )
                                 }
                             }
-                            ActionRow("复制评论") {
+                            ActionRow(HeikaLocale.t("复制评论")) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("comment", targetComment.body))
-                                HeikaNoticeBus.show("评论已复制", HeikaNoticeKind.SUCCESS)
+                                HeikaNoticeBus.show(HeikaLocale.t("评论已复制"), HeikaNoticeKind.SUCCESS)
                                 commentActionTarget = null
                             }
-                            ActionRow("转发给好友") {
+                            ActionRow(HeikaLocale.t("转发给好友")) {
                                 if (shareContacts.isEmpty()) onOpenMore(targetEntry)
                                 commentForwardMode = true
                             }
-                            ActionRow("复制评论直达链接") {
+                            ActionRow(HeikaLocale.t("复制评论直达链接")) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("comment_url", commentUrl))
-                                HeikaNoticeBus.show("评论链接已复制", HeikaNoticeKind.SUCCESS)
+                                HeikaNoticeBus.show(HeikaLocale.t("评论链接已复制"), HeikaNoticeKind.SUCCESS)
                                 commentActionTarget = null
                             }
-                            ActionRow("系统分享") {
+                            ActionRow(HeikaLocale.t("系统分享")) {
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, "「${targetComment.authorName}：${targetComment.body}」\n$commentUrl")
@@ -2985,13 +3426,13 @@ fun VideoFeedScreen(
                             }
                             if (canDelete) {
                                 if (confirmDeleteCommentId == targetComment.id) {
-                                    ActionRow("确认删除这条评论", danger = true) {
+                                    ActionRow(HeikaLocale.t("确认删除这条评论"), danger = true) {
                                         confirmDeleteCommentId = null
                                         commentActionTarget = null
                                         onDeleteComment(targetEntry.id, targetComment)
                                     }
                                 } else {
-                                    ActionRow("删除评论", danger = true) {
+                                    ActionRow(HeikaLocale.t("删除评论"), danger = true) {
                                         confirmDeleteCommentId = targetComment.id
                                     }
                                 }
@@ -3038,7 +3479,7 @@ fun VideoFeedScreen(
                     )
                 }
                 Column(modifier = Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("继续阅读", color = Color(0xFFD4AF37), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("继续阅读"), color = Color(0xFFD4AF37), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         miniArticle.title.ifBlank { miniArticle.body.take(24).ifBlank { "图文内容" } },
                         color = Color.White,
@@ -3049,7 +3490,7 @@ fun VideoFeedScreen(
                 }
                 Icon(
                     HeikaIcons.Close,
-                    contentDescription = "关闭继续阅读",
+                    contentDescription = HeikaLocale.t("关闭继续阅读"),
                     tint = Color.White.copy(alpha = 0.7f),
                     modifier = Modifier
                         .size(18.dp)
@@ -3116,7 +3557,7 @@ fun VideoFeedScreen(
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                "图文阅读",
+                                HeikaLocale.t("图文阅读"),
                                 color = Color(0xFFF2F4F7).copy(alpha = 0.88f),
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -3139,7 +3580,7 @@ fun VideoFeedScreen(
                                             controller.prepareAndPlay(
                                                 FloatingVideoItem(
                                                     url = target.bgmUrl,
-                                                    title = target.title.ifBlank { "图文配乐" },
+                                                    title = target.title.ifBlank { HeikaLocale.t("图文配乐") },
                                                     posterUrl = target.posterUrl ?: target.images.firstOrNull(),
                                                 ),
                                                 autoPlay = true,
@@ -3149,7 +3590,7 @@ fun VideoFeedScreen(
                                             onBack()
                                         } else {
                                             miniArticleEntry = target
-                                            HeikaNoticeBus.show("已收起为继续阅读卡片", HeikaNoticeKind.INFO)
+                                            HeikaNoticeBus.show(HeikaLocale.t("已收起为继续阅读卡片"), HeikaNoticeKind.INFO)
                                         }
                                     }
                                     .padding(horizontal = 11.dp),
@@ -3157,7 +3598,7 @@ fun VideoFeedScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(HeikaIcons.Play, contentDescription = null, tint = Color(0xFFF2F4F7), modifier = Modifier.size(11.dp))
-                                Text("小窗", color = Color(0xFFF2F4F7), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(HeikaLocale.t("小窗"), color = Color(0xFFF2F4F7), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                             Box(
                                 modifier = Modifier
@@ -3173,7 +3614,7 @@ fun VideoFeedScreen(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(HeikaIcons.OpenExternal, contentDescription = "打开完整详情页", tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
+                                Icon(HeikaIcons.OpenExternal, contentDescription = HeikaLocale.t("打开完整详情页"), tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
                             }
                             Box(
                                 modifier = Modifier
@@ -3184,7 +3625,7 @@ fun VideoFeedScreen(
                                     .clickable { articleFullscreenEntry = null },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(HeikaIcons.Close, contentDescription = "关闭全屏阅读", tint = Color(0xFFF2F4F7), modifier = Modifier.size(16.dp))
+                                Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭全屏阅读"), tint = Color(0xFFF2F4F7), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -3335,7 +3776,7 @@ fun VideoFeedScreen(
                             }
                         } else {
                             Text(
-                                "暂无正文内容",
+                                HeikaLocale.t("暂无正文内容"),
                                 color = Color(0xFFF2F4F7).copy(alpha = 0.50f),
                                 fontSize = 14.5.sp,
                             )
@@ -3383,7 +3824,7 @@ fun VideoFeedScreen(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Icon(HeikaIcons.Album, contentDescription = null, tint = Color(0xFFF2F4F7), modifier = Modifier.size(12.dp))
-                                        Text("合集 · ${fsEntry.seriesTitle}", color = Color(0xFFF2F4F7), fontSize = 12.sp)
+                                        Text(HeikaLocale.t("合集 · ${fsEntry.seriesTitle}"), color = Color(0xFFF2F4F7), fontSize = 12.sp)
                                     }
                                 }
                                 if (fsPrimaryApp != null) {
@@ -3401,7 +3842,7 @@ fun VideoFeedScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
-                                        Text("应用 · ${fsPrimaryApp.name}", color = Color(0xFFF2F4F7), fontSize = 12.sp)
+                                        Text(HeikaLocale.t("应用 · ${fsPrimaryApp.name}"), color = Color(0xFFF2F4F7), fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -3429,7 +3870,7 @@ fun VideoFeedScreen(
                             ) {
                                 Icon(
                                     if (fsLiked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                                    contentDescription = "点赞",
+                                    contentDescription = HeikaLocale.t("点赞"),
                                     tint = if (fsLiked) Color(0xFFFF3B5C) else Color(0xFFF2F4F7),
                                     modifier = Modifier.size(15.dp),
                                 )
@@ -3450,7 +3891,7 @@ fun VideoFeedScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(HeikaIcons.ChatBubbleOutline, contentDescription = "评论", tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
+                                Icon(HeikaIcons.ChatBubbleOutline, contentDescription = HeikaLocale.t("评论"), tint = Color(0xFFF2F4F7), modifier = Modifier.size(15.dp))
                                 Text("$fsCommentCount", color = Color(0xFFF2F4F7), fontSize = 12.5.sp)
                             }
                             Row(
@@ -3468,7 +3909,7 @@ fun VideoFeedScreen(
                             ) {
                                 Icon(
                                     if (fsSaved) HeikaIcons.SaveFilled else HeikaIcons.SaveOutline,
-                                    contentDescription = "收藏",
+                                    contentDescription = HeikaLocale.t("收藏"),
                                     tint = if (fsSaved) Color(0xFFE6C678) else Color(0xFFF2F4F7),
                                     modifier = Modifier.size(15.dp),
                                 )
@@ -3490,7 +3931,7 @@ fun VideoFeedScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("完整详情", color = Color(0xFFE6D1A3), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(HeikaLocale.t("完整详情"), color = Color(0xFFE6D1A3), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Icon(HeikaIcons.OpenExternal, contentDescription = null, tint = Color(0xFFE6D1A3), modifier = Modifier.size(12.dp))
                             }
                         }
@@ -3807,7 +4248,7 @@ private fun VideoRailCleanButton(
         ) { targetLabel ->
             Text(
                 targetLabel,
-                style = TextStyle(shadow = shadow),
+                style = TextStyle(shadow = shadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                 color = Color.White.copy(alpha = 0.94f),
                 fontSize = if (compact) 10.5.sp else 11.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -4090,21 +4531,427 @@ private fun PinchZoomStaticImage(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun createLowLatencyBgmPlayer(context: Context): ExoPlayer {
+    val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 3_000,
+            /* maxBufferMs = */ 15_000,
+            /* bufferForPlaybackMs = */ 400,
+            /* bufferForPlaybackAfterRebufferMs = */ 1_000,
+        )
+        .build()
+    return ExoPlayer.Builder(context)
+        .setLoadControl(loadControl)
+        .setMediaSourceFactory(com.heika.nativeapp.ui.HeikaVideoMediaCache.mediaSourceFactory(context))
+        .build()
+        .apply {
+            repeatMode = Player.REPEAT_MODE_ONE
+        }
+}
+
+private fun formatBgmTime(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
+    return "%02d:%02d".format(totalSec / 60, totalSec % 60)
+}
+
+@Composable
+internal fun BgmProgressPill(
+    title: String,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    bufferedPct: Int?,
+    readyFlashSeq: Int,
+    error: String?,
+    positionMs: Long,
+    durationMs: Long,
+    onTogglePlayPause: () -> Unit,
+    onRetry: () -> Unit,
+    onScrubbingChange: (Boolean) -> Unit = {},
+    onSeekTo: (Long) -> Unit,
+    hazeState: dev.chrisbanes.haze.HazeState? = null,
+    darkSurface: Boolean = true,
+    containerColor: Color = if (darkSurface) Color(0x5212141A) else Color(0x1A12141A),
+    borderColor: Color = if (darkSurface) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.14f),
+    contentColor: Color = if (darkSurface) Color.White else Color(0xFF1A1D24),
+    accentColor: Color = if (darkSurface) Color.White else Color(0xFF141414),
+    maxTitleWidth: Dp = 96.dp,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalHeikaMotion.current
+    val reduced = rememberMotionReduced()
+    val density = LocalDensity.current
+    val useBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && motion.glass && !reduced && hazeState != null
+    val pillShape = RoundedCornerShape(999.dp)
+
+    val shimmerAnim = remember { Animatable(-0.6f) }
+    val iconPopAnim = remember { Animatable(0f) }
+    var textWidthPx by remember { mutableFloatStateOf(0f) }
+    var lastReadySeq by remember { mutableIntStateOf(readyFlashSeq) }
+    var wasPlaying by remember { mutableStateOf(isPlaying) }
+
+    LaunchedEffect(readyFlashSeq) {
+        if (readyFlashSeq > 0 && readyFlashSeq != lastReadySeq) {
+            lastReadySeq = readyFlashSeq
+            shimmerAnim.snapTo(-0.6f)
+            shimmerAnim.animateTo(1.6f, tween(durationMillis = 650, easing = FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(isPlaying) {
+        if (isPlaying && !wasPlaying) {
+            iconPopAnim.snapTo(0f)
+            iconPopAnim.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+        } else if (!isPlaying) {
+            iconPopAnim.snapTo(0f)
+        }
+        wasPlaying = isPlaying
+    }
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubPreviewMs by remember { mutableLongStateOf(positionMs) }
+    val currentPositionMs by rememberUpdatedState(positionMs)
+    val currentDurationMs by rememberUpdatedState(durationMs)
+    val currentError by rememberUpdatedState(error)
+    val currentOnToggle by rememberUpdatedState(onTogglePlayPause)
+    val currentOnRetry by rememberUpdatedState(onRetry)
+    val currentOnScrubbingChange by rememberUpdatedState(onScrubbingChange)
+    val currentOnSeekTo by rememberUpdatedState(onSeekTo)
+
+    val displayPosMs = if (isScrubbing) scrubPreviewMs else positionMs
+    val playFraction = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val bufFraction = if (bufferedPct != null && bufferedPct in 0..100) bufferedPct / 100f else 0f
+
+    val hasError = !error.isNullOrBlank()
+    val showPercent = !hasError && isBuffering && bufferedPct != null && bufferedPct in 0..99
+    val showUnknownDot = !hasError && isBuffering && !showPercent
+    val showLoadingSuffix = showPercent || showUnknownDot
+    val suffixText = when {
+        showPercent -> "$bufferedPct%"
+        showUnknownDot -> "…"
+        else -> ""
+    }
+
+    val shimmerPos = shimmerAnim.value
+    val showShimmer = !hasError && shimmerPos > -0.55f && shimmerPos < 1.55f && textWidthPx > 0f
+    val shimmerBrush = if (showShimmer) {
+        val centerX = shimmerPos * textWidthPx
+        val halfBand = (textWidthPx * 0.38f).coerceAtLeast(18f)
+        Brush.linearGradient(
+            colors = listOf(
+                contentColor.copy(alpha = 0.72f),
+                contentColor,
+                Color(if (darkSurface) 0xFFFFFFFF else 0xFF111111),
+                contentColor,
+                contentColor.copy(alpha = 0.72f),
+            ),
+            start = Offset(centerX - halfBand, 0f),
+            end = Offset(centerX + halfBand, 14f),
+        )
+    } else null
+
+    val iconAlpha = when {
+        hasError -> 0.85f
+        isPlaying || isBuffering -> 0.96f
+        else -> 0.62f
+    }
+    val iconProgress = iconPopAnim.value
+    val iconScale = if (iconProgress in 0.001f..0.999f) 1f + 0.18f * sin(iconProgress * PI).toFloat() else 1f
+    val iconTiltDeg = if (iconProgress in 0.001f..0.999f) -10f * sin(iconProgress * PI).toFloat() else 0f
+    val bubbleOffsetPx = with(density) { 30.dp.roundToPx() }
+    val scrubSpanMinPx = with(density) { 160.dp.toPx() }
+    val activeBorderColor = if (isScrubbing || isPlaying) {
+        if (darkSurface) Color.White.copy(alpha = 0.42f) else accentColor.copy(alpha = 0.55f)
+    } else borderColor
+
+    Box(modifier = modifier) {
+        if (isScrubbing && durationMs > 0L) {
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(0, -bubbleOffsetPx),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(Color(0xDC12141A))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.28f), pillShape)
+                        .padding(horizontal = 9.dp, vertical = 3.5.dp),
+                ) {
+                    Text(
+                        text = "${formatBgmTime(scrubPreviewMs)} / ${formatBgmTime(durationMs)}",
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(
+                            fontFeatureSettings = "tnum",
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(pillShape)
+                .then(
+                    if (useBlur && hazeState != null) {
+                        Modifier.hazeEffect(
+                            state = hazeState,
+                            style = HazeStyle(
+                                backgroundColor = if (darkSurface) Color(0xFF12141A) else containerColor,
+                                tint = HazeTint(containerColor),
+                                blurRadius = 14.dp,
+                                noiseFactor = 0f,
+                                fallbackTint = HazeTint(if (darkSurface) Color(0x8F12141A) else containerColor),
+                            ),
+                        ) {
+                            blurEnabled = true
+                        }
+                    } else {
+                        Modifier.background(if (darkSurface) Color(0x8A12141A) else containerColor)
+                    },
+                )
+                .border(0.6.dp, activeBorderColor, pillShape)
+                .pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dragging = false
+                        var startPosMs = currentPositionMs
+                        var latestPreviewMs = startPosMs
+                        val spanPx = maxOf(size.width.toFloat(), scrubSpanMinPx)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    if (dragging) {
+                                        currentOnSeekTo(latestPreviewMs)
+                                    } else {
+                                        if (!currentError.isNullOrBlank()) currentOnRetry()
+                                        else currentOnToggle()
+                                    }
+                                    break
+                                }
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (!dragging && currentDurationMs > 0L && currentError.isNullOrBlank()) {
+                                    if (abs(dx) > slop * 0.55f && abs(dx) > abs(dy) * 1.15f) {
+                                        dragging = true
+                                        startPosMs = currentPositionMs
+                                        latestPreviewMs = startPosMs
+                                        isScrubbing = true
+                                        scrubPreviewMs = startPosMs
+                                        currentOnScrubbingChange(true)
+                                    }
+                                }
+                                if (dragging) {
+                                    change.consume()
+                                    val deltaMs = ((dx / spanPx) * currentDurationMs.toFloat()).toLong()
+                                    latestPreviewMs = (startPosMs + deltaMs).coerceIn(0L, currentDurationMs)
+                                    scrubPreviewMs = latestPreviewMs
+                                }
+                            }
+                        } finally {
+                            if (dragging) {
+                                isScrubbing = false
+                                currentOnScrubbingChange(false)
+                            }
+                        }
+                    }
+                }
+                .animateContentSize(tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 24.dp)
+                    .padding(start = 8.5.dp, end = 9.dp, top = 4.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.5.dp),
+            ) {
+                BgmNoteIcon(
+                    tint = (if (hasError) Color(0xFFFFB74D) else contentColor).copy(alpha = iconAlpha),
+                    paused = !isPlaying && !isBuffering && !hasError,
+                    modifier = Modifier
+                        .size(11.5.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                            rotationZ = iconTiltDeg
+                        },
+                )
+                val baseTextStyle = if (shimmerBrush != null) {
+                    LocalTextStyle.current.copy(
+                        brush = shimmerBrush,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    )
+                } else {
+                    LocalTextStyle.current.copy(
+                        color = contentColor.copy(alpha = if (isPlaying || isBuffering || hasError) 0.96f else 0.72f),
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    )
+                }
+                Text(
+                    text = title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    onTextLayout = { textWidthPx = it.size.width.toFloat() },
+                    style = baseTextStyle,
+                    modifier = Modifier.widthIn(max = maxTitleWidth),
+                )
+                AnimatedVisibility(
+                    visible = showLoadingSuffix,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(180)),
+                ) {
+                    Text(
+                        text = suffixText,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(
+                            color = contentColor.copy(alpha = 0.78f),
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                    )
+                }
+                if (hasError) {
+                    Text(
+                        text = HeikaLocale.t("重试"),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = LocalTextStyle.current.copy(
+                            color = if (darkSurface) Color(0xFFFFC166) else Color(0xFFC25900),
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                    )
+                }
+            }
+            if (!hasError && (bufFraction > 0f || playFraction > 0f)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(contentColor.copy(alpha = 0.12f)),
+                ) {
+                    if (bufFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(bufFraction)
+                                .background(contentColor.copy(alpha = 0.24f)),
+                        )
+                    }
+                    if (playFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(playFraction)
+                                .background(accentColor),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BgmNoteIcon(
+    tint: Color,
+    paused: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = (w * 0.11f).coerceAtLeast(1.2f)
+        // Double eighth-note silhouette
+        drawCircle(color = tint, radius = w * 0.16f, center = Offset(w * 0.26f, h * 0.78f))
+        drawCircle(color = tint, radius = w * 0.16f, center = Offset(w * 0.76f, h * 0.68f))
+        drawLine(color = tint, start = Offset(w * 0.39f, h * 0.76f), end = Offset(w * 0.39f, h * 0.24f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(w * 0.89f, h * 0.66f), end = Offset(w * 0.89f, h * 0.14f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color = tint, start = Offset(w * 0.39f, h * 0.24f), end = Offset(w * 0.89f, h * 0.14f), strokeWidth = stroke * 1.45f, cap = StrokeCap.Round)
+        if (paused) {
+            // Subtle slash indicating paused state
+            drawLine(color = tint.copy(alpha = 0.9f), start = Offset(w * 0.12f, h * 0.14f), end = Offset(w * 0.90f, h * 0.92f), strokeWidth = stroke * 0.9f, cap = StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+private fun ArticlePauseBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.44f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 4.5.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.94f)),
+            )
+            Box(
+                modifier = Modifier
+                    .size(width = 4.5.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.94f)),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ArticleFeedCard(
     entry: HeikaVideoFeedEntry,
     isActive: Boolean,
     isObscured: Boolean = false,
+    isPaused: Boolean = false,
+    onTogglePause: () -> Unit = {},
     pacePredictEnabled: Boolean,
     recentSkimCount: Int = 0,
     recentDeepCount: Int = 0,
     onRecordDwell: (Int) -> Unit = {},
     liked: Boolean,
-    bgmMuted: Boolean,
+    bgmPlaying: Boolean = false,
+    bgmBuffering: Boolean = false,
+    bgmBufferedPct: Int? = null,
+    bgmReadyFlashSeq: Int = 0,
+    bgmError: String? = null,
+    bgmPositionMs: Long = 0L,
+    bgmDurationMs: Long = 0L,
+    onBgmRetry: () -> Unit = {},
+    onBgmScrubbingChange: (Boolean) -> Unit = {},
+    onBgmSeekTo: (Long) -> Unit = {},
     hasPrevPage: Boolean,
     hasNextPage: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState,
-    onToggleMute: () -> Unit,
     onDoubleTapLike: (Offset) -> Unit,
     onLike: () -> Unit,
     onZoomChanged: (Boolean) -> Unit = {},
@@ -4371,6 +5218,18 @@ private fun ArticleFeedCard(
     val cardTextShadow = remember {
         Shadow(color = Color.Black.copy(alpha = 0.58f), offset = Offset(0f, 1.5f), blurRadius = 6f)
     }
+    val currentOnTogglePause by rememberUpdatedState(onTogglePause)
+    val currentIsDrawerOpen by rememberUpdatedState(isDrawerOpen)
+    val currentIsAnySlideZoomed by rememberUpdatedState(isAnySlideZoomed)
+    val currentOnDoubleTapLike by rememberUpdatedState(onDoubleTapLike)
+    val lastDoubleTapDispatchRef = remember(entry.id) { longArrayOf(0L) }
+    val triggerDoubleTapLike: (Offset) -> Unit = { offset ->
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastDoubleTapDispatchRef[0] > 180L) {
+            lastDoubleTapDispatchRef[0] = now
+            currentOnDoubleTapLike(offset)
+        }
+    }
 
     val slideItemContent: @Composable (Int, Boolean) -> Unit = { imgIdx, showInnerBlur ->
         val slide = slides[imgIdx]
@@ -4382,8 +5241,9 @@ private fun ArticleFeedCard(
                 coverUrl = slide.url,
                 motionUrl = slide.motionUrl,
                 modifier = Modifier.fillMaxSize(),
-                contentDescription = "${entry.title}，第 ${imgIdx + 1} 张实况动图",
+                contentDescription = HeikaLocale.t("${entry.title}，第 ${imgIdx + 1} 张实况动图"),
                 isActive = isActive && imgPager.currentPage == imgIdx && !isObscured,
+                paused = isPaused,
                 variant = LivePhotoViewerVariant.Inline,
                 contentScale = ContentScale.Fit,
                 motionHasAudio = slide.motionHasAudio,
@@ -4392,6 +5252,7 @@ private fun ArticleFeedCard(
                 showMuteButton = false,
                 aspectRatio = slideAspect,
                 onTapContent = { onPreviewMedia(slides, imgIdx) },
+                onSingleTapOverride = { currentOnTogglePause() },
                 onZoomChanged = { zoomed ->
                     if (imgPager.currentPage == imgIdx) livePhotoZoomed = zoomed
                 },
@@ -4411,8 +5272,14 @@ private fun ArticleFeedCard(
                 onIntrinsicRatio = { r ->
                     if (slideRatios[imgIdx] == null) slideRatios = slideRatios + (imgIdx to r)
                 },
-                onTap = { onPreviewMedia(slides, imgIdx) },
-                onDoubleTap = onDoubleTapLike,
+                onTap = {
+                    if (isImmersiveShort || !entry.bgmUrl.isNullOrBlank()) {
+                        currentOnTogglePause()
+                    } else {
+                        onPreviewMedia(slides, imgIdx)
+                    }
+                },
+                onDoubleTap = triggerDoubleTapLike,
             )
         }
     }
@@ -4441,6 +5308,14 @@ private fun ArticleFeedCard(
                     modifier = Modifier.fillMaxSize().then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds()),
                 ) { imgIdx ->
                     slideItemContent(imgIdx, true)
+                }
+                AnimatedVisibility(
+                    visible = isPaused && !isAnySlideZoomed,
+                    enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.88f),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.92f),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    ArticlePauseBadge()
                 }
                 if (slides.size > 1 && !isAnySlideZoomed) {
                     Row(
@@ -4494,7 +5369,7 @@ private fun ArticleFeedCard(
                     )
                 }
                 Text(
-                    "图文",
+                    HeikaLocale.t("图文"),
                     color = Color.White.copy(alpha = 0.68f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -4513,30 +5388,23 @@ private fun ArticleFeedCard(
                     )
                 }
                 if (!entry.bgmUrl.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .clickable(onClick = onToggleMute)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            if (bgmMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                            contentDescription = "配乐开关",
-                            tint = Color.White,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            entry.bgmTitle ?: "配乐",
-                            color = Color.White.copy(alpha = 0.88f),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 88.dp),
-                        )
-                    }
+                    BgmProgressPill(
+                        title = entry.bgmTitle ?: HeikaLocale.t("配乐"),
+                        isPlaying = bgmPlaying,
+                        isBuffering = bgmBuffering,
+                        bufferedPct = bgmBufferedPct,
+                        readyFlashSeq = bgmReadyFlashSeq,
+                        error = bgmError,
+                        positionMs = bgmPositionMs,
+                        durationMs = bgmDurationMs,
+                        onTogglePlayPause = onTogglePause,
+                        onRetry = onBgmRetry,
+                        onScrubbingChange = onBgmScrubbingChange,
+                        onSeekTo = onBgmSeekTo,
+                        hazeState = hazeState,
+                        darkSurface = true,
+                        maxTitleWidth = 96.dp,
+                    )
                 }
             }
 
@@ -4579,7 +5447,7 @@ private fun ArticleFeedCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(HeikaIcons.Album, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                    Text("合集 · ${entry.seriesTitle}", color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(HeikaLocale.t("合集 · ${entry.seriesTitle}"), color = Color.White, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -4603,7 +5471,7 @@ private fun ArticleFeedCard(
                             modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
                         )
                     }
-                    Text("应用 · ${firstApp.name}", color = Color.White, fontSize = 11.5.sp)
+                    Text(HeikaLocale.t("应用 · ${firstApp.name}"), color = Color.White, fontSize = 11.5.sp)
                 }
             }
 
@@ -4622,7 +5490,7 @@ private fun ArticleFeedCard(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                "推广",
+                                HeikaLocale.t("推广"),
                                 color = Color.White.copy(alpha = 0.85f),
                                 fontSize = 9.5.sp,
                                 modifier = Modifier
@@ -4636,12 +5504,12 @@ private fun ArticleFeedCard(
                             Text(it, color = Color.White.copy(alpha = 0.68f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text("查看 ↗", color = Color.White.copy(alpha = 0.84f), fontSize = 11.sp)
+                    Text(HeikaLocale.t("查看 ↗"), color = Color.White.copy(alpha = 0.84f), fontSize = 11.sp)
                 }
             }
 
             Text(
-                "打开完整文章详情 ↗",
+                HeikaLocale.t("打开完整文章详情 ↗"),
                 color = Color.White.copy(alpha = 0.68f),
                 fontSize = 12.sp,
                 modifier = Modifier
@@ -4681,7 +5549,7 @@ private fun ArticleFeedCard(
                 .zIndex(if (isAnySlideZoomed) 25f else 0f)
                 .then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds())
                 .pointerInput(entry.id) {
-                    detectTapGestures(onDoubleTap = { offset -> onDoubleTapLike(offset) })
+                    detectTapGestures(onDoubleTap = { offset -> triggerDoubleTapLike(offset) })
                 },
         ) {
             val fullW = maxWidth
@@ -4720,7 +5588,123 @@ private fun ArticleFeedCard(
                             0.84f to Color(0x7306080B),
                             1.00f to Color(0xA606080B),
                         ),
-                    ),
+                    )
+                    // 氛围模糊背板手势层（位于媒体与文字按钮之下）：
+                    // 左侧 3/4 横向拖拽/轻甩同步翻动图片 HorizontalPager；右侧 1/4 留给「左滑看作者」；
+                    // 空白模糊区单击切换暂停/播放，双击触发点赞。垂直滑动绝不拦截，顺滑交给外层 VerticalPager。
+                    .pointerInput(entry.id, slides.size) {
+                        val slop = viewConfiguration.touchSlop
+                        var lastTapMs = 0L
+                        var lastTapPos = Offset.Zero
+                        var pendingTapJob: kotlinx.coroutines.Job? = null
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (currentIsDrawerOpen || currentIsAnySlideZoomed) return@awaitEachGesture
+                            val canHorizScroll = slides.size > 1 && size.width > 0 && down.position.x < size.width * 0.75f
+                            var lockedHorizontal = false
+                            var abortedForOther = false
+                            var movedTooFar = false
+                            var multiTouchSeen = false
+                            var finished = false
+                            var lastPos = down.position
+                            var startPage = imgPager.currentPage
+                            val velocityTracker = VelocityTracker()
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+                            var dragChannel: Channel<Float>? = null
+                            var dragJob: kotlinx.coroutines.Job? = null
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val pressed = ev.changes.filter { it.pressed }
+                                    if (ev.changes.size >= 2) {
+                                        multiTouchSeen = true
+                                        pendingTapJob?.cancel()
+                                        pendingTapJob = null
+                                        abortedForOther = true
+                                        break
+                                    }
+                                    if (pressed.isEmpty()) {
+                                        finished = true
+                                        break
+                                    }
+                                    val p = pressed[0]
+                                    val totalDelta = p.position - down.position
+                                    val stepDx = p.position.x - lastPos.x
+                                    lastPos = p.position
+                                    velocityTracker.addPosition(p.uptimeMillis, p.position)
+                                    if (!lockedHorizontal) {
+                                        if (abs(totalDelta.x) > slop || abs(totalDelta.y) > slop) {
+                                            movedTooFar = true
+                                        }
+                                        if (abs(totalDelta.y) > slop && abs(totalDelta.y) >= abs(totalDelta.x)) {
+                                            abortedForOther = true
+                                            break
+                                        }
+                                        if (canHorizScroll && abs(totalDelta.x) > slop && abs(totalDelta.x) > abs(totalDelta.y) * 1.2f) {
+                                            lockedHorizontal = true
+                                            pendingTapJob?.cancel()
+                                            pendingTapJob = null
+                                            startPage = imgPager.currentPage
+                                            val ch = Channel<Float>(Channel.UNLIMITED)
+                                            dragChannel = ch
+                                            dragJob = cardScope.launch {
+                                                imgPager.scroll(MutatePriority.UserInput) {
+                                                    for (delta in ch) {
+                                                        scrollBy(delta)
+                                                    }
+                                                }
+                                            }
+                                            p.consume()
+                                            ch.trySend(-totalDelta.x)
+                                        } else if (!canHorizScroll && abs(totalDelta.x) > slop) {
+                                            abortedForOther = true
+                                            break
+                                        }
+                                    } else {
+                                        p.consume()
+                                        dragChannel?.trySend(-stepDx)
+                                    }
+                                }
+                            } finally {
+                                val ch = dragChannel
+                                val job = dragJob
+                                if (ch != null && job != null) {
+                                    ch.close()
+                                    val totalDx = lastPos.x - down.position.x
+                                    val vx = velocityTracker.calculateVelocity().x
+                                    val pageWidthPx = size.width.toFloat().coerceAtLeast(1f)
+                                    val targetPage = when {
+                                        vx <= -550f || totalDx <= -pageWidthPx * 0.18f -> (startPage + 1).coerceAtMost(slides.lastIndex)
+                                        vx >= 550f || totalDx >= pageWidthPx * 0.18f -> (startPage - 1).coerceAtLeast(0)
+                                        else -> imgPager.currentPage.coerceIn(0, slides.lastIndex)
+                                    }
+                                    cardScope.launch {
+                                        runCatching { job.join() }
+                                        runCatching { imgPager.animateScrollToPage(targetPage) }
+                                    }
+                                }
+                                if (finished && !lockedHorizontal && !abortedForOther && !multiTouchSeen && !movedTooFar) {
+                                    val now = android.os.SystemClock.uptimeMillis()
+                                    val tapPos = down.position
+                                    if (now - lastTapMs < 280L && (tapPos - lastTapPos).getDistance() < 260f) {
+                                        pendingTapJob?.cancel()
+                                        pendingTapJob = null
+                                        lastTapMs = 0L
+                                        triggerDoubleTapLike(tapPos)
+                                    } else {
+                                        lastTapMs = now
+                                        lastTapPos = tapPos
+                                        pendingTapJob?.cancel()
+                                        pendingTapJob = cardScope.launch {
+                                            delay(240L)
+                                            pendingTapJob = null
+                                            currentOnTogglePause()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
             )
 
             // 垂直居中无边框媒体舞台；打开评论区时仅通过 GPU graphicsLayer 平滑上移缩放，零重排、零弹跳
@@ -4755,6 +5739,14 @@ private fun ArticleFeedCard(
                         modifier = Modifier.fillMaxSize().then(if (isAnySlideZoomed) Modifier else Modifier.clipToBounds()),
                     ) { imgIdx ->
                         slideItemContent(imgIdx, false)
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isPaused && !isAnySlideZoomed,
+                        enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.88f),
+                        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.92f),
+                        modifier = Modifier.align(Alignment.Center),
+                    ) {
+                        ArticlePauseBadge()
                     }
                 }
                 if (slides.size > 1 && !isAnySlideZoomed) {
@@ -4819,7 +5811,7 @@ private fun ArticleFeedCard(
                 ) {
                     Text(
                         "@${entry.authorName}",
-                        style = TextStyle(shadow = cardTextShadow),
+                        style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -4827,7 +5819,7 @@ private fun ArticleFeedCard(
                     if (relTime.isNotBlank()) {
                         Text(
                             "· $relTime",
-                            style = TextStyle(shadow = cardTextShadow),
+                            style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                             color = Color.White.copy(alpha = 0.72f),
                             fontSize = 11.5.sp,
                         )
@@ -4839,47 +5831,41 @@ private fun ArticleFeedCard(
                             .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     ) {
                         Text(
-                            "图文",
+                            HeikaLocale.t("图文"),
                             color = Color.White.copy(alpha = 0.94f),
                             style = TextStyle(
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 fontSize = 10.sp,
                                 lineHeight = 11.sp,
                                 fontWeight = FontWeight.Medium,
+                                fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                             ),
                         )
                     }
                     if (!entry.bgmUrl.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .clickable(onClick = onToggleMute)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                if (bgmMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                                contentDescription = "配乐开关",
-                                tint = Color.White,
-                                modifier = Modifier.size(10.dp),
-                            )
-                            Text(
-                                entry.bgmTitle ?: "配乐",
-                                color = Color.White.copy(alpha = 0.9f),
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 72.dp),
-                            )
-                        }
+                        BgmProgressPill(
+                            title = entry.bgmTitle ?: HeikaLocale.t("配乐"),
+                            isPlaying = bgmPlaying,
+                            isBuffering = bgmBuffering,
+                            bufferedPct = bgmBufferedPct,
+                            readyFlashSeq = bgmReadyFlashSeq,
+                            error = bgmError,
+                            positionMs = bgmPositionMs,
+                            durationMs = bgmDurationMs,
+                            onTogglePlayPause = onTogglePause,
+                            onRetry = onBgmRetry,
+                            onScrubbingChange = onBgmScrubbingChange,
+                            onSeekTo = onBgmSeekTo,
+                            hazeState = hazeState,
+                            darkSurface = true,
+                            maxTitleWidth = 84.dp,
+                        )
                     }
                 }
                 if (entry.title.isNotBlank()) {
                     Text(
                         entry.title,
-                        style = TextStyle(shadow = cardTextShadow),
+                        style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White,
                         fontSize = 16.sp,
                         lineHeight = 21.sp,
@@ -4891,7 +5877,7 @@ private fun ArticleFeedCard(
                 if (cleanedBody.isNotBlank()) {
                     Text(
                         cleanedBody,
-                        style = TextStyle(shadow = cardTextShadow),
+                        style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White.copy(alpha = 0.88f),
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
@@ -4907,7 +5893,7 @@ private fun ArticleFeedCard(
                     entry.topics.take(2).forEach { topic ->
                         Text(
                             "#$topic",
-                            style = TextStyle(shadow = cardTextShadow),
+                            style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                             color = Color(0xFFD4AF37).copy(alpha = 0.95f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -4919,8 +5905,8 @@ private fun ArticleFeedCard(
                         )
                     }
                     Text(
-                        "展开",
-                        style = TextStyle(shadow = cardTextShadow),
+                        HeikaLocale.t("展开"),
+                        style = TextStyle(shadow = cardTextShadow, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         color = Color.White.copy(alpha = 0.86f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -4942,7 +5928,7 @@ private fun ArticleFeedCard(
                         .clickable { staticZoomResetToken += 1; staticZoomScale = 1f }
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                 ) {
-                    Text("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
+                    Text(HeikaLocale.t("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位"), color = Color.White, fontSize = 12.sp)
                 }
             }
         }
@@ -5070,7 +6056,7 @@ private fun ArticleFeedCard(
                     .clickable { staticZoomResetToken += 1; staticZoomScale = 1f }
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
-                Text("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位", color = Color.White, fontSize = 12.sp)
+                Text(HeikaLocale.t("${String.format(java.util.Locale.US, "%.1f", staticZoomScale)}× · 复位"), color = Color.White, fontSize = 12.sp)
             }
         }
         // 极克制的边缘橡皮筋提示（仅在停稳后主动再拉拽时出现，松手才切篇）
@@ -5085,7 +6071,7 @@ private fun ArticleFeedCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = if (readyToCommit) "松手回上一篇" else "继续下拉回上一篇",
+                    text = if (readyToCommit) HeikaLocale.t("松手回上一篇") else HeikaLocale.t("继续下拉回上一篇"),
                     color = Color.White.copy(alpha = if (readyToCommit) 0.96f else 0.62f),
                     fontSize = 11.5.sp,
                     fontWeight = if (readyToCommit) FontWeight.SemiBold else FontWeight.Normal,
@@ -5117,7 +6103,7 @@ private fun ArticleFeedCard(
                         .background(Color.White.copy(alpha = if (readyToCommit) 0.9f else 0.35f)),
                 )
                 Text(
-                    text = if (readyToCommit) "松手切下一篇" else "继续上拉切下一篇",
+                    text = if (readyToCommit) HeikaLocale.t("松手切下一篇") else HeikaLocale.t("继续上拉切下一篇"),
                     color = Color.White.copy(alpha = if (readyToCommit) 0.96f else 0.62f),
                     fontSize = 11.5.sp,
                     fontWeight = if (readyToCommit) FontWeight.SemiBold else FontWeight.Normal,
@@ -5138,7 +6124,7 @@ private fun StreamPrefsLiquidSheet(
     var mode by remember(current) { mutableStateOf(current.mode) }
     var ratio by remember(current) { mutableFloatStateOf(current.videoRatio.toFloat()) }
     var pacePredict by remember(current) { mutableStateOf(current.pacePredict) }
-    val options = listOf("mixed" to "混刷", "video" to "视频", "article" to "图文")
+    val options = listOf("mixed" to HeikaLocale.t("混刷"), "video" to HeikaLocale.t("视频"), "article" to HeikaLocale.t("图文"))
 
     HeikaBottomSheetHost(visible = true, onDismiss = onDismiss) { requestDismiss ->
         HeikaLiquidGlassBox(
@@ -5167,7 +6153,7 @@ private fun StreamPrefsLiquidSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("刷内容偏好", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("刷内容偏好"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Box(
                         modifier = Modifier
                             .size(30.dp)
@@ -5176,7 +6162,7 @@ private fun StreamPrefsLiquidSheet(
                             .clickable(onClick = requestDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭", tint = Color.White, modifier = Modifier.size(15.dp))
+                        Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = Color.White, modifier = Modifier.size(15.dp))
                     }
                 }
                 Row(
@@ -5214,8 +6200,8 @@ private fun StreamPrefsLiquidSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val vPct = ratio.roundToInt().coerceIn(0, 100)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("视频 $vPct%", color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp)
-                            Text("图文 ${100 - vPct}%", color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp)
+                            Text(HeikaLocale.t("视频 $vPct%"), color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp)
+                            Text(HeikaLocale.t("图文 ${100 - vPct}%"), color = Color.White.copy(alpha = 0.90f), fontSize = 12.sp)
                         }
                         Slider(
                             value = ratio,
@@ -5236,8 +6222,8 @@ private fun StreamPrefsLiquidSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("智能阅读节奏预测", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                        Text("根据停留时长与回滑习惯自动调松紧，松手才切篇", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                        Text(HeikaLocale.t("智能阅读节奏预测"), color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("根据停留时长与回滑习惯自动调松紧，松手才切篇"), color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
                     }
                     Switch(
                         checked = pacePredict,
@@ -5267,7 +6253,7 @@ private fun StreamPrefsLiquidSheet(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("应用", color = Color(0xFF0B0D11), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("应用"), color = Color(0xFF0B0D11), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -5312,10 +6298,10 @@ private fun formatFeedRelativeTime(raw: String): String {
         val postDate = instant.atZone(zone).toLocalDate()
         val today = java.time.LocalDate.now(zone)
         return when {
-            diffMs < 60_000L -> "刚刚"
-            diffMs < 3_600_000L -> "${diffMs / 60_000L}分钟前"
-            diffMs < 86_400_000L && postDate == today -> "${diffMs / 3_600_000L}小时前"
-            postDate == today.minusDays(1) -> "昨天"
+            diffMs < 60_000L -> HeikaLocale.t("刚刚")
+            diffMs < 3_600_000L -> HeikaLocale.t("${diffMs / 60_000L}分钟前")
+            diffMs < 86_400_000L && postDate == today -> HeikaLocale.t("${diffMs / 3_600_000L}小时前")
+            postDate == today.minusDays(1) -> HeikaLocale.t("昨天")
             else -> "%02d-%02d".format(postDate.monthValue, postDate.dayOfMonth)
         }
     }
@@ -5323,8 +6309,8 @@ private fun formatFeedRelativeTime(raw: String): String {
         val d = java.time.LocalDate.parse(clean.take(10))
         val today = java.time.LocalDate.now()
         when (d) {
-            today -> "今天"
-            today.minusDays(1) -> "昨天"
+            today -> HeikaLocale.t("今天")
+            today.minusDays(1) -> HeikaLocale.t("昨天")
             else -> "%02d-%02d".format(d.monthValue, d.dayOfMonth)
         }
     }.getOrDefault("")

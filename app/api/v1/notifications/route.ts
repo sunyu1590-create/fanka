@@ -1,7 +1,16 @@
 import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
-import { officialNotificationId, officialNoticeIdFromNotificationId, pageMergedNotifications } from "@/lib/notifications";
+import {
+  SYSTEM_NOTIFICATION_TYPES,
+  normalizeNotificationTab,
+  officialNotificationId,
+  officialNoticeIdFromNotificationId,
+  pageMergedNotifications,
+  type NotificationCategory,
+  type NotificationTab,
+  type NotificationUnreadCounts,
+} from "@/lib/notifications";
 import { markVisibleOfficialNoticesRead, userMembershipTier, type VisibleOfficialNotice } from "@/lib/server/official-notices";
 import {
   CREATOR_NOTIFICATION_TYPES,
@@ -16,6 +25,7 @@ export const revalidate = 0;
 const NOTICE_FIELDS = "id,title,body,image_url,action_label,action_url,audience,target_user_id,published_at";
 const RECEIPT_UPSERT_THROTTLE_MS = 60_000;
 const RECEIPT_THROTTLE_MAX_USERS = 2_000;
+const MAX_BATCH_READ_IDS = 100;
 const lastNoticeReceiptUpsertAt = new Map<string, number>();
 
 type NoticeRow = Omit<VisibleOfficialNotice, "delivered_at" | "read_at">;
@@ -98,6 +108,43 @@ async function loadVisibleOfficialNoticesThrottled(
   });
 }
 
+async function loadUnreadOfficialNoticeCount(
+  admin: ReturnType<typeof adminClient>,
+  userId: string,
+  tier: string | null,
+  limit = 100,
+): Promise<number> {
+  const normalizedTier = (tier || "free").toLowerCase();
+  const audiences = [...new Set(["all", normalizedTier])];
+  const [broadcast, targeted] = await Promise.all([
+    admin.from("official_notices").select("id,published_at").is("target_user_id", null).in("audience", audiences).order("published_at", { ascending: false }).limit(limit),
+    admin.from("official_notices").select("id,published_at").eq("target_user_id", userId).order("published_at", { ascending: false }).limit(limit),
+  ]);
+  dbError(broadcast.error);
+  dbError(targeted.error);
+  const byId = new Map<string, string>();
+  for (const row of [
+    ...((targeted.data || []) as Array<{ id: string; published_at: string }>),
+    ...((broadcast.data || []) as Array<{ id: string; published_at: string }>),
+  ]) {
+    if (!byId.has(row.id)) byId.set(row.id, row.published_at);
+  }
+  const ids = [...byId.entries()]
+    .sort((left, right) => Date.parse(right[1]) - Date.parse(left[1]))
+    .slice(0, limit)
+    .map(([id]) => id);
+  if (!ids.length) return 0;
+
+  const readReceipts = await admin
+    .from("official_notice_recipients")
+    .select("notice_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .in("notice_id", ids)
+    .not("read_at", "is", null);
+  dbError(readReceipts.error);
+  return Math.max(0, ids.length - (readReceipts.count || 0));
+}
+
 function presentNotificationPost(row: NotificationPostRow) {
   const title = String(row.title || "");
   return {
@@ -114,7 +161,6 @@ function presentNotificationPost(row: NotificationPostRow) {
   };
 }
 
-type NotificationCategory = "creator" | "interaction" | "system";
 type PosterMode = "fan_milestone" | "post_milestone";
 type MilestoneRow = {
   id: string;
@@ -126,23 +172,14 @@ type MilestoneRow = {
 };
 
 const CREATOR_TYPE_SET = new Set<string>(CREATOR_NOTIFICATION_TYPES);
-const SYSTEM_TYPE_SET = new Set<string>([
-  "system_announcement",
-  "moderation",
-  "post_rejected",
-  "appeal_result",
-  "help_resolved",
-  "help_expiring_24h",
-  "help_expiring_2h",
-  "help_expired",
-  "app_linked",
-  "support_reply",
-  "explore_arcade",
-]);
+const SYSTEM_TYPE_SET = new Set<string>(SYSTEM_NOTIFICATION_TYPES);
+const NON_INTERACTION_TYPES = [...new Set<string>([...CREATOR_NOTIFICATION_TYPES, ...SYSTEM_NOTIFICATION_TYPES])];
+const NON_INTERACTION_IN_FILTER = `(${NON_INTERACTION_TYPES.join(",")})`;
 const POST_LINK_TYPE_SET = new Set<string>([
   "creator_post",
   "topic_post",
   "series_post",
+  "series_urge",
   "comment",
   "reply",
   "mention",
@@ -154,6 +191,67 @@ function notificationCategory(type: string): NotificationCategory {
   if (CREATOR_TYPE_SET.has(type)) return "creator";
   if (SYSTEM_TYPE_SET.has(type)) return "system";
   return "interaction";
+}
+
+function applyTabFilter<T extends { in: (column: string, values: readonly string[]) => T; not: (column: string, operator: string, value: string) => T }>(
+  query: T,
+  tab: NotificationTab,
+): T {
+  if (tab === "creator") {
+    return query.in("notification_type", [...CREATOR_NOTIFICATION_TYPES]);
+  }
+  if (tab === "system") {
+    return query.in("notification_type", [...SYSTEM_NOTIFICATION_TYPES]);
+  }
+  if (tab === "interaction") {
+    return query.not("notification_type", "in", NON_INTERACTION_IN_FILTER);
+  }
+  return query;
+}
+
+async function computeUnreadCounts(
+  db: ReturnType<typeof adminClient>,
+  admin: ReturnType<typeof adminClient>,
+  userId: string,
+  tier: string,
+  preloadedOfficialUnread?: number,
+): Promise<NotificationUnreadCounts> {
+  const [systemAppUnread, interactionUnread, creatorUnread, officialUnread] = await Promise.all([
+    db
+      .from("app_notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", userId)
+      .in("notification_type", [...SYSTEM_NOTIFICATION_TYPES])
+      .is("read_at", null),
+    db
+      .from("app_notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", userId)
+      .not("notification_type", "in", NON_INTERACTION_IN_FILTER)
+      .is("read_at", null),
+    db
+      .from("app_notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", userId)
+      .in("notification_type", [...CREATOR_NOTIFICATION_TYPES])
+      .is("read_at", null),
+    preloadedOfficialUnread !== undefined
+      ? Promise.resolve(preloadedOfficialUnread)
+      : loadUnreadOfficialNoticeCount(admin, userId, tier, 100),
+  ]);
+  dbError(systemAppUnread.error);
+  dbError(interactionUnread.error);
+  dbError(creatorUnread.error);
+
+  const system = (systemAppUnread.count || 0) + Math.max(0, officialUnread);
+  const interaction = interactionUnread.count || 0;
+  const creator = creatorUnread.count || 0;
+  return {
+    all: system + interaction + creator,
+    system,
+    interaction,
+    creator,
+  };
 }
 
 function parseThresholdFromTitle(title: string): number | undefined {
@@ -224,8 +322,8 @@ export async function GET(req: NextRequest) {
   return respond(async () => {
     const { db, user } = await context(req);
     const admin = adminClient();
-    const rawTab = (req.nextUrl.searchParams.get("tab") || "all").trim().toLowerCase();
-    const tab = rawTab === "creator" ? "creator" : rawTab === "interaction" ? "interaction" : "all";
+    const tab = normalizeNotificationTab(req.nextUrl.searchParams.get("tab"));
+    const includeOfficial = tab === "all" || tab === "system";
     const page = Math.max(1, Math.min(100, Number(req.nextUrl.searchParams.get("page")) || 1));
     const limit = Math.max(1, Math.min(30, Number(req.nextUrl.searchParams.get("limit")) || 20));
     const fetchCount = page * limit;
@@ -241,40 +339,47 @@ export async function GET(req: NextRequest) {
       .from("app_notifications")
       .select("id,actor_id,notification_type,entity_id,post_id,comment_id,title,created_at,read_at", { count: "exact" })
       .eq("recipient_id", user!.id);
-    const listQuery = (tab === "creator"
-      ? baseQuery.in("notification_type", [...CREATOR_NOTIFICATION_TYPES])
-      : tab === "interaction"
-        ? baseQuery.not("notification_type", "in", `(${CREATOR_NOTIFICATION_TYPES.join(",")})`)
-        : baseQuery)
+    const listQuery = applyTabFilter(baseQuery, tab)
       .order("created_at", { ascending: false })
       .limit(fetchCount);
 
-    const [notifications, unreadCount, creatorUnreadCount, visibleNotices] = await Promise.all([
+    const tierPromise = userMembershipTier(db, user!.id);
+    const [notifications, visibleNotices, tier] = await Promise.all([
       listQuery,
-      db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_id", user!.id).is("read_at", null),
-      db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_id", user!.id).in("notification_type", [...CREATOR_NOTIFICATION_TYPES]).is("read_at", null),
-      tab === "creator" || tab === "interaction"
-        ? Promise.resolve([] as VisibleOfficialNotice[])
-        : userMembershipTier(db, user!.id).then((tier) => loadVisibleOfficialNoticesThrottled(admin, user!.id, tier, 100)),
+      includeOfficial
+        ? tierPromise.then((t) => loadVisibleOfficialNoticesThrottled(admin, user!.id, t, 100))
+        : Promise.resolve([] as VisibleOfficialNotice[]),
+      tierPromise,
     ]);
-    dbError(notifications.error); dbError(unreadCount.error); dbError(creatorUnreadCount.error);
+    dbError(notifications.error);
+
+    const unreadCountsPromise = computeUnreadCounts(
+      db,
+      admin,
+      user!.id,
+      tier,
+      includeOfficial ? visibleNotices.filter((item) => !item.read_at).length : undefined,
+    );
+
     const rows = notifications.data || [];
-    const actorIds = [...new Set((rows || []).flatMap((row) => row.actor_id ? [row.actor_id] : []))];
-    const postIds = [...new Set((rows || []).flatMap((row) => row.post_id ? [row.post_id] : []))];
+    const actorIds = [...new Set(rows.flatMap((row) => row.actor_id ? [row.actor_id] : []))];
+    const postIds = [...new Set(rows.flatMap((row) => row.post_id ? [row.post_id] : []))];
     const milestoneIds = [...new Set(
       rows
         .filter((row) => (row.notification_type === "fan_milestone" || row.notification_type === "post_milestone") && row.entity_id)
         .map((row) => String(row.entity_id)),
     )];
 
-    const [profiles, posts, milestonesRes] = await Promise.all([
+    const [profiles, posts, milestonesRes, unreadCounts] = await Promise.all([
       actorIds.length ? db.from("profiles").select("id,nickname,avatar_url").in("id", actorIds) : Promise.resolve({ data: [], error: null }),
       postIds.length ? db.from("posts").select("id,client_id,title,cover_text,image_url,channel,content_type,created_at,status,is_demo").in("id", postIds) : Promise.resolve({ data: [], error: null }),
       milestoneIds.length
         ? admin.from("creator_milestones").select("id,post_id,metric,threshold,value_at_trigger,created_at").in("id", milestoneIds).then((r) => r, () => ({ data: [], error: null }))
         : Promise.resolve({ data: [], error: null }),
+      unreadCountsPromise,
     ]);
-    dbError(profiles.error); dbError(posts.error);
+    dbError(profiles.error);
+    dbError(posts.error);
     const profileById = new Map((profiles.data || []).map((item) => [item.id, item]));
     const postById = new Map((posts.data || []).map((item) => [item.id, presentNotificationPost(item as unknown as NotificationPostRow)]));
     const milestoneById = new Map<string, MilestoneRow>();
@@ -312,33 +417,35 @@ export async function GET(req: NextRequest) {
       }
       return true;
     });
-    const systemItems = visibleNotices.map((notice) => ({
-      id: officialNotificationId(notice.id),
-      actor_id: null,
-      notification_type: "system_announcement" as const,
-      category: "system" as const,
-      entity_id: notice.id,
-      post_id: null,
-      comment_id: null,
-      title: notice.title,
-      body: notice.body,
-      image_url: notice.image_url,
-      action_label: notice.action_label,
-      action_url: notice.action_url,
-      actionLabel: notice.action_label,
-      actionUrl: notice.action_url || null,
-      created_at: notice.delivered_at || notice.published_at,
-      read_at: notice.read_at,
-      actor: { id: null, nickname: "黑卡系统", avatar_url: null },
-      post: null,
-    }));
-    const creatorUnread = creatorUnreadCount.count || 0;
-    const totalUnread = (unreadCount.count || 0) + (tab === "creator" ? 0 : systemItems.filter((item) => !item.read_at).length);
+    const systemItems = includeOfficial
+      ? visibleNotices.map((notice) => ({
+          id: officialNotificationId(notice.id),
+          actor_id: null,
+          notification_type: "system_announcement" as const,
+          category: "system" as const,
+          entity_id: notice.id,
+          post_id: null,
+          comment_id: null,
+          title: notice.title,
+          body: notice.body,
+          image_url: notice.image_url,
+          action_label: notice.action_label,
+          action_url: notice.action_url,
+          actionLabel: notice.action_label,
+          actionUrl: notice.action_url || null,
+          created_at: notice.delivered_at || notice.published_at,
+          read_at: notice.read_at,
+          actor: { id: null, nickname: "黑卡系统", avatar_url: null },
+          post: null,
+        }))
+      : [];
+
     return {
       items: pageMergedNotifications(socialItems, systemItems, page, limit),
       total: (notifications.count || 0) + systemItems.length,
-      unread: tab === "creator" ? creatorUnread : totalUnread,
-      creatorUnread,
+      unread: unreadCounts.all,
+      unreadCounts,
+      creatorUnread: unreadCounts.creator,
       tab,
       page,
       limit,
@@ -352,48 +459,160 @@ export async function POST(req: NextRequest) {
     const body = await jsonBody(req);
     const admin = adminClient();
     const now = new Date().toISOString();
+
     if (body.action === "read_all") {
+      const tab = normalizeNotificationTab(typeof body.tab === "string" ? body.tab : "all");
+      const tier = await userMembershipTier(db, user!.id);
+      const shouldMarkOfficial = tab === "all" || tab === "system";
+      const socialUpdateBase = db
+        .from("app_notifications")
+        .update({ read_at: now })
+        .eq("recipient_id", user!.id)
+        .is("read_at", null);
       const [social, officialUpdated] = await Promise.all([
-        db.from("app_notifications").update({ read_at: now }).eq("recipient_id", user!.id).is("read_at", null).select("id"),
-        userMembershipTier(db, user!.id).then((tier) => markVisibleOfficialNoticesRead(admin, user!.id, tier, now)),
+        applyTabFilter(socialUpdateBase, tab).select("id"),
+        shouldMarkOfficial ? markVisibleOfficialNoticesRead(admin, user!.id, tier, now) : Promise.resolve(0),
       ]);
       dbError(social.error);
-      return { updated: (social.data?.length || 0) + officialUpdated };
+      const unreadCounts = await computeUnreadCounts(db, admin, user!.id, tier, shouldMarkOfficial ? 0 : undefined);
+      return {
+        updated: (social.data?.length || 0) + officialUpdated,
+        tab,
+        unreadCounts,
+      };
     }
+
     if (body.action === "read") {
-      const rawId = typeof body.id === "string" ? body.id : "";
-      const noticeId = officialNoticeIdFromNotificationId(rawId);
-      if (noticeId !== null) {
-        const id = uuid(noticeId, "通知");
-        const notice = await admin.from("official_notices").select("id,audience,target_user_id,published_at").eq("id", id).maybeSingle();
-        dbError(notice.error);
-        if (!notice.data) throw new ApiError(404, "通知不存在");
-        const tier = await userMembershipTier(db, user!.id);
-        const visible = notice.data.target_user_id === user!.id
-          || (notice.data.target_user_id == null && ["all", tier].includes(String(notice.data.audience)));
-        if (!visible) throw new ApiError(404, "通知不存在");
-        const existing = await admin.from("official_notice_recipients").select("read_at").eq("notice_id", id).eq("user_id", user!.id).maybeSingle();
-        dbError(existing.error);
-        if (!existing.data) {
-          const inserted = await admin.from("official_notice_recipients").upsert({
-            notice_id: id,
-            user_id: user!.id,
-            delivered_at: notice.data.published_at || now,
-            read_at: now,
-          }, { onConflict: "notice_id,user_id" });
-          dbError(inserted.error);
-          return { updated: true };
-        }
-        if (existing.data.read_at) return { updated: false };
-        const updated = await admin.from("official_notice_recipients").update({ read_at: now }).eq("notice_id", id).eq("user_id", user!.id).is("read_at", null).select("notice_id").maybeSingle();
-        dbError(updated.error);
-        return { updated: Boolean(updated.data) };
+      const isBatch = Array.isArray(body.ids);
+      const rawIds: string[] = isBatch
+        ? [...new Set(
+            (body.ids as unknown[])
+              .filter((v): v is string => typeof v === "string")
+              .map((v) => v.trim())
+              .filter(Boolean),
+          )].slice(0, MAX_BATCH_READ_IDS)
+        : [typeof body.id === "string" ? body.id.trim() : ""].filter(Boolean);
+
+      if (rawIds.length === 0) {
+        throw new ApiError(400, "通知ID无效");
       }
-      const id = uuid(rawId, "通知");
-      const { data, error } = await db.from("app_notifications").update({ read_at: now }).eq("id", id).eq("recipient_id", user!.id).is("read_at", null).select("id").maybeSingle();
-      dbError(error);
-      return { updated: Boolean(data) };
+
+      const officialIds: string[] = [];
+      const appIds: string[] = [];
+      for (const rawId of rawIds) {
+        const noticeId = officialNoticeIdFromNotificationId(rawId);
+        if (noticeId !== null) {
+          officialIds.push(uuid(noticeId, "通知"));
+        } else {
+          appIds.push(uuid(rawId, "通知"));
+        }
+      }
+
+      const tier = await userMembershipTier(db, user!.id);
+      let updatedCount = 0;
+
+      if (officialIds.length > 0) {
+        if (!isBatch && officialIds.length === 1) {
+          const id = officialIds[0];
+          const notice = await admin.from("official_notices").select("id,audience,target_user_id,published_at").eq("id", id).maybeSingle();
+          dbError(notice.error);
+          if (!notice.data) throw new ApiError(404, "通知不存在");
+          const visible = notice.data.target_user_id === user!.id
+            || (notice.data.target_user_id == null && ["all", tier].includes(String(notice.data.audience)));
+          if (!visible) throw new ApiError(404, "通知不存在");
+          const existing = await admin.from("official_notice_recipients").select("read_at").eq("notice_id", id).eq("user_id", user!.id).maybeSingle();
+          dbError(existing.error);
+          if (!existing.data) {
+            const inserted = await admin.from("official_notice_recipients").upsert({
+              notice_id: id,
+              user_id: user!.id,
+              delivered_at: notice.data.published_at || now,
+              read_at: now,
+            }, { onConflict: "notice_id,user_id" });
+            dbError(inserted.error);
+            updatedCount += 1;
+          } else if (!existing.data.read_at) {
+            const updated = await admin.from("official_notice_recipients").update({ read_at: now }).eq("notice_id", id).eq("user_id", user!.id).is("read_at", null).select("notice_id").maybeSingle();
+            dbError(updated.error);
+            if (updated.data) updatedCount += 1;
+          }
+        } else {
+          const notices = await admin
+            .from("official_notices")
+            .select("id,audience,target_user_id,published_at")
+            .in("id", officialIds);
+          dbError(notices.error);
+          const visibleNotices = ((notices.data || []) as Array<{
+            id: string;
+            audience: string;
+            target_user_id: string | null;
+            published_at: string | null;
+          }>).filter((notice) =>
+            notice.target_user_id === user!.id
+            || (notice.target_user_id == null && ["all", tier].includes(String(notice.audience))),
+          );
+          if (visibleNotices.length > 0) {
+            const visibleIds = visibleNotices.map((n) => n.id);
+            const existing = await admin
+              .from("official_notice_recipients")
+              .select("notice_id,read_at")
+              .eq("user_id", user!.id)
+              .in("notice_id", visibleIds);
+            dbError(existing.error);
+            const existingById = new Map(
+              ((existing.data || []) as Array<{ notice_id: string; read_at: string | null }>)
+                .map((row) => [row.notice_id, row.read_at]),
+            );
+            const toInsert = visibleNotices
+              .filter((n) => !existingById.has(n.id))
+              .map((n) => ({
+                notice_id: n.id,
+                user_id: user!.id,
+                delivered_at: n.published_at || now,
+                read_at: now,
+              }));
+            const toUpdateIds = visibleIds.filter((id) => existingById.has(id) && !existingById.get(id));
+            if (toInsert.length > 0) {
+              const ins = await admin
+                .from("official_notice_recipients")
+                .upsert(toInsert, { onConflict: "notice_id,user_id" });
+              dbError(ins.error);
+              updatedCount += toInsert.length;
+            }
+            if (toUpdateIds.length > 0) {
+              const upd = await admin
+                .from("official_notice_recipients")
+                .update({ read_at: now })
+                .eq("user_id", user!.id)
+                .in("notice_id", toUpdateIds)
+                .is("read_at", null)
+                .select("notice_id");
+              dbError(upd.error);
+              updatedCount += upd.data?.length || 0;
+            }
+          }
+        }
+      }
+
+      if (appIds.length > 0) {
+        const { data, error } = await db
+          .from("app_notifications")
+          .update({ read_at: now })
+          .eq("recipient_id", user!.id)
+          .in("id", appIds)
+          .is("read_at", null)
+          .select("id");
+        dbError(error);
+        updatedCount += data?.length || 0;
+      }
+
+      const unreadCounts = await computeUnreadCounts(db, admin, user!.id, tier);
+      return {
+        updated: isBatch ? updatedCount : updatedCount > 0,
+        unreadCounts,
+      };
     }
+
     throw new ApiError(400, "通知操作无效");
   });
 }

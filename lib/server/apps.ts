@@ -4,11 +4,21 @@ import { adminClient } from "./admin-client";
 import { assertSafeHttpUrl, SafeFetchError } from "./safe-fetch";
 import { getCachedOrFetch } from "./ttl-cache";
 
-export const DEFAULT_MAX_APP_FILE_BYTES = 100 * 1024 * 1024; // 104,857,600 bytes (100 MB)
+export const DEFAULT_MAX_APP_FILE_BYTES = 600 * 1024 * 1024; // 629,145,600 bytes (600 MB)
 
 export const ALLOWED_APP_EXTENSIONS = new Set([
-  "apk", "zip", "gz", "dmg", "exe", "msi", "appimage", "deb", "crx", "xpi", "pdf", "json",
+  "apk", "apks", "xapk", "apkm", "aab",
+  "exe", "msi", "msix", "msixbundle", "appx",
+  "dmg", "pkg",
+  "appimage", "deb", "rpm", "flatpak", "snap",
+  "zip", "gz", "xz", "bz2",
+  "crx", "xpi",
+  "ipa", "hap",
+  "pdf", "json",
 ]);
+
+export const SUPPORTED_APP_EXTENSIONS_SUMMARY =
+  "APK / APKS / XAPK / AAB / EXE / MSI / MSIX / DMG / PKG / DEB / RPM / AppImage / Flatpak / Snap / IPA / HAP / ZIP 等";
 
 export type AppPlatformSettings = {
   appsEnabled: boolean;
@@ -98,23 +108,44 @@ export function sanitizeAppFileName(rawName: string): string {
 export function extractAppExtension(fileName: string): string {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".tar.gz")) return "gz";
+  if (lower.endsWith(".tar.xz")) return "xz";
+  if (lower.endsWith(".tar.bz2")) return "bz2";
   const parts = lower.split(".");
   return parts.length > 1 ? parts.pop() || "" : "";
 }
 
+const ZIP_MAGIC_EXTENSIONS = new Set([
+  "zip", "apk", "apks", "xapk", "apkm", "aab", "msix", "msixbundle", "appx", "ipa", "hap", "xpi",
+]);
+
 export function verifyAppFileSignature(ext: string, bytes: Uint8Array): boolean {
   if (!bytes.length) return false;
-  if (ext === "zip" || ext === "apk" || ext === "crx" || ext === "xpi") {
+  if (ZIP_MAGIC_EXTENSIONS.has(ext) || ext === "crx") {
     const isPk = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
     const isCrx = ext === "crx" && bytes.length >= 4 && bytes[0] === 0x43 && bytes[1] === 0x72 && bytes[2] === 0x32 && bytes[3] === 0x34;
     return isPk || isCrx;
   }
   if (ext === "gz") return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (ext === "xz") {
+    return (
+      bytes.length >= 6 &&
+      bytes[0] === 0xfd &&
+      bytes[1] === 0x37 &&
+      bytes[2] === 0x7a &&
+      bytes[3] === 0x58 &&
+      bytes[4] === 0x5a &&
+      bytes[5] === 0x00
+    );
+  }
+  if (ext === "bz2") return bytes.length >= 3 && bytes[0] === 0x42 && bytes[1] === 0x5a && bytes[2] === 0x68;
   if (ext === "pdf") return bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
   if (ext === "exe") return bytes.length >= 2 && bytes[0] === 0x4d && bytes[1] === 0x5a;
   if (ext === "msi") return bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
+  if (ext === "pkg") return bytes.length >= 4 && bytes[0] === 0x78 && bytes[1] === 0x61 && bytes[2] === 0x72 && bytes[3] === 0x21;
+  if (ext === "rpm") return bytes.length >= 4 && bytes[0] === 0xed && bytes[1] === 0xab && bytes[2] === 0xee && bytes[3] === 0xdb;
   if (ext === "deb") return bytes.length >= 7 && String.fromCharCode(...bytes.slice(0, 7)) === "!<arch>";
   if (ext === "appimage") return bytes.length >= 4 && bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46;
+  if (ext === "dmg" || ext === "flatpak" || ext === "snap") return true;
   if (ext === "json") {
     try {
       JSON.parse(new TextDecoder().decode(bytes.slice(0, Math.min(bytes.length, 262144))));

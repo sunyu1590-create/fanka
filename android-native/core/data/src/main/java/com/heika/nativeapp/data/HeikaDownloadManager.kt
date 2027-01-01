@@ -56,9 +56,17 @@ data class HeikaDownloadItem(
         CANCELLED,
     }
 
+    val isSplitApkBundle: Boolean
+        get() {
+            val lower = fileName.lowercase(Locale.US)
+            return lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")
+        }
+
     val isApk: Boolean
-        get() = mimeType.equals(APK_MIME, ignoreCase = true) ||
-            fileName.endsWith(".apk", ignoreCase = true)
+        get() = !isSplitApkBundle && (
+            mimeType.equals(APK_MIME, ignoreCase = true) ||
+                fileName.endsWith(".apk", ignoreCase = true)
+            )
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -138,9 +146,10 @@ object HeikaDownloadManager {
     val wifiOnly: StateFlow<Boolean> = wifiOnlyState.asStateFlow()
 
     private val directFileExtensions = setOf(
-        "apk", "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz",
+        "apk", "apks", "xapk", "apkm", "aab",
+        "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz",
         "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "epub", "mobi",
-        "exe", "msi", "dmg", "pkg", "deb", "rpm", "ipa", "appimage",
+        "exe", "msi", "msix", "msixbundle", "appx", "dmg", "pkg", "deb", "rpm", "flatpak", "snap", "ipa", "hap", "appimage",
         "mp3", "m4a", "flac", "wav", "ogg", "aac",
         "mp4", "mkv", "mov", "webm", "avi",
         "csv", "json", "xml", "txt", "md", "srt", "ass",
@@ -230,7 +239,7 @@ object HeikaDownloadManager {
         val trimmedUrl = url.trim()
         if (trimmedUrl.isBlank()) {
             showToast(appContext, "下载链接为空")
-            return Result.failure(IllegalArgumentException("下载链接为空"))
+            return Result.failure(IllegalArgumentException(HeikaLocale.t("下载链接为空")))
         }
         if (trimmedUrl.startsWith("data:", ignoreCase = true)) {
             return saveDataUrl(
@@ -244,7 +253,7 @@ object HeikaDownloadManager {
         }
         if (trimmedUrl.startsWith("blob:", ignoreCase = true)) {
             showToast(appContext, "正在准备保存文件…")
-            return Result.failure(IllegalStateException("blob URL 需通过页面脚本读取"))
+            return Result.failure(IllegalStateException(HeikaLocale.t("blob URL 需通过页面脚本读取")))
         }
 
         val fileName = guessCleanFileName(trimmedUrl, contentDisposition, mimeType)
@@ -255,7 +264,7 @@ object HeikaDownloadManager {
             val uri = Uri.parse(trimmedUrl)
             val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
             if (scheme != "http" && scheme != "https") {
-                throw IllegalArgumentException("不支持的下载协议: $scheme")
+                throw IllegalArgumentException(HeikaLocale.t("不支持的下载协议: $scheme"))
             }
 
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -330,12 +339,12 @@ object HeikaDownloadManager {
                     sourceUrl = trimmedUrl,
                     pageTitle = pageTitle,
                     status = HeikaDownloadItem.Status.FAILED,
-                    errorMessage = err.message ?: "无法创建下载任务",
+                    errorMessage = err.message ?: HeikaLocale.t("无法创建下载任务"),
                     createdAtMs = now,
                     updatedAtMs = now,
                 )
                 upsertItem(appContext, failedItem)
-                showToast(appContext, "下载失败：${err.message ?: "无可用下载器"}")
+                showToast(appContext, HeikaLocale.t("下载失败：${err.message ?: "无可用下载器"}"))
             }
             Result.failure(err)
         }
@@ -358,7 +367,7 @@ object HeikaDownloadManager {
         val commaIdx = trimmed.indexOf(',')
         if (commaIdx <= 5) {
             showToast(appContext, "保存失败：数据格式无效")
-            return Result.failure(IllegalArgumentException("无效的 data URL"))
+            return Result.failure(IllegalArgumentException(HeikaLocale.t("无效的 data URL")))
         }
         val header = trimmed.substring(5, commaIdx)
         val payload = trimmed.substring(commaIdx + 1)
@@ -397,11 +406,11 @@ object HeikaDownloadManager {
         }
         if (payload.isEmpty()) {
             showToast(appContext, "保存失败：文件内容为空")
-            return Result.failure(IllegalArgumentException("文件内容为空"))
+            return Result.failure(IllegalArgumentException(HeikaLocale.t("文件内容为空")))
         }
         if (payload.length > MAX_BASE64_CHARS) {
             showToast(appContext, "文件过大，无法在页内直接保存")
-            return Result.failure(IllegalArgumentException("文件超出页内保存上限"))
+            return Result.failure(IllegalArgumentException(HeikaLocale.t("文件超出页内保存上限")))
         }
         val bytes = try {
             Base64.decode(payload, Base64.DEFAULT)
@@ -434,10 +443,10 @@ object HeikaDownloadManager {
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: error("无法写入系统下载目录")
+                    ?: error(HeikaLocale.t("无法写入系统下载目录"))
                 try {
                     resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: error("无法打开下载文件输出流")
+                        ?: error(HeikaLocale.t("无法打开下载文件输出流"))
                     values.clear()
                     values.put(MediaStore.Downloads.IS_PENDING, 0)
                     resolver.update(uri, values, null, null)
@@ -453,7 +462,7 @@ object HeikaDownloadManager {
                     RELATIVE_SUBDIR,
                 )
                 if (!dir.exists() && !dir.mkdirs()) {
-                    error("无法创建下载目录")
+                    error(HeikaLocale.t("无法创建下载目录"))
                 }
                 val target = resolveUniqueFile(dir, fileName)
                 FileOutputStream(target).use { it.write(bytes) }
@@ -490,7 +499,7 @@ object HeikaDownloadManager {
             showToast(appContext, "已保存：$fileName")
             Result.success(item)
         } catch (err: Throwable) {
-            showToast(appContext, "保存失败：${err.message ?: "请检查存储权限"}")
+            showToast(appContext, HeikaLocale.t("保存失败：${err.message ?: "请检查存储权限"}"))
             Result.failure(err)
         }
     }
@@ -626,12 +635,12 @@ object HeikaDownloadManager {
         val appContext = context.applicationContext
         ensureLoaded(appContext)
         val existing = synchronized(lock) { itemsState.value.firstOrNull { it.id == id } }
-            ?: return Result.failure(IllegalArgumentException("任务不存在"))
+            ?: return Result.failure(IllegalArgumentException(HeikaLocale.t("任务不存在")))
         if (!existing.sourceUrl.startsWith("http://", ignoreCase = true) &&
             !existing.sourceUrl.startsWith("https://", ignoreCase = true)
         ) {
             showToast(appContext, "该文件来源不支持重试下载")
-            return Result.failure(IllegalStateException("不支持重试的来源"))
+            return Result.failure(IllegalStateException(HeikaLocale.t("不支持重试的来源")))
         }
         existing.downloadManagerId?.let { dmId ->
             runCatching {
@@ -697,6 +706,30 @@ object HeikaDownloadManager {
 
     fun openFile(context: Context, item: HeikaDownloadItem): Boolean {
         val appContext = context.applicationContext
+        if (item.isSplitApkBundle) {
+            val safeUri = resolveShareableUri(appContext, item)
+            if (safeUri == null) {
+                showToast(appContext, "文件已被移动或删除")
+                return false
+            }
+            showToast(appContext, "这是拆分安装包（.apks/.xapk），请使用 SAI 或系统拆分安装器打开安装")
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(safeUri, "application/octet-stream")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(viewIntent, HeikaLocale.t("选择拆分安装器打开")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val opened = runCatching { context.startActivity(chooser) }.isSuccess
+            if (!opened) {
+                val fallback = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(safeUri, "*/*")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                return runCatching { context.startActivity(fallback) }.isSuccess
+            }
+            return true
+        }
         if (item.isApk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val canInstall = runCatching { appContext.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
             if (!canInstall) {
@@ -876,6 +909,7 @@ object HeikaDownloadManager {
     private fun normalizeMimeType(fileName: String, mimeType: String?): String {
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
         if (ext == "apk") return HeikaDownloadItem.APK_MIME
+        if (ext == "apks" || ext == "xapk" || ext == "apkm") return "application/octet-stream"
         val cleaned = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.US)
         if (!cleaned.isNullOrBlank() && cleaned != "application/octet-stream" && cleaned != "binary/octet-stream") {
             return cleaned

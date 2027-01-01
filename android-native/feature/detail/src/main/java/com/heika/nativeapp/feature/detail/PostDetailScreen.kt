@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -63,9 +64,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -138,6 +141,9 @@ import com.heika.nativeapp.ui.LocalHeikaTitleTextScale
 import com.heika.nativeapp.ui.HeikaGlassSurface
 import com.heika.nativeapp.ui.HeikaJellyExpandMenu
 import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
+import com.heika.nativeapp.ui.HeikaBottomSheetHost
+import com.heika.nativeapp.ui.HeikaSharePayload
+import com.heika.nativeapp.ui.NativeEntityShareSheet
 import com.heika.nativeapp.ui.NativeShareSheet
 import com.heika.nativeapp.ui.heikaLikePop
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -215,13 +221,11 @@ fun PostDetailScreen(
     }
     val imageLoader = LocalHeikaImageLoader.current
     var draft by remember(post?.cloudId, postKey) { mutableStateOf("") }
-    val commentFocusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
     var replyTo by remember(post?.cloudId, postKey) { mutableStateOf<String?>(null) }
     var reportOpen by remember(post?.cloudId, postKey) { mutableStateOf(false) }
     var linkWarning by remember { mutableStateOf<String?>(null) }
     var mdPreviewImage by remember(post?.cloudId, postKey) { mutableStateOf<String?>(null) }
-    var reportReason by remember { mutableStateOf("垃圾营销或重复内容") }
+    var reportReason by remember { mutableStateOf(HeikaLocale.t("垃圾营销或重复内容")) }
     var reportNote by remember { mutableStateOf("") }
     var moreOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
@@ -232,6 +236,7 @@ fun PostDetailScreen(
     var feedbackText by remember { mutableStateOf("") }
     var feedbackCategory by remember { mutableStateOf("problem") }
     var commentMenu by remember { mutableStateOf<NativeComment?>(null) }
+    var commentSharePayload by remember { mutableStateOf<HeikaSharePayload?>(null) }
     var commentReport by remember { mutableStateOf<NativeComment?>(null) }
     var commentDeleteConfirm by remember { mutableStateOf<NativeComment?>(null) }
     var postDeleteConfirm by remember { mutableStateOf(false) }
@@ -310,7 +315,7 @@ fun PostDetailScreen(
                 smartEnabled = motionForSmart.smartPrompts,
                 dismissed = emptySet(),
                 onSwitchDark = {
-                    com.heika.nativeapp.ui.HeikaNoticeBus.show("请在「设置 -> 外观与阅读 -> 主题模式」切换深色", com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
+                    com.heika.nativeapp.ui.HeikaNoticeBus.show(HeikaLocale.t("请在「设置 -> 外观与阅读 -> 主题模式」切换深色"), com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
                 },
                 onDismissForever = {},
             )
@@ -352,6 +357,120 @@ fun PostDetailScreen(
     // Keep the destination image composed on its first frame so the shared element can
     // pair with the tapped card before the detail request starts or refreshes.
     val visiblePost = if (post != null && state.post?.sharedImageKey() != post.sharedImageKey()) post else state.post ?: post
+    // 文章配乐 BGM 播放器提升至 LazyColumn 外部顶层：滚动到底部、展开评论、收起播放条均不断音，
+    // 仅在离开详情页或切换不同 bgmUrl / 歌曲下架时释放。
+    val activeBgmPost = visiblePost?.takeIf { !it.bgmUrl.isNullOrBlank() && !it.bgmDisabled }
+    val activeBgmUrl = activeBgmPost?.bgmUrl
+    val hasBgm = !activeBgmUrl.isNullOrBlank()
+    val detailLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val detailBgmPlayer = remember(activeBgmUrl, context) {
+        if (activeBgmUrl != null) createLowLatencyBgmPlayer(context) else null
+    }
+    var bgmPanelExpanded by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmPlaying by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmBuffering by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmBufferedPct by remember(activeBgmUrl) { mutableStateOf<Int?>(null) }
+    var bgmReadyFlashSeq by remember(activeBgmUrl) { mutableIntStateOf(0) }
+    var bgmError by remember(activeBgmUrl) { mutableStateOf<String?>(null) }
+    var bgmPositionMs by remember(activeBgmUrl) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var bgmDurationMs by remember(activeBgmUrl) {
+        androidx.compose.runtime.mutableLongStateOf((activeBgmPost?.bgmDurationSec ?: 0) * 1000L)
+    }
+    var bgmScrubbing by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmWantedPlay by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmVolume by remember(activeBgmUrl) { mutableFloatStateOf(1f) }
+    var bgmMuted by remember(activeBgmUrl) { mutableStateOf(false) }
+    var bgmVolumeExpanded by remember(activeBgmUrl) { mutableStateOf(false) }
+    val bgmWasBufferingRef = remember(activeBgmUrl) { booleanArrayOf(false) }
+
+    if (detailBgmPlayer != null && activeBgmUrl != null) {
+        com.heika.nativeapp.ui.rememberHeikaLoudnessController(detailBgmPlayer)
+        LaunchedEffect(detailBgmPlayer, bgmVolume, bgmMuted) {
+            runCatching {
+                detailBgmPlayer.volume = if (bgmMuted) 0f else bgmVolume.coerceIn(0f, 1f)
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(detailBgmPlayer) {
+            val listener = object : androidx.media3.common.Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        androidx.media3.common.Player.STATE_BUFFERING -> {
+                            bgmBuffering = true
+                            bgmWasBufferingRef[0] = true
+                            bgmError = null
+                        }
+                        androidx.media3.common.Player.STATE_READY -> {
+                            bgmBuffering = false
+                            bgmError = null
+                            val dur = detailBgmPlayer.duration
+                            if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) {
+                                bgmDurationMs = dur
+                                bgmBufferedPct = detailBgmPlayer.bufferedPercentage.coerceIn(0, 100)
+                            }
+                            if (bgmWasBufferingRef[0]) {
+                                bgmWasBufferingRef[0] = false
+                                bgmReadyFlashSeq += 1
+                            }
+                            bgmPlaying = detailBgmPlayer.isPlaying
+                        }
+                        androidx.media3.common.Player.STATE_IDLE,
+                        androidx.media3.common.Player.STATE_ENDED,
+                        -> {
+                            bgmBuffering = false
+                            bgmPlaying = detailBgmPlayer.isPlaying
+                        }
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    bgmPlaying = isPlaying
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    bgmBuffering = false
+                    bgmPlaying = false
+                    bgmWantedPlay = false
+                    bgmWasBufferingRef[0] = false
+                    bgmError = error.localizedMessage ?: HeikaLocale.t("加载失败")
+                }
+            }
+            detailBgmPlayer.addListener(listener)
+            onDispose {
+                detailBgmPlayer.removeListener(listener)
+                runCatching {
+                    detailBgmPlayer.stop()
+                    detailBgmPlayer.clearMediaItems()
+                    detailBgmPlayer.release()
+                }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(detailLifecycleOwner, detailBgmPlayer) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE || event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                    bgmWantedPlay = false
+                    runCatching { detailBgmPlayer.pause() }
+                }
+            }
+            detailLifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { detailLifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        LaunchedEffect(detailBgmPlayer, bgmWantedPlay, bgmPlaying, bgmBuffering, bgmScrubbing) {
+            if (!bgmWantedPlay && !bgmPlaying && !bgmBuffering) return@LaunchedEffect
+            while (true) {
+                if (!bgmScrubbing) {
+                    val pos = detailBgmPlayer.currentPosition.coerceAtLeast(0L)
+                    val dur = detailBgmPlayer.duration.let {
+                        if (it > 0L && it != androidx.media3.common.C.TIME_UNSET) it else 0L
+                    }
+                    val bufPct = if (dur > 0L) detailBgmPlayer.bufferedPercentage.coerceIn(0, 100) else null
+                    bgmPositionMs = pos
+                    if (dur > 0L) bgmDurationMs = dur
+                    bgmBufferedPct = bufPct
+                }
+                kotlinx.coroutines.delay(250L)
+            }
+        }
+    }
     val dockHaze = rememberHazeState()
     // 同窗口二级液态玻璃右上角菜单：不再用旧的 menuMounted + delay(160) 截断或跳过展开动画，交由 HeikaJellyExpandMenu 统一托管。
     Box(Modifier.fillMaxSize()) {
@@ -363,11 +482,11 @@ fun PostDetailScreen(
             HeikaPulsePage(modifier = Modifier.padding(top = statusBarTop + 58.dp), cards = 2, cardHeight = 132.dp)
         } else if (visiblePost == null) {
             Column(Modifier.fillMaxWidth().padding(top = statusBarTop + 64.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(state.error ?: "内容暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(state.error ?: HeikaLocale.t("内容暂时无法显示"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 com.heika.nativeapp.ui.HeikaLiquidGlassButton(onClick = viewModel::reload, accent = true) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(HeikaIcons.Retry, null, tint = Color(0xFF14120C), modifier = Modifier.size(16.dp))
-                        Text("重试", color = Color(0xFF14120C), fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("重试"), color = Color(0xFF14120C), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -382,22 +501,10 @@ fun PostDetailScreen(
                     item.mediaItems.firstOrNull { it.kind != "video" }?.url
                 } else item.images.firstOrNull()
             }
-            // 头图渲染补偿：打开时图片下移「状态栏 + 顶栏行高」，让整个顶部条都用同图模糊延伸铺底，
-            // 头图从顶栏按钮下方才开始，避免返回钮/标题胶囊直接压在画面上；
-            // 上滑时图片以略快于列表的节奏渐渐上移补回顶部，滚出后自然离场。
-            val density = LocalDensity.current
+            // 头图渲染补偿：打开时图片下移「状态栏 + 顶栏行高」，顶部条用同图模糊延伸铺底；
+            // 上滑时头图与列表严格 1:1 跟随滚动，不再叠加额外视差位移以免跳飞。
             val heroGap = statusBarTop + 58.dp
-            val heroGapPx = with(density) { heroGap.toPx() }
-            // 使用 lambda 仅在绘制阶段读取滚动位移，避免每滚动 1px 就触发整页与 HeroImageBackdrop 重组！
-            val heroShiftProvider: () -> Float = remember(hasHeroImage, heroGapPx, listState) {
-                {
-                    if (!hasHeroImage) 0f
-                    else {
-                        val scrolled = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else Float.MAX_VALUE
-                        (scrolled * 0.22f).coerceAtMost(heroGapPx)
-                    }
-                }
-            }
+            val heroShiftProvider: () -> Float = remember { { 0f } }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -442,8 +549,7 @@ fun PostDetailScreen(
                                         )
                                     }
                                     Box(
-                                        Modifier.fillMaxWidth().padding(top = heroGap)
-                                            .graphicsLayer { translationY = -heroShiftProvider() },
+                                        Modifier.fillMaxWidth().padding(top = heroGap),
                                     ) {
                                         Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
                                             HorizontalPager(
@@ -461,7 +567,7 @@ fun PostDetailScreen(
                                                             coverUrl = heikaOriginalImageUrl(slide.url),
                                                             motionUrl = slide.motionUrl,
                                                             modifier = Modifier.fillMaxSize().then(sharedImageModifier),
-                                                            contentDescription = "${item.title}，第 ${page + 1} 张实况动图",
+                                                            contentDescription = HeikaLocale.t("${item.title}，第 ${page + 1} 张实况动图"),
                                                             isActive = page == pagerState.currentPage && previewIndex == null,
                                                             variant = LivePhotoViewerVariant.Inline,
                                                             contentScale = ContentScale.Fit,
@@ -487,7 +593,7 @@ fun PostDetailScreen(
                                                             thumbUrl = if (page == 0) item.thumbnail else null,
                                                             postId = item.cloudId,
                                                             index = page,
-                                                            contentDescription = "${item.title}，第 ${page + 1} 张",
+                                                            contentDescription = HeikaLocale.t("${item.title}，第 ${page + 1} 张"),
                                                             imageLoader = imageLoader,
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
@@ -508,6 +614,7 @@ fun PostDetailScreen(
                                                     "${pagerState.currentPage + 1} / ${orderedHeroItems.size}",
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     style = androidx.compose.ui.text.TextStyle(
+                                                        fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                                         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                                                         lineHeight = 11.sp,
                                                         fontSize = 10.sp,
@@ -549,10 +656,9 @@ fun PostDetailScreen(
                                                 motionUrl = slide.motionUrl,
                                                 modifier = Modifier.fillMaxWidth()
                                                     .padding(top = heroGap)
-                                                    .graphicsLayer { translationY = -heroShiftProvider() }
                                                     .aspectRatio(singleRatio)
                                                     .then(sharedImageModifier),
-                                                contentDescription = "${item.title}（实况动图）",
+                                                contentDescription = HeikaLocale.t("${item.title}（实况动图）"),
                                                 isActive = previewIndex == null,
                                                 variant = LivePhotoViewerVariant.Inline,
                                                 contentScale = ContentScale.Crop,
@@ -596,7 +702,6 @@ fun PostDetailScreen(
                                                 lockRatio = true,
                                                 modifier = Modifier.fillMaxWidth()
                                                     .padding(top = heroGap)
-                                                    .graphicsLayer { translationY = -heroShiftProvider() }
                                                     .then(sharedImageModifier)
                                                     .clickable { previewIndex = 0 },
                                             )
@@ -620,8 +725,7 @@ fun PostDetailScreen(
                                     )
                                 }
                                 Box(
-                                    Modifier.fillMaxWidth().padding(top = heroGap)
-                                        .graphicsLayer { translationY = -heroShiftProvider() },
+                                    Modifier.fillMaxWidth().padding(top = heroGap),
                                 ) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(pagedRatio).background(MaterialTheme.colorScheme.surfaceVariant)) {
                                     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -634,7 +738,7 @@ fun PostDetailScreen(
                                             thumbUrl = if (page == 0) item.thumbnail else null,
                                             postId = item.cloudId,
                                             index = page,
-                                            contentDescription = "${item.title}，第 ${page + 1} 张",
+                                            contentDescription = HeikaLocale.t("${item.title}，第 ${page + 1} 张"),
                                             imageLoader = imageLoader,
                                             contentScale = ContentScale.Fit,
                                             modifier = Modifier.fillMaxSize().then(sharedImageModifier).clickable { previewIndex = page },
@@ -653,6 +757,7 @@ fun PostDetailScreen(
                                             "${pagerState.currentPage + 1} / ${item.images.size}",
                                             color = MaterialTheme.colorScheme.onSurface,
                                             style = androidx.compose.ui.text.TextStyle(
+                                                fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                                                 lineHeight = 11.sp,
                                                 fontSize = 10.sp,
@@ -691,7 +796,6 @@ fun PostDetailScreen(
                                     lockRatio = true,
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(top = heroGap)
-                                        .graphicsLayer { translationY = -heroShiftProvider() }
                                         .then(sharedImageModifier)
                                         .clickable { previewIndex = index },
                                 )
@@ -711,19 +815,19 @@ fun PostDetailScreen(
                             ) {
                                 Icon(HeikaIcons.StarOutline, contentDescription = null, tint = reading.accent, modifier = Modifier.size(14.dp))
                                 if (item.hasRating) Text(String.format(java.util.Locale.US, "%.1f", item.ratingAverage), color = reading.accent, fontSize = 11.sp)
-                                else Text("待评级", color = reading.muted, fontSize = 11.sp)
+                                else Text(HeikaLocale.t("待评级"), color = reading.muted, fontSize = 11.sp)
                             }
                             Spacer(Modifier.weight(1f))
                             if (state.offlineCached || state.loadedFromOfflineCache) {
                                 Text(
-                                    if (state.loadedFromOfflineCache) "离线已载" else "离线可用",
+                                    if (state.loadedFromOfflineCache) HeikaLocale.t("离线已载") else "离线可用",
                                     color = reading.muted,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Normal,
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
                             }
-                            Text("${item.viewCount} 阅读", Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
+                            Text(HeikaLocale.t("${item.viewCount} 阅读"), Modifier.detailContentReveal(sharedElementsEnabled, delayMillis = 30), color = reading.muted, fontSize = 10.sp)
                         }
                         SelectionContainer {
                             Text(
@@ -758,10 +862,10 @@ fun PostDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(HeikaIcons.Sparkles, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
-                                    Text("AI 摘要", color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("AI 摘要"), color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     if (summaryHasOverflow || summaryExpanded) {
                                         Text(
-                                            if (summaryExpanded) "收起 ▴" else "展开 ▾",
+                                            if (summaryExpanded) HeikaLocale.t("收起 ▴") else "展开 ▾",
                                             color = reading.muted,
                                             fontSize = 10.5.sp,
                                         )
@@ -769,15 +873,15 @@ fun PostDetailScreen(
                                     Spacer(Modifier.weight(1f))
                                     if (summaryExpanded) {
                                         Text(
-                                            "复制要点",
+                                            HeikaLocale.t("复制要点"),
                                             color = reading.accent,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier
                                                 .clickable {
                                                     val cm = summaryContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("AI 摘要", summary))
-                                                    HeikaNoticeBus.show("已复制 AI 摘要", HeikaNoticeKind.SUCCESS)
+                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(HeikaLocale.t("AI 摘要"), summary))
+                                                    HeikaNoticeBus.show(HeikaLocale.t("已复制 AI 摘要"), HeikaNoticeKind.SUCCESS)
                                                 }
                                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                                         )
@@ -815,14 +919,14 @@ fun PostDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
-                                    if (resolved) "求助已成功" else if (expired) "求助已到期" else "求助中",
+                                    if (resolved) HeikaLocale.t("求助已成功") else if (expired) "求助已到期" else "求助中",
                                     color = reading.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     when {
-                                        resolved -> "已有 $effective 条有效回复" + (expiryLabel?.let { "，将于 $it 自动删除" } ?: "，将在 24 小时后自动删除") + "。"
-                                        expired -> "求助已到期，期间收到 $effective 条有效回复，未达到 2 条。"
-                                        else -> "已有 $effective/2 条有效回复。需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）" + (expiryLabel?.let { "；本帖到期时间 $it" } ?: "") + "。"
+                                        resolved -> HeikaLocale.t("已有 $effective 条有效回复") + (expiryLabel?.let { "，将于 $it 自动删除" } ?: HeikaLocale.t("，将在 24 小时后自动删除")) + "。"
+                                        expired -> HeikaLocale.t("求助已到期，期间收到 $effective 条有效回复，未达到 2 条。")
+                                        else -> HeikaLocale.t("已有 $effective/2 条有效回复。需 2 条以上来自不同用户、超过 6 个字的有效评论即求助成功（成功后 24 小时删除，否则 72 小时删除）") + (expiryLabel?.let { "；本帖到期时间 $it" } ?: "") + "。"
                                     },
                                     color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp,
                                 )
@@ -839,7 +943,7 @@ fun PostDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    if (rejection != null) "AI 质量审核未通过" + (rejection.qualityScore?.let { " · 质量分 $it" } ?: "") else "作品未公开",
+                                    if (rejection != null) HeikaLocale.t("AI 质量审核未通过") + (rejection.qualityScore?.let { " · 质量分 $it" } ?: "") else "作品未公开",
                                     color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 )
                                 if (rejection != null) {
@@ -851,11 +955,11 @@ fun PostDetailScreen(
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = { appealReason = ""; appealOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("对驳回意见申诉", fontSize = 11.5.sp) }
-                                        TextButton(onClick = { resubmitTitle = item.title; resubmitBody = item.body; resubmitOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("查看修改范文 / 重提", fontSize = 11.5.sp) }
+                                        TextButton(onClick = { appealReason = ""; appealOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(HeikaLocale.t("对驳回意见申诉"), fontSize = 11.5.sp) }
+                                        TextButton(onClick = { resubmitTitle = item.title; resubmitBody = item.body; resubmitOpen = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text(HeikaLocale.t("查看修改范文 / 重提"), fontSize = 11.5.sp) }
                                     }
                                 } else {
-                                    Text("该作品已被质量审核驳回或下架，可查看驳回意见并申诉或修改后重提。", color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp)
+                                    Text(HeikaLocale.t("该作品已被质量审核驳回或下架，可查看驳回意见并申诉或修改后重提。"), color = reading.secondary, fontSize = 11.sp, lineHeight = 17.sp)
                                 }
                             }
                         }
@@ -868,7 +972,7 @@ fun PostDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            HeikaAvatar(item.authorAvatar, item.author, 36.dp, contentDescription = "${item.author}头像")
+                            HeikaAvatar(item.authorAvatar, item.author, 36.dp, contentDescription = HeikaLocale.t("${item.author}头像"))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(
@@ -882,11 +986,11 @@ fun PostDetailScreen(
                                     )
                                     item.authorBadges.take(4).forEach { badge ->
                                         val badgeTint = runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(reading.accent)
-                                        Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(13.dp))
+                                        Icon(HeikaIcons.Shield, contentDescription = HeikaLocale.t("${badge.label}认证"), tint = badgeTint, modifier = Modifier.size(13.dp))
                                     }
                                 }
                                 Text(
-                                    "${item.date} · ${item.viewCount} 阅读",
+                                    HeikaLocale.t("${item.date} · ${item.viewCount} 阅读"),
                                     color = reading.muted,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -905,64 +1009,11 @@ fun PostDetailScreen(
                                 ) {
                                     if (state.followSending) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.7.dp, color = reading.accent)
                                     else Text(
-                                        if (state.following) "已关注" else "关注",
+                                        if (state.following) HeikaLocale.t("已关注") else HeikaLocale.t("关注"),
                                         color = if (state.following) reading.muted else reading.accent,
                                         fontSize = 12.sp,
                                     )
                                 }
-                            }
-                        }
-                        // 文章配乐 BGM 播放胶囊（支持手动播放/暂停，尊重下架标记 bgmDisabled）
-                        if (!item.bgmUrl.isNullOrBlank() && !item.bgmDisabled) {
-                            var bgmPlaying by remember(item.bgmUrl) { mutableStateOf(false) }
-                            val detailBgmPlayer = remember(item.bgmUrl, context) {
-                                androidx.media3.exoplayer.ExoPlayer.Builder(context)
-                                    .setMediaSourceFactory(com.heika.nativeapp.ui.HeikaVideoMediaCache.mediaSourceFactory(context))
-                                    .build()
-                                    .apply {
-                                        repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
-                                    }
-                            }
-                            com.heika.nativeapp.ui.rememberHeikaLoudnessController(detailBgmPlayer)
-                            androidx.compose.runtime.DisposableEffect(detailBgmPlayer) {
-                                onDispose { runCatching { detailBgmPlayer.release() } }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(reading.accent.copy(alpha = 0.12f))
-                                    .clickable {
-                                        runCatching {
-                                            if (bgmPlaying) {
-                                                detailBgmPlayer.pause()
-                                                bgmPlaying = false
-                                            } else {
-                                                if (detailBgmPlayer.mediaItemCount == 0) {
-                                                    detailBgmPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(item.bgmUrl!!))
-                                                    detailBgmPlayer.prepare()
-                                                }
-                                                detailBgmPlayer.play()
-                                                bgmPlaying = true
-                                            }
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    if (bgmPlaying) HeikaIcons.VolumeOn else HeikaIcons.VolumeOff,
-                                    contentDescription = "背景音乐",
-                                    tint = reading.accent,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    "♪ ${item.bgmTitle ?: "背景音乐"} · ${if (bgmPlaying) "播放中" else "点击播放"}",
-                                    color = reading.title,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                         // 视频流/带视频作品原位内嵌播放器：统一复用 FloatingVideoController 与液态玻璃控制条
@@ -1033,7 +1084,7 @@ fun PostDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Box(Modifier.weight(1f).height(1.dp).background(reading.line))
-                            Text("全文完", color = reading.muted, fontSize = 11.sp)
+                            Text(HeikaLocale.t("全文完"), color = reading.muted, fontSize = 11.sp)
                             Box(Modifier.weight(1f).height(1.dp).background(reading.line))
                         }
                         item.tags.takeIf { it.isNotEmpty() }?.let { tags ->
@@ -1060,7 +1111,7 @@ fun PostDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text("评分", color = reading.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("评分"), color = reading.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                             (1..5).forEach { score ->
                                 RatingStar(score, (state.rating ?: 0) >= score, ratingColor(score), state.ratingAnimationKey, state.ratingAnimationScore, !state.ratingSending, onClick = { viewModel.rate(score) })
                             }
@@ -1100,10 +1151,10 @@ fun PostDetailScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         if (state.chapterCount > 0) {
-                                            Text("合集连载 · 第 ${state.chapterIndex} / ${state.chapterCount} 章", color = reading.muted, fontSize = 10.5.sp)
+                                            Text(HeikaLocale.t("合集连载 · 第 ${state.chapterIndex} / ${state.chapterCount} 章"), color = reading.muted, fontSize = 10.5.sp)
                                         }
                                     }
-                                    Text("目录", color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    Text(HeikaLocale.t("目录"), color = reading.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                     Icon(HeikaIcons.Forward, contentDescription = null, tint = reading.accent, modifier = Modifier.size(13.dp))
                                 }
                                 if (prevKey != null || nextKey != null) {
@@ -1117,8 +1168,8 @@ fun PostDetailScreen(
                                                     .padding(horizontal = 11.dp, vertical = 9.dp),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                             ) {
-                                                Text("上一章", color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
-                                                Text(relSeries?.prevTitle ?: "阅读上一章", color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(HeikaLocale.t("上一章"), color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                                                Text(relSeries?.prevTitle ?: HeikaLocale.t("阅读上一章"), color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         if (nextKey != null) {
@@ -1130,8 +1181,8 @@ fun PostDetailScreen(
                                                     .padding(horizontal = 11.dp, vertical = 9.dp),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                             ) {
-                                                Text("下一章", color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
-                                                Text(relSeries?.nextTitle ?: "阅读下一章", color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(HeikaLocale.t("下一章"), color = reading.accent, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                                                Text(relSeries?.nextTitle ?: HeikaLocale.t("阅读下一章"), color = reading.title, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     }
@@ -1142,7 +1193,7 @@ fun PostDetailScreen(
                         state.notice?.takeIf { it.contains("登录") }?.let { message ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(message, Modifier.weight(1f), color = reading.muted, fontSize = 11.sp)
-                                if (message.contains("登录")) TextButton(onClick = onLogin) { Text("登录") }
+                                if (message.contains("登录")) TextButton(onClick = onLogin) { Text(HeikaLocale.t("登录")) }
                             }
                         }
                         if (state.linkedApps.isNotEmpty()) {
@@ -1156,7 +1207,7 @@ fun PostDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "本文关联应用",
+                                    text = HeikaLocale.t("本文关联应用"),
                                     color = Color(0xFFD4AF37),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1254,6 +1305,77 @@ fun PostDetailScreen(
     // 底部操作栏常驻：一级液态玻璃，采样背景与滚动正文，绝不自采样。
     if (visiblePost != null) {
         val dockItem = visiblePost
+        if (hasBgm && activeBgmUrl != null && detailBgmPlayer != null) {
+            BackHandler(enabled = bgmPanelExpanded && !commentsOpen && !tocOpen && !moreOpen && !shareOpen) {
+                bgmPanelExpanded = false
+            }
+            ExpandableDetailBgmBar(
+                expanded = bgmPanelExpanded,
+                title = activeBgmPost?.bgmTitle ?: HeikaLocale.t("背景音乐"),
+                isPlaying = bgmPlaying,
+                isBuffering = bgmBuffering,
+                bufferedPct = bgmBufferedPct,
+                readyFlashSeq = bgmReadyFlashSeq,
+                error = bgmError,
+                positionMs = bgmPositionMs,
+                durationMs = bgmDurationMs,
+                volume = bgmVolume,
+                muted = bgmMuted,
+                volumeExpanded = bgmVolumeExpanded,
+                onTogglePlayPause = {
+                    runCatching {
+                        if (bgmPlaying || bgmWantedPlay) {
+                            bgmWantedPlay = false
+                            detailBgmPlayer.pause()
+                            bgmPlaying = false
+                        } else {
+                            bgmError = null
+                            bgmWantedPlay = true
+                            if (detailBgmPlayer.mediaItemCount == 0) {
+                                bgmBuffering = true
+                                bgmWasBufferingRef[0] = true
+                                detailBgmPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(activeBgmUrl))
+                                detailBgmPlayer.prepare()
+                            }
+                            detailBgmPlayer.playWhenReady = true
+                        }
+                    }
+                },
+                onRetry = {
+                    runCatching {
+                        bgmError = null
+                        bgmBuffering = true
+                        bgmBufferedPct = null
+                        bgmWasBufferingRef[0] = true
+                        bgmWantedPlay = true
+                        detailBgmPlayer.stop()
+                        detailBgmPlayer.clearMediaItems()
+                        detailBgmPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(activeBgmUrl))
+                        detailBgmPlayer.prepare()
+                        detailBgmPlayer.playWhenReady = true
+                    }
+                },
+                onScrubbingChange = { bgmScrubbing = it },
+                onSeekTo = { targetMs ->
+                    runCatching { detailBgmPlayer.seekTo(targetMs) }
+                    bgmPositionMs = targetMs
+                },
+                onToggleVolumeExpanded = { bgmVolumeExpanded = !bgmVolumeExpanded },
+                onToggleMute = { bgmMuted = !bgmMuted },
+                onVolumeChange = { next ->
+                    val clamped = next.coerceIn(0f, 1f)
+                    bgmVolume = clamped
+                    bgmMuted = clamped <= 0.005f
+                },
+                onCollapse = {
+                    bgmVolumeExpanded = false
+                    bgmPanelExpanded = false
+                },
+                modifier = Modifier.align(Alignment.BottomEnd),
+                customPalette = reading,
+                hazeState = dockHaze,
+            )
+        }
         ReadingDock(
             commentCount = if (commentTotal > 0) commentTotal else state.comments.size,
             liked = state.liked,
@@ -1262,13 +1384,19 @@ fun PostDetailScreen(
             likeSending = state.likeSending,
             saveSending = state.saveSending,
             onComment = { commentsOpen = true; commentFocusOnOpen = false },
-            onInput = { commentFocusOnOpen = true; commentsOpen = true },
+            onInput = { commentFocusOnOpen = false; commentsOpen = true },
             onLike = viewModel::toggleLike,
             onSave = viewModel::toggleSaved,
             onShare = { if (dockItem.status == "published") { viewModel.resetShare(); shareOpen = true } },
             modifier = Modifier.align(Alignment.BottomCenter),
             customPalette = reading,
             hazeState = dockHaze,
+            hasBgm = hasBgm,
+            bgmExpanded = bgmPanelExpanded,
+            bgmPlaying = bgmPlaying,
+            bgmBuffering = bgmBuffering,
+            bgmBufferedPct = bgmBufferedPct,
+            onToggleBgmPanel = { bgmPanelExpanded = !bgmPanelExpanded },
         )
     }
     // 顶栏固定渐进模糊背景（状态栏+胶囊区满强度模糊防穿字，下方平滑衰减）
@@ -1300,7 +1428,7 @@ fun PostDetailScreen(
                 size = 40.dp,
                 glassEnabled = glassEnabled,
             ) {
-                Icon(HeikaIcons.More, "更多操作", tint = reading.title, modifier = Modifier.size(19.dp))
+                Icon(HeikaIcons.More, HeikaLocale.t("更多操作"), tint = reading.title, modifier = Modifier.size(19.dp))
             }
         },
     )
@@ -1331,63 +1459,63 @@ fun PostDetailScreen(
                     drawTopHighlight = true,
                 ) {
                     Column(Modifier.heightIn(max = 472.dp).verticalScroll(rememberScrollState())) {
-                        Text("常用操作", Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                        DropdownMenuItem(text = { Text("排版与阅读") }, leadingIcon = { Icon(HeikaIcons.Text, null) }, onClick = {
+                        Text(HeikaLocale.t("常用操作"), Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        DropdownMenuItem(text = { Text(HeikaLocale.t("排版与阅读")) }, leadingIcon = { Icon(HeikaIcons.Text, null) }, onClick = {
                             moreOpen = false
                             typographySheetOpen = true
                         })
-                        DropdownMenuItem(text = { Text("阅读背景") }, leadingIcon = { Icon(HeikaIcons.Magic, null) }, onClick = {
+                        DropdownMenuItem(text = { Text(HeikaLocale.t("阅读背景")) }, leadingIcon = { Icon(HeikaIcons.Magic, null) }, onClick = {
                             moreOpen = false
                             readingBgSheetOpen = true
                         })
-                        DropdownMenuItem(text = { Text("复制链接") }, leadingIcon = { Icon(HeikaIcons.Copy, null) }, onClick = {
+                        DropdownMenuItem(text = { Text(HeikaLocale.t("复制链接")) }, leadingIcon = { Icon(HeikaIcons.Copy, null) }, onClick = {
                             moreOpen = false
                             val url = if (current.channel == "ai") "https://heika.cloud/?aiPost=${current.id}&cloudId=${android.net.Uri.encode(current.cloudId)}" else "https://heika.cloud/?post=${current.id}"
-                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("HEIKA 内容链接", url))
-                            viewModel.showNotice("链接已复制")
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("HEIKA 内容链接"), url))
+                            viewModel.showNotice(HeikaLocale.t("链接已复制"))
                         })
-                        if (current.status == "published") DropdownMenuItem(text = { Text("分享内容") }, leadingIcon = { Icon(HeikaIcons.Share, null) }, onClick = { moreOpen = false; shareOpen = true })
+                        if (current.status == "published") DropdownMenuItem(text = { Text(HeikaLocale.t("分享内容")) }, leadingIcon = { Icon(HeikaIcons.Share, null) }, onClick = { moreOpen = false; shareOpen = true })
                         if (current.channel == "ai") {
                             androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f))
-                            Text("资源与版本", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("资源与版本"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             val hasVersionData = state.aiVersionsLoading || state.aiVersions.isNotEmpty() || current.resourceData.has("version") || current.resourceData.has("changelog")
                             if (hasVersionData) DropdownMenuItem(
-                                text = { Text(if (state.aiVersionsLoading) "查看更新记录 · 加载中" else "查看更新记录") },
+                                text = { Text(if (state.aiVersionsLoading) HeikaLocale.t("查看更新记录 · 加载中") else HeikaLocale.t("查看更新记录")) },
                                 leadingIcon = { Icon(HeikaIcons.Info, null) },
                                 onClick = { moreOpen = false; aiMoreAction = "versions" },
                             )
                             if (current.resourceData.length() > 0) DropdownMenuItem(
-                                text = { Text("相关资源") },
+                                text = { Text(HeikaLocale.t("相关资源")) },
                                 leadingIcon = { Icon(HeikaIcons.Download, null) },
                                 onClick = { moreOpen = false; aiMoreAction = "resources" },
                             )
                             androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f))
-                            Text("反馈与操作", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("反馈与操作"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             DropdownMenuItem(
-                                text = { Text("内容纠错") },
+                                text = { Text(HeikaLocale.t("内容纠错")) },
                                 leadingIcon = { Icon(HeikaIcons.Comment, null) },
                                 onClick = { moreOpen = false; aiMoreAction = "feedback" },
                             )
                         }
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f))
-                        Text("内容反馈", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                        DropdownMenuItem(text = { Text("内容反馈") }, leadingIcon = { Icon(HeikaIcons.Comment, null) }, onClick = { moreOpen = false; feedbackOpen = true })
-                        DropdownMenuItem(text = { Text("举报内容") }, leadingIcon = { Icon(HeikaIcons.Report, null) }, onClick = { moreOpen = false; commentReport = null; reportOpen = true })
+                        Text(HeikaLocale.t("内容反馈"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        DropdownMenuItem(text = { Text(HeikaLocale.t("内容反馈")) }, leadingIcon = { Icon(HeikaIcons.Comment, null) }, onClick = { moreOpen = false; feedbackOpen = true })
+                        DropdownMenuItem(text = { Text(HeikaLocale.t("举报内容")) }, leadingIcon = { Icon(HeikaIcons.Report, null) }, onClick = { moreOpen = false; commentReport = null; reportOpen = true })
                         androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f))
-                        Text("内容偏好", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("内容偏好"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                         current.tags.firstOrNull()?.let { topic -> DropdownMenuItem(
-                            text = { Column { Text("减少话题推荐"); Text("#$topic", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp) } },
+                            text = { Column { Text(HeikaLocale.t("减少话题推荐")); Text("#$topic", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp) } },
                             leadingIcon = { Icon(HeikaIcons.Block, null) },
                             onClick = { moreOpen = false; viewModel.muteTopic(topic) },
                         ) }
                         if (current.authorId != null) {
-                            DropdownMenuItem(text = { Column { Text("不感兴趣"); Text("减少此作者推荐", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp) } }, leadingIcon = { Icon(HeikaIcons.Block, null) }, onClick = { moreOpen = false; viewModel.muteAuthor() })
-                            DropdownMenuItem(text = { Text("屏蔽作者") }, leadingIcon = { Icon(HeikaIcons.Block, null) }, onClick = { moreOpen = false; viewModel.blockAuthor() })
+                            DropdownMenuItem(text = { Column { Text(HeikaLocale.t("不感兴趣")); Text(HeikaLocale.t("减少此作者推荐"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp) } }, leadingIcon = { Icon(HeikaIcons.Block, null) }, onClick = { moreOpen = false; viewModel.muteAuthor() })
+                            DropdownMenuItem(text = { Text(HeikaLocale.t("屏蔽作者")) }, leadingIcon = { Icon(HeikaIcons.Block, null) }, onClick = { moreOpen = false; viewModel.blockAuthor() })
                         }
                         if (state.currentUserId != null && (state.currentUserId == current.authorId || state.canAdminDelete)) {
                             androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = .28f))
-                            Text(if (state.currentUserId != current.authorId) "管理员操作" else "危险操作", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.error.copy(alpha = .9f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                            DropdownMenuItem(text = { Text("删除内容", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(HeikaIcons.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { moreOpen = false; postDeleteConfirm = true })
+                            Text(if (state.currentUserId != current.authorId) HeikaLocale.t("管理员操作") else HeikaLocale.t("危险操作"), Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.error.copy(alpha = .9f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            DropdownMenuItem(text = { Text(HeikaLocale.t("删除内容"), color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(HeikaIcons.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { moreOpen = false; postDeleteConfirm = true })
                         }
                     }
                 }
@@ -1420,7 +1548,7 @@ fun PostDetailScreen(
         error = state.commentsError,
         sending = state.sending,
         draft = draft,
-        replyToName = replyTo?.let { id -> state.comments.firstOrNull { it.id == id }?.author ?: "评论" },
+        replyToName = replyTo?.let { id -> state.comments.firstOrNull { it.id == id }?.author ?: HeikaLocale.t("评论") },
         likeBusyIds = state.commentLikesSending,
         currentUserId = state.currentUserId,
         authorId = state.post?.authorId ?: post?.authorId,
@@ -1436,6 +1564,29 @@ fun PostDetailScreen(
         onReply = { replyTo = it.id; commentFocusOnOpen = true },
         focusInput = commentFocusOnOpen,
         onFocusHandled = { commentFocusOnOpen = false },
+        onOpenPost = onOpenPostById,
+        onOpenApp = { slug -> onOpenAppLink("https://heika.cloud/apps/$slug") },
+        onOpenUrl = { url ->
+            val parsed = runCatching { Uri.parse(url) }.getOrNull()
+            val host = parsed?.host?.lowercase().orEmpty()
+            val path = parsed?.path.orEmpty()
+            val isInternal = host.isEmpty() || host == "heika.cloud" || host == "www.heika.cloud"
+            when {
+                isInternal && path.startsWith("/apps/") -> onOpenAppLink(url)
+                isInternal && (path.startsWith("/p/") || path.startsWith("/posts/")) -> {
+                    val key = path.removePrefix("/posts/").removePrefix("/p/").substringBefore("/").trim()
+                    if (key.isNotBlank()) onOpenPostById(key)
+                }
+                isInternal && path.startsWith("/videos") -> onOpenAppLink(url)
+                !com.heika.nativeapp.ui.InAppBrowserBus.open(url, requireExternalWarning = state.linkProtection) -> {
+                    if (state.linkProtection) {
+                        linkWarning = url
+                    } else {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }
+                }
+            }
+        },
     )
     if (shareOpen) {
         val sharePost = state.post ?: visiblePost
@@ -1454,68 +1605,68 @@ fun PostDetailScreen(
     if (appealOpen) {
         HeikaAlertDialog(
             onDismissRequest = { if (!state.operationSending) appealOpen = false },
-            title = { Text("对驳回意见申诉") },
+            title = { Text(HeikaLocale.t("对驳回意见申诉")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("提交后由人工复核，处理结果会通过站内通知告知。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                    OutlinedTextField(value = appealReason, onValueChange = { appealReason = it.take(1000) }, label = { Text("申诉说明（至少 3 个字）") }, maxLines = 4)
+                    Text(HeikaLocale.t("提交后由人工复核，处理结果会通过站内通知告知。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                    OutlinedTextField(value = appealReason, onValueChange = { appealReason = it.take(1000) }, label = { Text(HeikaLocale.t("申诉说明（至少 3 个字）")) }, maxLines = 4)
                 }
             },
             confirmButton = { TextButton(enabled = !state.operationSending && appealReason.trim().length >= 3, onClick = {
                 viewModel.submitContentAppeal(appealReason)
                 appealOpen = false
-            }) { Text(if (state.operationSending) "提交中…" else "提交申诉") } },
-            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { appealOpen = false }) { Text("取消") } },
+            }) { Text(if (state.operationSending) HeikaLocale.t("提交中…") else HeikaLocale.t("提交申诉")) } },
+            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { appealOpen = false }) { Text(HeikaLocale.t("取消")) } },
         )
     }
     if (resubmitOpen) {
         val currentPost = state.post ?: post
         HeikaAlertDialog(
             onDismissRequest = { if (!state.operationSending) resubmitOpen = false },
-            title = { Text("修改后重提") },
+            title = { Text(HeikaLocale.t("修改后重提")) },
             text = {
                 Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("同一作品仅可被质量驳回一次；修改重提后只做安全审核，通过即自动恢复公开。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(HeikaLocale.t("同一作品仅可被质量驳回一次；修改重提后只做安全审核，通过即自动恢复公开。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                     currentPost?.rejection?.let { rejection ->
-                        Text("AI 驳回意见", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("AI 驳回意见"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(rejection.reason, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 17.sp)
-                        Text("修改范文（保留原意，可参考后重写）", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("修改范文（保留原意，可参考后重写）"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(rejection.revisionSample, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, lineHeight = 17.sp)
                     }
-                    OutlinedTextField(value = resubmitTitle, onValueChange = { resubmitTitle = it.take(80) }, label = { Text("标题") }, singleLine = true)
-                    OutlinedTextField(value = resubmitBody, onValueChange = { resubmitBody = it.take(5000) }, label = { Text("正文") }, minLines = 4, maxLines = 10)
+                    OutlinedTextField(value = resubmitTitle, onValueChange = { resubmitTitle = it.take(80) }, label = { Text(HeikaLocale.t("标题")) }, singleLine = true)
+                    OutlinedTextField(value = resubmitBody, onValueChange = { resubmitBody = it.take(5000) }, label = { Text(HeikaLocale.t("正文")) }, minLines = 4, maxLines = 10)
                 }
             },
             confirmButton = { TextButton(enabled = !state.operationSending && resubmitTitle.trim().isNotEmpty() && resubmitBody.trim().isNotEmpty(), onClick = {
                 viewModel.resubmitPost(resubmitTitle, resubmitBody)
                 resubmitOpen = false
-            }) { Text(if (state.operationSending) "提交中…" else "提交重提") } },
-            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { resubmitOpen = false }) { Text("取消") } },
+            }) { Text(if (state.operationSending) HeikaLocale.t("提交中…") else HeikaLocale.t("提交重提")) } },
+            dismissButton = { TextButton(enabled = !state.operationSending, onClick = { resubmitOpen = false }) { Text(HeikaLocale.t("取消")) } },
         )
     }
     if (reportOpen) {
-        val reasons = listOf("垃圾营销或重复内容", "骚扰、仇恨或攻击", "虚假或误导信息", "侵权或未经授权转载", "不适宜或危险内容", "其他")
+        val reasons = listOf(HeikaLocale.t("垃圾营销或重复内容"), HeikaLocale.t("骚扰、仇恨或攻击"), HeikaLocale.t("虚假或误导信息"), HeikaLocale.t("侵权或未经授权转载"), HeikaLocale.t("不适宜或危险内容"), HeikaLocale.t("其他"))
         HeikaAlertDialog(
             onDismissRequest = { reportOpen = false; commentReport = null },
-            title = { Text("举报内容") },
+            title = { Text(HeikaLocale.t("举报内容")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("举报信息仅用于平台安全与人工复核。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text(HeikaLocale.t("举报信息仅用于平台安全与人工复核。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     reasons.forEach { reason -> FilterChip(reason, reportReason == reason, {
                         if (reportReason != reason) {
                             reportReason = reason
-                            HeikaNoticeBus.showSelection("举报原因：$reason")
+                            HeikaNoticeBus.showSelection(HeikaLocale.t("举报原因：$reason"))
                         }
                     }) }
-                    OutlinedTextField(value = reportNote, onValueChange = { reportNote = it.take(300) }, label = { Text("补充说明（选填）") }, maxLines = 3)
+                    OutlinedTextField(value = reportNote, onValueChange = { reportNote = it.take(300) }, label = { Text(HeikaLocale.t("补充说明（选填）")) }, maxLines = 3)
                 }
             },
             confirmButton = { TextButton(enabled = !state.operationSending, onClick = {
                 commentReport?.let { viewModel.reportComment(it.id, reportReason, reportNote) } ?: viewModel.report(reportReason, reportNote)
                 reportOpen = false
                 commentReport = null
-            }) { Text(if (state.operationSending) "提交中…" else "提交") } },
-            dismissButton = { TextButton(onClick = { reportOpen = false; commentReport = null }) { Text("取消") } },
+            }) { Text(if (state.operationSending) HeikaLocale.t("提交中…") else HeikaLocale.t("提交")) } },
+            dismissButton = { TextButton(onClick = { reportOpen = false; commentReport = null }) { Text(HeikaLocale.t("取消")) } },
         )
     }
     previewIndex?.let { index ->
@@ -1582,29 +1733,310 @@ fun PostDetailScreen(
         }
     }
     commentMenu?.let { comment ->
-        HeikaAlertDialog(
-            onDismissRequest = { commentMenu = null },
-            title = { Text("评论操作") },
-            text = { Text(comment.body, maxLines = 4, overflow = TextOverflow.Ellipsis) },
-            confirmButton = { TextButton(onClick = {
-                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("评论", comment.body))
-                viewModel.showNotice("评论已复制")
-                commentMenu = null
-            }) { Icon(HeikaIcons.Copy, null); Text("复制") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { replyTo = comment.id; commentMenu = null }) { Text("回复") }
-                    TextButton(onClick = { commentReport = comment; reportReason = "垃圾营销或重复内容"; reportNote = ""; reportOpen = true; commentMenu = null }) { Text("举报") }
-                    if (state.currentUserId != null && state.currentUserId == comment.authorId) TextButton(enabled = !state.operationSending, onClick = { commentDeleteConfirm = comment; commentMenu = null }) { Text("删除") }
+        val currentPost = state.post ?: visiblePost
+        val isOwnComment = state.currentUserId != null && state.currentUserId == comment.authorId
+        val isPostAuthor = state.currentUserId != null && currentPost?.authorId != null && state.currentUserId == currentPost.authorId
+        val canPin = (isPostAuthor || state.canAdminDelete) && comment.parentId == null
+        val canDelete = isOwnComment || isPostAuthor || state.canAdminDelete
+        val linkKey = currentPost?.let { if (it.id > 0) it.id.toString() else it.cloudId }.orEmpty()
+        val commentUrl = if (linkKey.isNotBlank()) {
+            "https://heika.cloud/videos?start=${Uri.encode(linkKey)}&comment=${Uri.encode(comment.id)}"
+        } else {
+            "https://heika.cloud/?comment=${Uri.encode(comment.id)}"
+        }
+        val tileBg = if (isDarkForSmart) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+        val destructiveColor = Color(0xFFE55C65)
+        var previewExpanded by remember(comment.id) { mutableStateOf(false) }
+
+        HeikaBottomSheetHost(
+            visible = true,
+            onDismiss = { commentMenu = null },
+            scrimAlpha = 0.42f,
+            modifier = Modifier.zIndex(30f),
+        ) { requestDismiss ->
+            BackHandler(enabled = true) { requestDismiss() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .background(reading.panel)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(reading.line),
+                    )
                 }
-            },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HeikaAvatar(comment.authorAvatar, comment.author, 38.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { previewExpanded = !previewExpanded },
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                comment.author,
+                                color = reading.title,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(
+                                comment.createdAt.take(10),
+                                color = reading.muted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        Text(
+                            comment.body,
+                            color = reading.body,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            maxLines = if (previewExpanded) 8 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = requestDismiss,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            HeikaIcons.Close,
+                            contentDescription = HeikaLocale.t("关闭"),
+                            tint = reading.muted,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val quickActions: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>> = listOf(
+                        Triple(HeikaIcons.Comment, HeikaLocale.t("回复")) {
+                            replyTo = comment.id
+                            commentFocusOnOpen = true
+                            commentsOpen = true
+                            requestDismiss()
+                        },
+                        Triple(HeikaIcons.Copy, HeikaLocale.t("复制")) {
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                .setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("评论"), comment.body))
+                            HeikaNoticeBus.show(HeikaLocale.t("评论已复制"), HeikaNoticeKind.SUCCESS)
+                            requestDismiss()
+                        },
+                        Triple(HeikaIcons.Share, HeikaLocale.t("转发")) {
+                            val excerpt = comment.body.replace(Regex("\\s+"), " ").trim().let {
+                                if (it.length > 72) "${it.take(72)}…" else it
+                            }
+                            val postTitle = currentPost?.title.orEmpty().ifBlank { HeikaLocale.t("内容") }
+                            commentSharePayload = HeikaSharePayload(
+                                sheetTitle = HeikaLocale.t("转发评论"),
+                                title = "「${comment.author}」${excerpt.ifBlank { HeikaLocale.t("发表了评论") }}",
+                                subtitle = HeikaLocale.t("来自《$postTitle》"),
+                                badge = HeikaLocale.t("评论"),
+                                thumbUrl = comment.authorAvatar ?: currentPost?.images?.firstOrNull(),
+                                shareUrl = commentUrl,
+                                shareText = "「${comment.author}：${comment.body}」\n$commentUrl",
+                                resourceType = "comment",
+                                resourceId = comment.id,
+                            )
+                            requestDismiss()
+                        },
+                        Triple(HeikaIcons.Copy, HeikaLocale.t("复制链接")) {
+                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                .setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("评论链接"), commentUrl))
+                            HeikaNoticeBus.show(HeikaLocale.t("评论链接已复制"), HeikaNoticeKind.SUCCESS)
+                            requestDismiss()
+                        },
+                    )
+                    quickActions.forEach { (icon, label, action) ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = action)
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(tileBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = label,
+                                    tint = reading.title,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Text(
+                                label,
+                                color = reading.body,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (canPin || canDelete || !isOwnComment) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                        color = reading.line,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        if (canPin) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(enabled = !state.operationSending) {
+                                        viewModel.togglePinComment(comment.id, !comment.pinned)
+                                        requestDismiss()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    if (comment.pinned) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
+                                    contentDescription = null,
+                                    tint = reading.title,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Text(
+                                    if (comment.pinned) HeikaLocale.t("取消置顶") else HeikaLocale.t("置顶评论"),
+                                    color = reading.title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        if (!isOwnComment) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        commentReport = comment
+                                        reportReason = HeikaLocale.t("垃圾营销或重复内容")
+                                        reportNote = ""
+                                        reportOpen = true
+                                        requestDismiss()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    HeikaIcons.Report,
+                                    contentDescription = null,
+                                    tint = reading.title,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Text(
+                                    HeikaLocale.t("举报评论"),
+                                    color = reading.title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        if (canDelete) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(enabled = !state.operationSending) {
+                                        commentDeleteConfirm = comment
+                                        requestDismiss()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    HeikaIcons.Delete,
+                                    contentDescription = null,
+                                    tint = destructiveColor,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Text(
+                                    HeikaLocale.t("删除评论"),
+                                    color = destructiveColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    commentSharePayload?.let { payload ->
+        NativeEntityShareSheet(
+            payload = payload,
+            onDismiss = { commentSharePayload = null },
         )
     }
     commentDeleteConfirm?.let { comment ->
         HeikaGlassDialog(
-            title = "删除评论？",
-            message = "删除后无法恢复。",
-            confirmText = "删除",
+            title = HeikaLocale.t("删除评论？"),
+            message = HeikaLocale.t("删除后无法恢复。"),
+            confirmText = HeikaLocale.t("删除"),
             destructive = true,
             loading = state.operationSending,
             onConfirm = { viewModel.deleteComment(comment.id); commentDeleteConfirm = null },
@@ -1612,9 +2044,9 @@ fun PostDetailScreen(
         )
     }
     if (postDeleteConfirm) HeikaGlassDialog(
-        title = "删除内容？",
-        message = "删除后内容将从社区移除，此操作不可撤销。",
-        confirmText = "删除",
+        title = HeikaLocale.t("删除内容？"),
+        message = HeikaLocale.t("删除后内容将从社区移除，此操作不可撤销。"),
+        confirmText = HeikaLocale.t("删除"),
         destructive = true,
         dismissible = !state.operationSending,
         loading = state.operationSending,
@@ -1624,26 +2056,26 @@ fun PostDetailScreen(
     if (feedbackOpen) {
         HeikaAlertDialog(
             onDismissRequest = { feedbackOpen = false },
-            title = { Text("内容反馈") },
+            title = { Text(HeikaLocale.t("内容反馈")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip("问题", feedbackCategory == "problem", { feedbackCategory = "problem"; HeikaNoticeBus.showSelection("反馈类型：问题") })
-                        FilterChip("建议", feedbackCategory == "suggestion", { feedbackCategory = "suggestion"; HeikaNoticeBus.showSelection("反馈类型：建议") })
-                        FilterChip("其他", feedbackCategory == "other", { feedbackCategory = "other"; HeikaNoticeBus.showSelection("反馈类型：其他") })
+                        FilterChip(HeikaLocale.t("问题"), feedbackCategory == "problem", { feedbackCategory = "problem"; HeikaNoticeBus.showSelection(HeikaLocale.t("反馈类型：问题")) })
+                        FilterChip(HeikaLocale.t("建议"), feedbackCategory == "suggestion", { feedbackCategory = "suggestion"; HeikaNoticeBus.showSelection(HeikaLocale.t("反馈类型：建议")) })
+                        FilterChip(HeikaLocale.t("其他"), feedbackCategory == "other", { feedbackCategory = "other"; HeikaNoticeBus.showSelection(HeikaLocale.t("反馈类型：其他")) })
                     }
-                    OutlinedTextField(value = feedbackText, onValueChange = { feedbackText = it.take(3000) }, label = { Text("反馈内容（至少 10 字）") }, minLines = 3, maxLines = 5)
+                    OutlinedTextField(value = feedbackText, onValueChange = { feedbackText = it.take(3000) }, label = { Text(HeikaLocale.t("反馈内容（至少 10 字）")) }, minLines = 3, maxLines = 5)
                 }
             },
-            confirmButton = { TextButton(enabled = feedbackText.trim().length >= 10 && !state.operationSending, onClick = { viewModel.submitContentFeedback(feedbackCategory, "内容：${state.post?.title.orEmpty()}\n${feedbackText.trim()}"); feedbackOpen = false }) { Text(if (state.operationSending) "提交中…" else "提交") } },
-            dismissButton = { TextButton(onClick = { feedbackOpen = false }) { Text("取消") } },
+            confirmButton = { TextButton(enabled = feedbackText.trim().length >= 10 && !state.operationSending, onClick = { viewModel.submitContentFeedback(feedbackCategory, HeikaLocale.t("内容：${state.post?.title.orEmpty()}\n${feedbackText.trim()}")); feedbackOpen = false }) { Text(if (state.operationSending) HeikaLocale.t("提交中…") else HeikaLocale.t("提交")) } },
+            dismissButton = { TextButton(onClick = { feedbackOpen = false }) { Text(HeikaLocale.t("取消")) } },
         )
     }
     LaunchedEffect(state.pendingAttachmentUrl) {
         val url = state.pendingAttachmentUrl ?: return@LaunchedEffect
         viewModel.consumeAttachmentUrl()
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            .onFailure { HeikaNoticeBus.show("没有能打开该附件的应用", HeikaNoticeKind.ERROR) }
+            .onFailure { HeikaNoticeBus.show(HeikaLocale.t("没有能打开该附件的应用"), HeikaNoticeKind.ERROR) }
     }
     if (typographySheetOpen) {
         Box(
@@ -1669,12 +2101,12 @@ fun PostDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("排版与阅读设置", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { typographySheetOpen = false }) { Text("完成", fontSize = 12.sp) }
+                    Text(HeikaLocale.t("排版与阅读设置"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { typographySheetOpen = false }) { Text(HeikaLocale.t("完成"), fontSize = 12.sp) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("正文字号", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("正文字号"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
                         Text("${(bodyTextScale * 100).toInt()}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1694,7 +2126,7 @@ fun PostDetailScreen(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("行距密度", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("行距密度"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.weight(1f))
                         Text("${String.format("%.2f", readingLineSpacingScale)}x", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1713,9 +2145,9 @@ fun PostDetailScreen(
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("阅读模式", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text(HeikaLocale.t("阅读模式"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("standard" to "标准阅读", "focus" to "专注大图", "night" to "护眼夜间").forEach { (modeKey, label) ->
+                        listOf("standard" to HeikaLocale.t("标准阅读"), "focus" to HeikaLocale.t("专注大图"), "night" to HeikaLocale.t("护眼夜间")).forEach { (modeKey, label) ->
                             val active = readingMode == modeKey
                             Box(
                                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
@@ -1742,8 +2174,8 @@ fun PostDetailScreen(
                     Icon(HeikaIcons.Magic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("自定义阅读背景", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("纯色纸感 · 自定义图片裁切与高斯模糊", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("自定义阅读背景"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("纯色纸感 · 自定义图片裁切与高斯模糊"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                 }
@@ -1777,8 +2209,8 @@ fun PostDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("自定义阅读背景", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { readingBgSheetOpen = false }) { Text("收起", fontSize = 12.sp) }
+                    Text(HeikaLocale.t("自定义阅读背景"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { readingBgSheetOpen = false }) { Text(HeikaLocale.t("收起"), fontSize = 12.sp) }
                 }
                 ReadingBackgroundEditorContent(
                     config = readingBg,
@@ -1851,10 +2283,10 @@ private fun CommentRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(comment.author, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val bodyScale = LocalHeikaBodyTextScale.current
-            Text(if (replyTargetName == null) comment.body else "回复 $replyTargetName：${comment.body}", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp * bodyScale, lineHeight = 19.sp * bodyScale)
+            Text(if (replyTargetName == null) comment.body else HeikaLocale.t("回复 $replyTargetName：${comment.body}"), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp * bodyScale, lineHeight = 19.sp * bodyScale)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(comment.createdAt.take(10), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                Text("回复", Modifier.clickable(enabled = replyEnabled, onClick = onReply).padding(horizontal = 9.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text(HeikaLocale.t("回复"), Modifier.clickable(enabled = replyEnabled, onClick = onReply).padding(horizontal = 9.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onLike, enabled = !likeBusy, modifier = Modifier.size(32.dp)) {
                     Icon(
@@ -1866,7 +2298,7 @@ private fun CommentRow(
                 }
                 if (comment.likeCount > 0) Text(comment.likeCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 androidx.compose.material3.IconButton(onClick = onMore, modifier = Modifier.size(32.dp)) {
-                    Icon(HeikaIcons.More, "评论操作", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    Icon(HeikaIcons.More, HeikaLocale.t("评论操作"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                 }
             }
         }
@@ -1917,7 +2349,6 @@ private fun HeroImageBackdrop(
             .fillMaxWidth()
             .height(topGap + 20.dp)
             .graphicsLayer {
-                translationY = -heroShiftProvider()
                 alpha = backdropAlpha
                 clip = true
             },
@@ -2058,7 +2489,7 @@ private fun DetailImage(
         )
         if (failed) {
             Text(
-                "图片加载失败 · 重试",
+                HeikaLocale.t("图片加载失败 · 重试"),
                 Modifier.align(Alignment.Center).clip(RoundedCornerShape(8.dp))
                     .background(Color.Black.copy(alpha = 0.62f))
                     .clickable { attempt++; failed = false }
@@ -2109,7 +2540,7 @@ private fun RatingStar(
     ) {
         Icon(
             imageVector = if (selected) HeikaIcons.StarFilled else HeikaIcons.StarOutline,
-            contentDescription = "$score 星",
+            contentDescription = HeikaLocale.t("$score 星"),
             modifier = Modifier.graphicsLayer { scaleX = scale.value * pressScale; scaleY = scale.value * pressScale }.size(22.dp),
             tint = tint,
         )
@@ -2251,7 +2682,7 @@ private fun PostDetailInlineVideoPlayer(
                 AsyncImage(
                     model = heikaOriginalImageUrl(posterUrl),
                     imageLoader = LocalHeikaImageLoader.current,
-                    contentDescription = "视频封面",
+                    contentDescription = HeikaLocale.t("视频封面"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2280,7 +2711,7 @@ private fun PostDetailInlineVideoPlayer(
                 ) {
                     Icon(
                         imageVector = HeikaIcons.Play,
-                        contentDescription = "播放视频",
+                        contentDescription = HeikaLocale.t("播放视频"),
                         tint = Color.White,
                         modifier = Modifier.size(26.dp),
                     )
@@ -2324,7 +2755,7 @@ private fun PostDetailInlineVideoPlayer(
                 ) {
                     Text(err, color = Color.White, fontSize = 12.sp)
                     Text(
-                        "点击重试",
+                        HeikaLocale.t("点击重试"),
                         color = Color.Black,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2370,7 +2801,7 @@ private fun PostDetailInlineVideoPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(HeikaIcons.Retry, null, tint = if (controller.isLooping) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.size(14.dp))
-                            Text(if (controller.isLooping) "循环 · 开" else "循环 · 关", color = Color.White, fontSize = 12.sp)
+                            Text(if (controller.isLooping) HeikaLocale.t("循环 · 开") else HeikaLocale.t("循环 · 关"), color = Color.White, fontSize = 12.sp)
                         }
                         androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
                         Row(
@@ -2385,7 +2816,7 @@ private fun PostDetailInlineVideoPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             com.heika.nativeapp.ui.HeikaMiniPipGlyph(color = Color.White, modifier = Modifier.size(14.dp))
-                            Text("悬浮小窗", color = Color.White, fontSize = 12.sp)
+                            Text(HeikaLocale.t("悬浮小窗"), color = Color.White, fontSize = 12.sp)
                         }
                         androidx.compose.material3.HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
                         Row(
@@ -2402,7 +2833,7 @@ private fun PostDetailInlineVideoPlayer(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(HeikaIcons.OpenExternal, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text("外部打开", color = Color.White, fontSize = 12.sp)
+                            Text(HeikaLocale.t("外部打开"), color = Color.White, fontSize = 12.sp)
                         }
                     }
                 }

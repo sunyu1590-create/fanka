@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.topics
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -115,7 +116,7 @@ class TopicsHubViewModel @Inject constructor(
             }.onSuccess { list ->
                 _state.update { it.copy(loading = false, items = list) }
             }.onFailure { err ->
-                _state.update { it.copy(loading = false, error = err.message ?: "话题加载失败") }
+                _state.update { it.copy(loading = false, error = err.message ?: HeikaLocale.t("话题加载失败")) }
             }
         }
     }
@@ -136,7 +137,7 @@ class TopicsHubViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.toggleTopicFollow(topic.id, next) }
                 .onSuccess {
-                    HeikaNoticeBus.show(if (next) "已订阅 #${topic.name}" else "已取消订阅 #${topic.name}")
+                    HeikaNoticeBus.show(if (next) HeikaLocale.t("已订阅 #${topic.name}") else HeikaLocale.t("已取消订阅 #${topic.name}"))
                 }
                 .onFailure { err ->
                     // 回滚
@@ -147,7 +148,7 @@ class TopicsHubViewModel @Inject constructor(
                             },
                         )
                     }
-                    HeikaNoticeBus.show(err.message ?: "操作失败，请先登录")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("操作失败，请先登录"))
                 }
         }
     }
@@ -155,7 +156,7 @@ class TopicsHubViewModel @Inject constructor(
     fun createTopic(rawName: String, onCreated: (String) -> Unit) {
         val clean = rawName.trim().removePrefix("#").trim()
         if (clean.length < 2 || clean.length > 24) {
-            HeikaNoticeBus.show("话题名称须为 2–24 个字")
+            HeikaNoticeBus.show(HeikaLocale.t("话题名称须为 2–24 个字"))
             return
         }
         viewModelScope.launch(HeikaCoroutineGuard) {
@@ -163,13 +164,13 @@ class TopicsHubViewModel @Inject constructor(
             runCatching { repository.createTopic(clean) }
                 .onSuccess { created ->
                     _state.update { it.copy(creating = false) }
-                    HeikaNoticeBus.show("已创建话题 #${created.name.ifBlank { clean }}")
+                    HeikaNoticeBus.show(HeikaLocale.t("已创建话题 #${created.name.ifBlank { clean }}"))
                     load()
                     onCreated(created.name.ifBlank { clean })
                 }
                 .onFailure { err ->
                     _state.update { it.copy(creating = false) }
-                    HeikaNoticeBus.show(err.message ?: "创建话题失败，请确认已登录")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("创建话题失败，请确认已登录"))
                 }
         }
     }
@@ -246,14 +247,14 @@ fun TopicsHubScreen(
                 ) {
                     Icon(
                         imageVector = HeikaIcons.Search,
-                        contentDescription = "搜索话题",
+                        contentDescription = HeikaLocale.t("搜索话题"),
                         tint = muted,
                         modifier = Modifier.size(16.dp),
                     )
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (state.query.isEmpty()) {
                             Text(
-                                text = "搜索感兴趣的话题…",
+                                text = HeikaLocale.t("搜索感兴趣的话题…"),
                                 color = muted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -263,7 +264,7 @@ fun TopicsHubScreen(
                             value = state.query,
                             onValueChange = { viewModel.setQuery(it) },
                             singleLine = true,
-                            textStyle = TextStyle(color = onBg, fontSize = 13.5.sp),
+                            textStyle = TextStyle(color = onBg, fontSize = 13.5.sp, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                             cursorBrush = SolidColor(gold),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
@@ -289,7 +290,7 @@ fun TopicsHubScreen(
                         ) {
                             Icon(
                                 imageVector = HeikaIcons.Close,
-                                contentDescription = "清除",
+                                contentDescription = HeikaLocale.t("清除"),
                                 tint = muted,
                                 modifier = Modifier.size(12.dp),
                             )
@@ -308,7 +309,7 @@ fun TopicsHubScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "搜索",
+                            text = HeikaLocale.t("搜索"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -320,7 +321,7 @@ fun TopicsHubScreen(
             // Tab 切换：热门 / 已订阅 / 最新（统一液态玻璃分段条）
             item(key = "tabs") {
                 val tabKeys = remember { listOf("hot", "followed", "latest") }
-                val tabLabels = remember { listOf("热门", "已订阅", "最新") }
+                val tabLabels = remember { listOf(HeikaLocale.t("热门"), HeikaLocale.t("已订阅"), HeikaLocale.t("最新")) }
                 HeikaLiquidSegmentedBar(
                     labels = tabLabels,
                     selectedIndex = tabKeys.indexOf(state.tab).coerceAtLeast(0),
@@ -350,7 +351,7 @@ fun TopicsHubScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(state.error ?: "话题加载失败", color = muted, fontSize = 13.sp)
+                        Text(state.error ?: HeikaLocale.t("话题加载失败"), color = muted, fontSize = 13.sp)
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -358,7 +359,7 @@ fun TopicsHubScreen(
                                 .clickable { viewModel.load() }
                                 .padding(horizontal = 18.dp, vertical = 8.dp),
                         ) {
-                            Text("重新加载", color = onBg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("重新加载"), color = onBg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -392,13 +393,13 @@ fun TopicsHubScreen(
                             )
                         }
                         Text(
-                            text = if (isFollowedTab) "还没有订阅任何话题" else "暂无匹配话题",
+                            text = if (isFollowedTab) HeikaLocale.t("还没有订阅任何话题") else HeikaLocale.t("暂无匹配话题"),
                             color = onBg,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = if (isFollowedTab) "订阅感兴趣的话题后，新作品与共创活动会在这里聚合展示。" else "试试更换关键词，或点击右上角新建自定义话题。",
+                            text = if (isFollowedTab) HeikaLocale.t("订阅感兴趣的话题后，新作品与共创活动会在这里聚合展示。") else "试试更换关键词，或点击右上角新建自定义话题。",
                             color = muted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -413,7 +414,7 @@ fun TopicsHubScreen(
                                     .padding(horizontal = 20.dp, vertical = 9.dp),
                             ) {
                                 Text(
-                                    text = "去逛热门话题",
+                                    text = HeikaLocale.t("去逛热门话题"),
                                     color = Color(0xFF14120E),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -485,7 +486,7 @@ fun TopicsHubScreen(
                                 )
                                 if (topic.isCustom) {
                                     Text(
-                                        text = "共创",
+                                        text = HeikaLocale.t("共创"),
                                         color = tintFg,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -506,7 +507,7 @@ fun TopicsHubScreen(
                                 )
                             }
                             Text(
-                                text = "${topic.postCount} 篇内容 · ${topic.followerCount} 人订阅",
+                                text = HeikaLocale.t("${topic.postCount} 篇内容 · ${topic.followerCount} 人订阅"),
                                 color = muted,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -532,7 +533,7 @@ fun TopicsHubScreen(
                                 .padding(horizontal = 13.dp, vertical = 6.5.dp),
                         ) {
                             Text(
-                                text = if (topic.following) "已订阅" else "订阅",
+                                text = if (topic.following) HeikaLocale.t("已订阅") else HeikaLocale.t("订阅"),
                                 color = if (topic.following) muted else if (dark) Color(0xFF151517) else Color.White,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -559,9 +560,9 @@ fun TopicsHubScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onBack),
             ) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = onBg, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.Back, contentDescription = HeikaLocale.t("返回"), tint = onBg, modifier = Modifier.size(18.dp))
             }
-            Text("话题广场", color = onBg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("话题广场"), color = onBg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             HeikaLiquidGlassBox(
                 hazeState = hazeState,
                 tier = LiquidGlassTier.Navigation,
@@ -571,8 +572,8 @@ fun TopicsHubScreen(
                 modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { showCreateDialog = true },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(HeikaIcons.Add, contentDescription = "新建话题", tint = onBg, modifier = Modifier.size(14.dp))
-                    Text("新建", color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Icon(HeikaIcons.Add, contentDescription = HeikaLocale.t("新建话题"), tint = onBg, modifier = Modifier.size(14.dp))
+                    Text(HeikaLocale.t("新建"), color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -580,14 +581,14 @@ fun TopicsHubScreen(
         if (showCreateDialog) {
             AlertDialog(
                 onDismissRequest = { if (!state.creating) showCreateDialog = false },
-                title = { Text("新建自定义话题") },
+                title = { Text(HeikaLocale.t("新建自定义话题")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("请输入 2–24 个字的话题名称，无需输入 # 号。", fontSize = 12.sp, color = muted)
+                        Text(HeikaLocale.t("请输入 2–24 个字的话题名称，无需输入 # 号。"), fontSize = 12.sp, color = muted)
                         OutlinedTextField(
                             value = newTopicName,
                             onValueChange = { newTopicName = it.take(24) },
-                            placeholder = { Text("例如：桌面美学") },
+                            placeholder = { Text(HeikaLocale.t("例如：桌面美学")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -603,10 +604,10 @@ fun TopicsHubScreen(
                                 onOpenTopic(createdName)
                             }
                         },
-                    ) { Text(if (state.creating) "创建中…" else "创建并进入") }
+                    ) { Text(if (state.creating) HeikaLocale.t("创建中…") else HeikaLocale.t("创建并进入")) }
                 },
                 dismissButton = {
-                    TextButton(enabled = !state.creating, onClick = { showCreateDialog = false }) { Text("取消") }
+                    TextButton(enabled = !state.creating, onClick = { showCreateDialog = false }) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }

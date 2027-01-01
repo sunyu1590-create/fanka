@@ -4,8 +4,15 @@ const nextConfig = {
   compress: false,
   poweredByHeader: false,
   images: { unoptimized: true },
+  serverExternalPackages: ["alipay-sdk"],
   experimental: {
     optimizePackageImports: ["lucide-react", "@phosphor-icons/react", "motion"],
+    // Keep dynamic RSC segments in the Client Router Cache for 60s so
+    // returning from /videos, /explore/*, or /creator renders instantly without refetching.
+    staleTimes: {
+      dynamic: 60,
+      static: 300,
+    },
   },
 
   // 构建期的 ESLint 与类型检查在 2.78.22 的日志里单独占用了 183 秒

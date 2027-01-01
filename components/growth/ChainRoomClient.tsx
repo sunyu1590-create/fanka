@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Plus, RefreshCw, Search, Send, Share2, X } from "lucide-react";
+import { registerBackLayer } from "@/lib/nav-token";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
 import { STICKER_BY_ID } from "@/lib/arcade-catalog";
@@ -63,6 +64,21 @@ export default function ChainRoomClient() {
   const [sortMode, setSortMode] = useState<"latest" | "hot" | "mine">("latest");
   const [notice, setNotice] = useState("");
   useBodyScrollLock(Boolean(createOpen || replyChain));
+
+  useEffect(() => {
+    if (!createOpen && !replyChain) return;
+    return registerBackLayer(() => {
+      if (replyChain) {
+        setReplyChain(null);
+        return true;
+      }
+      if (createOpen) {
+        setCreateOpen(false);
+        return true;
+      }
+      return false;
+    });
+  }, [createOpen, replyChain]);
 
   const exportChainImage = async (item: ChainItem) => {
     const W = 1080;

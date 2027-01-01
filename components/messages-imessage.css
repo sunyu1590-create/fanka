@@ -1,0 +1,611 @@
+/* Apple iMessage-style animations, layout clearance, spotlight context menu,
+   and clean inline links for Web DM chat.
+   Pure frosted glass (zero noise / speckle artifacts). */
+
+/* ---------- Bottom clearance so latest message is never clipped ---------- */
+.chat-screen .chat-log-stage > .chat-log {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 700px) {
+  .chat-screen .chat-log-stage > .chat-log {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ---------- Send button busy state (no layout shift) ---------- */
+.chat-screen .chat-send.is-sending {
+  opacity: 0.72;
+  cursor: progress;
+}
+.chat-screen .chat-send:disabled {
+  cursor: default;
+}
+
+/* ---------- Message fly-in animations ---------- */
+@keyframes imsg-fly-in-own {
+  0% {
+    opacity: 0.36;
+    transform: translate3d(18px, 28px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes imsg-fly-in-peer {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.chat-screen .message-row.imsg-enter-own .message-bubble {
+  transform-origin: bottom right;
+  animation: imsg-fly-in-own 0.36s cubic-bezier(0.22, 1.05, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.chat-screen .message-row.imsg-enter-peer .message-bubble {
+  transform-origin: bottom left;
+  animation: imsg-fly-in-peer 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Gentle tactile feedback on bubble touch/press without shifting layout */
+.chat-screen .message-bubble {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+  -webkit-touch-callout: none;
+}
+
+.chat-screen .message-bubble:active:not(.is-spotlight-hidden) {
+  transform: scale(0.985);
+}
+
+.chat-screen .message-bubble.is-spotlight-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat-screen .message-bubble.is-send-failed {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #e05a4d 45%, transparent);
+}
+
+/* ---------- Inline failed-message retry pill ---------- */
+.message-failed-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-end;
+  margin: 4px 2px 2px auto;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, #e05a4d 42%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, #e05a4d 12%, var(--surface, #1a1a1d));
+  color: #f07d72;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+:root[data-theme="light"] .message-failed-capsule {
+  color: #b8372b;
+  background: color-mix(in srgb, #d94b3e 10%, var(--surface, #ffffff));
+}
+
+.message-failed-capsule:hover {
+  background: color-mix(in srgb, #e05a4d 20%, var(--surface, #1a1a1d));
+  border-color: color-mix(in srgb, #e05a4d 64%, transparent);
+}
+
+.message-failed-capsule:active {
+  transform: scale(0.96);
+}
+
+/* ---------- Tightened inline link pill/underline style ---------- */
+.chat-screen .tg-rich-link,
+.imsg-spotlight-bubble .tg-rich-link {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, #2e8bff 11%, transparent);
+  color: #4aa3ff;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, #4aa3ff 58%, transparent);
+  word-break: break-all;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.chat-screen .tg-rich-link:hover {
+  background: color-mix(in srgb, #2e8bff 19%, transparent);
+  text-decoration-color: currentColor;
+}
+
+.chat-screen .tg-rich-link[data-link-kind="internal"],
+.imsg-spotlight-bubble .tg-rich-link[data-link-kind="internal"] {
+  background: color-mix(in srgb, var(--accent, #c9a227) 14%, transparent);
+  color: color-mix(in srgb, var(--accent, #c9a227) 90%, #f5e2a3);
+  text-decoration-color: color-mix(in srgb, var(--accent, #c9a227) 58%, transparent);
+}
+
+:root[data-theme="light"] .chat-screen .tg-rich-link,
+:root[data-theme="light"] .imsg-spotlight-bubble .tg-rich-link {
+  background: color-mix(in srgb, #0070f3 9%, transparent);
+  color: #0b63d1;
+  text-decoration-color: color-mix(in srgb, #0b63d1 52%, transparent);
+}
+
+:root[data-theme="light"] .chat-screen .tg-rich-link[data-link-kind="internal"],
+:root[data-theme="light"] .imsg-spotlight-bubble .tg-rich-link[data-link-kind="internal"] {
+  background: color-mix(in srgb, #a37b14 11%, transparent);
+  color: #7d5b08;
+  text-decoration-color: color-mix(in srgb, #7d5b08 50%, transparent);
+}
+
+/* ---------- iMessage Spotlight Context Menu (zero-noise clean frosted glass) ---------- */
+.imsg-spotlight-root {
+  position: fixed;
+  inset: 0;
+  z-index: 460;
+  display: block;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.imsg-spotlight-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 10, 14, 0.48);
+  -webkit-backdrop-filter: blur(16px) saturate(1.18);
+  backdrop-filter: blur(16px) saturate(1.18);
+  animation: imsg-backdrop-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-theme="light"] .imsg-spotlight-backdrop {
+  background: rgba(16, 20, 28, 0.3);
+}
+
+.imsg-spotlight-root.is-closing .imsg-spotlight-backdrop {
+  animation: imsg-backdrop-out 0.16s ease both;
+}
+
+@keyframes imsg-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes imsg-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Spotlighted bubble preview (exact content clone) */
+.imsg-spotlight-bubble-host {
+  position: fixed;
+  z-index: 462;
+  margin: 0;
+  pointer-events: auto;
+  --imsg-dx: 0px;
+  --imsg-dy: 0px;
+  transform-origin: center center;
+  animation: imsg-spotlight-lift 0.28s cubic-bezier(0.22, 1.05, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.imsg-spotlight-root.is-closing .imsg-spotlight-bubble-host {
+  animation: imsg-spotlight-drop 0.16s cubic-bezier(0.32, 0.72, 0.2, 1) both;
+}
+
+@keyframes imsg-spotlight-lift {
+  from {
+    opacity: 0.94;
+    transform: translate3d(var(--imsg-dx), var(--imsg-dy), 0) scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+}
+
+@keyframes imsg-spotlight-drop {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--imsg-dx), var(--imsg-dy), 0) scale(1);
+  }
+}
+
+.imsg-spotlight-bubble {
+  margin: 0;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 9px 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: var(--surface, #1d1e22);
+  color: var(--ink, #f4f4f6);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42), 0 4px 16px rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  user-select: none;
+}
+
+.imsg-spotlight-bubble.is-structured {
+  padding: 8px;
+}
+
+.imsg-spotlight-bubble p {
+  margin: 0;
+  font-size: calc(14px * var(--chat-font-scale, 1));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.imsg-spotlight-bubble img {
+  display: block;
+  max-width: 100%;
+  max-height: min(42vh, 340px);
+  border-radius: 6px;
+}
+
+.imsg-spotlight-bubble-host.is-own .imsg-spotlight-bubble {
+  background: color-mix(in srgb, var(--chat-bubble, var(--action, #c9a227)) 18%, var(--surface, #1d1e22));
+}
+
+:root[data-theme="light"] .imsg-spotlight-bubble {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #17171a);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .imsg-spotlight-bubble-host.is-own .imsg-spotlight-bubble {
+  background: color-mix(in srgb, var(--chat-bubble, var(--action, #c9a227)) 14%, var(--surface, #ffffff));
+}
+
+.imsg-spotlight-bubble-host[data-chat-custom-bg="light"]:not(.is-own) .imsg-spotlight-bubble {
+  background: rgba(255, 255, 255, 0.92);
+  color: #18181c;
+}
+
+.imsg-spotlight-bubble-host[data-chat-custom-bg="dark"]:not(.is-own) .imsg-spotlight-bubble {
+  background: rgba(26, 28, 34, 0.94);
+  color: #f4f4f8;
+}
+
+.imsg-spotlight-bubble.is-failed {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #e05a4d 58%, transparent),
+    0 22px 54px rgba(0, 0, 0, 0.42),
+    0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+/* Quick emoji reaction pill (clean frosted glass, zero noise) */
+.imsg-react-pill {
+  position: fixed;
+  z-index: 463;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(30, 32, 38, 0.86);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36), inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  transform-origin: bottom center;
+  animation: imsg-pill-in 0.24s cubic-bezier(0.22, 1.08, 0.36, 1) both;
+}
+
+:root[data-theme="light"] .imsg-react-pill {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16), inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+}
+
+.imsg-spotlight-root.is-closing .imsg-react-pill {
+  animation: imsg-pop-out 0.14s ease both;
+}
+
+.imsg-react-pill button {
+  flex: 1;
+  min-width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 21px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.14s cubic-bezier(0.22, 1.15, 0.36, 1), background-color 0.14s ease;
+}
+
+.imsg-react-pill button:hover {
+  transform: scale(1.16) translateY(-2px);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="light"] .imsg-react-pill button:hover {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.imsg-react-pill button:active {
+  transform: scale(0.94);
+}
+
+.imsg-react-pill button.is-active {
+  background: color-mix(in srgb, var(--accent, #c9a227) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #c9a227) 52%, transparent);
+}
+
+@keyframes imsg-pill-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Action menu popover (clean zero-noise frosted glass) */
+.imsg-action-menu {
+  position: fixed;
+  z-index: 463;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 5px 0;
+  border-radius: 16px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(28, 30, 36, 0.88);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.42), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  transform-origin: top center;
+  animation: imsg-menu-in 0.24s cubic-bezier(0.22, 1.05, 0.36, 1) both;
+}
+
+.imsg-action-menu[data-placement="above"] {
+  transform-origin: bottom center;
+  animation-name: imsg-menu-in-above;
+}
+
+:root[data-theme="light"] .imsg-action-menu {
+  border-color: rgba(15, 23, 42, 0.09);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18), inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+}
+
+.imsg-spotlight-root.is-closing .imsg-action-menu {
+  animation: imsg-pop-out 0.14s ease both;
+}
+
+@keyframes imsg-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes imsg-menu-in-above {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes imsg-pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+.imsg-action-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 41px;
+  padding: 0 15px;
+  border: 0;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: #f4f4f6;
+  font-size: 14px;
+  font-weight: 450;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+:root[data-theme="light"] .imsg-action-item {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+  color: #17171a;
+}
+
+.imsg-action-item:last-of-type {
+  border-bottom: 0;
+}
+
+.imsg-action-item:hover,
+.imsg-action-item:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+:root[data-theme="light"] .imsg-action-item:hover,
+:root[data-theme="light"] .imsg-action-item:focus-visible {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.imsg-action-item svg {
+  flex: none;
+  opacity: 0.82;
+}
+
+.imsg-action-item.is-primary {
+  color: var(--accent, #e2b842);
+  font-weight: 560;
+}
+
+:root[data-theme="light"] .imsg-action-item.is-primary {
+  color: #9e730d;
+}
+
+.imsg-action-item.is-danger {
+  color: #f06e61;
+}
+
+:root[data-theme="light"] .imsg-action-item.is-danger {
+  color: #c2392b;
+}
+
+.imsg-action-hint {
+  margin: 0;
+  padding: 7px 15px 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(244, 244, 246, 0.62);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="light"] .imsg-action-hint {
+  color: rgba(23, 23, 26, 0.58);
+  border-top-color: rgba(15, 23, 42, 0.07);
+}
+
+/* ---------- Respect reduced motion, minimal motion & turbo mode ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .chat-screen .message-row.imsg-enter-own .message-bubble,
+  .chat-screen .message-row.imsg-enter-peer .message-bubble,
+  .imsg-spotlight-backdrop,
+  .imsg-spotlight-bubble-host,
+  .imsg-react-pill,
+  .imsg-action-menu {
+    animation: none !important;
+  }
+  .chat-screen .message-bubble,
+  .message-failed-capsule,
+  .imsg-react-pill button,
+  .imsg-action-item {
+    transition: none !important;
+  }
+  .imsg-spotlight-bubble-host {
+    transform: translate3d(0, 0, 0) scale(1.02);
+  }
+}
+
+html[data-turbo-mode="on"] .chat-screen .message-row.imsg-enter-own .message-bubble,
+html[data-turbo-mode="on"] .chat-screen .message-row.imsg-enter-peer .message-bubble,
+html[data-turbo-mode="on"] .imsg-spotlight-backdrop,
+html[data-turbo-mode="on"] .imsg-spotlight-bubble-host,
+html[data-turbo-mode="on"] .imsg-react-pill,
+html[data-turbo-mode="on"] .imsg-action-menu,
+html[data-turbo-mode="true"] .chat-screen .message-row.imsg-enter-own .message-bubble,
+html[data-turbo-mode="true"] .chat-screen .message-row.imsg-enter-peer .message-bubble,
+html[data-turbo-mode="true"] .imsg-spotlight-backdrop,
+html[data-turbo-mode="true"] .imsg-spotlight-bubble-host,
+html[data-turbo-mode="true"] .imsg-react-pill,
+html[data-turbo-mode="true"] .imsg-action-menu,
+html[data-motion-mode="minimal"] .chat-screen .message-row.imsg-enter-own .message-bubble,
+html[data-motion-mode="minimal"] .chat-screen .message-row.imsg-enter-peer .message-bubble,
+html[data-motion-mode="minimal"] .imsg-spotlight-backdrop,
+html[data-motion-mode="minimal"] .imsg-spotlight-bubble-host,
+html[data-motion-mode="minimal"] .imsg-react-pill,
+html[data-motion-mode="minimal"] .imsg-action-menu,
+html[data-motion-mode="reduce"] .chat-screen .message-row.imsg-enter-own .message-bubble,
+html[data-motion-mode="reduce"] .chat-screen .message-row.imsg-enter-peer .message-bubble,
+html[data-motion-mode="reduce"] .imsg-spotlight-backdrop,
+html[data-motion-mode="reduce"] .imsg-spotlight-bubble-host,
+html[data-motion-mode="reduce"] .imsg-react-pill,
+html[data-motion-mode="reduce"] .imsg-action-menu {
+  animation: none !important;
+}
+
+html[data-turbo-mode="on"] .chat-screen .message-bubble,
+html[data-turbo-mode="true"] .chat-screen .message-bubble,
+html[data-motion-mode="minimal"] .chat-screen .message-bubble,
+html[data-motion-mode="reduce"] .chat-screen .message-bubble,
+html[data-turbo-mode="on"] .message-failed-capsule,
+html[data-turbo-mode="true"] .message-failed-capsule,
+html[data-motion-mode="minimal"] .message-failed-capsule,
+html[data-motion-mode="reduce"] .message-failed-capsule,
+html[data-turbo-mode="on"] .imsg-react-pill button,
+html[data-turbo-mode="true"] .imsg-react-pill button,
+html[data-motion-mode="minimal"] .imsg-react-pill button,
+html[data-motion-mode="reduce"] .imsg-react-pill button,
+html[data-turbo-mode="on"] .imsg-action-item,
+html[data-turbo-mode="true"] .imsg-action-item,
+html[data-motion-mode="minimal"] .imsg-action-item,
+html[data-motion-mode="reduce"] .imsg-action-item {
+  transition: none !important;
+}
+
+html[data-turbo-mode="on"] .imsg-spotlight-bubble-host,
+html[data-turbo-mode="true"] .imsg-spotlight-bubble-host,
+html[data-motion-mode="minimal"] .imsg-spotlight-bubble-host,
+html[data-motion-mode="reduce"] .imsg-spotlight-bubble-host {
+  transform: translate3d(0, 0, 0) scale(1.02);
+}
+
+html[data-turbo-mode="on"] .imsg-spotlight-backdrop,
+html[data-turbo-mode="true"] .imsg-spotlight-backdrop,
+html[data-motion-mode="minimal"] .imsg-spotlight-backdrop,
+html[data-motion-mode="reduce"] .imsg-spotlight-backdrop,
+html[data-turbo-mode="on"] .imsg-react-pill,
+html[data-turbo-mode="true"] .imsg-react-pill,
+html[data-motion-mode="minimal"] .imsg-react-pill,
+html[data-motion-mode="reduce"] .imsg-react-pill,
+html[data-turbo-mode="on"] .imsg-action-menu,
+html[data-turbo-mode="true"] .imsg-action-menu,
+html[data-motion-mode="minimal"] .imsg-action-menu,
+html[data-motion-mode="reduce"] .imsg-action-menu {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

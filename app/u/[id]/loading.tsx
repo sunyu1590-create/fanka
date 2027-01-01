@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
-export default function UserProfileLoading() {
-  return <PageSkeleton variant="profile" />;
+export default function ProfileLoading() {
+  return <SceneLoadingShell scene="profile" delayMs={120} />;
 }

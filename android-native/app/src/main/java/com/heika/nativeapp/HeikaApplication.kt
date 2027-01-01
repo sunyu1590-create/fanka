@@ -1,5 +1,6 @@
 package com.heika.nativeapp
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -26,13 +27,14 @@ class HeikaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.heika.nativeapp.data.HeikaLocale.init(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
                 "私信与动态",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "黑卡应用内消息提醒"
+                description = HeikaLocale.t("黑卡应用内消息提醒")
                 enableVibration(true)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

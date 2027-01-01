@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.publish
 
+import com.heika.nativeapp.data.HeikaLocale
 /**
  * 发布页不再要求填写任何「资源信息」字段（功能说明、资源链接、使用场景等）。
  * 这里只保留 AI 资源类型与场景的取值表：
@@ -9,7 +10,7 @@ package com.heika.nativeapp.feature.publish
 object AiResourceRules {
     val contentTypes = setOf("knowledge_article", "agent", "skill", "prompt", "ai_tool", "tutorial")
     val usageScenarios = listOf(
-        "learning" to "学习", "programming" to "编程", "writing" to "写作",
-        "office" to "办公", "creation" to "创作", "life" to "生活",
+        "learning" to HeikaLocale.t("学习"), "programming" to HeikaLocale.t("编程"), "writing" to HeikaLocale.t("写作"),
+        "office" to HeikaLocale.t("办公"), "creation" to HeikaLocale.t("创作"), "life" to HeikaLocale.t("生活"),
     )
 }

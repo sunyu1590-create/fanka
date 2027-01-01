@@ -72,10 +72,10 @@ heika.cloud {
 	# 反代必须剥掉 /xxx/v1 前缀：PostgREST 只认 /{table}，GoTrue 只认 /token、/user，
 	# storage-api 只认 /object/...。
 	# 安全加固（F-05）：存储出口附加沙箱 CSP，阻止用户上传的 HTML/SVG 在主域同源执行脚本。
-	# 大视频直传：放开读写超时至 180s 并关闭缓冲（flush_interval -1）。
+	# 大视频与应用安装包直传：放开体积上限至 620MB（app-packages 600MiB）、读写超时至 15m 并关闭缓冲（flush_interval -1）。
 	handle_path /storage/v1/* {
 		request_body {
-			max_size 210MB
+			max_size 620MB
 		}
 		handle /object/public/* {
 			reverse_proxy storage:5000 {
@@ -83,9 +83,9 @@ heika.cloud {
 				transport http {
 					keepalive 30s
 					keepalive_idle_conns 32
-					read_timeout 180s
-					write_timeout 180s
-					response_header_timeout 120s
+					read_timeout 15m
+					write_timeout 15m
+					response_header_timeout 300s
 				}
 				header_down Cache-Control "private, no-store"
 				header_down X-Content-Type-Options "nosniff"
@@ -105,9 +105,9 @@ heika.cloud {
 				transport http {
 					keepalive 30s
 					keepalive_idle_conns 32
-					read_timeout 180s
-					write_timeout 180s
-					response_header_timeout 120s
+					read_timeout 15m
+					write_timeout 15m
+					response_header_timeout 300s
 				}
 				header_down Cache-Control "private, no-store"
 				header_down X-Content-Type-Options "nosniff"
@@ -127,9 +127,9 @@ heika.cloud {
 				transport http {
 					keepalive 30s
 					keepalive_idle_conns 32
-					read_timeout 180s
-					write_timeout 180s
-					response_header_timeout 120s
+					read_timeout 15m
+					write_timeout 15m
+					response_header_timeout 300s
 				}
 				header_down Cache-Control "private, no-store"
 				header_down X-Content-Type-Options "nosniff"
@@ -142,9 +142,9 @@ heika.cloud {
 				transport http {
 					keepalive 30s
 					keepalive_idle_conns 32
-					read_timeout 180s
-					write_timeout 180s
-					response_header_timeout 120s
+					read_timeout 15m
+					write_timeout 15m
+					response_header_timeout 300s
 				}
 				header_down Cache-Control "private, no-store"
 				header_down X-Content-Type-Options "nosniff"

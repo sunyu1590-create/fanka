@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
@@ -80,7 +81,7 @@ class AppDetailViewModel @Inject constructor(
                         name = res.app.name,
                         tagline = res.app.tagline,
                         iconUrl = res.app.iconUrl,
-                        categoryName = res.app.category?.name ?: "独立应用",
+                        categoryName = res.app.category?.name ?: HeikaLocale.t("独立应用"),
                     )
                     _state.update {
                         val my = res.myReview
@@ -102,7 +103,7 @@ class AppDetailViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     if (!hasImmediate) {
-                        _state.update { it.copy(loading = false, error = err.message ?: "应用详情加载失败") }
+                        _state.update { it.copy(loading = false, error = err.message ?: HeikaLocale.t("应用详情加载失败")) }
                     }
                 }
         }
@@ -120,9 +121,9 @@ class AppDetailViewModel @Inject constructor(
                             subscribed = if (next) true else it.subscribed,
                         )
                     }
-                    HeikaNoticeBus.show(if (next) "已收藏并默认开启更新提醒" else "已取消收藏")
+                    HeikaNoticeBus.show(if (next) HeikaLocale.t("已收藏并默认开启更新提醒") else HeikaLocale.t("已取消收藏"))
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "操作失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("操作失败")) }
         }
     }
 
@@ -130,7 +131,7 @@ class AppDetailViewModel @Inject constructor(
         val app = _state.value.detail?.app ?: return
         val added = local.toggleInstallLater(app.slug, app.name, app.tagline, app.iconUrl)
         _state.update { it.copy(installLater = added) }
-        HeikaNoticeBus.show(if (added) "已加入稍后安装" else "已从稍后安装移除")
+        HeikaNoticeBus.show(if (added) HeikaLocale.t("已加入稍后安装") else HeikaLocale.t("已从稍后安装移除"))
     }
 
     fun toggleSubscription() {
@@ -139,9 +140,9 @@ class AppDetailViewModel @Inject constructor(
             runCatching { repo.toggleSubscription(slug) }
                 .onSuccess { sub ->
                     _state.update { it.copy(subscribed = sub) }
-                    HeikaNoticeBus.show(if (sub) "已订阅版本更新提醒" else "已取消更新提醒")
+                    HeikaNoticeBus.show(if (sub) HeikaLocale.t("已订阅版本更新提醒") else HeikaLocale.t("已取消更新提醒"))
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "操作失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("操作失败")) }
         }
     }
 
@@ -206,7 +207,7 @@ class AppDetailViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     _state.update { it.copy(acquiring = false) }
-                    HeikaNoticeBus.show(err.message ?: "获取失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("获取失败"))
                 }
         }
     }
@@ -215,7 +216,7 @@ class AppDetailViewModel @Inject constructor(
         val d = _state.value.detail ?: return
         val body = _state.value.reviewBody.trim()
         if (body.length < 2) {
-            HeikaNoticeBus.show("评价内容至少 2 个字")
+            HeikaNoticeBus.show(HeikaLocale.t("评价内容至少 2 个字"))
             return
         }
         val latestVer = d.app.versions.firstOrNull { it.latest }?.name ?: d.app.versions.firstOrNull()?.name.orEmpty()
@@ -235,12 +236,12 @@ class AppDetailViewModel @Inject constructor(
             }
                 .onSuccess {
                     _state.update { it.copy(reviewBusy = false, editingReview = false) }
-                    HeikaNoticeBus.show(if (d.myReview != null) "评价已更新" else "评价已发布")
+                    HeikaNoticeBus.show(if (d.myReview != null) HeikaLocale.t("评价已更新") else HeikaLocale.t("评价已发布"))
                     load(d.app.slug)
                 }
                 .onFailure { err ->
                     _state.update { it.copy(reviewBusy = false) }
-                    HeikaNoticeBus.show(err.message ?: "评价失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("评价失败"))
                 }
         }
     }
@@ -250,10 +251,10 @@ class AppDetailViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.deleteReview(d.app.slug) }
                 .onSuccess {
-                    HeikaNoticeBus.show("评价已删除")
+                    HeikaNoticeBus.show(HeikaLocale.t("评价已删除"))
                     load(d.app.slug)
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "删除失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("删除失败")) }
         }
     }
 
@@ -273,7 +274,7 @@ class AppDetailViewModel @Inject constructor(
                         s.copy(detail = cur.copy(reviews = nextReviews, myReview = nextMy))
                     }
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "请先登录后点赞") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("请先登录后点赞")) }
         }
     }
 
@@ -283,9 +284,9 @@ class AppDetailViewModel @Inject constructor(
             runCatching { repo.report(slug, reason) }
                 .onSuccess {
                     _state.update { it.copy(reportDialogOpen = false) }
-                    HeikaNoticeBus.show("举报已提交审核")
+                    HeikaNoticeBus.show(HeikaLocale.t("举报已提交审核"))
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "提交失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("提交失败")) }
         }
     }
 
@@ -295,9 +296,9 @@ class AppDetailViewModel @Inject constructor(
             runCatching { repo.claimOwnership(slug, reason, proofUrl) }
                 .onSuccess {
                     _state.update { it.copy(claimDialogOpen = false) }
-                    HeikaNoticeBus.show("认领申请已提交")
+                    HeikaNoticeBus.show(HeikaLocale.t("认领申请已提交"))
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "提交失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("提交失败")) }
         }
     }
 
@@ -307,9 +308,9 @@ class AppDetailViewModel @Inject constructor(
             runCatching { repo.redeemBetaCode(appId, code) }
                 .onSuccess {
                     _state.update { it.copy(betaDialogOpen = false) }
-                    HeikaNoticeBus.show("内测码兑换成功")
+                    HeikaNoticeBus.show(HeikaLocale.t("内测码兑换成功"))
                 }
-                .onFailure { HeikaNoticeBus.show(it.message ?: "兑换失败") }
+                .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("兑换失败")) }
         }
     }
 

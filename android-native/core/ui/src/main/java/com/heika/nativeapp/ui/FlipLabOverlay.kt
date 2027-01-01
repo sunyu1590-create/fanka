@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -145,7 +146,7 @@ fun FlipLabEffectOverlay(
                     modifier = Modifier.size(12.dp),
                 )
                 Text(
-                    text = "已翻开 · +1",
+                    text = HeikaLocale.t("已翻开 · +1"),
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,

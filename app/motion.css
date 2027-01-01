@@ -36,6 +36,11 @@
   --ease-expand: cubic-bezier(.25, .80, .25, 1);
   --ease-spatial: cubic-bezier(.22, .78, .18, 1);
   --ease-jelly: cubic-bezier(.22, 1, .36, 1);
+  /* Android-aligned HeikaNativeApp.kt / iOS curves */
+  --ease-ios-standard: cubic-bezier(0.25, 0.10, 0.25, 1);
+  --ease-ios-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-ios-decel: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-close-ios: cubic-bezier(0.32, 0.72, 0.18, 1);
 
   /* 按压物理令牌：克制收敛，无 Q 弹过冲，保留利落微反馈 */
   --press-bloom: 1;
@@ -337,16 +342,328 @@ html.theme-switching body *:not(img):not(video):not(canvas):not(svg *) {
   }
 }
 
-/* ---- 极速性能模式（对齐 Android turboMode） ---- */
+/* ==========================================================================
+ * HEIKA Unified Pure-GPU Shell-First Transition Engine (3.02.0)
+ * Replaces ALL legacy View Transitions (`::view-transition-*`), blur-filter
+ * keyframe stacks, `.heika-page-fallback`, and competing page-enter slides.
+ * Strictly compositor-only: `transform: translate3d(...)` + `opacity`.
+ * Zero `filter: brightness()`, zero `filter: blur()`, zero animated shadows.
+ * ========================================================================== */
+
+/* ---- Lightweight Scene Loading Shell (overlay curtain & loading.tsx) ---- */
+.hss-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100dvh;
+  background: var(--bg, #101115);
+  color: var(--ink, #f2f4f7);
+  opacity: 0;
+  transition: opacity calc(160ms * var(--motion-scale, 1)) var(--ease-ios-standard, ease);
+}
+.hss-shell.is-compact {
+  min-height: 46dvh;
+}
+.hss-shell.is-visible {
+  opacity: 1;
+}
+.hss-shell.is-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  opacity: 1;
+  min-height: 100dvh;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  will-change: transform, opacity;
+  transition: none;
+}
+:root[data-theme="light"] .hss-shell.is-overlay {
+  border-left-color: rgba(16, 20, 28, 0.08);
+}
+@keyframes hss-curtain-push-in {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes hss-curtain-zoom-in {
+  from { transform: translate3d(0, 26px, 0) scale(0.96); opacity: 0.45; }
+  to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+.hss-shell.is-overlay.is-entering {
+  animation: hss-curtain-push-in calc(260ms * var(--motion-scale, 1)) var(--ease-ios-sheet, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+.hss-shell.is-overlay.is-entering[data-dir="zoom"] {
+  animation: hss-curtain-zoom-in calc(250ms * var(--motion-scale, 1)) var(--ease-ios-sheet, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+.hss-shell.is-overlay.is-holding {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+.hss-shell.is-overlay.is-revealing {
+  transform: translate3d(0, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(160ms * var(--motion-scale, 1)) var(--ease-ios-standard, ease);
+}
+
+.hss-header {
+  box-sizing: border-box;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) auto minmax(76px, 1fr);
+  align-items: center;
+  height: calc(52px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 14px 0;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  background: var(--bg, #101115);
+}
+.hss-header-left {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+}
+.hss-header-right {
+  justify-self: end;
+}
+.hss-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  padding: 0 11px 0 7px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+  background: var(--surface, rgba(255, 255, 255, 0.05));
+  color: var(--ink, #f2f4f7);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.hss-title {
+  justify-self: center;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink, #f2f4f7);
+  white-space: nowrap;
+}
+.hss-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 24px calc(72px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+}
+.hss-icon-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--surface, rgba(255, 255, 255, 0.04));
+  color: var(--muted, rgba(242, 244, 247, 0.72));
+}
+.hss-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted, rgba(242, 244, 247, 0.68));
+}
+.hss-progress-track {
+  position: relative;
+  display: block;
+  width: 112px;
+  height: 2px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--line, rgba(255, 255, 255, 0.1));
+}
+.hss-progress-bar {
+  position: absolute;
+  inset: 0;
+  width: 46%;
+  border-radius: 999px;
+  background: var(--ink, #f2f4f7);
+  opacity: 0.65;
+  will-change: transform;
+  animation: hss-bar-sweep 1.05s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+@keyframes hss-bar-sweep {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(230%, 0, 0); }
+}
+
+/* ---- Tier-2 Pure-GPU Route Slide (cached forward push / pop / peer tab fade) ---- */
+@keyframes hk-slide-push {
+  from { transform: translate3d(24%, 0, 0); opacity: 0.88; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes hk-slide-pop {
+  from { transform: translate3d(-16%, 0, 0); opacity: 0.9; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes hk-slide-zoom {
+  from { transform: translate3d(0, 20px, 0) scale(0.96); opacity: 0.6; }
+  to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+@keyframes hk-slide-zoom-out {
+  from { transform: translate3d(0, 10px, 0) scale(0.985); opacity: 0.86; }
+  to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+@keyframes hk-slide-tab {
+  from { opacity: 0.82; }
+  to { opacity: 1; }
+}
+
+html[data-route-slide] {
+  overflow-x: clip;
+}
+html[data-route-slide] body {
+  overflow-x: clip;
+}
+.detail-page-shell {
+  overflow-x: clip;
+}
+
+/* Target primary content container only (keeps sticky headers & App Center bottom bar anchored!) */
+html[data-route-slide="push"]:not([data-turbo-mode="on"]):not([data-motion-mode="reduce"]) :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+  animation: hk-slide-push calc(250ms * var(--motion-scale, 1)) var(--ease-ios-sheet, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+html[data-route-slide="pop"]:not([data-turbo-mode="on"]):not([data-motion-mode="reduce"]) :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+  animation: hk-slide-pop calc(230ms * var(--motion-scale, 1)) var(--ease-close-ios, cubic-bezier(0.32, 0.72, 0.18, 1)) both;
+}
+html[data-route-slide="zoom"]:not([data-turbo-mode="on"]):not([data-motion-mode="reduce"]) :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+  animation: hk-slide-zoom calc(240ms * var(--motion-scale, 1)) var(--ease-ios-sheet, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+html[data-route-slide="zoom-out"]:not([data-turbo-mode="on"]):not([data-motion-mode="reduce"]) :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+  animation: hk-slide-zoom-out calc(200ms * var(--motion-scale, 1)) var(--ease-close-ios, cubic-bezier(0.32, 0.72, 0.18, 1)) both;
+}
+/* Peer tab switches (App Center bottom bar 首页/发现/已获取/我的): ZERO displacement! */
+html[data-route-slide="tab"]:not([data-turbo-mode="on"]):not([data-motion-mode="reduce"]) :is(.app > .page, .apps-main) {
+  animation: hk-slide-tab calc(110ms * var(--motion-scale, 1)) var(--ease-ios-standard, ease) both;
+}
+
+/* ---- Unified modal / drawer / popover micro-motion (no route conflicts) ---- */
+@keyframes heika-ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes heika-ui-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes heika-ui-modal-enter {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes heika-ui-modal-exit {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); }
+}
+@keyframes heika-ui-sheet-enter {
+  from { opacity: 0.65; transform: translate3d(0, 26px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes heika-ui-popover-enter {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.modal-backdrop:not(.is-closing),
+.apps-drawer-backdrop:not(.is-closing),
+.growth-modal-backdrop:not(.is-closing) {
+  animation: heika-ui-fade-in calc(190ms * var(--motion-scale)) var(--ease-ios-standard) both;
+}
+.modal-backdrop.is-closing,
+.apps-drawer-backdrop.is-closing,
+.growth-modal-backdrop.is-closing {
+  animation: heika-ui-fade-out calc(160ms * var(--motion-scale)) var(--ease-close-ios) both;
+}
+.modal:not(.is-closing),
+.modal-backdrop:not(.is-closing) > .modal,
+.cc-modal:not(.is-closing),
+.growth-modal-card:not(.is-closing) {
+  animation: heika-ui-modal-enter calc(240ms * var(--motion-scale)) var(--ease-ios-sheet) both;
+}
+.modal-backdrop.is-closing > .modal {
+  animation: heika-ui-modal-exit calc(160ms * var(--motion-scale)) var(--ease-close-ios) both;
+}
+.apps-drawer-sheet:not(.is-closing),
+.cc-sheet:not(.is-closing) {
+  animation: heika-ui-sheet-enter calc(260ms * var(--motion-scale)) var(--ease-ios-sheet) both;
+}
+.share-panel:not(.is-closing),
+.more-menu:not(.is-closing),
+.choice-select:not(.is-closing) {
+  animation: heika-ui-popover-enter calc(200ms * var(--motion-scale)) var(--ease-ios-sheet) both;
+}
+
+/* ---- Lightweight card active feedback (pure transform, no shadow thrash) ---- */
+html:not([data-motion-mode="reduce"]):not([data-turbo-mode="on"]) :where(.post-card, .ea-tile, .apps-card, .growth-kpi-card, .mine-apps-entry, .cc-card, .discover-category-video) {
+  transition: transform calc(120ms * var(--motion-scale)) var(--ease-ios-standard);
+}
+html:not([data-motion-mode="reduce"]):not([data-turbo-mode="on"]) :where(.post-card, .ea-tile, .apps-card, .growth-kpi-card, .mine-apps-entry, .discover-category-video):active {
+  transform: scale(0.98);
+}
+
+/* ---- Reduced Motion & Turbo Mode (instant kill-switch) ---- */
+@media (prefers-reduced-motion: reduce) {
+  .hss-progress-bar,
+  .hss-shell.is-overlay.is-entering,
+  .hss-shell.is-overlay.is-entering[data-dir="zoom"],
+  html[data-route-slide] :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+    animation: none !important;
+  }
+  .hss-shell {
+    transition: none !important;
+  }
+}
+html[data-motion-mode="reduce"] .hss-progress-bar,
+html[data-motion-mode="reduce"] .hss-shell.is-overlay.is-entering,
+html[data-motion-mode="reduce"][data-route-slide] :is(.app > .page, .apps-main, .vf-root, .cc-shell, .growth-atlas-shell, .ea-shell) {
+  animation: none !important;
+}
+html[data-motion-mode="reduce"] .hss-shell {
+  opacity: 1;
+  transition: none !important;
+}
+
+/* ---- 极速性能模式（对齐 Android turboMode：彻底关闭全部动画、转场与实时模糊） ---- */
+html[data-turbo-mode="on"] {
+  --motion-scale: 0;
+  --press-bloom: 0;
+}
 html[data-turbo-mode="on"] *,
 html[data-turbo-mode="on"] *::before,
 html[data-turbo-mode="on"] *::after {
+  animation-duration: .01ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+html[data-turbo-mode="on"] .hss-shell {
+  opacity: 1 !important;
+  transition: none !important;
+}
+html[data-turbo-mode="on"] .hss-progress-bar,
 html[data-turbo-mode="on"] [class*="skeleton"] i,
 html[data-turbo-mode="on"] .hk-shimmer {
   animation: none !important;
+}
+html[data-turbo-mode="on"] [class*="parallax"],
+html[data-turbo-mode="on"] [class*="flip-inner"],
+html[data-turbo-mode="on"] [class*="candidate-card"] {
+  transform: none !important;
 }
 
 /* ---- 推进 / 返回景深模糊（默认关闭） ---- */

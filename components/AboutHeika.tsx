@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, BookOpen, Compass, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, BookOpen, ChevronDown, Compass, Sparkles } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
 
 type ReleaseCategory = "新功能" | "体验优化" | "问题修复" | "安全优化";
@@ -78,6 +78,7 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
   const [latest, setLatest] = useState<Release | null>(() => readCache<Release>("latest"));
   const [index, setIndex] = useState<ReleaseIndex | null>(() => readCache<ReleaseIndex>("index"));
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [storyExpanded, setStoryExpanded] = useState(false);
   const [loadedPages, setLoadedPages] = useState<Record<number, Release[]>>(() => {
     const initial: Record<number, Release[]> = {};
     const cachedPage1 = readCache<Release[]>("page-1");
@@ -187,20 +188,20 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
         <h2>关于开发者</h2>
         <div className="about-developer-people">
           <div className="about-developer-card">
-            <span className="about-developer-avatar" aria-hidden="true">S</span>
+            <span className="about-developer-avatar" aria-hidden="true">M</span>
             <div className="about-developer-meta">
               <div className="about-developer-name-row">
-                <strong>SunYu（孙宇）</strong>
+                <strong>MianBiao</strong>
                 <span className="about-developer-role-badge">个人开发者</span>
               </div>
               <p className="about-developer-desc">负责产品整体架构、前后端研发与多端体验打磨，关注每一次打开与滑动的流畅度。</p>
             </div>
           </div>
           <div className="about-developer-card">
-            <span className="about-developer-avatar" aria-hidden="true">W</span>
+            <span className="about-developer-avatar" aria-hidden="true">Y</span>
             <div className="about-developer-meta">
               <div className="about-developer-name-row">
-                <strong>WangXiangYu（王祥余）</strong>
+                <strong>Yude</strong>
                 <span className="about-developer-role-badge">创意开发者</span>
               </div>
               <p className="about-developer-desc">负责创意策划、视觉方向与社区灵感，让黑卡在理性与克制之外保有一份好奇心与想象力。</p>
@@ -211,8 +212,21 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
         <div className="about-developer-story">
           <p>黑卡始于一个很简单的念头：在信息越来越喧闹的时代，刷内容不该只是被算法推着走，能不能让「发现好内容」这件事，重新变得像拆一封信、翻一张未知的卡片一样有趣？</p>
           <p>于是我们从第一张黑卡开始，一点一点把翻卡、阅读、视频、应用中心、话题广场和探索乐园搭了起来。这里没有多余的干扰，只有克制的黑金视觉、顺滑的交互，和一群愿意认真记录、分享与交流的人。</p>
-          <p>从最初的一个小项目，到如今同时覆盖网页端、桌面端和安卓客户端的完整社区，每一次版本的迭代、每一个细微的动效与排版打磨，背后都是我们对「好用、耐看、有温度」的坚持。</p>
-          <p>黑卡仍在成长，感谢每一个愿意留下来、给出反馈、与我们一起把它变得更好的人。未来的路还很长，我们会继续保持克制，认真对待每一次更新，让每一次翻开都值得期待。</p>
+          <div className={`about-developer-story-extra${storyExpanded ? " is-open" : ""}`} aria-hidden={!storyExpanded}>
+            <div className="about-developer-story-extra-inner">
+              <p>从最初的一个小项目，到如今同时覆盖网页端、桌面端和安卓客户端的完整社区，每一次版本的迭代、每一个细微的动效与排版打磨，背后都是我们对「好用、耐看、有温度」的坚持。</p>
+              <p>黑卡仍在成长，感谢每一个愿意留下来、给出反馈、与我们一起把它变得更好的人。未来的路还很长，我们会继续保持克制，认真对待每一次更新，让每一次翻开都值得期待。</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="about-story-toggle"
+            aria-expanded={storyExpanded}
+            onClick={() => setStoryExpanded((open) => !open)}
+          >
+            <span>{storyExpanded ? "收起" : "展开全文"}</span>
+            <ChevronDown size={14} className={storyExpanded ? "is-open" : ""} aria-hidden="true" />
+          </button>
         </div>
       </section>
       <section className="about-section about-releases">
@@ -311,7 +325,7 @@ export default function AboutHeika({ onBack, onFeedback }: { onBack: () => void;
       </section>
       <footer className="about-footer">
         <strong>HEIKA · 黑卡</strong>
-        <span>由个人开发者创造，SunYu 与 WangXiangYu 共同开发与维护</span>
+        <span>由个人开发者创造，MianBiao 与 Yude 共同开发与维护</span>
       </footer>
     </section>
   );

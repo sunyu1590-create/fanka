@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -709,13 +711,14 @@ fun FloatingVideoOverlayHost(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = active.title.ifBlank { "视频" },
+                            text = active.title.ifBlank { HeikaLocale.t("视频") },
                             color = Color.White,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
+                                fontFamily = LocalTextStyle.current.fontFamily,
                                 shadow = Shadow(
                                     color = Color.Black.copy(alpha = 0.75f),
                                     offset = Offset(0f, 1f),
@@ -726,9 +729,9 @@ fun FloatingVideoOverlayHost(
                         )
                         val activeWidth = if (isResizing) liveWidthDp else controller.pipWidthDp
                         val currentTierLabel = when {
-                            activeWidth < 178f -> "小"
-                            activeWidth < 242f -> "中"
-                            else -> "大"
+                            activeWidth < 178f -> HeikaLocale.t("小")
+                            activeWidth < 242f -> HeikaLocale.t("中")
+                            else -> HeikaLocale.t("大")
                         }
                         Box(
                             modifier = Modifier
@@ -756,7 +759,7 @@ fun FloatingVideoOverlayHost(
                             MiniExpandGlyph(Color.White, Modifier.size(11.dp))
                         }
                         PipMiniIconButton(onClick = { controller.stopAndClear() }) {
-                            Icon(HeikaIcons.Close, contentDescription = "关闭小窗", tint = Color.White, modifier = Modifier.size(11.dp))
+                            Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭小窗"), tint = Color.White, modifier = Modifier.size(11.dp))
                         }
                     }
                 }
@@ -797,7 +800,7 @@ fun FloatingVideoOverlayHost(
                         ) {
                             Icon(
                                 imageVector = if (controller.isMuted) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
-                                contentDescription = if (controller.isMuted) "取消静音" else "静音",
+                                contentDescription = if (controller.isMuted) HeikaLocale.t("取消静音") else HeikaLocale.t("静音"),
                                 tint = Color.White,
                                 modifier = Modifier.size(12.dp),
                             )
@@ -890,7 +893,7 @@ fun FloatingVideoOverlayHost(
                                 Box(Modifier.width(2.5.dp).height(11.dp).clip(RoundedCornerShape(1.dp)).background(Color.White))
                             }
                         } else {
-                            Icon(HeikaIcons.Play, contentDescription = "播放", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(HeikaIcons.Play, contentDescription = HeikaLocale.t("播放"), tint = Color.White, modifier = Modifier.size(16.dp))
                         }
                     }
                 }

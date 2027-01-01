@@ -475,17 +475,18 @@ export async function POST(req: NextRequest) {
     let conversation: Conversation | null = null;
     if (needsRoom) conversation = await membership(db, uuid(body.conversation, "会话"), me);
 
-    // ---- 发送（旧契约：忽略 nonce，仅服务端生成 id）----
+    // ---- 发送（旧契约：按有效 UUID nonce 幂等，缺失/非 UUID 时由服务端生成）----
     if (action === "send") {
       const content = typeof body.content === "string" ? body.content.trim() : "";
       if (!content || content.length > 2000) throw new ApiError(400, "消息内容须为 1-2000 字");
-      const nonce = typeof body.nonce === "string" && /^[0-9a-f-]{36}$/i.test(body.nonce) ? body.nonce : crypto.randomUUID();
+      const nonce = typeof body.nonce === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.nonce)
+        ? body.nonce
+        : crypto.randomUUID();
       const { data: row, error } = await userDb.rpc("dm_send_v2", {
-        room: conversation!.id, content, nonce: crypto.randomUUID(), reply: null,
+        room: conversation!.id, content, nonce, reply: null,
         kind: "text", meta: {},
       });
       if (error) throw new ApiError(400, error.message || "消息发送失败");
-      // nonce 仅为客户端幂等提示，正式消息 id 由服务端确定；回传 nonce 供客户端替换乐观气泡。
       await userDb.rpc("dm_mark_read_v2", { room: conversation!.id, last_message: null });
       return { ...row, client_nonce: nonce };
     }

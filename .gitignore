@@ -48,3 +48,5 @@ android-lite/*.log
 # Python 缓存
 __pycache__/
 *.pyc
+/.alipay-sandbox.json
+/.alipay-sandbox.*

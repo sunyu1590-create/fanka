@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.discovery
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -96,7 +97,7 @@ class AiHotViewModel @Inject constructor(private val repository: HeikaRepository
         }.onSuccess { (hot, series, picks) ->
             mutableState.value = AiHotState(hot = hot.take(6), series = series.take(6), picks = picks.take(6), loading = false)
         }.onFailure { error ->
-            mutableState.update { it.copy(loading = false, error = error.message ?: "AI 热榜暂不可用") }
+            mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("AI 热榜暂不可用")) }
         }
     }
 }
@@ -125,7 +126,7 @@ fun AiHotSections(
     Column(modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (state.hot.isNotEmpty()) {
             Column {
-                BlockHead(kicker = "近 72 小时互动", title = "近期热门", trailing = null)
+                BlockHead(kicker = "近 72 小时互动", title = HeikaLocale.t("近期热门"), trailing = null)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.hot.forEach { item ->
                         HotRankRow(item) {
@@ -138,7 +139,7 @@ fun AiHotSections(
         if (state.series.isNotEmpty()) {
             if (state.hot.isNotEmpty()) AiSectionDivider()
             Column {
-                BlockHead(kicker = "按合集读", title = "热门 AI 合集", trailing = "${state.series.size} 个")
+                BlockHead(kicker = "按合集读", title = HeikaLocale.t("热门 AI 合集"), trailing = HeikaLocale.t("${state.series.size} 个"))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -152,7 +153,7 @@ fun AiHotSections(
                         ) {
                             HeikaSharedSourceTracker.selectSeries(card.id, "ai-series")
                             HeikaSharedSourceTracker.putSeriesPreview(
-                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, "AI 合集", card.chapters, card.followCount),
+                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("AI 合集"), card.chapters, card.followCount),
                             )
                             onOpenSeries(card.id)
                         }
@@ -163,7 +164,7 @@ fun AiHotSections(
         if (state.picks.isNotEmpty()) {
             if (state.hot.isNotEmpty() || state.series.isNotEmpty()) AiSectionDivider()
             Column {
-                BlockHead(kicker = "按你的收藏与阅读", title = "为你推荐", trailing = null)
+                BlockHead(kicker = "按你的收藏与阅读", title = HeikaLocale.t("为你推荐"), trailing = null)
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -222,7 +223,7 @@ private fun HotRankRow(item: HeikaRankItem, onClick: () -> Unit) {
             Text(item.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 buildString {
-                    append(if (item.type == "series") "合集" else (item.tag ?: "AI 资源"))
+                    append(if (item.type == "series") "合集" else (item.tag ?: HeikaLocale.t("AI 资源")))
                     item.author?.let { append(" · $it") }
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .78f),
@@ -232,7 +233,7 @@ private fun HotRankRow(item: HeikaRankItem, onClick: () -> Unit) {
             )
         }
         Text(
-            if (item.type == "series") "合集" else "AI",
+            if (item.type == "series") HeikaLocale.t("合集") else "AI",
             Modifier.clip(RoundedCornerShape(4.dp))
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = .1f))
                 .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -280,7 +281,7 @@ private fun AiSeriesCard(
                 HeikaSafeAsyncImage(
                     model = request,
                     contentKey = "ai-series-${card.id}-$cover",
-                    contentDescription = "${card.title}封面",
+                    contentDescription = HeikaLocale.t("${card.title}封面"),
                     imageLoader = LocalHeikaImageLoader.current,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -301,7 +302,7 @@ private fun AiSeriesCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            "${card.chapters} 篇 · ${card.followCount} 收藏",
+            HeikaLocale.t("${card.chapters} 篇 · ${card.followCount} 收藏"),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
             fontSize = 8.5.sp,
             maxLines = 1,
@@ -396,7 +397,7 @@ private fun AiPickCard(post: HeikaRelatedPost, onClick: () -> Unit) {
             )
             Text(
                 buildString {
-                    append(post.tag ?: "AI 资源")
+                    append(post.tag ?: HeikaLocale.t("AI 资源"))
                     post.author?.let { append(" · $it") }
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .78f),

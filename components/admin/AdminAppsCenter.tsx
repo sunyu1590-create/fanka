@@ -20,6 +20,7 @@ import { promptInApp } from "@/lib/in-app-dialog";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { AppImage } from "../apps/AppImage";
 import AdminAppsEditorialPanel from "./AdminAppsEditorialPanel";
+import AdminGithubPoolPanel from "./AdminGithubPoolPanel";
 import type {
   AppEditorialConfig,
   AppEditorialMetrics,
@@ -120,7 +121,7 @@ type AdminAppsState = {
     status: "pending" | "approved" | "rejected";
     submittedAt: string;
   }[];
-  diagnostics?: { pendingRevisionCount: number; quarantinedFileCount: number; openReportCount: number; pendingTransferCount?: number };
+  diagnostics?: { pendingRevisionCount: number; quarantinedFileCount: number; openReportCount: number; pendingTransferCount?: number; githubTodoCount?: number };
 };
 
 const APP_STATUS_LABEL: Record<string, string> = {
@@ -154,7 +155,7 @@ const PRICING_LABEL: Record<string, string> = {
   freemium: "免费+增值",
 };
 
-type AdminAppsTab = "review" | "catalog" | "editorial" | "safety" | "config";
+type AdminAppsTab = "review" | "catalog" | "github_pool" | "editorial" | "safety" | "config";
 
 export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => void }) {
   const { prefs: curatedPrefs } = useCuratedPrefs();
@@ -178,8 +179,10 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
   const [precheckExpanded, setPrecheckExpanded] = useState(false);
   const [basicInfoExpanded, setBasicInfoExpanded] = useState(false);
   const [precheckOnlyRisks, setPrecheckOnlyRisks] = useState(false);
+  const [dangerMenuOpen, setDangerMenuOpen] = useState(false);
+  const [brokenMediaUrls, setBrokenMediaUrls] = useState<Record<string, boolean>>({});
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
-  const [maxMb, setMaxMb] = useState("100");
+  const [maxMb, setMaxMb] = useState("600");
   const [appSearch, setAppSearch] = useState("");
   const [appStatusFilter, setAppStatusFilter] = useState("all");
   const [releaseBusy, setReleaseBusy] = useState(false);
@@ -201,7 +204,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
       if (!res) throw new Error("应用审核数据加载失败");
       setData(res);
       if (res.monthlyCampaign) setCampaignForm(res.monthlyCampaign);
-      setMaxMb(String(Math.round((res.settings?.maxFileBytes || 104857600) / (1024 * 1024))));
+      setMaxMb(String(Math.round((res.settings?.maxFileBytes || 629145600) / (1024 * 1024))));
       setSelectedRevId((prev) => {
         if (prev && res.pendingRevisions.some((r) => r.id === prev)) return prev;
         return res.pendingRevisions[0]?.id || "";
@@ -241,6 +244,43 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
 
   const safetyPendingTotal = (data?.quarantinedFiles?.length || 0) + (data?.reports?.length || 0);
 
+  useEffect(() => {
+    setDangerMenuOpen(false);
+  }, [selectedRevId, activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "review" || pendingList.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (busy || lightboxImg || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement | null)?.isContentEditable) return;
+      const curIdx = pendingList.findIndex((r) => r.id === selectedRev?.id);
+      if (e.key === "j" || e.key === "J") {
+        const next = pendingList[(curIdx + 1) % pendingList.length];
+        if (next) {
+          e.preventDefault();
+          setSelectedRevId(next.id);
+          setPrecheckOnlyRisks(false);
+        }
+      } else if (e.key === "k" || e.key === "K") {
+        const prev = pendingList[(curIdx - 1 + pendingList.length) % pendingList.length];
+        if (prev) {
+          e.preventDefault();
+          setSelectedRevId(prev.id);
+          setPrecheckOnlyRisks(false);
+        }
+      } else if ((e.key === "a" || e.key === "A") && selectedRev) {
+        e.preventDefault();
+        void act(
+          { action: "approve_revision", revisionId: selectedRev.id, note: "快捷键核验通过上架" },
+          `已通过「${selectedRev.name}」并实时同步至应用目录与开发者工作台`,
+        );
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTab, busy, lightboxImg, pendingList, selectedRev]);
+
   return (
     <div className="admin-users-wb admin-apps-review-wrap">
       <div className="admin-apps-topbar">
@@ -263,6 +303,18 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
             onClick={() => setActiveTab("catalog")}
           >
             应用目录（{data?.apps.length || 0}）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "github_pool"}
+            className={`admin-apps-tab${activeTab === "github_pool" ? " active" : ""}`}
+            onClick={() => setActiveTab("github_pool")}
+          >
+            GitHub 热度池
+            {(data?.diagnostics?.githubTodoCount || 0) > 0 && (
+              <span className="admin-apps-tab-badge">{data?.diagnostics?.githubTodoCount}</span>
+            )}
           </button>
           <button
             type="button"
@@ -300,12 +352,43 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
 
       {loading || !data ? (
         <p className="moderation-empty">正在加载应用审核队列…</p>
+      ) : activeTab === "github_pool" ? (
+        <AdminGithubPoolPanel />
       ) : activeTab === "review" ? (
         <>
           <div className="admin-users-stats">
             <div className="admin-users-stat-card"><strong>{pendingList.length}</strong><span>待审核应用</span></div>
-            <div className="admin-users-stat-card"><strong>{data.quarantinedFiles?.length || 0}</strong><span>待核验安装包</span></div>
-            <div className="admin-users-stat-card"><strong>{data.reports?.length || 0}</strong><span>待处理举报</span></div>
+            <div
+              className="admin-users-stat-card admin-review-stat-clickable"
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveTab("github_pool")}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setActiveTab("github_pool"); }}
+              title="查看 GitHub 热度池达标候选仓库"
+            >
+              <strong>{data.diagnostics?.githubTodoCount || 0}</strong>
+              <span>GitHub 待评估 ›</span>
+            </div>
+            <div
+              className="admin-users-stat-card admin-review-stat-clickable"
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveTab("safety")}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setActiveTab("safety"); }}
+            >
+              <strong>{data.quarantinedFiles?.length || 0}</strong>
+              <span>待核验安装包</span>
+            </div>
+            <div
+              className="admin-users-stat-card admin-review-stat-clickable"
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveTab("safety")}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setActiveTab("safety"); }}
+            >
+              <strong>{data.reports?.length || 0}</strong>
+              <span>待处理举报</span>
+            </div>
           </div>
 
           {pendingList.length === 0 ? (
@@ -316,16 +399,35 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
             </section>
           ) : (
             <>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "10px 12px", marginBottom: 10, borderRadius: 12, background: "rgba(255,255,255,0.03)", border: "1px solid var(--border, rgba(255,255,255,0.09))" }}>
-              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
+            <div className="admin-review-toolbar">
+              <label className="admin-review-select-all">
                 <input
                   type="checkbox"
+                  className="ab-batch-check"
                   checked={pendingList.length > 0 && pendingList.every((r) => selectedRevIds.includes(r.id))}
                   onChange={(e) => setSelectedRevIds(e.target.checked ? pendingList.map((r) => r.id) : [])}
                 />
                 <span>全选（已选 {selectedRevIds.filter((id) => pendingList.some((r) => r.id === id)).length} / {pendingList.length}）</span>
               </label>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div className="admin-review-toolbar-actions">
+                <button
+                  type="button"
+                  className="soft-button"
+                  onClick={() => {
+                    const rows = [["RevisionID", "AppID", "Name", "RevisionNumber", "Status", "CreatedAt"], ...(data?.pendingRevisions || []).map((r) => [r.id, r.app_id, r.name, String(r.revision_number), "pending_review", r.submitted_at || ""])];
+                    const csv = rows.map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+                    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `heika-app-review-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    setNotice("已导出审核队列审计 CSV");
+                  }}
+                >
+                  导出审计 CSV
+                </button>
                 <button
                   type="button"
                   className="soft-button"
@@ -372,6 +474,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       <div className="admin-review-item-head">
                         <input
                           type="checkbox"
+                          className="ab-batch-check"
                           aria-label={`选择 ${rev.name}`}
                           checked={checked}
                           onClick={(e) => e.stopPropagation()}
@@ -379,7 +482,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                             e.stopPropagation();
                             setSelectedRevIds((prev) => e.target.checked ? Array.from(new Set([...prev, rev.id])) : prev.filter((id) => id !== rev.id));
                           }}
-                          style={{ marginRight: 6, flexShrink: 0, cursor: "pointer" }}
+                          style={{ marginRight: 2, flexShrink: 0, cursor: "pointer" }}
                         />
                         {rev.icon_url ? (
                           <AppImage src={rev.icon_url} alt={rev.name} className="admin-review-item-icon" squircle skipVariant fallbackSize={18} />
@@ -419,30 +522,84 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                 return (
                   <section className="admin-review-detail" aria-label="应用详情核验">
                     <div className="admin-review-detail-head">
-                      <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                        {selectedRev.icon_url ? (
-                          <AppImage src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" squircle skipVariant fallbackSize={22} />
-                        ) : (
-                          <span className="admin-review-detail-icon placeholder">
-                            <IpApplication size={22} />
-                          </span>
-                        )}
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <h3 style={{ margin: 0, fontSize: 16 }}>{selectedRev.name}</h3>
-                            <span className="admin-review-pill">修订 #{selectedRev.revision_number}</span>
-                            {selectedRev.previousPublic ? <span className="admin-review-pill subtle">版本更新</span> : <span className="admin-review-pill subtle">首次上架</span>}
-                          </div>
-                          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span>标识：{selectedRev.apps?.slug || "—"}</span>
-                            <span>·</span>
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                              开发者：{dev?.display_name || "独立开发者"}
-                              {dev?.verified && <IpCertified size={12} color="var(--apps-gold, #C5A665)" />}
+                      <div className="admin-review-head-top">
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
+                          {selectedRev.icon_url ? (
+                            <AppImage src={selectedRev.icon_url} alt={selectedRev.name} className="admin-review-detail-icon" squircle skipVariant fallbackSize={22} />
+                          ) : (
+                            <span className="admin-review-detail-icon placeholder">
+                              <IpApplication size={22} />
                             </span>
-                            <span>·</span>
-                            <span>提交于 {new Date(selectedRev.submitted_at).toLocaleString("zh-CN")}</span>
+                          )}
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <h3 style={{ margin: 0, fontSize: 16 }}>{selectedRev.name}</h3>
+                              <span className="admin-review-pill">修订 #{selectedRev.revision_number}</span>
+                              {selectedRev.previousPublic ? <span className="admin-review-pill subtle">版本更新</span> : <span className="admin-review-pill subtle">首次上架</span>}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <span>标识：{selectedRev.apps?.slug || "—"}</span>
+                              <span>·</span>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                                开发者：{dev?.display_name || "独立开发者"}
+                                {dev?.verified && <IpCertified size={12} color="var(--apps-gold, #C5A665)" />}
+                              </span>
+                              <span>·</span>
+                              <span>提交于 {new Date(selectedRev.submitted_at).toLocaleString("zh-CN")}</span>
+                            </div>
+                            <div className="admin-review-head-quick-tags">
+                              <span className="admin-review-pill subtle">{PRICING_LABEL[pricingType] || pricingType}{priceCoins > 0 ? ` · ${priceCoins} 币` : ""}</span>
+                              {selectedRev.apps?.source_type === "repost" && (
+                                <span className="admin-review-pill">搬运</span>
+                              )}
+                              {selectedRev.apps?.source_type === "fork" && (
+                                <span className="admin-review-pill subtle">二开</span>
+                              )}
+                              <span className="admin-review-pill subtle">{selectedRev.channels?.length || 0} 个渠道</span>
+                              <span className="admin-review-pill subtle">{allMedia.length} 张素材</span>
+                              {(() => {
+                                const ghUrl = (selectedRev.channels || []).find((c) => c.channel_type === "github" || (c.url && c.url.includes("github.com")))?.url || (selectedRev.apps?.original_url?.includes("github.com") ? selectedRev.apps.original_url : null);
+                                if (!ghUrl) return null;
+                                const match = ghUrl.match(/github\.com\/([^/\s#?]+\/[^/\s#?]+)/i);
+                                return (
+                                  <a href={ghUrl} target="_blank" rel="noreferrer" className="admin-review-gh-badge">
+                                    <IpCode size={11} /> {match ? match[1] : "GitHub 仓库"} <IpExternal size={10} />
+                                  </a>
+                                );
+                              })()}
+                            </div>
                           </div>
+                        </div>
+
+                        <div className="admin-review-danger-wrap">
+                          <button
+                            type="button"
+                            className="admin-review-more-btn"
+                            aria-label="更多高危操作"
+                            aria-expanded={dangerMenuOpen}
+                            onClick={() => setDangerMenuOpen((v) => !v)}
+                          >
+                            ···
+                          </button>
+                          {dangerMenuOpen && (
+                            <div className="admin-review-danger-menu" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="admin-review-danger-item"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setDangerMenuOpen(false);
+                                  const reason = await promptInApp("请输入紧急召回原因（将立即下架并向已获取用户推送风险提醒）", "发现高危安全风险，已紧急召回", { title: "紧急一键召回（二次确认）" });
+                                  if (!reason || !reason.trim()) return;
+                                  void act({ action: "emergency_recall", appId: selectedRev.app_id, reason: reason.trim() }, `已触发「${selectedRev.name}」紧急召回并推送风险公告`);
+                                }}
+                              >
+                                <span>紧急一键召回</span>
+                                <small>立即下架并向已获取用户发风险提醒</small>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -460,7 +617,7 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                           ? report.items.filter((it) => it.status !== "pass")
                           : report.items;
                         return (
-                          <div className="apps-precheck-card admin-precheck-collapsible" style={{ marginBottom: 12 }}>
+                          <div className="apps-precheck-card admin-precheck-collapsible">
                             <button
                               type="button"
                               className="apps-precheck-head admin-precheck-toggle"
@@ -472,8 +629,12 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                                 <span className={`apps-precheck-score${report.failures === 0 ? " pass" : " fail"}`}>
                                   {report.score} 分
                                 </span>
+                                <span className="admin-precheck-summary-meta">
+                                  {report.failures > 0 ? `${report.failures} 阻断 · ` : "0 阻断 · "}
+                                  {report.warnings > 0 ? `${report.warnings} 项提示` : "全部通过"}
+                                </span>
                               </span>
-                              <span className="admin-precheck-chevron">{precheckExpanded ? "收起" : "展开"}</span>
+                              <span className="admin-precheck-chevron">{precheckExpanded ? "收起" : "展开明细"}</span>
                             </button>
                             {precheckExpanded && (
                               <>
@@ -509,72 +670,46 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                         );
                       })()}
 
-                      <div className="admin-review-actions">
-                        <button
-                          type="button"
-                          className="primary-button"
-                          disabled={busy}
-                          onClick={() => void act({ action: "approve_revision", revisionId: selectedRev.id, note: "核验通过上架" }, `已通过「${selectedRev.name}」并实时同步至应用目录与开发者工作台`)}
-                        >
-                          <IpCheck size={14} /> 通过上架
-                        </button>
-                        <button
-                          type="button"
-                          className="soft-button"
-                          style={{ color: "#F87171", borderColor: "rgba(248,113,113,0.35)" }}
-                          disabled={busy}
-                          onClick={async () => {
-                            const reason = await promptInApp("请输入紧急召回原因（将立即下架并向已获取用户推送风险提醒）", "发现高危安全风险，已紧急召回", { title: "紧急一键召回（二次确认）" });
-                            if (!reason || !reason.trim()) return;
-                            void act({ action: "emergency_recall", appId: selectedRev.app_id, reason: reason.trim() }, `已触发「${selectedRev.name}」紧急召回并推送风险公告`);
-                          }}
-                        >
-                          紧急一键召回
-                        </button>
-                        <button
-                          type="button"
-                          className="soft-button"
-                          onClick={() => {
-                            const rows = [["RevisionID", "AppID", "Name", "RevisionNumber", "Status", "CreatedAt"], ...(data?.pendingRevisions || []).map((r) => [r.id, r.app_id, r.name, String(r.revision_number), "pending_review", r.submitted_at || ""])];
-                            const csv = rows.map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-                            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement("a");
-                            a.href = url;
-                            a.download = `heika-app-review-audit-${new Date().toISOString().slice(0, 10)}.csv`;
-                            a.click();
-                            URL.revokeObjectURL(url);
-                            setNotice("已导出审核队列审计 CSV");
-                          }}
-                        >
-                          导出审计 CSV
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-user-delete"
-                          disabled={busy}
-                          onClick={async () => {
-                            const reason = await promptInApp("请输入驳回原因（至少 3 个字，将同步展示给开发者）", "", { title: "驳回应用审核", danger: true });
-                            if (reason && reason.trim().length >= 3) {
-                              void act({ action: "reject_revision", revisionId: selectedRev.id, reason: reason.trim() }, `已驳回「${selectedRev.name}」，审核意见已同步至开发者工作台`);
-                            }
-                          }}
-                        >
-                          <IpClose size={14} /> 驳回
-                        </button>
-                        <button
-                          type="button"
-                          className="soft-button"
-                          disabled={busy}
-                          onClick={async () => {
-                            const reason = await promptInApp("请输入需修改的建议（至少 3 个字）", "", { title: "退回修改" });
-                            if (reason && reason.trim().length >= 3) {
-                              void act({ action: "request_changes", revisionId: selectedRev.id, reason: reason.trim() }, "已退回开发者修改");
-                            }
-                          }}
-                        >
-                          退回修改
-                        </button>
+                      <div className="admin-review-decision-bar">
+                        <div className="admin-review-decision-btns">
+                          <button
+                            type="button"
+                            className="primary-button"
+                            disabled={busy}
+                            onClick={() => void act({ action: "approve_revision", revisionId: selectedRev.id, note: "核验通过上架" }, `已通过「${selectedRev.name}」并实时同步至应用目录与开发者工作台`)}
+                          >
+                            <IpCheck size={14} /> 通过上架
+                          </button>
+                          <button
+                            type="button"
+                            className="soft-button"
+                            disabled={busy}
+                            onClick={async () => {
+                              const reason = await promptInApp("请输入需修改的建议（至少 3 个字）", "", { title: "退回修改" });
+                              if (reason && reason.trim().length >= 3) {
+                                void act({ action: "request_changes", revisionId: selectedRev.id, reason: reason.trim() }, "已退回开发者修改");
+                              }
+                            }}
+                          >
+                            退回修改
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-user-delete"
+                            disabled={busy}
+                            onClick={async () => {
+                              const reason = await promptInApp("请输入驳回原因（至少 3 个字，将同步展示给开发者）", "", { title: "驳回应用审核", danger: true });
+                              if (reason && reason.trim().length >= 3) {
+                                void act({ action: "reject_revision", revisionId: selectedRev.id, reason: reason.trim() }, `已驳回「${selectedRev.name}」，审核意见已同步至开发者工作台`);
+                              }
+                            }}
+                          >
+                            <IpClose size={14} /> 驳回
+                          </button>
+                        </div>
+                        <span className="admin-review-kbd-hint">
+                          <kbd>J</kbd><kbd>K</kbd> 切换待审 · <kbd>A</kbd> 通过上架
+                        </span>
                       </div>
                     </div>
 
@@ -652,17 +787,43 @@ export default function AdminAppsCenter({ onReviewed }: { onReviewed?: () => voi
                       </div>
                       {allMedia.length > 0 ? (
                         <div className="admin-review-gallery">
-                          {allMedia.map((m, idx) => (
-                            <button
-                              key={`${m.url}-${idx}`}
-                              type="button"
-                              className="admin-review-thumb"
-                              onClick={() => setLightboxImg(m.url)}
-                            >
-                              <AppImage src={m.url} alt={`${selectedRev.name} ${m.label}`} fallbackSize={20} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              <span>{m.label}</span>
-                            </button>
-                          ))}
+                          {allMedia.map((m, idx) => {
+                            const isBroken = Boolean(brokenMediaUrls[m.url]);
+                            if (isBroken) {
+                              return (
+                                <a
+                                  key={`${m.url}-${idx}`}
+                                  href={m.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="admin-review-thumb is-broken"
+                                  title={`素材加载失败：${m.url}`}
+                                >
+                                  <IpImage size={18} color="#F87171" />
+                                  <div className="admin-review-broken-msg">{m.label}加载失败</div>
+                                  <div className="admin-review-broken-sub">点击核查原链 ↗</div>
+                                </a>
+                              );
+                            }
+                            return (
+                              <button
+                                key={`${m.url}-${idx}`}
+                                type="button"
+                                className="admin-review-thumb"
+                                onClick={() => setLightboxImg(m.url)}
+                              >
+                                <img
+                                  src={m.url}
+                                  alt={`${selectedRev.name} ${m.label}`}
+                                  loading="lazy"
+                                  decoding="async"
+                                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                                  onError={() => setBrokenMediaUrls((prev) => (prev[m.url] ? prev : { ...prev, [m.url]: true }))}
+                                />
+                                <span>{m.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="admin-review-empty-box">

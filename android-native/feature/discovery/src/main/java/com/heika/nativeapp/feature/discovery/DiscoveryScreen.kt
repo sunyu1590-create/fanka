@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.discovery
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.util.Log
 import androidx.compose.animation.animateColorAsState
@@ -50,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
@@ -277,7 +279,7 @@ fun DiscoveryScreen(
                     feedTotal = feedTotal,
                     loggedIn = loggedIn,
                     onLogin = onLogin,
-                    categoryTitle = filter.category?.name ?: "为你推荐",
+                    categoryTitle = filter.category?.name ?: HeikaLocale.t("为你推荐"),
                     header = {
                         DiscoveryFilterPanel(
                             viewModel = viewModel,
@@ -318,21 +320,21 @@ fun DiscoveryScreen(
                     else -> 0
                 }
                 com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
-                    labels = listOf("精选", "AI", "合集", "商城"),
+                    labels = listOf(HeikaLocale.t("精选"), "AI", HeikaLocale.t("合集"), HeikaLocale.t("商城")),
                     selectedIndex = channelIndex,
                     onSelect = { idx ->
                         when (idx) {
                             0 -> {
                                 viewModel.selectChannel("community")
-                                HeikaNoticeBus.showSelection("已切换到精选")
+                                HeikaNoticeBus.showSelection(HeikaLocale.t("已切换到精选"))
                             }
                             1 -> {
                                 viewModel.selectChannel("ai")
-                                HeikaNoticeBus.showSelection("已切换到 AI")
+                                HeikaNoticeBus.showSelection(HeikaLocale.t("已切换到 AI"))
                             }
                             2 -> {
                                 viewModel.selectChannel("series")
-                                HeikaNoticeBus.showSelection("已切换到合集")
+                                HeikaNoticeBus.showSelection(HeikaLocale.t("已切换到合集"))
                             }
                             else -> onOpenMall()
                         }
@@ -377,10 +379,10 @@ private fun AiResourceSpaceEntry(hazeState: HazeState, onClick: () -> Unit) {
             Icon(HeikaIcons.BrainCircuit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("探索 AI 资源", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(HeikaLocale.t("探索 AI 资源"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text("Agent · Skills · Prompt", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(HeikaIcons.ArrowUpRight, contentDescription = "进入 AI 资源中心", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+        Icon(HeikaIcons.ArrowUpRight, contentDescription = HeikaLocale.t("进入 AI 资源中心"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
     }
 }
 
@@ -501,7 +503,7 @@ private fun CompactFilter(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 private fun sortLabel(sort: String): String = when (sort) {
-    "推荐" -> "为你推荐"
+    "推荐" -> HeikaLocale.t("为你推荐")
     else -> sort
 }
 
@@ -549,7 +551,7 @@ private fun DiscoveryFeedHeading(title: String, count: Int?, onRefresh: () -> Un
     ) {
         Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            count?.let { "$it 篇内容" }.orEmpty(),
+            count?.let { HeikaLocale.t("$it 篇内容") }.orEmpty(),
             Modifier.weight(1f),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.5.sp,
@@ -560,7 +562,7 @@ private fun DiscoveryFeedHeading(title: String, count: Int?, onRefresh: () -> Un
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(HeikaIcons.Retry, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-            Text("刷新", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+            Text(HeikaLocale.t("刷新"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
         }
     }
 }
@@ -577,9 +579,9 @@ private fun RecentOpenedSection(
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text("最近翻开的卡", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("最近翻开的卡"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            Text("随时回来继续阅读", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+            Text(HeikaLocale.t("随时回来继续阅读"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
         }
         LazyRow(
             Modifier.fillMaxWidth(),
@@ -656,17 +658,17 @@ private fun RecentOpenedCard(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                listOf(item.tag.ifBlank { "黑卡精选" }, item.date.take(10)).filter(String::isNotBlank).joinToString(" · "),
+                listOf(item.tag.ifBlank { HeikaLocale.t("黑卡精选") }, item.date.take(10)).filter(String::isNotBlank).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 9.sp,
                 maxLines = 1,
             )
-            Text(item.title.ifBlank { "未命名内容" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.title.ifBlank { HeikaLocale.t("未命名内容") }, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.excerpt.isNotBlank()) {
                 Text(item.excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("继续阅读", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("继续阅读"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
             }
         }
@@ -707,7 +709,7 @@ private fun DiscoveryAdCard(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(HeikaIcons.Megaphone, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text("黑卡 · 推荐", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.1.sp)
+                Text(HeikaLocale.t("黑卡 · 推荐"), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.1.sp)
             }
             Text(ad.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (ad.body.isNotBlank()) Text(ad.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -726,12 +728,12 @@ private fun DiscoveryAdCard(
             } else Modifier
             Image(
                 painter = imagePainter,
-                contentDescription = "广告：${ad.title}",
+                contentDescription = HeikaLocale.t("广告：${ad.title}"),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(width = 76.dp, height = 76.dp).then(sharedAdModifier).clip(RoundedCornerShape(10.dp)),
             )
         }
-        Icon(HeikaIcons.Forward, contentDescription = "打开推荐作品", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Icon(HeikaIcons.Forward, contentDescription = HeikaLocale.t("打开推荐作品"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -777,15 +779,15 @@ internal fun DiscoveryFilterPanel(
         val extraCategories = categories.drop(3)
         val selectedExtraCategory = filter.category?.takeIf { current -> extraCategories.any { it.id == current.id } }
         val hasActiveFilter = filter.topic != null || filter.sort != "推荐" || (filter.channel == "ai" && filter.contentType != null)
-        val sorts = if (filter.channel == "community") listOf("推荐", "最新", "高评分", "关注") else listOf("推荐", "最新", "热门")
+        val sorts = if (filter.channel == "community") listOf(HeikaLocale.t("推荐"), HeikaLocale.t("最新"), HeikaLocale.t("高评分"), HeikaLocale.t("关注")) else listOf(HeikaLocale.t("推荐"), HeikaLocale.t("最新"), HeikaLocale.t("热门"))
         val aiTypes = listOf(
-            null to "全部资源",
-            "knowledge_article" to "知识",
+            null to HeikaLocale.t("全部资源"),
+            "knowledge_article" to HeikaLocale.t("知识"),
             "agent" to "Agent",
             "skill" to "Skill",
             "prompt" to "Prompt",
-            "ai_tool" to "工具",
-            "tutorial" to "教程",
+            "ai_tool" to HeikaLocale.t("工具"),
+            "tutorial" to HeikaLocale.t("教程"),
         )
 
         Row(
@@ -799,15 +801,15 @@ internal fun DiscoveryFilterPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 item(key = "all-categories") {
-                    CategoryTab("推荐", selected = filter.category == null) {
+                    CategoryTab(HeikaLocale.t("推荐"), selected = filter.category == null) {
                         viewModel.selectCategory(null)
-                        HeikaNoticeBus.showSelection("已显示推荐内容")
+                        HeikaNoticeBus.showSelection(HeikaLocale.t("已显示推荐内容"))
                     }
                 }
                 items(primaryCategories, key = { "category-${it.id}" }) { category ->
                     CategoryTab(category.name, selected = filter.category?.id == category.id) {
                         viewModel.selectCategory(category)
-                        HeikaNoticeBus.showSelection("分类：${category.name}")
+                        HeikaNoticeBus.showSelection(HeikaLocale.t("分类：${category.name}"))
                     }
                 }
                 if (selectedExtraCategory != null && !categoryExpanded) {
@@ -828,21 +830,21 @@ internal fun DiscoveryFilterPanel(
             Spacer(Modifier.width(8.dp))
             DiscoveryIconButton(
                 active = false,
-                contentDescription = "搜索",
+                contentDescription = HeikaLocale.t("搜索"),
                 onClick = onSearch,
             ) {
-                Icon(HeikaIcons.Search, contentDescription = "搜索", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                Icon(HeikaIcons.Search, contentDescription = HeikaLocale.t("搜索"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
             }
             Spacer(Modifier.width(8.dp))
             Box {
                 DiscoveryIconButton(
                     active = hasActiveFilter || extraFiltersExpanded,
-                    contentDescription = if (extraFiltersExpanded) "收起筛选" else "筛选与浏览设置",
+                    contentDescription = if (extraFiltersExpanded) HeikaLocale.t("收起筛选") else HeikaLocale.t("筛选与浏览设置"),
                     onClick = { onExtraFiltersExpandedChange(!extraFiltersExpanded) },
                 ) {
                     Icon(
                         HeikaIcons.Filter,
-                        contentDescription = if (extraFiltersExpanded) "收起筛选" else "筛选与浏览设置",
+                        contentDescription = if (extraFiltersExpanded) HeikaLocale.t("收起筛选") else HeikaLocale.t("筛选与浏览设置"),
                         tint = if (hasActiveFilter || extraFiltersExpanded) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(17.dp),
                     )
@@ -877,7 +879,7 @@ internal fun DiscoveryFilterPanel(
                     ) {
                         // 1. 浏览方式（双列瀑布流 / 单列浏览）
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("浏览方式", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("浏览方式"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -887,7 +889,7 @@ internal fun DiscoveryFilterPanel(
                                     .padding(3.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                listOf("waterfall" to "双列瀑布流", "single" to "单列浏览").forEach { (mode, label) ->
+                                listOf("waterfall" to HeikaLocale.t("双列瀑布流"), "single" to HeikaLocale.t("单列浏览")).forEach { (mode, label) ->
                                     val active = feedLayout == mode
                                     Box(
                                         modifier = Modifier
@@ -902,7 +904,7 @@ internal fun DiscoveryFilterPanel(
                                             )
                                             .clickable {
                                                 onFeedLayoutChange(mode)
-                                                HeikaNoticeBus.showSelection("已切换为$label")
+                                                HeikaNoticeBus.showSelection(HeikaLocale.t("已切换为$label"))
                                             },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -921,7 +923,7 @@ internal fun DiscoveryFilterPanel(
 
                         // 2. 排序方式
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("排序方式", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("排序方式"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -939,7 +941,7 @@ internal fun DiscoveryFilterPanel(
                                             .border(0.6.dp, if (active) Color.Transparent else chipBorder, RoundedCornerShape(999.dp))
                                             .clickable {
                                                 viewModel.selectSort(sort)
-                                                HeikaNoticeBus.showSelection("排序：${sortLabel(sort)}")
+                                                HeikaNoticeBus.showSelection(HeikaLocale.t("排序：${sortLabel(sort)}"))
                                             }
                                             .padding(horizontal = 12.dp, vertical = 6.dp),
                                     )
@@ -951,7 +953,7 @@ internal fun DiscoveryFilterPanel(
                         if (filter.channel == "ai") {
                             HorizontalDivider(thickness = 0.6.dp, color = dividerColor)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("资源类型", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text(HeikaLocale.t("资源类型"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -969,7 +971,7 @@ internal fun DiscoveryFilterPanel(
                                                 .border(0.6.dp, if (active) Color.Transparent else chipBorder, RoundedCornerShape(999.dp))
                                                 .clickable {
                                                     viewModel.selectContentType(type)
-                                                    HeikaNoticeBus.showSelection(if (type == null) "已显示全部 AI 资源" else "资源类型：$label")
+                                                    HeikaNoticeBus.showSelection(if (type == null) HeikaLocale.t("已显示全部 AI 资源") else HeikaLocale.t("资源类型：$label"))
                                                 }
                                                 .padding(horizontal = 11.dp, vertical = 6.dp),
                                         )
@@ -987,10 +989,10 @@ internal fun DiscoveryFilterPanel(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text("热门话题", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                    Text(HeikaLocale.t("热门话题"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "已订阅",
+                                            HeikaLocale.t("已订阅"),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 11.5.sp,
                                             modifier = Modifier.clickable {
@@ -999,7 +1001,7 @@ internal fun DiscoveryFilterPanel(
                                             },
                                         )
                                         Text(
-                                            "全部 →",
+                                            HeikaLocale.t("全部 →"),
                                             color = MaterialTheme.colorScheme.onBackground,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -1028,7 +1030,7 @@ internal fun DiscoveryFilterPanel(
                                                 .clickable {
                                                     val nextTopic = if (active) null else tag.name
                                                     viewModel.selectTopic(nextTopic)
-                                                    HeikaNoticeBus.showSelection(if (nextTopic == null) "已取消话题筛选" else "话题：#${tag.name}")
+                                                    HeikaNoticeBus.showSelection(if (nextTopic == null) HeikaLocale.t("已取消话题筛选") else HeikaLocale.t("话题：#${tag.name}"))
                                                     onExtraFiltersExpandedChange(false)
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1046,9 +1048,9 @@ internal fun DiscoveryFilterPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("推荐偏好", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                                Text(HeikaLocale.t("推荐偏好"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                                 Text(
-                                    "重置筛选",
+                                    HeikaLocale.t("重置筛选"),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -1058,9 +1060,9 @@ internal fun DiscoveryFilterPanel(
                                         .border(0.6.dp, chipBorder, RoundedCornerShape(999.dp))
                                         .clickable {
                                             viewModel.selectTopic(null)
-                                            viewModel.selectSort("推荐")
+                                            viewModel.selectSort(HeikaLocale.t("推荐"))
                                             if (filter.channel == "ai") viewModel.selectContentType(null)
-                                            HeikaNoticeBus.showSelection("已重置筛选条件")
+                                            HeikaNoticeBus.showSelection(HeikaLocale.t("已重置筛选条件"))
                                             onExtraFiltersExpandedChange(false)
                                         }
                                         .padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1081,7 +1083,7 @@ internal fun DiscoveryFilterPanel(
                 items(extraCategories, key = { "category-extra-${it.id}" }) { category ->
                     CategoryTab(category.name, selected = filter.category?.id == category.id) {
                         viewModel.selectCategory(category)
-                        HeikaNoticeBus.showSelection("分类：${category.name}")
+                        HeikaNoticeBus.showSelection(HeikaLocale.t("分类：${category.name}"))
                     }
                 }
             }
@@ -1173,7 +1175,7 @@ internal fun FeedGrid(
             )
         }
         if (ad == null && adUnavailable) item(key = "discovery-ad-unavailable", span = StaggeredGridItemSpan.FullLine) {
-            Text("广告暂时无法加载", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            Text(HeikaLocale.t("广告暂时无法加载"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
         // 「探索 AI 资源」是内容流的普通首项：随正文滚出视野，只有回到顶部才会再次出现，
         // 不做滚动方向判断的强制显隐。
@@ -1202,7 +1204,7 @@ internal fun FeedGrid(
         if (filter.channel == "community" && filter.sort == "关注" && !loggedIn) {
             item(key = "follow-login-hint", span = StaggeredGridItemSpan.FullLine) {
                 Text(
-                    "登录并关注创作者后，这里会集中显示他们的新内容。",
+                    HeikaLocale.t("登录并关注创作者后，这里会集中显示他们的新内容。"),
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onLogin)
                         .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -1239,20 +1241,20 @@ internal fun FeedGrid(
                 HeikaFeedSkeletonGrid(columns = columns.coerceIn(1, 2), modifier = Modifier.fillMaxWidth())
             }
             posts.loadState.refresh is LoadState.Error && posts.itemCount == 0 -> item(span = StaggeredGridItemSpan.FullLine) {
-                EmptyFeed(message = (posts.loadState.refresh as LoadState.Error).error.message ?: "内容暂时无法加载", onRetry = posts::retry)
+                EmptyFeed(message = (posts.loadState.refresh as LoadState.Error).error.message ?: HeikaLocale.t("内容暂时无法加载"), onRetry = posts::retry)
             }
             posts.loadState.append is LoadState.Loading -> item(span = StaggeredGridItemSpan.FullLine) {
                 HeikaPulseRow(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), height = 56.dp)
             }
             posts.loadState.append is LoadState.Error -> item(span = StaggeredGridItemSpan.FullLine) {
-                androidx.compose.material3.TextButton(onClick = posts::retry, modifier = Modifier.fillMaxWidth()) { Text("加载更多失败 · 点击重试") }
+                androidx.compose.material3.TextButton(onClick = posts::retry, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("加载更多失败 · 点击重试")) }
             }
             posts.loadState.refresh is LoadState.NotLoading && posts.itemCount == 0 -> item(span = StaggeredGridItemSpan.FullLine) {
                 val noCuratedAi = filter.channel == "ai" && filter.sort == "推荐"
                 EmptyFeed(
-                    message = if (noCuratedAi) "暂无推荐内容" else "暂无内容",
-                    actionLabel = if (noCuratedAi) "查看最新内容" else "重新加载",
-                    onRetry = if (noCuratedAi) ({ onSortChange("最新") }) else posts::refresh,
+                    message = if (noCuratedAi) HeikaLocale.t("暂无推荐内容") else HeikaLocale.t("暂无内容"),
+                    actionLabel = if (noCuratedAi) HeikaLocale.t("查看最新内容") else HeikaLocale.t("重新加载"),
+                    onRetry = if (noCuratedAi) ({ onSortChange(HeikaLocale.t("最新")) }) else posts::refresh,
                 )
             }
         }
@@ -1272,16 +1274,16 @@ internal fun GuestDiscoverWall(onLogin: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("登录后继续浏览", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(HeikaLocale.t("登录后继续浏览"), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "游客可浏览前 8 张内容。登录后解锁全部发现内容，并同步你的收藏与关注。",
+            HeikaLocale.t("游客可浏览前 8 张内容。登录后解锁全部发现内容，并同步你的收藏与关注。"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             lineHeight = 18.sp,
             textAlign = TextAlign.Center,
         )
         Button(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) {
-            Text("登录")
+            Text(HeikaLocale.t("登录"))
         }
     }
 }
@@ -1360,7 +1362,7 @@ fun FeedCard(
                     },
                     errorFallback = { onRetry ->
                         Text(
-                            "图片暂不可用",
+                            HeikaLocale.t("图片暂不可用"),
                             Modifier.align(Alignment.Center).clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .58f))
                                 .clickable(onClick = onRetry)
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1390,7 +1392,7 @@ fun FeedCard(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 9.sp,
                                 lineHeight = 11.sp,
-                                style = androidx.compose.ui.text.TextStyle(
+                                style = LocalTextStyle.current.copy(
                                     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                                 ),
                                 maxLines = 1,
@@ -1407,7 +1409,7 @@ fun FeedCard(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.54f)
                         .background(FeedTitleScrimBrush)
                 )
-                Text(post.title, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), style = androidx.compose.ui.text.TextStyle(shadow = photoShadow), color = Color.White, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(post.title, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), style = LocalTextStyle.current.copy(shadow = photoShadow), color = Color.White, fontSize = 15.sp * titleScale, lineHeight = 20.sp * titleScale, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         } else {
             val sharedCardModifier = if (attachSharedImage) {
@@ -1449,7 +1451,7 @@ fun FeedCard(
                     val badgeTint = remember(badge.color, defaultBadgeColor) {
                         runCatching { Color(android.graphics.Color.parseColor(badge.color)) }.getOrDefault(defaultBadgeColor)
                     }
-                    Icon(HeikaIcons.Shield, contentDescription = "${badge.label}认证", tint = badgeTint, modifier = Modifier.size(12.5.dp))
+                    Icon(HeikaIcons.Shield, contentDescription = HeikaLocale.t("${badge.label}认证"), tint = badgeTint, modifier = Modifier.size(12.5.dp))
                 }
             }
             if (showViews) {
@@ -1459,7 +1461,7 @@ fun FeedCard(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier
                         .padding(end = 2.dp)
-                        .semantics { contentDescription = "$views 次曝光" },
+                        .semantics { contentDescription = HeikaLocale.t("$views 次曝光") },
                 ) {
                     ExposureEyeIcon(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f),
@@ -1479,7 +1481,7 @@ fun FeedCard(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.padding(end = 2.dp),
                 ) {
-                    Icon(HeikaIcons.LikeOutline, contentDescription = "赞", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
+                    Icon(HeikaIcons.LikeOutline, contentDescription = HeikaLocale.t("赞"), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.84f), modifier = Modifier.size(13.5.dp))
                     Text("${post.likeCount}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f), fontSize = 10.5.sp)
                 }
             }
@@ -1488,7 +1490,7 @@ fun FeedCard(
                     Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMoreClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.More, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f), modifier = Modifier.size(15.dp))
+                    Icon(HeikaIcons.More, contentDescription = HeikaLocale.t("更多操作"), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.90f), modifier = Modifier.size(15.dp))
                 }
             } else {
                 Box(
@@ -1500,10 +1502,10 @@ fun FeedCard(
                                 sheetTitle = "分享作品",
                                 title = post.title,
                                 subtitle = post.author,
-                                badge = if (post.channel == "ai") "黑卡 HEIKA · AI 资源" else "黑卡 HEIKA · 内容社区",
+                                badge = if (post.channel == "ai") HeikaLocale.t("黑卡 HEIKA · AI 资源") else HeikaLocale.t("黑卡 HEIKA · 内容社区"),
                                 thumbUrl = post.thumbnail ?: post.images.firstOrNull(),
                                 shareUrl = url,
-                                shareText = listOf(post.title, summary, "作者：${post.author}", url).filter(String::isNotBlank).joinToString("\n"),
+                                shareText = listOf(post.title, summary, HeikaLocale.t("作者：${post.author}"), url).filter(String::isNotBlank).joinToString("\n"),
                                 resourceType = if (post.channel == "ai") "ai_resource" else "post",
                                 resourceId = post.cloudId,
                             ),
@@ -1511,7 +1513,7 @@ fun FeedCard(
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Share, contentDescription = "分享", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f), modifier = Modifier.size(13.5.dp))
+                    Icon(HeikaIcons.Share, contentDescription = HeikaLocale.t("分享"), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f), modifier = Modifier.size(13.5.dp))
                 }
             }
         }
@@ -1529,24 +1531,24 @@ private fun FeedLiveBadge() {
             .clip(RoundedCornerShape(999.dp))
             .background(badgeBg)
             .border(0.6.dp, badgeBorder, RoundedCornerShape(999.dp))
-            .padding(horizontal = 5.5.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.5.dp),
     ) {
-        Canvas(modifier = Modifier.size(9.5.dp)) {
+        Canvas(modifier = Modifier.size(11.dp)) {
             val c = center
             val r = size.minDimension / 2f
             drawCircle(
                 color = badgeFg.copy(alpha = 0.55f),
                 radius = r * 0.92f,
                 center = c,
-                style = Stroke(width = 0.9.dp.toPx()),
+                style = Stroke(width = 0.95.dp.toPx()),
             )
             drawCircle(
                 color = badgeFg.copy(alpha = 0.85f),
                 radius = r * 0.55f,
                 center = c,
-                style = Stroke(width = 0.9.dp.toPx()),
+                style = Stroke(width = 0.95.dp.toPx()),
             )
             drawCircle(
                 color = badgeFg,
@@ -1557,11 +1559,11 @@ private fun FeedLiveBadge() {
         Text(
             text = "LIVE",
             color = badgeFg,
-            fontSize = 8.5.sp,
-            lineHeight = 10.sp,
+            fontSize = 10.sp,
+            lineHeight = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.4.sp,
-            style = androidx.compose.ui.text.TextStyle(
+            style = LocalTextStyle.current.copy(
                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
             ),
             maxLines = 1,
@@ -1634,7 +1636,7 @@ private fun RatingTag(
                 fontSize = 8.5.sp,
                 lineHeight = 10.sp,
                 fontWeight = FontWeight.Medium,
-                style = androidx.compose.ui.text.TextStyle(
+                style = LocalTextStyle.current.copy(
                     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                 ),
                 maxLines = 1,

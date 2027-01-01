@@ -1,9 +1,11 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
+import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.data.HeikaPost
 import com.heika.nativeapp.data.HeikaRepository
 import com.heika.nativeapp.ui.NativePreferences
@@ -30,20 +32,29 @@ data class NativeComment(
     val author: String,
     val createdAt: String,
     val authorAvatar: String? = null,
+    val pinned: Boolean = false,
     val likeCount: Int = 0,
     val liked: Boolean = false,
 )
+
+private fun JSONObject.optAvatarUrl(): String? {
+    if (isNull("avatar_url")) return null
+    val raw = optString("avatar_url").trim()
+    if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) return null
+    return if (raw.startsWith("/")) "${BuildConfig.API_BASE_URL.trimEnd('/')}$raw" else raw
+}
 
 private fun JSONObject.toNativeComment(): NativeComment {
     val author = optJSONObject("author")
     return NativeComment(
         id = optString("id"),
-        parentId = optString("parent_id").takeIf(String::isNotBlank),
+        parentId = if (isNull("parent_id")) null else optString("parent_id").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) },
         body = optString("body"),
         authorId = optString("author_id"),
         author = author?.optString("nickname").orEmpty().ifBlank { "探索者" },
         createdAt = optString("created_at"),
-        authorAvatar = author?.optString("avatar_url")?.takeIf(String::isNotBlank),
+        authorAvatar = author?.optAvatarUrl(),
+        pinned = optBoolean("pinned", false),
         likeCount = optInt("likeCount"),
         liked = optBoolean("liked"),
     )
@@ -175,7 +186,7 @@ class PostDetailViewModel @Inject constructor(
                                     ShareContact(
                                         id = id,
                                         nickname = row.optString("nickname").ifBlank { "探索者" },
-                                        avatar = row.optString("avatar_url").takeIf(String::isNotBlank),
+                                        avatar = row.optAvatarUrl(),
                                         conversationId = row.optString("conversation_id").takeIf(String::isNotBlank),
                                         verified = row.optBoolean("verified"),
                                         canMessage = row.optBoolean("can_message"),
@@ -187,7 +198,7 @@ class PostDetailViewModel @Inject constructor(
                     mutableShare.update { it.copy(loading = false, contacts = contacts) }
                 }
                 .onFailure { error ->
-                    mutableShare.update { it.copy(loading = false, notice = error.message ?: "联系人加载失败") }
+                    mutableShare.update { it.copy(loading = false, notice = error.message ?: HeikaLocale.t("联系人加载失败")) }
                 }
         }
     }
@@ -221,7 +232,7 @@ class PostDetailViewModel @Inject constructor(
                         }
                     val succeeded = results.count { it.ok }
                     if (succeeded == results.size && results.isNotEmpty()) {
-                        com.heika.nativeapp.ui.HeikaNoticeBus.show("已发送给 $succeeded 位联系人", com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
+                        com.heika.nativeapp.ui.HeikaNoticeBus.show(HeikaLocale.t("已发送给 $succeeded 位联系人"), com.heika.nativeapp.ui.HeikaNoticeKind.SUCCESS)
                         mutableShare.update { it.copy(sending = false, results = emptyList(), notice = "ALL_SENT") }
                     } else {
                         val failedOnly = results.filter { !it.ok }
@@ -231,7 +242,7 @@ class PostDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
-                    com.heika.nativeapp.ui.HeikaNoticeBus.show(error.message ?: "发送失败", com.heika.nativeapp.ui.HeikaNoticeKind.ERROR)
+                    com.heika.nativeapp.ui.HeikaNoticeBus.show(error.message ?: HeikaLocale.t("发送失败"), com.heika.nativeapp.ui.HeikaNoticeKind.ERROR)
                     mutableShare.update { it.copy(sending = false, notice = null) }
                 }
         }
@@ -276,7 +287,7 @@ class PostDetailViewModel @Inject constructor(
                         if (offline != null) {
                             mutableState.update { it.copy(post = offline, likeCount = offline.likeCount, loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = true) }
                         } else {
-                            mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") }
+                            mutableState.update { it.copy(loading = false, refreshing = false, error = HeikaLocale.t("内容暂时无法加载，请重试")) }
                         }
                     }
                 }
@@ -323,7 +334,7 @@ class PostDetailViewModel @Inject constructor(
                         if (mutableState.value.post != null) {
                             mutableState.update { it.copy(loading = false, refreshing = false, error = null, offlineCached = true, loadedFromOfflineCache = true) }
                         } else {
-                            mutableState.update { it.copy(loading = false, refreshing = false, error = "内容暂时无法加载，请重试") }
+                            mutableState.update { it.copy(loading = false, refreshing = false, error = HeikaLocale.t("内容暂时无法加载，请重试")) }
                         }
                     }
                 }
@@ -407,7 +418,7 @@ class PostDetailViewModel @Inject constructor(
                 mutableState.update { it.copy(aiVersions = versions, aiVersionsLoading = false, aiVersionsError = null) }
                 runCatching { repository.saveAiResourceVersions(resource.cloudId, versions) }
             } }
-            .onFailure { error -> if (requestId == aiVersionRequest && mutableState.value.post?.let { it.cloudId.ifBlank { it.id.toString() } } == resourceKey) mutableState.update { it.copy(aiVersionsLoading = false, aiVersionsError = if (cached == null) error.message ?: "版本记录加载失败" else null) } }
+            .onFailure { error -> if (requestId == aiVersionRequest && mutableState.value.post?.let { it.cloudId.ifBlank { it.id.toString() } } == resourceKey) mutableState.update { it.copy(aiVersionsLoading = false, aiVersionsError = if (cached == null) error.message ?: HeikaLocale.t("版本记录加载失败") else null) } }
         }
     }
 
@@ -416,14 +427,14 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         if (post.channel != "ai") return@launch
         if (runCatching { auth.current() != null }.getOrDefault(false).not()) {
-            mutableState.update { it.copy(notice = "登录后可以提交资源反馈") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("登录后可以提交资源反馈")) }
             return@launch
         }
         if (mutableState.value.aiFeedbackSending) return@launch
         mutableState.update { it.copy(aiFeedbackSending = true, aiFeedbackSubmitted = false, error = null) }
         runCatching { repository.submitAiResourceFeedback(post.cloudId, kind, details) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(aiFeedbackSending = false, aiFeedbackSubmitted = true, notice = "反馈已提交，管理员会核查") } }
-            .onFailure { error -> if (version == requestVersion) mutableState.update { it.copy(aiFeedbackSending = false, error = error.message ?: "反馈提交失败") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(aiFeedbackSending = false, aiFeedbackSubmitted = true, notice = HeikaLocale.t("反馈已提交，管理员会核查")) } }
+            .onFailure { error -> if (version == requestVersion) mutableState.update { it.copy(aiFeedbackSending = false, error = error.message ?: HeikaLocale.t("反馈提交失败")) } }
     }
 
     private fun loadComments(post: HeikaPost, version: Int = requestVersion) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -463,13 +474,13 @@ class PostDetailViewModel @Inject constructor(
         val signedIn = runCatching { auth.current() != null }.getOrDefault(false)
         if (version != requestVersion || mutableState.value.post?.cloudId != postId) return@launch
         if (!signedIn) {
-            mutableState.update { it.copy(commentLikesSending = it.commentLikesSending - commentId, notice = "登录后可以点赞评论") }
+            mutableState.update { it.copy(commentLikesSending = it.commentLikesSending - commentId, notice = HeikaLocale.t("登录后可以点赞评论")) }
             return@launch
         }
         val liked = !comment.liked
         mutableState.update { state -> state.copy(comments = state.comments.map { if (it.id == commentId) it.copy(liked = liked, likeCount = (it.likeCount + if (liked) 1 else -1).coerceAtLeast(0)) else it }) }
         runCatching { repository.setCommentLiked(commentId, liked) }
-            .onFailure { if (version == requestVersion && mutableState.value.post?.cloudId == postId) mutableState.update { state -> state.copy(commentLikesSending = state.commentLikesSending - commentId, comments = state.comments.map { if (it.id == commentId) comment else it }, notice = "评论点赞失败，请重试") } }
+            .onFailure { if (version == requestVersion && mutableState.value.post?.cloudId == postId) mutableState.update { state -> state.copy(commentLikesSending = state.commentLikesSending - commentId, comments = state.comments.map { if (it.id == commentId) comment else it }, notice = HeikaLocale.t("评论点赞失败，请重试")) } }
             .onSuccess { if (version == requestVersion && mutableState.value.post?.cloudId == postId) mutableState.update { it.copy(commentLikesSending = it.commentLikesSending - commentId) } }
     }
 
@@ -512,7 +523,7 @@ class PostDetailViewModel @Inject constructor(
         if (alreadySending) return@launch
         if (post.id <= 0) {
             android.util.Log.w("PostDetail", "Blocked $action: invalid client post id=${post.id}")
-            mutableState.update { it.copy(notice = "内容暂不可用") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("内容暂不可用")) }
             return@launch
         }
         val old = mutableState.value
@@ -525,7 +536,7 @@ class PostDetailViewModel @Inject constructor(
         if (version != requestVersion) return@launch
         if (!signedIn) {
             mark(false)
-            mutableState.update { it.copy(notice = "请先登录后继续") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("请先登录后继续")) }
             return@launch
         }
         val liked = if (action == "like") !old.liked else old.liked
@@ -536,7 +547,7 @@ class PostDetailViewModel @Inject constructor(
             .onSuccess { if (version == requestVersion) mark(false) }
             .onFailure {
                 if (version == requestVersion) {
-                    mutableState.update { it.copy(liked = old.liked, likeCount = old.likeCount, saved = old.saved, notice = if (action == "like") "点赞失败，请重试" else "收藏失败，请重试") }
+                    mutableState.update { it.copy(liked = old.liked, likeCount = old.likeCount, saved = old.saved, notice = if (action == "like") HeikaLocale.t("点赞失败，请重试") else HeikaLocale.t("收藏失败，请重试")) }
                     mark(false)
                 }
             }
@@ -556,7 +567,7 @@ class PostDetailViewModel @Inject constructor(
         val signedIn = runCatching { auth.current() != null }.getOrDefault(false)
         if (version != requestVersion) return@launch
         if (!signedIn) {
-            mutableState.update { it.copy(ratingSending = false, notice = "登录后可以为内容评分") }
+            mutableState.update { it.copy(ratingSending = false, notice = HeikaLocale.t("登录后可以为内容评分")) }
             return@launch
         }
         mutableState.update { it.copy(rating = value, ratingSending = true, ratingError = null, error = null, notice = null) }
@@ -572,7 +583,7 @@ class PostDetailViewModel @Inject constructor(
                     ratingError = null,
                     ratingAnimationKey = it.ratingAnimationKey + 1,
                     ratingAnimationScore = result.optInt("myRating", value),
-                    notice = if (awarded > 0) "评分已保存 · +$awarded EXP" else "评分已保存",
+                    notice = if (awarded > 0) HeikaLocale.t("评分已保存 · +$awarded EXP") else HeikaLocale.t("评分已保存"),
                 )
             }
         }.onFailure { if (version == requestVersion) mutableState.update { it.copy(rating = old.rating, ratingSending = false, ratingError = "评分失败，请重试") } }
@@ -587,11 +598,11 @@ class PostDetailViewModel @Inject constructor(
         val signedIn = runCatching { auth.current() != null }.getOrDefault(false)
         if (version != requestVersion) return@launch
         if (!signedIn) {
-            mutableState.update { it.copy(followSending = false, notice = "登录后可以关注创作者") }
+            mutableState.update { it.copy(followSending = false, notice = HeikaLocale.t("登录后可以关注创作者")) }
             return@launch
         }
-        runCatching { repository.toggleCreatorFollow(id) }.onSuccess { result -> if (version == requestVersion) mutableState.update { it.copy(following = result.optBoolean("following"), followSending = false, notice = if (result.optBoolean("following")) "已关注" else "已取消关注") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(followSending = false, notice = "关注失败，请重试") } }
+        runCatching { repository.toggleCreatorFollow(id) }.onSuccess { result -> if (version == requestVersion) mutableState.update { it.copy(following = result.optBoolean("following"), followSending = false, notice = if (result.optBoolean("following")) HeikaLocale.t("已关注") else HeikaLocale.t("已取消关注")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(followSending = false, notice = HeikaLocale.t("关注失败，请重试")) } }
     }
 
     fun reportComment(commentId: String, reason: String, note: String = "") = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -599,8 +610,8 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.reportPost("", reason, note, commentId) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "举报已提交") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "举报失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("举报已提交")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("举报失败，请重试")) } }
     }
 
     fun deleteComment(commentId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -610,8 +621,36 @@ class PostDetailViewModel @Inject constructor(
         if (old.none { it.id == commentId }) return@launch
         mutableState.update { it.copy(operationSending = true, comments = old.filterNot { comment -> comment.id == commentId }) }
         runCatching { repository.deleteComment(commentId) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "评论已删除") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, comments = old, notice = "删除失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("评论已删除")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, comments = old, notice = HeikaLocale.t("删除失败，请重试")) } }
+    }
+
+    fun togglePinComment(commentId: String, pinned: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
+        if (mutableState.value.operationSending) return@launch
+        val post = mutableState.value.post ?: return@launch
+        val version = requestVersion
+        mutableState.update { it.copy(operationSending = true, notice = null) }
+        runCatching { repository.pinComment(commentId, pinned) }
+            .onSuccess {
+                if (version != requestVersion) return@onSuccess
+                mutableState.update {
+                    it.copy(
+                        operationSending = false,
+                        notice = if (pinned) HeikaLocale.t("已设为作者置顶") else HeikaLocale.t("已取消置顶"),
+                    )
+                }
+                loadComments(post, version)
+            }
+            .onFailure { err ->
+                if (version == requestVersion) {
+                    mutableState.update {
+                        it.copy(
+                            operationSending = false,
+                            notice = err.message ?: HeikaLocale.t("操作失败，请重试"),
+                        )
+                    }
+                }
+            }
     }
 
     fun deletePost(onDeleted: () -> Unit) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -620,19 +659,19 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.deletePost(post.cloudId) }
-            .onSuccess { if (version == requestVersion) { mutableState.update { it.copy(operationSending = false, notice = "内容已删除") }; onDeleted() } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "删除失败，请重试") } }
+            .onSuccess { if (version == requestVersion) { mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("内容已删除")) }; onDeleted() } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("删除失败，请重试")) } }
     }
 
     fun muteAuthor() = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
-        val authorId = post.authorId ?: run { mutableState.update { it.copy(notice = "作者信息暂不可用") }; return@launch }
+        val authorId = post.authorId ?: run { mutableState.update { it.copy(notice = HeikaLocale.t("作者信息暂不可用")) }; return@launch }
         if (mutableState.value.operationSending) return@launch
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.muteRecommendationAuthor(authorId) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "已减少此作者的推荐") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "操作失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("已减少此作者的推荐")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("操作失败，请重试")) } }
     }
 
     fun muteTopic(topic: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -640,26 +679,26 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.muteRecommendationTopic(topic) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "已减少该话题的推荐") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "操作失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("已减少该话题的推荐")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("操作失败，请重试")) } }
     }
 
     fun blockAuthor() = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
-        val authorId = post.authorId ?: run { mutableState.update { it.copy(notice = "作者信息暂不可用") }; return@launch }
+        val authorId = post.authorId ?: run { mutableState.update { it.copy(notice = HeikaLocale.t("作者信息暂不可用")) }; return@launch }
         if (mutableState.value.operationSending) return@launch
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.blockAccount(authorId) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "已屏蔽作者") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "屏蔽失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("已屏蔽作者")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("屏蔽失败，请重试")) } }
     }
 
     /** 附件在私有桶里，需要签名链接；拿到后交给界面用系统浏览器打开。 */
     fun openAttachment(path: String, name: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         runCatching { repository.attachmentUrl(path, name) }
             .onSuccess { url -> mutableState.update { it.copy(pendingAttachmentUrl = url) } }
-            .onFailure { error -> mutableState.update { it.copy(notice = error.message ?: "附件下载失败") } }
+            .onFailure { error -> mutableState.update { it.copy(notice = error.message ?: HeikaLocale.t("附件下载失败")) } }
     }
 
     fun consumeAttachmentUrl() { mutableState.update { it.copy(pendingAttachmentUrl = null) } }
@@ -672,8 +711,8 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         mutableState.update { it.copy(operationSending = true, notice = null) }
         runCatching { repository.submitFeedback(category, message) }
-            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "反馈已提交") } }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = "反馈提交失败，请重试") } }
+            .onSuccess { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("反馈已提交")) } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("反馈提交失败，请重试")) } }
     }
 
     fun comment(body: String, parentId: String? = null) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -681,14 +720,14 @@ class PostDetailViewModel @Inject constructor(
         val version = requestVersion
         if (mutableState.value.sending) return@launch
         if (!isUuid(post.cloudId)) {
-            mutableState.update { it.copy(error = "这篇内容暂不支持评论") }
+            mutableState.update { it.copy(error = HeikaLocale.t("这篇内容暂不支持评论")) }
             return@launch
         }
         mutableState.update { it.copy(sending = true, error = null) }
         val signedIn = runCatching { auth.current() != null }.getOrDefault(false)
         if (version != requestVersion) return@launch
         if (!signedIn) {
-            mutableState.update { it.copy(sending = false, notice = "请先登录后发表评论") }
+            mutableState.update { it.copy(sending = false, notice = HeikaLocale.t("请先登录后发表评论")) }
             return@launch
         }
         val text = body.trim()
@@ -700,51 +739,51 @@ class PostDetailViewModel @Inject constructor(
             .onSuccess { item ->
                 if (version != requestVersion) return@onSuccess
                 val comment = item.toNativeComment().let { it.copy(author = it.author.ifBlank { "我" }) }
-            mutableState.update { it.copy(comments = listOf(comment) + it.comments, sending = false, notice = "评论已发送", commentSubmitted = it.commentSubmitted + 1, commentsError = null) }
+            mutableState.update { it.copy(comments = listOf(comment) + it.comments, sending = false, notice = HeikaLocale.t("评论已发送"), commentSubmitted = it.commentSubmitted + 1, commentsError = null) }
             }
-            .onFailure { if (version == requestVersion) mutableState.update { it.copy(sending = false, error = "评论发送失败，请重试") } }
+            .onFailure { if (version == requestVersion) mutableState.update { it.copy(sending = false, error = HeikaLocale.t("评论发送失败，请重试")) } }
     }
 
     /** 作者对 AI 质量驳回提交人工复核。 */
     fun submitContentAppeal(reason: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
-        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = "该作品暂不支持申诉") }; return@launch }
-        if (reason.trim().length < 3) { mutableState.update { it.copy(notice = "申诉说明至少 3 个字") }; return@launch }
+        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = HeikaLocale.t("该作品暂不支持申诉")) }; return@launch }
+        if (reason.trim().length < 3) { mutableState.update { it.copy(notice = HeikaLocale.t("申诉说明至少 3 个字")) }; return@launch }
         mutableState.update { it.copy(operationSending = true) }
         runCatching { repository.submitContentAppeal(post.cloudId, reason) }
-            .onSuccess { mutableState.update { it.copy(operationSending = false, notice = "申诉已提交，人工复核结果会通过站内通知告知") } }
-            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: "申诉提交失败，请重试") } }
+            .onSuccess { mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("申诉已提交，人工复核结果会通过站内通知告知")) } }
+            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: HeikaLocale.t("申诉提交失败，请重试")) } }
     }
 
     /** 质量驳回后修改重提：仅做安全审核，通过后自动恢复公开。 */
     fun resubmitPost(title: String, body: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
-        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = "该作品暂不支持重提") }; return@launch }
-        if (title.trim().isEmpty() || body.trim().isEmpty()) { mutableState.update { it.copy(notice = "请补充标题与正文后再重提") }; return@launch }
+        if (!isUuid(post.cloudId)) { mutableState.update { it.copy(notice = HeikaLocale.t("该作品暂不支持重提")) }; return@launch }
+        if (title.trim().isEmpty() || body.trim().isEmpty()) { mutableState.update { it.copy(notice = HeikaLocale.t("请补充标题与正文后再重提")) }; return@launch }
         mutableState.update { it.copy(operationSending = true) }
         runCatching { repository.resubmitPost(post.cloudId, title, body) }
             .onSuccess {
-                mutableState.update { it.copy(operationSending = false, notice = "已修改并提交重提，本次仅做安全审核，通过后自动恢复公开") }
+                mutableState.update { it.copy(operationSending = false, notice = HeikaLocale.t("已修改并提交重提，本次仅做安全审核，通过后自动恢复公开")) }
                 load(post, force = true)
             }
-            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: "修改重提失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(operationSending = false, notice = error.message ?: HeikaLocale.t("修改重提失败，请重试")) } }
     }
 
     fun report(reason: String, note: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val post = mutableState.value.post ?: return@launch
         val version = requestVersion
         if (!isUuid(post.cloudId)) {
-            mutableState.update { it.copy(error = "该内容暂不支持举报") }
+            mutableState.update { it.copy(error = HeikaLocale.t("该内容暂不支持举报")) }
             return@launch
         }
         if (runCatching { auth.current() != null }.getOrDefault(false).not()) {
-            mutableState.update { it.copy(notice = "请先登录后举报内容") }
+            mutableState.update { it.copy(notice = HeikaLocale.t("请先登录后举报内容")) }
             return@launch
         }
         runCatching { repository.reportPost(post.cloudId, reason, note) }.onSuccess { result ->
             if (version != requestVersion) return@onSuccess
-            mutableState.update { it.copy(notice = if (result.optBoolean("duplicate")) "你已举报过这篇内容，平台会继续处理" else "举报已提交，平台会进行人工复核") }
-        }.onFailure { if (version == requestVersion) mutableState.update { it.copy(error = "举报提交失败，请重试") } }
+            mutableState.update { it.copy(notice = if (result.optBoolean("duplicate")) HeikaLocale.t("你已举报过这篇内容，平台会继续处理") else HeikaLocale.t("举报已提交，平台会进行人工复核")) }
+        }.onFailure { if (version == requestVersion) mutableState.update { it.copy(error = HeikaLocale.t("举报提交失败，请重试")) } }
     }
 
     private fun isUuid(value: String) = value.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))

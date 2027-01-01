@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarCheck, ChevronLeft, ChevronRight, Sparkles, Star } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { DailyOracle } from "@/lib/growth";
 import {
@@ -417,7 +418,7 @@ export default function FlipBookRoomClient() {
       title="翻页手账历书"
       accent="mint"
       right={
-        <Link href="/explore/poster?mode=recap&theme=ink" className="ex-sub-pill-btn">
+        <Link href={buildChildHref("/explore/poster?mode=recap&theme=ink", "/explore/book")} className="ex-sub-pill-btn">
           <Sparkles size={13} />
           <span>印月刊</span>
         </Link>

@@ -99,11 +99,12 @@ const imagePaths = (path: string) => {
   const [, folder, basename] = match;
   return { original: path, thumbnail: `${folder}${basename}-480.webp`, retina: `${folder}${basename}-960.webp` };
 };
-const validMediaPath = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster|motion))?\.(?:jpg|png|webp|gif|mp4|webm|mov|m4v|m4a|mp3|aac|ogg|wav)$/i;
+const validMediaPath = /^(?:(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-(?:480|960|poster|motion))?\.(?:jpg|png|webp|gif|mp4|webm|mov|m4v|m4a|mp3|aac|ogg|wav)|shared\/[0-9a-f]{64}\.(?:m4a|mp3|aac|ogg|wav|webm))$/i;
 const FEED_IMAGE_EXT_RE = /\.(?:jpg|jpeg|png|webp|gif)$/i;
 const MAX_FEED_SOURCE_BYTES = 5 * 1024 * 1024;
 const FEED_SHARP_MAX_CONCURRENT = 2;
-const AUDIO_MEDIA_EXT_RE = /\.(?:m4a|mp3|aac|ogg|wav)$/i;
+const AUDIO_MEDIA_EXT_RE = /\.(?:m4a|mp3|aac|ogg|wav|webm)$/i;
+const SHARED_AUDIO_PATH_RE = /^shared\/[0-9a-f]{64}\.(?:m4a|mp3|aac|ogg|wav|webm)$/i;
 const VALID_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VIDEO_UPLOAD_RATE_LIMIT = 10;
 const VIDEO_UPLOAD_IP_RATE_LIMIT = 30;
@@ -187,14 +188,16 @@ async function findMedia(
   if (!validMediaPath.test(path)) throw new ApiError(400, "媒体路径无效");
   if (AUDIO_MEDIA_EXT_RE.test(path)) {
     const admin = adminClient();
-    const [postAudioRes, consentRes] = await Promise.all([
+    const isSharedAudio = SHARED_AUDIO_PATH_RE.test(path);
+    const isWebmPath = /\.webm$/i.test(path);
+    const [postAudioRes, consentRes, blobRes] = await Promise.all([
       admin
         .from("posts")
         .select("id,status,visibility,author_id,bgm_disabled")
         .eq("bgm_path", path)
+        .eq("bgm_disabled", false)
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .limit(20),
       admin
         .from("audio_copyright_consents")
         .select("status")
@@ -202,20 +205,51 @@ async function findMedia(
         .eq("status", "taken_down")
         .limit(1)
         .maybeSingle(),
+      admin
+        .from("audio_blobs")
+        .select("id,status")
+        .eq("storage_path", path)
+        .limit(1)
+        .maybeSingle(),
     ]);
-    if (consentRes.data?.status === "taken_down" || postAudioRes.data?.bgm_disabled) {
+    dbError(postAudioRes.error);
+    dbError(consentRes.error);
+    dbError(blobRes.error);
+    if (consentRes.data?.status === "taken_down" || blobRes.data?.status === "taken_down") {
       return null;
     }
-    const postAudio = postAudioRes.data;
-    if (postAudio) {
-      const isListedPublic = postAudio.status === "published" && postAudio.visibility === "public";
-      const isPublic = isListedPublic && !(await isAuthorNotesPrivate(admin, postAudio.author_id as string | null));
-      if (isPublic) {
-        return { post_id: postAudio.id, posts: { status: postAudio.status }, isPublic: true };
+    const matchingPosts = (postAudioRes.data || []) as Array<{
+      id: string;
+      status: string;
+      visibility: string | null;
+      author_id: string | null;
+      bgm_disabled: boolean | null;
+    }>;
+    if (matchingPosts.length > 0) {
+      const pubCandidates = matchingPosts.filter(
+        (p) => p.status === "published" && p.visibility === "public",
+      );
+      if (pubCandidates.length > 0) {
+        const authorIds = [...new Set(pubCandidates.map((p) => p.author_id).filter((id): id is string => Boolean(id)))];
+        const privateAuthors = new Set<string>();
+        if (authorIds.length > 0) {
+          const { data: profs } = await admin.from("profiles").select("id,notes_private").in("id", authorIds);
+          for (const prof of profs || []) {
+            if (prof.notes_private === true) privateAuthors.add(String(prof.id));
+          }
+        }
+        const pub = pubCandidates.find((p) => !p.author_id || !privateAuthors.has(String(p.author_id)));
+        if (pub) {
+          return { post_id: pub.id, posts: { status: pub.status }, isPublic: true };
+        }
       }
       if (!publishedOnly && viewerUserId) {
-        if (postAudio.author_id === viewerUserId || await isViewerAdminRole(admin, viewerUserId)) {
-          return { post_id: postAudio.id, posts: { status: postAudio.status }, isPublic: false };
+        const ownedPost = matchingPosts.find((p) => p.author_id === viewerUserId);
+        if (ownedPost) {
+          return { post_id: ownedPost.id, posts: { status: ownedPost.status }, isPublic: false };
+        }
+        if (await isViewerAdminRole(admin, viewerUserId)) {
+          return { post_id: matchingPosts[0].id, posts: { status: matchingPosts[0].status }, isPublic: false };
         }
       }
       return null;
@@ -223,8 +257,24 @@ async function findMedia(
     if (!publishedOnly) {
       const { data: assets } = await db.from("media_assets").select("storage_path").eq("storage_path", path).limit(1);
       if (assets && assets.length) return { post_id: assets[0].storage_path, posts: { status: "staging" }, isPublic: false };
+      if (viewerUserId && blobRes.data?.status === "active") {
+        const { data: ownConsent } = await admin
+          .from("audio_copyright_consents")
+          .select("id")
+          .eq("user_id", viewerUserId)
+          .eq("storage_path", path)
+          .eq("status", "active")
+          .limit(1)
+          .maybeSingle();
+        if (ownConsent) {
+          return { post_id: path, posts: { status: "staging" }, isPublic: false };
+        }
+      }
     }
-    return null;
+    // Preserve non-shared .webm videos stored in post_media when not registered as BGM/audio_blob.
+    if (!isWebmPath || isSharedAudio || blobRes.data) {
+      return null;
+    }
   }
   let query = db.from("post_media")
     .select("post_id,posts!inner(status,visibility,author_id)")
@@ -790,13 +840,14 @@ export async function GET(req: NextRequest) {
       }
       // 公开应用素材（含已登录网页端与携带 Authorization 的原生 App 请求）均可通过服务角色签名读取；下架/禁用音频绝不回退。
       const isAudioPath = AUDIO_MEDIA_EXT_RE.test(path);
-      const appMedia = !media && !isAudioPath ? await canReadAppMedia(path, user?.id || null) : { allowed: false, isPublic: false };
+      const canCheckAppMedia = !isAudioPath || (/\.webm$/i.test(path) && !SHARED_AUDIO_PATH_RE.test(path));
+      const appMedia = !media && canCheckAppMedia ? await canReadAppMedia(path, user?.id || null) : { allowed: false, isPublic: false };
       if (!media && !appMedia.allowed) throw new ApiError(404, "媒体不存在");
       // 仅 published + public（或已发布应用的公开修订）才视作公开可共享缓存的 feed 媒体。
       const isPublicFeedMedia = media ? media.isPublic : appMedia.isPublic;
-      // 公开应用素材或服务端镜像写入的 staging 资产必须用服务角色签名，避免 storage.objects.owner 为空导致 403/404。
+      // 公开应用素材、服务端镜像写入的 staging 资产或经授权校验的音频必须用服务角色签名，避免 storage.objects RLS 拒绝。
       const isStagingMedia = media?.posts?.status === "staging";
-      const signer = appMedia.allowed || isStagingMedia ? adminClient() : db;
+      const signer = appMedia.allowed || isStagingMedia || isAudioPath ? adminClient() : db;
       const isPublicRedirect = isPublicFeedMedia && !user;
       const bucket = mediaBucketForPath(path);
       const feedThumbHeaders: Record<string, string> = isPublicFeedMedia
@@ -893,10 +944,11 @@ export async function GET(req: NextRequest) {
     const path = req.nextUrl.searchParams.get("path") || "";
     const media = await findMedia(db, path, false, user?.id || null);
     const isAudioPath = AUDIO_MEDIA_EXT_RE.test(path);
-    const appMedia = !media && !isAudioPath ? await canReadAppMedia(path, user?.id || null) : { allowed: false, isPublic: false };
+    const canCheckAppMedia = !isAudioPath || (/\.webm$/i.test(path) && !SHARED_AUDIO_PATH_RE.test(path));
+    const appMedia = !media && canCheckAppMedia ? await canReadAppMedia(path, user?.id || null) : { allowed: false, isPublic: false };
     if (!media && !appMedia.allowed) throw new ApiError(404, "媒体不存在");
     const isStagingMedia = media?.posts?.status === "staging";
-    const signer = appMedia.allowed || isStagingMedia ? adminClient() : db;
+    const signer = appMedia.allowed || isStagingMedia || isAudioPath ? adminClient() : db;
     const { data, error } = await signer.storage.from(mediaBucketForPath(path)).createSignedUrl(path, 604800);
     dbError(error);
     return { url: data?.signedUrl ? publicStorageUrl(data.signedUrl) : null, expires_in: 604800 };

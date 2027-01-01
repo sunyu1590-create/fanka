@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,7 +15,19 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class NativeActionState(val loading: Boolean = false, val sending: Boolean = false, val membershipLoaded: Boolean = false, val tier: String = "free", val experience: Int = 0, val membershipData: JSONObject? = null, val redeemPreview: JSONObject? = null, val redeemResult: JSONObject? = null, val error: String? = null, val notice: String? = null)
+data class NativeActionState(
+    val loading: Boolean = false,
+    val sending: Boolean = false,
+    val membershipLoaded: Boolean = false,
+    val tier: String = "free",
+    val experience: Int = 0,
+    val membershipData: JSONObject? = null,
+    val redeemPreview: JSONObject? = null,
+    val redeemResult: JSONObject? = null,
+    val error: String? = null,
+    val notice: String? = null,
+    val feedbackSubmitted: Boolean = false,
+)
 
 @HiltViewModel
 class NativeActionViewModel @Inject constructor(private val repository: HeikaRepository, private val auth: AuthRepository) : ViewModel() {
@@ -23,7 +36,7 @@ class NativeActionViewModel @Inject constructor(private val repository: HeikaRep
 
     fun loadMembership() = viewModelScope.launch(HeikaCoroutineGuard) {
         if (runCatching { auth.current() }.getOrNull() == null) {
-            mutableState.update { it.copy(loading = false, error = "登录后查看当前会员等级") }
+            mutableState.update { it.copy(loading = false, error = HeikaLocale.t("登录后查看当前会员等级")) }
             return@launch
         }
         mutableState.update { it.copy(loading = true, error = null) }
@@ -41,7 +54,7 @@ class NativeActionViewModel @Inject constructor(private val repository: HeikaRep
                     error = null,
                 )
             }
-        }.onFailure { error -> mutableState.update { it.copy(loading = false, membershipLoaded = false, error = error.message ?: "会员信息加载失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(loading = false, membershipLoaded = false, error = error.message ?: HeikaLocale.t("会员信息加载失败")) } }
     }
 
     /**
@@ -83,55 +96,90 @@ class NativeActionViewModel @Inject constructor(private val repository: HeikaRep
     }
 
     fun previewMembershipCode(code: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        if (runCatching { auth.current() }.getOrNull() == null) { mutableState.update { it.copy(error = "请先登录后兑换会员激活码") }; return@launch }
+        if (runCatching { auth.current() }.getOrNull() == null) { mutableState.update { it.copy(error = HeikaLocale.t("请先登录后兑换会员激活码")) }; return@launch }
         mutableState.update { it.copy(sending = true, error = null, notice = null, redeemPreview = null, redeemResult = null) }
         runCatching { repository.redeemMembership("preview", code.trim().uppercase()) }.onSuccess { data ->
             if (data.optString("status") != "valid" || data.optString("previewToken").isBlank()) {
                 val reason = when (data.optString("status")) {
-                    "already_redeemed" -> "此激活码已经兑换"
-                    "disabled" -> "此激活码已停用"
-                    "expired" -> "此激活码已过期"
-                    "not_found" -> "没有找到此激活码，请检查输入"
-                    "permanent_membership" -> "当前账号已有永久会员，无法兑换"
-                    else -> "激活码暂时不可用，请核对卡密或稍后重试"
+                    "already_redeemed" -> HeikaLocale.t("此激活码已经兑换")
+                    "disabled" -> HeikaLocale.t("此激活码已停用")
+                    "expired" -> HeikaLocale.t("此激活码已过期")
+                    "not_found" -> HeikaLocale.t("没有找到此激活码，请检查输入")
+                    "permanent_membership" -> HeikaLocale.t("当前账号已有永久会员，无法兑换")
+                    else -> HeikaLocale.t("激活码暂时不可用，请核对卡密或稍后重试")
                 }
                 mutableState.update { it.copy(sending = false, redeemPreview = null, error = reason) }
             } else mutableState.update { it.copy(sending = false, redeemPreview = data, error = null) }
-        }.onFailure { error -> mutableState.update { it.copy(sending = false, error = error.message ?: "激活码验证失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(sending = false, error = error.message ?: HeikaLocale.t("激活码验证失败")) } }
     }
 
     fun confirmMembershipCode(code: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val previewToken = mutableState.value.redeemPreview?.optString("previewToken").orEmpty()
-        if (previewToken.isBlank()) { mutableState.update { it.copy(error = "请先重新验证激活码") }; return@launch }
+        if (previewToken.isBlank()) { mutableState.update { it.copy(error = HeikaLocale.t("请先重新验证激活码")) }; return@launch }
         mutableState.update { it.copy(sending = true, error = null, notice = null) }
         runCatching { repository.redeemMembership("redeem", previewToken) }.onSuccess { result ->
             if (result.optString("status") != "redeemed") {
                 val reason = when (result.optString("status")) {
-                    "preview_expired" -> "兑换确认已过期，请重新验证激活码"
-                    "already_redeemed" -> "此激活码已经兑换"
-                    "disabled" -> "此激活码已停用"
-                    "expired" -> "此激活码已过期"
-                    "permanent_membership" -> "当前账号已有永久会员，无法兑换"
-                    else -> "兑换未完成，请刷新会员状态后重试"
+                    "preview_expired" -> HeikaLocale.t("兑换确认已过期，请重新验证激活码")
+                    "already_redeemed" -> HeikaLocale.t("此激活码已经兑换")
+                    "disabled" -> HeikaLocale.t("此激活码已停用")
+                    "expired" -> HeikaLocale.t("此激活码已过期")
+                    "permanent_membership" -> HeikaLocale.t("当前账号已有永久会员，无法兑换")
+                    else -> HeikaLocale.t("兑换未完成，请刷新会员状态后重试")
                 }
                 mutableState.update { it.copy(sending = false, error = reason) }
             } else {
                 mutableState.update { it.copy(sending = false, redeemPreview = null, redeemResult = result, tier = result.optString("membershipTier", result.optString("tier", it.tier)), notice = "会员权益已激活", error = null) }
                 loadMembership()
             }
-        }.onFailure { error -> mutableState.update { it.copy(sending = false, error = error.message ?: "激活码兑换失败，可安全重试") } }
+        }.onFailure { error -> mutableState.update { it.copy(sending = false, error = error.message ?: HeikaLocale.t("激活码兑换失败，可安全重试")) } }
     }
 
     fun clearMembershipRedemption() = mutableState.update { it.copy(redeemPreview = null, redeemResult = null, error = null) }
 
-    fun submitFeedback(category: String, message: String) = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun submitFeedback(
+        category: String,
+        message: String,
+        attachmentBytes: ByteArray? = null,
+        attachmentMime: String? = null,
+        attachmentName: String? = null,
+    ) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (runCatching { auth.current() }.getOrNull() == null) {
-            mutableState.update { it.copy(error = "请先登录后提交意见反馈") }
+            mutableState.update { it.copy(error = HeikaLocale.t("请先登录后提交意见反馈"), notice = null, feedbackSubmitted = false) }
             return@launch
         }
-        mutableState.update { it.copy(sending = true, error = null, notice = null) }
-        runCatching { repository.submitFeedback(category, message.trim()) }
-            .onSuccess { mutableState.update { it.copy(sending = false, notice = "反馈已提交，感谢你的建议。") } }
-            .onFailure { error -> mutableState.update { it.copy(sending = false, error = error.message ?: "反馈提交失败") } }
+        mutableState.update { it.copy(sending = true, error = null, notice = null, feedbackSubmitted = false) }
+        runCatching {
+            repository.submitFeedback(
+                category = category,
+                message = message.trim(),
+                attachmentBytes = attachmentBytes,
+                attachmentMime = attachmentMime,
+                attachmentName = attachmentName,
+            )
+        }
+            .onSuccess {
+                mutableState.update {
+                    it.copy(
+                        sending = false,
+                        error = null,
+                        notice = HeikaLocale.t("反馈已提交，感谢你的建议。"),
+                        feedbackSubmitted = true,
+                    )
+                }
+            }
+            .onFailure { error ->
+                mutableState.update {
+                    it.copy(
+                        sending = false,
+                        error = error.message ?: HeikaLocale.t("反馈提交失败"),
+                        feedbackSubmitted = false,
+                    )
+                }
+            }
+    }
+
+    fun resetFeedback() = mutableState.update {
+        it.copy(sending = false, error = null, notice = null, feedbackSubmitted = false)
     }
 }

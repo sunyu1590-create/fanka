@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.app.ActivityManager
 import android.content.ClipboardManager
 import android.content.Context
@@ -71,9 +72,9 @@ object HeikaSmartAdvisor {
             preferences.setMotionSpeed("fast")
             if (smartEnabled && "smart_low_perf_device" !in dismissed && shownThisSession.add("smart_low_perf_device")) {
                 HeikaNoticeBus.showSmart(
-                    message = "检测到设备配置偏轻，已自动切换为极速性能档",
+                    message = HeikaLocale.t("检测到设备配置偏轻，已自动切换为极速性能档"),
                     smartKey = "smart_low_perf_device",
-                    actionLabel = "去调整",
+                    actionLabel = HeikaLocale.t("去调整"),
                     onAction = onOpenMotionSettings,
                 )
             }
@@ -106,9 +107,9 @@ object HeikaSmartAdvisor {
         if (isPowerSave || (!isCharging && pct <= 15)) {
             if (shownThisSession.add(key)) {
                 HeikaNoticeBus.showSmart(
-                    message = if (isPowerSave) "系统已开启省电模式，建议启用极速性能模式" else "当前电量 ${pct}%，建议开启极速性能模式续航",
+                    message = if (isPowerSave) HeikaLocale.t("系统已开启省电模式，建议启用极速性能模式") else HeikaLocale.t("当前电量 ${pct}%，建议开启极速性能模式续航"),
                     smartKey = key,
-                    actionLabel = "立即开启",
+                    actionLabel = HeikaLocale.t("立即开启"),
                     onAction = onEnableTurbo,
                     onDismissForever = { onDismissForever(key) },
                 )
@@ -136,9 +137,9 @@ object HeikaSmartAdvisor {
             jankStreakCount++
             if (jankStreakCount >= 8 && shownThisSession.add(key)) {
                 HeikaNoticeBus.showSmart(
-                    message = "检测到列表滑动掉帧，建议开启极速性能模式",
+                    message = HeikaLocale.t("检测到列表滑动掉帧，建议开启极速性能模式"),
                     smartKey = key,
-                    actionLabel = "开启",
+                    actionLabel = HeikaLocale.t("开启"),
                     onAction = onEnableTurbo,
                     onDismissForever = { onDismissForever(key) },
                 )
@@ -163,9 +164,9 @@ object HeikaSmartAdvisor {
             !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
         if (isCellular && shownThisSession.add(key)) {
             HeikaNoticeBus.showSmart(
-                message = "当前使用移动网络，可开启省流低图加载",
+                message = HeikaLocale.t("当前使用移动网络，可开启省流低图加载"),
                 smartKey = key,
-                actionLabel = "开启省流",
+                actionLabel = HeikaLocale.t("开启省流"),
                 onAction = onEnableDataSaver,
                 onDismissForever = { onDismissForever(key) },
             )
@@ -176,9 +177,9 @@ object HeikaSmartAdvisor {
     fun notifyNetworkRestored(smartEnabled: Boolean, onRefresh: () -> Unit) {
         if (!smartEnabled) return
         HeikaNoticeBus.showSmart(
-            message = "网络已恢复连接",
+            message = HeikaLocale.t("网络已恢复连接"),
             smartKey = "smart_network_restored",
-            actionLabel = "刷新",
+            actionLabel = HeikaLocale.t("刷新"),
             onAction = onRefresh,
         )
     }
@@ -196,9 +197,9 @@ object HeikaSmartAdvisor {
         if (bg.mode == "image" && bg.imagePath.isNotBlank() && bg.dimAlpha < 0.28f) {
             if (shownThisSession.add(key)) {
                 HeikaNoticeBus.showSmart(
-                    message = "自定义背景压暗偏低，可能影响文字清晰度",
+                    message = HeikaLocale.t("自定义背景压暗偏低，可能影响文字清晰度"),
                     smartKey = key,
-                    actionLabel = "一键优化",
+                    actionLabel = HeikaLocale.t("一键优化"),
                     onAction = onOptimizeDim,
                     onDismissForever = { onDismissForever(key) },
                 )
@@ -220,9 +221,9 @@ object HeikaSmartAdvisor {
         val raw = prefs.getString("draft_json", null).orEmpty()
         if (raw.contains("\"name\"") && !raw.contains("\"name\":\"\"") && shownThisSession.add(key)) {
             HeikaNoticeBus.showSmart(
-                message = "发现未提交的应用发布草稿",
+                message = HeikaLocale.t("发现未提交的应用发布草稿"),
                 smartKey = key,
-                actionLabel = "继续编辑",
+                actionLabel = HeikaLocale.t("继续编辑"),
                 onAction = onResumeDraft,
                 onDismissForever = { onDismissForever(key) },
             )
@@ -241,9 +242,9 @@ object HeikaSmartAdvisor {
         if (shownThisSession.add(key)) {
             val pct = (progressFraction * 100f).toInt().coerceIn(15, 95)
             HeikaNoticeBus.showSmart(
-                message = "上次读到第 ${pct}%",
+                message = HeikaLocale.t("上次读到第 ${pct}%"),
                 smartKey = key,
-                actionLabel = "一键定位",
+                actionLabel = HeikaLocale.t("一键定位"),
                 onAction = onJumpToSaved,
             )
         }
@@ -262,9 +263,9 @@ object HeikaSmartAdvisor {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         if ((hour >= 23 || hour < 6) && shownThisSession.add(key)) {
             HeikaNoticeBus.showSmart(
-                message = "夜深了，可切换深色模式护眼阅读",
+                message = HeikaLocale.t("夜深了，可切换深色模式护眼阅读"),
                 smartKey = key,
-                actionLabel = "切换深色",
+                actionLabel = HeikaLocale.t("切换深色"),
                 onAction = onSwitchDark,
                 onDismissForever = { onDismissForever(key) },
             )
@@ -281,9 +282,9 @@ object HeikaSmartAdvisor {
         if (!smartEnabled || updateCount <= 0 || key in shownThisSession) return
         if (shownThisSession.add(key)) {
             HeikaNoticeBus.showSmart(
-                message = "已获取应用中有 $updateCount 项可更新版本",
+                message = HeikaLocale.t("已获取应用中有 $updateCount 项可更新版本"),
                 smartKey = key,
-                actionLabel = "查看",
+                actionLabel = HeikaLocale.t("查看"),
                 onAction = onOpenAcquisitions,
             )
         }
@@ -308,9 +309,9 @@ object HeikaSmartAdvisor {
         if (redeemMatch != null) {
             val code = redeemMatch.value.uppercase()
             HeikaNoticeBus.showSmart(
-                message = "检测到剪贴板认证码 $code",
+                message = HeikaLocale.t("检测到剪贴板认证码 $code"),
                 smartKey = "smart_clip_$code",
-                actionLabel = "去兑换",
+                actionLabel = HeikaLocale.t("去兑换"),
                 onAction = { onOpenRedeem(code) },
             )
             return
@@ -324,9 +325,9 @@ object HeikaSmartAdvisor {
             val hasHeikaPath = Regex("/(?:posts|p|apps|u|series|mall|store|collection)/?", RegexOption.IGNORE_CASE).containsMatchIn(lower)
             if (isHeikaHost || hasHeikaPath) {
                 HeikaNoticeBus.showSmart(
-                    message = "检测到剪贴板中的黑卡站内链接",
+                    message = HeikaLocale.t("检测到剪贴板中的黑卡站内链接"),
                     smartKey = "smart_clip_${rawUrl.hashCode()}",
-                    actionLabel = "立即直达",
+                    actionLabel = HeikaLocale.t("立即直达"),
                     onAction = { onOpenUrl(rawUrl) },
                 )
             }
@@ -349,14 +350,14 @@ object HeikaSmartAdvisor {
             if (mb >= 300 && shownThisSession.add(key)) {
                 withContext(Dispatchers.Main) {
                     HeikaNoticeBus.showSmart(
-                        message = "图片缓存已占用 ${mb} MB，可一键清理释放空间",
+                        message = HeikaLocale.t("图片缓存已占用 ${mb} MB，可一键清理释放空间"),
                         smartKey = key,
-                        actionLabel = "立即清理",
+                        actionLabel = HeikaLocale.t("立即清理"),
                         onAction = {
                             scope.launch(HeikaCoroutineGuard) {
                                 imageCache.clear()
                                 withContext(Dispatchers.Main) {
-                                    HeikaNoticeBus.show("已清理 ${mb} MB 图片缓存", HeikaNoticeKind.SUCCESS)
+                                    HeikaNoticeBus.show(HeikaLocale.t("已清理 ${mb} MB 图片缓存"), HeikaNoticeKind.SUCCESS)
                                 }
                             }
                         },

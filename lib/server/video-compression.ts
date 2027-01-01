@@ -240,7 +240,7 @@ export const MAX_APP_MOTION_MP4_BYTES = 10 * 1024 * 1024;
 export const MAX_LIVE_PHOTO_MP4_BYTES = 4 * 1024 * 1024;
 export const MAX_LIVE_PHOTO_RAW_BYTES = 30 * 1024 * 1024;
 export const MAX_LIVE_PHOTO_GIF_BYTES = 20 * 1024 * 1024;
-export const MAX_LIVE_PHOTO_DURATION_SEC = 6;
+export const MAX_LIVE_PHOTO_DURATION_SEC = 10;
 
 export type SupportedVideoInputExt = "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" | "3gp" | "ogv" | "gif";
 

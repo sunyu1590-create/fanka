@@ -338,7 +338,7 @@ class StoreRepository @Inject constructor(
             val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
             if (!result.isSuccessful) {
                 val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-                throw IOException(message ?: "商城服务暂时不可用（HTTP ${result.code()}）")
+                throw IOException(message ?: HeikaLocale.t("商城服务暂时不可用（HTTP ${result.code()}）"))
             }
             if (upperMethod != "GET") {
                 NativeSwrCache.invalidatePrefix("/api/v1/store")

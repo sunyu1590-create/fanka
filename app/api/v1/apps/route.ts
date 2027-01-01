@@ -4,6 +4,7 @@ import { adminClient } from "@/lib/server/admin-client";
 import { getAppPlatformSettings, publicAppDTO } from "@/lib/server/apps";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
 import { guestAccessLimits, guestAppAcquireUsage } from "@/lib/server/guest-flip-quota";
+import { enforceGuestAllSearchQuota } from "@/lib/server/github-live";
 import { canonicalQueryKey, getCachedOrFetch } from "@/lib/server/ttl-cache";
 import { formatCategorySpotlightTitle } from "@/lib/apps-editorial-config";
 import {
@@ -56,6 +57,11 @@ export async function GET(req: NextRequest) {
     if (!user) {
       enforceGuestTotal(req);
       enforceGuestRate(req, "apps");
+      const rawQ = (req.nextUrl.searchParams.get("q") || "").trim();
+      const rawPage = Number(req.nextUrl.searchParams.get("page")) || 1;
+      if (rawQ && rawPage <= 1) {
+        await enforceGuestAllSearchQuota(req, rawQ);
+      }
     }
     const guestUsed = user ? 0 : await guestAppAcquireUsage(req);
     const cacheKey = `apps:${user ? "auth" : "guest"}:${canonicalQueryKey(req.nextUrl.searchParams, APPS_QUERY_KEYS)}`;

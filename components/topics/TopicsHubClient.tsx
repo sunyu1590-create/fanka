@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import { ArrowLeft, Bell, BellRing, Plus, Search, X } from "lucide-react";
 import { cloudFetch, cloudRequest } from "@/lib/cloud";
 import { formatTopicCount, topicHref, type TopicSummary } from "@/lib/topics";
@@ -162,7 +163,7 @@ export default function TopicsHubClient({ initialTopics }: { initialTopics: Topi
       <header className="hk-topic-topbar">
         <div className="hk-topic-topbar-inner">
           <div className="hk-topic-nav-left">
-            <button type="button" className="hk-topic-back" onClick={() => goBack(router, "/?tab=discover")}>
+            <button type="button" className="hk-topic-back" onClick={() => goBack(router, "/?tab=discover", { dir: "pop" })}>
               <ArrowLeft size={16} />
               <span>返回</span>
             </button>
@@ -185,6 +186,7 @@ export default function TopicsHubClient({ initialTopics }: { initialTopics: Topi
       </header>
 
       <main className="hk-topic-container">
+        <HeikaPageMotion variant="push">
         <section className="hk-topics-header">
           <div className="hk-topics-header-title">
             <TopicIcon name="" iconKey="brand" size="lg" variant="badge" />
@@ -311,6 +313,7 @@ export default function TopicsHubClient({ initialTopics }: { initialTopics: Topi
             )}
           </div>
         )}
+        </HeikaPageMotion>
       </main>
 
       {toast && (

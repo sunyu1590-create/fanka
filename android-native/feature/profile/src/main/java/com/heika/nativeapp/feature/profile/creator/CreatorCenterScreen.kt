@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -42,23 +43,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.heika.nativeapp.data.HeikaPost
+import com.heika.nativeapp.ui.HeikaAnimatedRedDot
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.performHeikaHaptic
 import kotlin.math.min
 
 @Composable
@@ -78,9 +86,20 @@ fun CreatorCenterScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val palette = rememberCreatorPalette()
-    val redDots = remember(state.analytics) { resolveRedDots(state.analytics) }
+    val redDots = state.resolvedRedDots
     val motion = LocalHeikaMotion.current
     val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
+    val haptics = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshUnreadNotifications()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Keep reference to callback signature cleanly
     val handleActionHref: (String) -> Unit = { href ->
@@ -118,13 +137,13 @@ fun CreatorCenterScreen(
                         ) {
                             Icon(
                                 imageVector = HeikaIcons.Back,
-                                contentDescription = "返回",
+                                contentDescription = HeikaLocale.t("返回"),
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
                         Text(
-                            text = "创作者中心",
+                            text = HeikaLocale.t("创作者中心"),
                             color = palette.textPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -145,10 +164,23 @@ fun CreatorCenterScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .clickable(onClick = onNotifications),
+                                .clickable {
+                                    viewModel.clearNotificationDot()
+                                    onNotifications()
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(HeikaIcons.Notifications, contentDescription = "通知", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+                            Icon(HeikaIcons.Notifications, contentDescription = HeikaLocale.t("通知"), tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+                            HeikaAnimatedRedDot(
+                                visible = state.unreadNotificationCount > 0,
+                                color = Color(0xFFFE2C55),
+                                size = 7.dp,
+                                borderColor = palette.canvas,
+                                borderWidth = 1.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-6).dp, y = 6.dp),
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -157,7 +189,7 @@ fun CreatorCenterScreen(
                                 .clickable(onClick = onSettings),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(HeikaIcons.Settings, contentDescription = "设置", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+                            Icon(HeikaIcons.Settings, contentDescription = HeikaLocale.t("设置"), tint = palette.textPrimary, modifier = Modifier.size(19.dp))
                         }
                     }
 
@@ -193,7 +225,10 @@ fun CreatorCenterScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { viewModel.selectMainTab(tab) }
+                                            .clickable {
+                                                if (!selected) performHeikaHaptic(haptics, motion.haptics)
+                                                viewModel.selectMainTab(tab)
+                                            }
                                             .padding(top = 6.dp, bottom = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
@@ -206,13 +241,12 @@ fun CreatorCenterScreen(
                                                 maxLines = 1,
                                                 modifier = Modifier.padding(horizontal = 4.dp),
                                             )
-                                            if (showDot) {
-                                                CreatorRedDot(
-                                                    palette = palette,
-                                                    size = 6.dp,
-                                                    modifier = Modifier.align(Alignment.TopEnd),
-                                                )
-                                            }
+                                            HeikaAnimatedRedDot(
+                                                visible = showDot,
+                                                color = palette.redDot,
+                                                size = 6.dp,
+                                                modifier = Modifier.align(Alignment.TopEnd),
+                                            )
                                         }
                                     }
                                 }
@@ -294,7 +328,18 @@ fun CreatorCenterScreen(
                                     claimingKey = state.claimingKey,
                                     claimingPerkKey = state.claimingPerkKey,
                                     protectingStreak = state.protectingStreak,
+                                    boostCards = state.boostCards,
+                                    boostSummary = state.boostSummary,
+                                    contributionTier = state.contributionTier,
+                                    expiringCards = state.expiringCards,
+                                    breakoutPosts = state.breakoutPosts,
+                                    boostLoading = state.boostLoading,
+                                    boostError = state.boostError,
+                                    boostFilter = state.boostFilter,
+                                    checkingIn = state.checkingIn,
+                                    compareSelectedIds = state.compareSelectedIds,
                                     dismissedTipIds = state.dismissedTipIds,
+                                    redDotsOverride = redDots,
                                     palette = palette,
                                     onSubTabChange = viewModel::selectSubTab,
                                     onDaysChange = viewModel::selectDays,
@@ -304,6 +349,12 @@ fun CreatorCenterScreen(
                                     onClaimMission = viewModel::claimMission,
                                     onClaimPerk = viewModel::claimPerk,
                                     onProtectStreak = viewModel::protectStreak,
+                                    onBoostFilterChange = viewModel::selectBoostFilter,
+                                    onCheckin = viewModel::performDailyCheckin,
+                                    onOpenBoostSheet = { postId, postTitle -> viewModel.openBoostSheet(postId, postTitle) },
+                                    onToggleCompareWork = viewModel::toggleCompareWork,
+                                    onClearCompare = viewModel::clearCompareWorks,
+                                    onRetryBoost = { viewModel.loadBoostCards(isRefresh = true) },
                                     onDismissTip = viewModel::dismissTip,
                                     onPublish = onPublish,
                                     onOpenWork = onOpenPostById,
@@ -394,6 +445,23 @@ fun CreatorCenterScreen(
             onOpenWebPath = onOpenWebPath,
         )
     }
+
+    if (state.boostSheetOpen) {
+        BoostCardUseSheet(
+            cards = state.boostCards,
+            eligiblePosts = state.eligiblePosts,
+            loading = state.boostLoading,
+            submitting = state.usingBoostCard,
+            error = state.boostError,
+            preselectedPostId = state.boostSheetPreselectedPostId,
+            preselectedPostTitle = state.boostSheetPreselectedPostTitle,
+            contributionTier = state.contributionTier,
+            palette = palette,
+            onRetry = { viewModel.loadBoostCards(isRefresh = true) },
+            onSubmit = { cardId, postId -> viewModel.useBoostCard(cardId, postId) },
+            onDismiss = viewModel::dismissBoostSheet,
+        )
+    }
 }
 
 /* ==================== 首页 ==================== */
@@ -436,7 +504,7 @@ private fun CreatorHomeSection(
                 ) {
                     Text(state.error, color = palette.red, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    Text("重试", color = palette.red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onRetry))
+                    Text(HeikaLocale.t("重试"), color = palette.red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onRetry))
                 }
             }
         }
@@ -495,7 +563,7 @@ private fun CreatorHomeSection(
                         CreatorStatusPill(label = data.profile.certificationLabel, tone = "blue", palette = palette)
                     }
                     Text(
-                        text = data.profile.bio.ifBlank { "持续创作，记录你的高光灵感" },
+                        text = data.profile.bio.ifBlank { HeikaLocale.t("持续创作，记录你的高光灵感") },
                         color = palette.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -510,7 +578,7 @@ private fun CreatorHomeSection(
                     modifier = Modifier.clickable { onPublish(null) },
                 ) {
                     Text(
-                        text = "去发布",
+                        text = HeikaLocale.t("去发布"),
                         color = palette.ctaText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -592,7 +660,7 @@ private fun CreatorHomeSection(
                             if (day.posted) {
                                 Icon(
                                     imageVector = HeikaIcons.Check,
-                                    contentDescription = "已发布",
+                                    contentDescription = HeikaLocale.t("已发布"),
                                     tint = palette.emeraldText,
                                     modifier = Modifier.size(13.dp),
                                 )
@@ -626,13 +694,13 @@ private fun CreatorHomeSection(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(m.title, color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${min(m.progress, m.target)}/${m.target} · +${m.points} 经验",
+                                        HeikaLocale.t("${min(m.progress, m.target)}/${m.target} · +${m.points} 经验"),
                                         color = palette.textMuted,
                                         fontSize = 10.sp,
                                     )
                                 }
                                 when {
-                                    m.claimed -> CreatorStatusPill("已领", "green", palette)
+                                    m.claimed -> CreatorStatusPill(HeikaLocale.t("已领"), "green", palette)
                                     done -> Surface(
                                         shape = RoundedCornerShape(7.dp),
                                         color = palette.emeraldBg,
@@ -653,7 +721,7 @@ private fun CreatorHomeSection(
                                         modifier = Modifier.clickable { onPublish(null) },
                                     ) {
                                         Text(
-                                            "去完成",
+                                            HeikaLocale.t("去完成"),
                                             color = palette.textSecondary,
                                             fontSize = 11.sp,
                                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -676,7 +744,7 @@ private fun CreatorHomeSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("数据分析", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("数据分析"), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Box(
                             modifier = Modifier
                                 .size(22.dp)
@@ -684,7 +752,7 @@ private fun CreatorHomeSection(
                                 .clickable(onClick = onOpenMetricsDialog),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(HeikaIcons.Help, contentDescription = "数据口径说明", tint = palette.textMuted, modifier = Modifier.size(15.dp))
+                            Icon(HeikaIcons.Help, contentDescription = HeikaLocale.t("数据口径说明"), tint = palette.textMuted, modifier = Modifier.size(15.dp))
                         }
                     }
                     Row(
@@ -720,9 +788,9 @@ private fun CreatorHomeSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(
-                        Triple("阅读量", data.kpis.periodViews, data.kpis.viewsDeltaPct),
-                        Triple("净增粉丝", data.kpis.periodNetFollowers, data.kpis.followersDeltaPct),
-                        Triple("互动点赞", data.kpis.periodLikes, data.kpis.likesDeltaPct),
+                        Triple(HeikaLocale.t("阅读量"), data.kpis.periodViews, data.kpis.viewsDeltaPct),
+                        Triple(HeikaLocale.t("净增粉丝"), data.kpis.periodNetFollowers, data.kpis.followersDeltaPct),
+                        Triple(HeikaLocale.t("互动点赞"), data.kpis.periodLikes, data.kpis.likesDeltaPct),
                     ).forEach { (label, value, delta) ->
                         Column(
                             modifier = Modifier
@@ -761,12 +829,12 @@ private fun CreatorHomeSection(
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CreatorStatusPill("最新作品", "blue", palette)
+                                CreatorStatusPill(HeikaLocale.t("最新作品"), "blue", palette)
                                 Text(formatShortDate(latest.publishedAt ?: latest.createdAt), color = palette.textMuted, fontSize = 10.sp)
                             }
-                            Text(latest.title.ifBlank { "未命名作品" }, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(latest.title.ifBlank { HeikaLocale.t("未命名作品") }, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "阅读 ${formatCompactNumber(latest.views)}  ·  点赞 ${formatCompactNumber(latest.likes)}  ·  收藏 ${formatCompactNumber(latest.saves)}",
+                                HeikaLocale.t("阅读 ${formatCompactNumber(latest.views)}  ·  点赞 ${formatCompactNumber(latest.likes)}  ·  收藏 ${formatCompactNumber(latest.saves)}"),
                                 color = palette.textSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -776,7 +844,7 @@ private fun CreatorHomeSection(
                     }
                 } else {
                     Text(
-                        "还没有发布作品，发布后将在此展示最新表现",
+                        HeikaLocale.t("还没有发布作品，发布后将在此展示最新表现"),
                         color = palette.textMuted,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(vertical = 4.dp),
@@ -792,7 +860,7 @@ private fun CreatorHomeSection(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("进入完整数据中心", color = palette.blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("进入完整数据中心"), color = palette.blue, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.width(3.dp))
                     Icon(HeikaIcons.Forward, null, tint = palette.blue, modifier = Modifier.size(14.dp))
                 }
@@ -808,22 +876,22 @@ private fun CreatorHomeSection(
                     .padding(horizontal = 10.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                QuickToolItem("全部", palette, onClick = onOpenTools) {
+                QuickToolItem(HeikaLocale.t("全部"), palette, onClick = onOpenTools) {
                     CreatorGridIcon(palette.textPrimary, size = 18.dp)
                 }
-                QuickToolItem("创作灵感", palette, onClick = { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.TOPICS) }) {
+                QuickToolItem(HeikaLocale.t("创作灵感"), palette, onClick = { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.TOPICS) }) {
                     Icon(HeikaIcons.Sparkles, null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                 }
-                QuickToolItem("账号检测", palette, onClick = { onNavigateTab(CreatorMainTab.CHECK, null, null) }) {
+                QuickToolItem(HeikaLocale.t("账号检测"), palette, onClick = { onNavigateTab(CreatorMainTab.CHECK, null, null) }) {
                     Icon(HeikaIcons.Shield, null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                 }
-                QuickToolItem("数据中心", palette, onClick = { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.OVERVIEW, null) }) {
+                QuickToolItem(HeikaLocale.t("数据中心"), palette, onClick = { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.OVERVIEW, null) }) {
                     CreatorBarChartIcon(palette.blue, size = 18.dp)
                 }
-                QuickToolItem("流量激励", palette, onClick = { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.REWARDS, null) }) {
+                QuickToolItem(HeikaLocale.t("流量激励"), palette, onClick = { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.REWARDS, null) }) {
                     CreatorFlameIcon(palette.emeraldText, size = 18.dp)
                 }
-                QuickToolItem("应用中心", palette, onClick = { onOpenWebPath("/apps/developer") }) {
+                QuickToolItem(HeikaLocale.t("应用中心"), palette, onClick = { onOpenWebPath("/apps/developer") }) {
                     Icon(HeikaIcons.Blocks, null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                 }
             }
@@ -838,7 +906,7 @@ private fun CreatorHomeSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        listOf("inspiration" to "创作灵感", "rewards" to "激励概览").forEach { (key, label) ->
+                        listOf("inspiration" to HeikaLocale.t("创作灵感"), "rewards" to HeikaLocale.t("激励概览")).forEach { (key, label) ->
                             val active = state.homePreviewTab == key
                             Column(
                                 modifier = Modifier.clickable { onHomePreviewTab(key) },
@@ -851,9 +919,12 @@ private fun CreatorHomeSection(
                                         fontSize = 14.sp,
                                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                     )
-                                    if (key == "rewards" && redDots.rewards) {
-                                        CreatorRedDot(palette, size = 5.dp, modifier = Modifier.align(Alignment.TopEnd))
-                                    }
+                                    HeikaAnimatedRedDot(
+                                        visible = key == "rewards" && redDots.rewards,
+                                        color = palette.redDot,
+                                        size = 5.dp,
+                                        modifier = Modifier.align(Alignment.TopEnd),
+                                    )
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Box(
@@ -877,7 +948,7 @@ private fun CreatorHomeSection(
                         },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("查看更多", color = palette.textSecondary, fontSize = 12.sp)
+                        Text(HeikaLocale.t("查看更多"), color = palette.textSecondary, fontSize = 12.sp)
                         Icon(HeikaIcons.Forward, null, tint = palette.textMuted, modifier = Modifier.size(14.dp))
                     }
                 }
@@ -915,7 +986,7 @@ private fun CreatorHomeSection(
                             }
                         }
                         state.homeInspItems.isEmpty() -> {
-                            Text("暂无该分类灵感内容，点击右上角探索更多", color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                            Text(HeikaLocale.t("暂无该分类灵感内容，点击右上角探索更多"), color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
                         }
                         else -> {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -943,7 +1014,7 @@ private fun CreatorHomeSection(
                                             color = palette.ctaBg,
                                             modifier = Modifier.clickable { onPublish(item.topicName) },
                                         ) {
-                                            Text("去发布", color = palette.ctaText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                            Text(HeikaLocale.t("去发布"), color = palette.ctaText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                         }
                                     }
                                 }
@@ -962,11 +1033,11 @@ private fun CreatorHomeSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Text("当前周期流量激励池", color = palette.emeraldText, fontSize = 11.sp)
+                            Text(HeikaLocale.t("当前周期流量激励池"), color = palette.emeraldText, fontSize = 11.sp)
                             Text(formatCompactNumber(incentiveSummary.totalPool), color = palette.emeraldText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                         CreatorStatusPill(
-                            label = "×${String.format(java.util.Locale.US, "%.1f", incentiveSummary.multiplier)} 倍率",
+                            label = HeikaLocale.t("×${String.format(java.util.Locale.US, "%.1f", incentiveSummary.multiplier)} 倍率"),
                             tone = "green",
                             palette = palette,
                         )
@@ -1054,9 +1125,9 @@ private fun CreatorUnauthState(
                 ) {
                     CreatorBarChartIcon(color = palette.textPrimary, size = 24.dp)
                 }
-                Text("登录后进入创作者中心", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("登录后进入创作者中心"), color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "查看作品阅读趋势、粉丝画像、流量激励与账号健康检测",
+                    HeikaLocale.t("查看作品阅读趋势、粉丝画像、流量激励与账号健康检测"),
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
@@ -1067,7 +1138,7 @@ private fun CreatorUnauthState(
                     modifier = Modifier.clickable(onClick = onLogin),
                 ) {
                     Text(
-                        text = "立即登录",
+                        text = HeikaLocale.t("立即登录"),
                         color = palette.ctaText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1100,10 +1171,10 @@ private fun MetricsGlossaryDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("数据口径说明", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("数据口径说明"), color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Icon(
                         imageVector = HeikaIcons.Close,
-                        contentDescription = "关闭",
+                        contentDescription = HeikaLocale.t("关闭"),
                         tint = palette.textMuted,
                         modifier = Modifier
                             .size(18.dp)
@@ -1112,10 +1183,10 @@ private fun MetricsGlossaryDialog(
                 }
 
                 listOf(
-                    "阅读量" to "统计所选时间区间（按东八区自然日）内你的已发布作品被打开与浏览的有效次数。",
-                    "净增粉丝" to "区间新增关注人数减去取关人数；取关事件基于实时关注关系变更日志统计。",
-                    "完读率 & 互动率" to "完读率为完整阅读或划完图集的比例；互动率 =（点赞 + 收藏 + 评论）÷ 区间阅读量。",
-                    "流量激励" to "单篇激励 =（基础分 + 互动质量加成 + 话题加成）× 活跃倍率（3篇×1.2 / 5篇×1.5）。",
+                    "阅读量" to HeikaLocale.t("统计所选时间区间（按东八区自然日）内你的已发布作品被打开与浏览的有效次数。"),
+                    "净增粉丝" to HeikaLocale.t("区间新增关注人数减去取关人数；取关事件基于实时关注关系变更日志统计。"),
+                    "完读率 & 互动率" to HeikaLocale.t("完读率为完整阅读或划完图集的比例；互动率 =（点赞 + 收藏 + 评论）÷ 区间阅读量。"),
+                    "流量激励" to HeikaLocale.t("单篇激励 =（基础分 + 互动质量加成 + 话题加成）× 活跃倍率（3篇×1.2 / 5篇×1.5）。"),
                 ).forEach { (title, desc) ->
                     Column(
                         modifier = Modifier
@@ -1139,7 +1210,7 @@ private fun MetricsGlossaryDialog(
                         .clickable(onClick = onDismiss),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("知道了", color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("知道了"), color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

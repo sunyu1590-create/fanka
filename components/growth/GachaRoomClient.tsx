@@ -17,13 +17,13 @@ import {
   type RarityCode,
 } from "@/lib/arcade-catalog";
 import { V4_SCENE_ARTWORK } from "@/lib/explore-icons";
+import { buildChildHref, registerBackLayer } from "@/lib/nav-token";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 import ExploreNotice from "./ExploreNotice";
 import { CandySticker } from "./GrowthSealIcon";
 import { CandyConfettiBurst, HoloCollectible } from "./HoloCollectible";
 const ImmersiveStageModal = dynamic(() => import("./ImmersiveStageModal"), { ssr: false });
 import { CrossFadeImage, PopReveal, SlidingSegmentTabs, SmoothPanel, SpringTile } from "./MotionArcade";
-import { registerExploreBackHandler } from "./explore-nav";
 import SafeStickerImg from "./SafeStickerImg";
 import SubPageShell from "./SubPageShell";
 
@@ -254,16 +254,28 @@ export default function GachaRoomClient() {
   };
 
   useEffect(() => {
-    if (!inspectItem) return;
-    return registerExploreBackHandler(() => {
+    if (!inspectItem && !inspectFull && !oddsOpen && drawPhase === "idle") return;
+    return registerBackLayer(() => {
       if (inspectFull) {
         setInspectFull(false);
         return true;
       }
-      setInspectItem(null);
-      return true;
+      if (oddsOpen) {
+        setOddsOpen(false);
+        return true;
+      }
+      if (inspectItem) {
+        setInspectItem(null);
+        return true;
+      }
+      if (drawPhase !== "idle") {
+        skipDrawRef.current = true;
+        setDrawPhase("idle");
+        return true;
+      }
+      return false;
     });
-  }, [inspectItem, inspectFull]);
+  }, [inspectItem, inspectFull, oddsOpen, drawPhase]);
 
   useEffect(() => {
     if (!focusItem) {
@@ -647,12 +659,12 @@ export default function GachaRoomClient() {
               )}
 
               <div className="gacha-reveal-btns">
-                <Link href={`/explore/room?previewItem=${encodeURIComponent(focusItem.id)}`} className="growth-btn-primary">
+                <Link href={buildChildHref(`/explore/room?previewItem=${encodeURIComponent(focusItem.id)}`, "/explore/gacha")} className="growth-btn-primary">
                   <Home size={14} />
                   <span>放进小屋看看</span>
                 </Link>
-                <Link href="/explore/scrapbook" className="growth-btn-ghost">贴进手账墙</Link>
-                <Link href={`/explore/poster?mode=oracle&theme=ink`} className="growth-btn-ghost">去印海报</Link>
+                <Link href={buildChildHref("/explore/scrapbook", "/explore/gacha")} className="growth-btn-ghost">贴进手账墙</Link>
+                <Link href={buildChildHref("/explore/poster?mode=oracle&theme=ink", "/explore/gacha")} className="growth-btn-ghost">去印海报</Link>
               </div>
             </div>
           </motion.section>
@@ -1009,9 +1021,9 @@ export default function GachaRoomClient() {
                 </HoloCollectible>
 
                 <div className="gcc-actions">
-                  <Link href={`/explore/room?previewItem=${encodeURIComponent(inspectItem.id)}`} className="growth-btn-primary">放进小屋</Link>
-                  <Link href="/explore/scrapbook" className="growth-btn-ghost">贴手账墙</Link>
-                  <Link href="/explore/poster?mode=collage&theme=ink" className="growth-btn-ghost">印海报</Link>
+                  <Link href={buildChildHref(`/explore/room?previewItem=${encodeURIComponent(inspectItem.id)}`, "/explore/gacha")} className="growth-btn-primary">放进小屋</Link>
+                  <Link href={buildChildHref("/explore/scrapbook", "/explore/gacha")} className="growth-btn-ghost">贴手账墙</Link>
+                  <Link href={buildChildHref("/explore/poster?mode=collage&theme=ink", "/explore/gacha")} className="growth-btn-ghost">印海报</Link>
                 </div>
               </motion.div>
             </motion.div>

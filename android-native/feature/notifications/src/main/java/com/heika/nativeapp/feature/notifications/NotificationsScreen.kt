@@ -1,6 +1,6 @@
 package com.heika.nativeapp.feature.notifications
 
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.heika.nativeapp.data.HeikaLocale
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -8,16 +8,31 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,13 +44,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,13 +67,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -72,13 +97,21 @@ import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.data.HeikaNotification
 import com.heika.nativeapp.data.toWebUrl
 import com.heika.nativeapp.ui.BackHeader
-import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.HeikaAlertDialog
+import com.heika.nativeapp.ui.HeikaAnimatedNumber
+import com.heika.nativeapp.ui.HeikaAnimatedRedDot
 import com.heika.nativeapp.ui.HeikaAvatar
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassIconButton
+import com.heika.nativeapp.ui.HeikaMotion
+import com.heika.nativeapp.ui.HeikaProgressiveTopBackdrop
 import com.heika.nativeapp.ui.HeikaPulsePage
+import com.heika.nativeapp.ui.HeikaStackedDeck
+import com.heika.nativeapp.ui.LocalHeikaDark
+import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.heikaPressScale
+import com.heika.nativeapp.ui.performHeikaHaptic
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.time.LocalDate
@@ -91,41 +124,101 @@ import java.time.format.DateTimeFormatter
 private data class NotificationFilter(val key: String, val label: String)
 
 private val NOTIFICATION_FILTERS = listOf(
-    NotificationFilter("all", "全部"),
-    NotificationFilter("creator", "创作者"),
-    NotificationFilter("interaction", "互动"),
+    NotificationFilter("all", HeikaLocale.t("全部")),
+    NotificationFilter("system", HeikaLocale.t("系统")),
+    NotificationFilter("interaction", HeikaLocale.t("互动")),
+    NotificationFilter("creator", HeikaLocale.t("创作者")),
 )
 
-private val CREATOR_NOTIFICATION_TYPES = setOf(
-    "creator_incentive", "creator_daily", "fan_milestone", "post_milestone",
+private val MILESTONE_NOTIFICATION_TYPES = setOf("fan_milestone", "post_milestone")
+private val MODERATION_TYPES = setOf(
+    "moderation",
+    "post_rejected",
+    "appeal_result",
+    "help_resolved",
+    "help_expiring_24h",
+    "help_expiring_2h",
+    "help_expired",
+    "bgm_takedown",
+    "bgm_restored",
+    "audio_copyright",
+    "app_approved",
+    "app_rejected",
+    "app_flip",
 )
-private val MILESTONE_NOTIFICATION_TYPES = setOf(
-    "fan_milestone", "post_milestone",
-)
-private val SOCIAL_NOTIFICATION_TYPES = setOf(
-    "comment", "reply", "mention", "like", "bookmark",
-    "creator_post", "topic_post", "series_post", "app_linked", "topic_event",
-    "pin_updated", "visibility_updated", "follow",
-)
-private val MODERATION_NOTIFICATION_TYPES = setOf(
-    "moderation", "post_rejected", "appeal_result",
-    "help_resolved", "help_expiring_24h", "help_expiring_2h", "help_expired",
-    "bgm_takedown", "bgm_restored", "audio_copyright", "app_approved", "app_rejected", "app_flip",
-)
+private val SECURITY_TYPES = setOf("security", "security_alert", "account_security")
+
 private val GOLD = Color(0xFFD8BB70)
+private val GOLD_LIGHT = Color(0xFF9A6B00)
 private val CREATOR_BLUE = Color(0xFF4A86F7)
-private val MILESTONE_AMBER = Color(0xFFF59E0B)
+private val CREATOR_BLUE_LIGHT = Color(0xFF2563EB)
+private val UNREAD_RED = Color(0xFFFE2C55)
+private val EMERALD_DARK = Color(0xFF34D399)
+private val EMERALD_LIGHT = Color(0xFF15803D)
+private val WARN_AMBER = Color(0xFFD97757)
 
-private fun HeikaNotification.isCreatorNotice(): Boolean =
-    category == "creator" || type in CREATOR_NOTIFICATION_TYPES
+private val METRIC_CHIP_REGEX = Regex("\\+\\s*[\\d,.]+\\s*[kw万]?\\s*(?:曝光|阅读|赞|点赞|藏|收藏|评论|粉丝|积分|分)")
+
+@Composable
+private fun tightTextStyle(): TextStyle = LocalTextStyle.current.copy(
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
+@Composable
+private fun tightNumStyle(): TextStyle = LocalTextStyle.current.copy(
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    fontFeatureSettings = "tnum",
+)
+
+private fun trimDisplayCopy(raw: String): String =
+    raw.trim().trimEnd('。', '.', '！', '!', ' ', '\t', '\r', '\n')
+
+private sealed interface NotificationDisplayRow {
+    val key: String
+
+    data class Single(val item: HeikaNotification) : NotificationDisplayRow {
+        override val key: String = "single-${item.id}"
+    }
+
+    data class GroupedLikes(
+        val groupKey: String,
+        val items: List<HeikaNotification>,
+    ) : NotificationDisplayRow {
+        override val key: String = "likes-$groupKey"
+    }
+
+    data class FoldedRewards(
+        val dayLabel: String,
+        val items: List<HeikaNotification>,
+    ) : NotificationDisplayRow {
+        override val key: String = "fold-rewards-$dayLabel"
+    }
+
+    data class FoldedSystem(
+        val groupKey: String,
+        val title: String,
+        val items: List<HeikaNotification>,
+    ) : NotificationDisplayRow {
+        override val key: String = "fold-system-$groupKey"
+    }
+}
+
+private fun HeikaNotification.normalizedFoldTitle(): String =
+    trimDisplayCopy(title)
+
+private fun HeikaNotification.isFoldableSystemNotice(): Boolean =
+    type in MODERATION_TYPES ||
+        type == "support_reply" ||
+        title.contains("已审核通过") ||
+        title.contains("已上架")
 
 private fun HeikaNotification.isMilestoneNotice(): Boolean =
     type in MILESTONE_NOTIFICATION_TYPES || !posterMode.isNullOrBlank()
 
-private fun HeikaNotification.matchesFilter(key: String): Boolean = when (key) {
-    "creator" -> isCreatorNotice()
-    "interaction" -> !isCreatorNotice() && (category == "interaction" || type in SOCIAL_NOTIFICATION_TYPES)
-    else -> true
+private fun HeikaNotification.isCardGrantRewardNotice(): Boolean {
+    if (type != "post_milestone" && type != "creator_incentive") return false
+    val combined = "$title ${body.orEmpty()}"
+    return combined.contains("已获赠") || combined.contains("累计发布")
 }
 
 private fun parseNotificationTime(raw: String): ZonedDateTime? {
@@ -140,9 +233,9 @@ private fun notificationTimeLabel(raw: String): String {
     val date = time.toLocalDate()
     return when {
         date == today -> time.format(DateTimeFormatter.ofPattern("HH:mm"))
-        date == today.minusDays(1) -> "昨天 " + time.format(DateTimeFormatter.ofPattern("HH:mm"))
-        date.year == today.year -> time.format(DateTimeFormatter.ofPattern("M月d日"))
-        else -> time.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+        date == today.minusDays(1) -> HeikaLocale.t("昨天 ") + time.format(DateTimeFormatter.ofPattern("HH:mm"))
+        date.year == today.year -> time.format(DateTimeFormatter.ofPattern(HeikaLocale.t("M月d日")))
+        else -> time.format(DateTimeFormatter.ofPattern(HeikaLocale.t("yyyy年M月d日")))
     }
 }
 
@@ -151,48 +244,171 @@ private fun notificationDayLabel(raw: String): String {
     val today = LocalDate.now()
     val date = time.toLocalDate()
     return when {
-        date == today -> "今天"
-        date == today.minusDays(1) -> "昨天"
-        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("M月d日"))
-        else -> date.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+        date == today -> HeikaLocale.t("今天")
+        date == today.minusDays(1) -> HeikaLocale.t("昨天")
+        date.year == today.year -> date.format(DateTimeFormatter.ofPattern(HeikaLocale.t("M月d日")))
+        else -> date.format(DateTimeFormatter.ofPattern(HeikaLocale.t("yyyy年M月d日")))
     }
 }
 
-private fun notificationActionLabel(item: HeikaNotification): String = when (item.type) {
-    "system_announcement" -> "官方公告"
-    "creator_incentive" -> "流量激励"
-    "creator_daily" -> "创作日报"
-    "fan_milestone" -> "粉丝里程碑"
-    "post_milestone" -> "作品里程碑"
-    "comment" -> "评论了你的作品"
-    "reply" -> "回复了你的评论"
-    "like" -> "赞了你的作品"
-    "bookmark" -> "收藏了你的作品"
-    "moderation" -> "内容审核结果"
-    "post_rejected" -> "AI 质量审核"
-    "appeal_result" -> "申诉处理结果"
-    "help_resolved" -> "求助已解决"
-    "help_expiring_24h", "help_expiring_2h" -> "求助到期提醒"
-    "help_expired" -> "求助已归档"
-    "app_linked" -> "应用已关联"
-    "app_approved" -> "应用审核通过"
-    "app_rejected" -> "应用审核未通过"
-    "app_flip" -> "应用进入翻卡推荐"
-    "bgm_takedown" -> "配乐已下架提醒"
-    "bgm_restored" -> "配乐已恢复播放"
-    "audio_copyright" -> "音频版权提醒"
-    "topic_event" -> "话题共创活动动态"
-    "follow" -> "关注了你"
-    "pin_updated" -> "置顶状态已更新"
-    "visibility_updated" -> "可见度设置已更新"
-    "creator_post", "topic_post", "series_post" -> "发布了新内容"
-    else -> item.title.ifBlank { "有一条新动态" }
+private fun extractMetricChips(item: HeikaNotification): List<String> {
+    val text = "${item.title} ${item.body.orEmpty()}"
+    return METRIC_CHIP_REGEX.findAll(text)
+        .map { it.value.replace(Regex("\\s+"), " ").trim() }
+        .distinct()
+        .take(3)
+        .toList()
 }
 
-private fun notificationExcerpt(item: HeikaNotification): String? {
-    if (item.type == "system_announcement") return item.body ?: item.title
-    return item.body ?: item.postTitle ?: item.title.takeIf(String::isNotBlank)
+private fun systemSemanticTag(item: HeikaNotification): Pair<String, String> = when {
+    item.type == "support_reply" -> HeikaLocale.t("反馈") to "blue"
+    item.type == "system_announcement" -> HeikaLocale.t("公告") to "gold"
+    item.type in SECURITY_TYPES || item.title.contains("安全") || item.title.contains("登录") -> HeikaLocale.t("安全") to "red"
+    item.type in setOf("moderation", "post_rejected", "appeal_result", "app_approved", "app_rejected", "audio_copyright") -> HeikaLocale.t("审核") to "amber"
+    else -> HeikaLocale.t("提醒") to "blue"
 }
+
+private fun systemFallbackCta(item: HeikaNotification): String {
+    val isApproved = item.type == "app_approved" ||
+        item.title.contains("已审核通过") ||
+        item.title.contains("已上架")
+    val explicitLabel = item.actionLabel?.takeIf { it.isNotBlank() }
+    if (explicitLabel != null && !(isApproved && explicitLabel == "去处理")) {
+        return explicitLabel
+    }
+    return when {
+        item.type == "app_approved" ||
+            (item.title.contains("已上架") && (item.title.contains("应用") || item.actionUrl?.contains("/apps") == true)) ->
+            HeikaLocale.t("查看应用")
+        item.title.contains("已审核通过") || item.title.contains("已上架") ->
+            HeikaLocale.t("查看作品")
+        item.type == "support_reply" || item.type == "system_announcement" ->
+            HeikaLocale.t("查看详情")
+        else -> HeikaLocale.t("去处理")
+    }
+}
+
+private fun creatorSemanticTag(item: HeikaNotification): Pair<String, String> {
+    val combined = "${item.title} ${item.body.orEmpty()}"
+    return when {
+        item.type == "creator_daily" -> "日报" to "blue"
+        combined.contains("战报") || combined.contains("加速") || combined.contains("投流") || combined.contains("曝光卡") -> "加速战报" to "blue"
+        item.type == "creator_incentive" || combined.contains("激励") || combined.contains("获赠") || combined.contains("卡包") -> "激励入账" to "gold"
+        else -> "里程碑" to "amber"
+    }
+}
+
+private fun creatorCtaSpec(item: HeikaNotification): Pair<String, Boolean> {
+    val combined = "${item.title} ${item.body.orEmpty()}"
+    return when {
+        combined.contains("已获赠") || combined.contains("卡包") || combined.contains("流量卡") || combined.contains("曝光卡") || combined.contains("加速卡") ->
+            (item.actionLabel ?: HeikaLocale.t("去卡包使用")) to false
+        item.isMilestoneNotice() ->
+            (if (item.type == "post_milestone" || item.posterMode == "post_milestone") "生成纪念海报" else "生成纪念海报") to true
+        combined.contains("战报") || combined.contains("加速") ->
+            (item.actionLabel ?: HeikaLocale.t("查看战报")) to false
+        item.type == "creator_daily" ->
+            (item.actionLabel ?: HeikaLocale.t("查看日报")) to false
+        else ->
+            (item.actionLabel ?: HeikaLocale.t("前往创作中心")) to false
+    }
+}
+
+private fun interactionActionVerb(item: HeikaNotification): String = when (item.type) {
+    "like" -> HeikaLocale.t("赞了你的作品")
+    "bookmark" -> HeikaLocale.t("收藏了你的作品")
+    "comment" -> HeikaLocale.t("评论了你的作品")
+    "reply" -> HeikaLocale.t("回复了你的评论")
+    "mention" -> HeikaLocale.t("提到了你")
+    "follow" -> HeikaLocale.t("关注了你")
+    "creator_post", "topic_post", "series_post" -> HeikaLocale.t("发布了新内容")
+    "app_linked" -> HeikaLocale.t("关联了应用")
+    "topic_event" -> HeikaLocale.t("参与了话题活动")
+    else -> item.title.ifBlank { "互动了你的内容" }
+}
+
+private fun buildDisplayRowsForDay(dayLabel: String, items: List<HeikaNotification>): List<NotificationDisplayRow> {
+    // 1. Deduplicate identical actor + type + post on the same day for like/bookmark
+    val seen = HashSet<String>()
+    val deduped = items.filter { item ->
+        if ((item.type == "like" || item.type == "bookmark") && !item.actorId.isNullOrBlank() && !item.postId.isNullOrBlank()) {
+            seen.add("${item.type}:${item.actorId}:${item.postId}")
+        } else {
+            true
+        }
+    }
+
+    // 2. Anti-spam folding: if >=2 card-grant/milestone reward notices occur on the same day, fold them into 1 card
+    val rewardCandidates = deduped.filter { it.isCardGrantRewardNotice() }
+    val shouldFoldRewards = rewardCandidates.size >= 2
+    var foldInserted = false
+
+    // 3. Fold repeated same-day system/moderation notices (same type + normalized title, count >= 2)
+    val systemGroups = deduped
+        .filter { !(shouldFoldRewards && it.isCardGrantRewardNotice()) && it.isFoldableSystemNotice() && it.normalizedFoldTitle().isNotBlank() }
+        .groupBy { "${it.type}:${it.normalizedFoldTitle()}" }
+        .filterValues { it.size >= 2 }
+    val foldedSystemKeys = HashSet<String>()
+
+    val result = mutableListOf<NotificationDisplayRow>()
+    var idx = 0
+    while (idx < deduped.size) {
+        val current = deduped[idx]
+        if (shouldFoldRewards && current.isCardGrantRewardNotice()) {
+            if (!foldInserted) {
+                foldInserted = true
+                result += NotificationDisplayRow.FoldedRewards(dayLabel = dayLabel, items = rewardCandidates)
+            }
+            idx++
+            continue
+        }
+        val sysKey = "${current.type}:${current.normalizedFoldTitle()}"
+        val sysGroup = if (current.isFoldableSystemNotice()) systemGroups[sysKey] else null
+        if (sysGroup != null) {
+            if (foldedSystemKeys.add(sysKey)) {
+                result += NotificationDisplayRow.FoldedSystem(
+                    groupKey = "$dayLabel-$sysKey-${current.id}",
+                    title = current.normalizedFoldTitle(),
+                    items = sysGroup,
+                )
+            }
+            idx++
+            continue
+        }
+        // Group consecutive same-day same-post likes
+        if (current.type == "like" && !current.postId.isNullOrBlank()) {
+            val group = mutableListOf(current)
+            var next = idx + 1
+            while (next < deduped.size) {
+                val cand = deduped[next]
+                val candSysKey = "${cand.type}:${cand.normalizedFoldTitle()}"
+                val candIsFolded = (shouldFoldRewards && cand.isCardGrantRewardNotice()) ||
+                    (cand.isFoldableSystemNotice() && systemGroups.containsKey(candSysKey))
+                if (cand.type == "like" && cand.postId == current.postId && !candIsFolded) {
+                    group += cand
+                    next++
+                } else {
+                    break
+                }
+            }
+            if (group.size >= 2) {
+                result += NotificationDisplayRow.GroupedLikes(
+                    groupKey = "$dayLabel-${current.postId}-${current.id}",
+                    items = group,
+                )
+            } else {
+                result += NotificationDisplayRow.Single(current)
+            }
+            idx = next
+            continue
+        }
+        result += NotificationDisplayRow.Single(current)
+        idx++
+    }
+    return result
+}
+
+private fun formatCountBadge(count: Int): String = if (count > 99) "99+" else count.toString()
 
 @Composable
 fun NotificationsScreen(
@@ -210,43 +426,41 @@ fun NotificationsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val motion = LocalHeikaMotion.current
     val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
+    val haptics = LocalHapticFeedback.current
     var permissionRefresh by remember { mutableIntStateOf(0) }
     val selectedFilter = state.activeTab
     var selectedNotice by remember { mutableStateOf<HeikaNotification?>(null) }
     var activePosterRequest by remember { mutableStateOf<MilestonePosterRequest?>(null) }
+    var expandedFoldKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var unreadOnly by remember { mutableStateOf(false) }
+    var hasLoadedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(state.loading, state.items.size, state.signedIn) {
+        if (!state.loading || state.items.isNotEmpty() || !state.signedIn) {
+            hasLoadedOnce = true
+        }
+    }
     val uriHandler = LocalUriHandler.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionRefresh++
         if (!granted) openNotificationSettings(context)
     }
 
-    val dedupedItems = remember(state.items) {
-        val seen = HashSet<String>()
-        state.items.filter { item ->
-            if ((item.type == "like" || item.type == "bookmark") && !item.actorId.isNullOrBlank() && !item.postId.isNullOrBlank()) {
-                val key = "${item.type}:${item.actorId}:${item.postId}:${notificationDayLabel(item.createdAt)}"
-                seen.add(key)
-            } else {
-                true
-            }
-        }
+    val visibleItems = remember(state.items, unreadOnly) {
+        if (unreadOnly) state.items.filter { it.readAt == null } else state.items
     }
-    val filteredItems = remember(dedupedItems, selectedFilter) {
-        dedupedItems.filter { it.matchesFilter(selectedFilter) }
-    }
-    val groupedItems = remember(filteredItems) {
+
+    val groupedDayRows = remember(visibleItems) {
         val groups = LinkedHashMap<String, MutableList<HeikaNotification>>()
-        filteredItems.forEach { item ->
+        visibleItems.forEach { item ->
             groups.getOrPut(notificationDayLabel(item.createdAt)) { mutableListOf() }.add(item)
         }
-        groups.entries.map { it.key to it.value }
-    }
-    val counts = remember(dedupedItems) {
-        val creatorLabelCount = if (state.creatorUnread > 0) state.creatorUnread else dedupedItems.count { it.matchesFilter("creator") }
-        NOTIFICATION_FILTERS.associate { filter ->
-            filter.key to if (filter.key == "creator") creatorLabelCount else dedupedItems.count { it.matchesFilter(filter.key) }
+        groups.entries.map { (dayLabel, rows) ->
+            dayLabel to buildDisplayRowsForDay(dayLabel, rows)
         }
     }
+
+    val activeTabUnread = state.unreadCounts.forTab(selectedFilter)
+    val markReadButtonLabel = if (selectedFilter == "all") "全部已读" else "本栏已读"
 
     fun openInAppTarget(raw: String): Boolean {
         var target = raw.trim()
@@ -302,6 +516,44 @@ fun NotificationsScreen(
         }
     }
 
+    fun handleNotificationClick(item: HeikaNotification, preferPoster: Boolean = false) {
+        if (item.readAt == null) {
+            performHeikaHaptic(haptics, motion.haptics)
+            viewModel.markRead(item.id)
+        }
+        if (preferPoster && item.isMilestoneNotice()) {
+            activePosterRequest = MilestonePosterRequest.fromNotification(item)
+            return
+        }
+        val combined = "${item.title} ${item.body.orEmpty()}"
+        val actionTarget = item.actionUrl
+        val postId = item.postId
+        val actorId = item.actorId
+        when {
+            combined.contains("已获赠") || combined.contains("卡包") || combined.contains("流量卡") || combined.contains("曝光卡") -> {
+                val target = actionTarget?.takeIf { it.startsWith("/creator") } ?: "/creator?tab=analytics&sub=boost"
+                onOpenCreatorCenter(target)
+            }
+            item.isMilestoneNotice() -> activePosterRequest = MilestonePosterRequest.fromNotification(item)
+            item.type == "creator_incentive" || item.type == "creator_daily" -> {
+                if (!actionTarget.isNullOrBlank()) {
+                    if (!openInAppTarget(actionTarget)) onOpenCreatorCenter(actionTarget)
+                } else {
+                    onOpenCreatorCenter(if (item.type == "creator_incentive") "/creator?tab=analytics&sub=rewards" else "/creator?tab=analytics")
+                }
+            }
+            !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
+            !actionTarget.isNullOrBlank() && actionTarget.startsWith("/creator") -> onOpenCreatorCenter(actionTarget)
+            item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> onOpenAppPath("/apps/developer")
+            item.type == "system_announcement" -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
+            item.type in MODERATION_TYPES && !postId.isNullOrBlank() -> onContent(postId, true)
+            !postId.isNullOrBlank() -> onContent(postId, true)
+            !actorId.isNullOrBlank() -> onContent(actorId, false)
+            !actionTarget.isNullOrBlank() -> openNoticeAction(item)
+            else -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) permissionRefresh++ }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -309,135 +561,440 @@ fun NotificationsScreen(
     }
     LaunchedEffect(Unit) { viewModel.load() }
     val hazeState = rememberHazeState()
-    val listState = rememberLazyListState()
-    val notifScrolled = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 28
+    val listStates = remember { mutableMapOf<String, LazyListState>() }
+    val activeListState = listStates.getOrPut(selectedFilter) { LazyListState() }
+    val notifScrolled = activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 28
+    val bodyMode = when {
+        !hasLoadedOnce && state.loading && state.items.isEmpty() -> "loading"
+        !state.signedIn -> "signed_out"
+        else -> "content"
+    }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
-            when {
-                state.loading && state.items.isEmpty() -> HeikaPulsePage(Modifier.padding(top = 96.dp), cards = 4, cardHeight = 78.dp, horizontalPadding = 18.dp)
-                !state.signedIn -> Column(Modifier.fillMaxWidth().padding(top = 112.dp, start = 30.dp, end = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("登录后查看评论、回复和官方通知。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    Text("登录 / 注册", Modifier.clickable(onClick = onLogin).padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                else -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    state = listState,
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 96.dp, bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                item(key = "summary") {
-                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("通知消息", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (state.unread > 0) "${state.unread} 条未读 · 共 ${state.total.coerceAtLeast(state.items.size)} 条" else "全部已读 · 共 ${state.total.coerceAtLeast(state.items.size)} 条",
-                                Modifier.padding(top = 3.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        if (state.unread > 0) {
-                            Text(
-                                "全部已读",
-                                Modifier.clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = .13f))
-                                    .clickable(onClick = viewModel::markAllRead)
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-                item(key = "filters") {
-                    NotificationSegmentedTabs(
-                        filters = NOTIFICATION_FILTERS,
-                        selectedKey = selectedFilter,
-                        counts = counts,
-                        reduceMotion = reduceMotion,
-                        onSelect = viewModel::selectTab,
+            Crossfade(
+                targetState = bodyMode,
+                animationSpec = tween(
+                    durationMillis = if (reduceMotion) 0 else HeikaMotion.control,
+                    easing = FastOutSlowInEasing,
+                ),
+                label = "notif-body-crossfade",
+            ) { mode ->
+                when (mode) {
+                    "loading" -> HeikaPulsePage(
+                        Modifier.padding(top = 96.dp),
+                        cards = 4,
+                        cardHeight = 78.dp,
+                        horizontalPadding = 18.dp,
                     )
-                }
-                item(key = "permission") {
-                    SystemPermissionNotice(context = context, refreshKey = permissionRefresh, onRequest = {
-                        val alreadyGranted = Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                        if (Build.VERSION.SDK_INT >= 33 && !alreadyGranted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else openNotificationSettings(context)
-                    })
-                }
-                state.error?.let { message ->
-                    item(key = "error") {
-                        Text(message, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    "signed_out" -> Column(
+                        Modifier.fillMaxWidth().padding(top = 112.dp, start = 30.dp, end = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(HeikaLocale.t("登录后查看评论、回复和官方通知。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        Text(HeikaLocale.t("登录 / 注册"), Modifier.clickable(onClick = onLogin).padding(8.dp), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
-                }
-                when {
-                    state.items.isEmpty() -> item(key = "empty") {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 46.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-                                Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
-                            }
-                            Text("暂时没有新通知", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            Text("评论、审核结果与官方公告会显示在这里", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), fontSize = 10.5.sp)
-                        }
-                    }
-                    filteredItems.isEmpty() -> item(key = "filtered-empty") {
-                        Text(
-                            if (selectedFilter == "unread") "没有未读通知" else "该分类暂无通知",
-                            Modifier.fillMaxWidth().padding(vertical = 42.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    else -> groupedItems.forEachIndexed { groupIndex, (label, rows) ->
-                        item(key = "group-$groupIndex-$label") {
-                            Text(
-                                label,
-                                Modifier.padding(start = 4.dp, top = if (groupIndex == 0) 4.dp else 10.dp, bottom = 1.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        items(rows, key = { it.id }, contentType = { "notification" }) { item ->
-                            NotificationCard(
-                                item = item,
-                                onGeneratePoster = if (item.isMilestoneNotice()) ({
-                                    if (item.readAt == null) viewModel.markRead(item.id)
-                                    activePosterRequest = MilestonePosterRequest.fromNotification(item)
-                                }) else null,
-                                onClick = {
-                                    if (item.readAt == null) viewModel.markRead(item.id)
-                                    val actionTarget = item.actionUrl
-                                    val postId = item.postId
-                                    val actorId = item.actorId
+                    else -> Column(Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(start = 16.dp, end = 16.dp, top = 56.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
                                     when {
-                                        item.isMilestoneNotice() -> activePosterRequest = MilestonePosterRequest.fromNotification(item)
-                                        item.type == "creator_incentive" || item.type == "creator_daily" -> {
-                                            if (!actionTarget.isNullOrBlank()) {
-                                                if (!openInAppTarget(actionTarget)) onOpenCreatorCenter(actionTarget)
-                                            } else {
-                                                onOpenCreatorCenter(if (item.type == "creator_incentive") "/creator?tab=analytics&sub=rewards" else "/creator?tab=analytics")
-                                            }
+                                        selectedFilter == "all" && state.unreadCounts.all > 0 -> {
+                                            HeikaAnimatedNumber(
+                                                value = state.unreadCounts.all,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = tightNumStyle(),
+                                            )
+                                            Text(
+                                                HeikaLocale.t("条未读 · 系统"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                            HeikaAnimatedNumber(
+                                                value = state.unreadCounts.system,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                style = tightNumStyle(),
+                                            )
+                                            Text(
+                                                HeikaLocale.t("· 互动"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                            HeikaAnimatedNumber(
+                                                value = state.unreadCounts.interaction,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                style = tightNumStyle(),
+                                            )
+                                            Text(
+                                                HeikaLocale.t("· 创作者"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                            HeikaAnimatedNumber(
+                                                value = state.unreadCounts.creator,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                style = tightNumStyle(),
+                                            )
                                         }
-                                        !actionTarget.isNullOrBlank() && actionTarget.contains("/apps") -> onOpenAppPath(actionTarget.substring(actionTarget.indexOf("/apps")))
-                                        !actionTarget.isNullOrBlank() && actionTarget.startsWith("/creator") -> onOpenCreatorCenter(actionTarget)
-                                        item.type == "moderation" && (item.title.contains("应用") || item.title.contains("转让") || item.title.contains("认领")) -> onOpenAppPath("/apps/developer")
-                                        item.type == "system_announcement" -> selectedNotice = item.copy(readAt = item.readAt ?: "pending")
-                                        item.type in MODERATION_NOTIFICATION_TYPES && !postId.isNullOrBlank() -> onContent(postId, true)
-                                        !postId.isNullOrBlank() -> onContent(postId, true)
-                                        !actorId.isNullOrBlank() -> onContent(actorId, false)
-                                        else -> Unit
+                                        selectedFilter != "all" && activeTabUnread > 0 -> {
+                                            Text(
+                                                HeikaLocale.t("本栏"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                            HeikaAnimatedNumber(
+                                                value = activeTabUnread,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = tightNumStyle(),
+                                            )
+                                            Text(
+                                                HeikaLocale.t("条未读 · 共 ${state.total.coerceAtLeast(state.items.size)} 条"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = tightNumStyle(),
+                                            )
+                                        }
+                                        state.unreadCounts.all == 0 -> {
+                                            Text(
+                                                HeikaLocale.t("全部已读 · 共 ${state.total.coerceAtLeast(state.items.size)} 条"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = tightNumStyle(),
+                                            )
+                                        }
+                                        else -> {
+                                            Text(
+                                                HeikaLocale.t("本栏已读 · 全站剩"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                            HeikaAnimatedNumber(
+                                                value = state.unreadCounts.all,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = tightNumStyle(),
+                                            )
+                                            Text(
+                                                HeikaLocale.t("条未读"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 10.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                        }
                                     }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val unreadFilterInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier
+                                            .heikaPressScale(unreadFilterInteraction)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (unreadOnly) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                            )
+                                            .border(
+                                                0.7.dp,
+                                                if (unreadOnly) MaterialTheme.colorScheme.primary.copy(alpha = 0.44f)
+                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.30f),
+                                                RoundedCornerShape(999.dp),
+                                            )
+                                            .clickable(
+                                                interactionSource = unreadFilterInteraction,
+                                                indication = null,
+                                            ) {
+                                                performHeikaHaptic(haptics, motion.haptics)
+                                                unreadOnly = !unreadOnly
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 4.5.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = HeikaLocale.t("只看未读"),
+                                            color = if (unreadOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (unreadOnly) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = tightTextStyle(),
+                                        )
+                                    }
+                                    AnimatedVisibility(
+                                        visible = activeTabUnread > 0,
+                                        enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(tween(HeikaMotion.quick)) + scaleIn(tween(HeikaMotion.quick), initialScale = 0.88f),
+                                        exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(HeikaMotion.quick)) + scaleOut(tween(HeikaMotion.quick), targetScale = 0.88f),
+                                    ) {
+                                        val markAllInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            modifier = Modifier
+                                                .heikaPressScale(markAllInteraction)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = .13f))
+                                                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = .32f), RoundedCornerShape(999.dp))
+                                                .clickable(
+                                                    interactionSource = markAllInteraction,
+                                                    indication = null,
+                                                ) {
+                                                    performHeikaHaptic(haptics, motion.haptics)
+                                                    viewModel.markAllRead(selectedFilter)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.5.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                HeikaLocale.t(markReadButtonLabel),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = tightTextStyle(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            NotificationLayeredTabs(
+                                filters = NOTIFICATION_FILTERS,
+                                selectedKey = selectedFilter,
+                                unreadCounts = state.unreadCounts,
+                                reduceMotion = reduceMotion,
+                                onSelect = { tabKey ->
+                                    if (tabKey != selectedFilter) {
+                                        performHeikaHaptic(haptics, motion.haptics)
+                                    }
+                                    viewModel.selectTab(tabKey)
                                 },
                             )
+                        }
+
+                        AnimatedContent(
+                            targetState = selectedFilter,
+                            modifier = Modifier.weight(1f),
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                } else {
+                                    val fromIdx = NOTIFICATION_FILTERS.indexOfFirst { it.key == initialState }.coerceAtLeast(0)
+                                    val toIdx = NOTIFICATION_FILTERS.indexOfFirst { it.key == targetState }.coerceAtLeast(0)
+                                    val forward = toIdx >= fromIdx
+                                    (slideInHorizontally(tween(HeikaMotion.control, easing = FastOutSlowInEasing)) { w ->
+                                        if (forward) w / 16 else -w / 16
+                                    } + fadeIn(tween(HeikaMotion.control, easing = FastOutSlowInEasing))) togetherWith
+                                        (slideOutHorizontally(tween(HeikaMotion.control, easing = FastOutSlowInEasing)) { w ->
+                                            if (forward) -w / 20 else w / 20
+                                        } + fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                                }
+                            },
+                            label = "notif-tab-content",
+                        ) { activeTab ->
+                            val tabListState = listStates.getOrPut(activeTab) { LazyListState() }
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = tabListState,
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 40.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                item(key = "permission") {
+                                    SystemPermissionNotice(context = context, refreshKey = permissionRefresh, onRequest = {
+                                        val alreadyGranted = Build.VERSION.SDK_INT >= 33 &&
+                                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                                        if (Build.VERSION.SDK_INT >= 33 && !alreadyGranted) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        else openNotificationSettings(context)
+                                    })
+                                }
+                                state.error?.let { message ->
+                                    item(key = "error") {
+                                        Text(message, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                    }
+                                }
+                                when {
+                                    state.loading && state.items.isEmpty() -> item(key = "tab-loading") {
+                                        HeikaPulsePage(
+                                            Modifier.padding(top = 4.dp),
+                                            cards = 3,
+                                            cardHeight = 76.dp,
+                                            horizontalPadding = 0.dp,
+                                        )
+                                    }
+                                    visibleItems.isEmpty() -> item(key = "empty") {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Box(
+                                                Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    if (unreadOnly) HeikaIcons.Check else HeikaIcons.Notifications,
+                                                    contentDescription = null,
+                                                    tint = if (unreadOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(24.dp),
+                                                )
+                                            }
+                                            Text(
+                                                when {
+                                                    unreadOnly -> HeikaLocale.t("太棒了，没有未读通知")
+                                                    activeTab == "all" -> HeikaLocale.t("暂时没有新通知")
+                                                    else -> HeikaLocale.t("该分类暂无通知")
+                                                },
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Text(
+                                                if (unreadOnly) HeikaLocale.t("关闭「只看未读」可浏览全部历史通知")
+                                                else HeikaLocale.t("系统公告、互动提醒与创作战报会显示在这里"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f),
+                                                fontSize = 10.5.sp,
+                                            )
+                                            if (unreadOnly) {
+                                                Text(
+                                                    HeikaLocale.t("查看全部"),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .clickable { unreadOnly = false }
+                                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> groupedDayRows.forEachIndexed { groupIndex, (dayLabel, rows) ->
+                                        item(key = "day-$groupIndex-$dayLabel") {
+                                            Text(
+                                                dayLabel,
+                                                Modifier
+                                                    .animateItem()
+                                                    .padding(start = 4.dp, top = if (groupIndex == 0) 4.dp else 10.dp, bottom = 1.dp),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                        items(rows, key = { it.key }) { row ->
+                                            Box(modifier = Modifier.animateItem()) {
+                                                when (row) {
+                                                    is NotificationDisplayRow.Single -> {
+                                                        val item = row.item
+                                                        when (notificationBucketFor(item)) {
+                                                            "system" -> SystemNotificationCard(
+                                                                item = item,
+                                                                onClick = { handleNotificationClick(item) },
+                                                            )
+                                                            "creator" -> CreatorNotificationCard(
+                                                                item = item,
+                                                                onClick = { handleNotificationClick(item, preferPoster = false) },
+                                                                onPoster = { handleNotificationClick(item, preferPoster = true) },
+                                                            )
+                                                            else -> InteractionNotificationCard(
+                                                                item = item,
+                                                                onClick = { handleNotificationClick(item) },
+                                                            )
+                                                        }
+                                                    }
+                                                    is NotificationDisplayRow.GroupedLikes -> {
+                                                        GroupedLikesNotificationCard(
+                                                            items = row.items,
+                                                            onClick = {
+                                                                val unreadIds = row.items.filter { it.readAt == null }.map { it.id }
+                                                                if (unreadIds.isNotEmpty()) {
+                                                                    performHeikaHaptic(haptics, motion.haptics)
+                                                                    viewModel.markReadMany(unreadIds)
+                                                                }
+                                                                val postId = row.items.firstOrNull()?.postId
+                                                                if (!postId.isNullOrBlank()) onContent(postId, true)
+                                                            },
+                                                        )
+                                                    }
+                                                    is NotificationDisplayRow.FoldedRewards -> {
+                                                        val expanded = row.key in expandedFoldKeys
+                                                        FoldedRewardsCard(
+                                                            items = row.items,
+                                                            expanded = expanded,
+                                                            reduceMotion = reduceMotion,
+                                                            onToggleExpand = {
+                                                                performHeikaHaptic(haptics, motion.haptics)
+                                                                expandedFoldKeys = if (expanded) expandedFoldKeys - row.key else expandedFoldKeys + row.key
+                                                            },
+                                                            onOpenItem = { item -> handleNotificationClick(item, preferPoster = false) },
+                                                            onPosterItem = { item -> handleNotificationClick(item, preferPoster = true) },
+                                                        )
+                                                    }
+                                                    is NotificationDisplayRow.FoldedSystem -> {
+                                                        val expanded = row.key in expandedFoldKeys
+                                                        FoldedSystemCard(
+                                                            title = row.title,
+                                                            items = row.items,
+                                                            expanded = expanded,
+                                                            reduceMotion = reduceMotion,
+                                                            onToggleExpand = {
+                                                                performHeikaHaptic(haptics, motion.haptics)
+                                                                expandedFoldKeys = if (expanded) expandedFoldKeys - row.key else expandedFoldKeys + row.key
+                                                            },
+                                                            onOpenItem = { item -> handleNotificationClick(item) },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
         }
         HeikaProgressiveTopBackdrop(
             hazeState = hazeState,
@@ -446,13 +1003,17 @@ fun NotificationsScreen(
             modifier = Modifier.align(Alignment.TopCenter).zIndex(1.5f),
         )
         BackHeader(
-            "通知中心",
+            HeikaLocale.t("通知中心"),
             onBack,
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
         ) {
-            HeikaLiquidGlassIconButton(onClick = { if (!state.refreshing) viewModel.load(force = true) }, hazeState = hazeState, size = 38.dp) {
-                Icon(HeikaIcons.Retry, contentDescription = "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            HeikaLiquidGlassIconButton(
+                onClick = { if (!state.refreshing) viewModel.load(force = true, tab = selectedFilter) },
+                hazeState = hazeState,
+                size = 38.dp,
+            ) {
+                Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -461,22 +1022,25 @@ fun NotificationsScreen(
         val target = notice.actionUrl
         val hasAction = !target.isNullOrBlank() &&
             (target.startsWith("https://", ignoreCase = true) || (target.startsWith("/") && !target.startsWith("//")))
+        val (tagLabel, _) = systemSemanticTag(notice)
         HeikaAlertDialog(
             onDismissRequest = { selectedNotice = null },
             title = { Text(notice.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(GOLD.copy(alpha = .16f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Text("官方公告", color = GOLD, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        CompactSemanticPill(
+                            label = tagLabel,
+                            textColor = if (LocalHeikaDark.current) GOLD else GOLD_LIGHT,
+                            bgColor = (if (LocalHeikaDark.current) GOLD else GOLD_LIGHT).copy(alpha = 0.14f),
+                        )
                         Text(notificationTimeLabel(notice.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     notice.imageUrl?.let { image ->
                         AsyncImage(
                             model = image,
                             contentDescription = notice.title,
-                            imageLoader = com.heika.nativeapp.ui.LocalHeikaImageLoader.current,
+                            imageLoader = LocalHeikaImageLoader.current,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)),
                         )
@@ -489,10 +1053,12 @@ fun NotificationsScreen(
                     TextButton(onClick = {
                         openNoticeAction(notice)
                         selectedNotice = null
-                    }) { Text(notice.actionLabel ?: "查看详情", fontWeight = FontWeight.SemiBold) }
-                } else TextButton(onClick = { selectedNotice = null }) { Text("关闭", fontWeight = FontWeight.SemiBold) }
+                    }) { Text(notice.actionLabel ?: HeikaLocale.t("查看详情"), fontWeight = FontWeight.SemiBold) }
+                } else {
+                    TextButton(onClick = { selectedNotice = null }) { Text(HeikaLocale.t("关闭"), fontWeight = FontWeight.SemiBold) }
+                }
             },
-            dismissButton = if (hasAction) ({ TextButton(onClick = { selectedNotice = null }) { Text("关闭") } }) else null,
+            dismissButton = if (hasAction) ({ TextButton(onClick = { selectedNotice = null }) { Text(HeikaLocale.t("关闭")) } }) else null,
         )
     }
 
@@ -505,10 +1071,10 @@ fun NotificationsScreen(
 }
 
 @Composable
-private fun NotificationSegmentedTabs(
+private fun NotificationLayeredTabs(
     filters: List<NotificationFilter>,
     selectedKey: String,
-    counts: Map<String, Int>,
+    unreadCounts: NotificationUnreadCounts,
     reduceMotion: Boolean,
     onSelect: (String) -> Unit,
 ) {
@@ -519,14 +1085,14 @@ private fun NotificationSegmentedTabs(
             .fillMaxWidth()
             .height(40.dp)
             .clip(trackShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
             .border(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f), trackShape)
             .padding(3.dp),
     ) {
         val segmentWidth = maxWidth / filters.size.coerceAtLeast(1)
         val pillOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
-            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 220, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = if (reduceMotion) 0 else 210, easing = FastOutSlowInEasing),
             label = "notif-tab-pill",
         )
         Box(
@@ -535,13 +1101,13 @@ private fun NotificationSegmentedTabs(
                 .width(segmentWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(9.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), RoundedCornerShape(9.dp)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f), RoundedCornerShape(9.dp)),
         )
         Row(modifier = Modifier.fillMaxSize()) {
             filters.forEach { filter ->
                 val selected = filter.key == selectedKey
-                val count = counts[filter.key] ?: 0
+                val unreadCount = unreadCounts.forTab(filter.key)
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -552,21 +1118,34 @@ private fun NotificationSegmentedTabs(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
                             text = filter.label,
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
+                            softWrap = false,
+                            style = tightTextStyle(),
                         )
-                        if (count > 0 && filter.key != "all") {
-                            Text(
-                                text = count.toString(),
-                                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        HeikaAnimatedRedDot(
+                            visible = unreadCount > 0,
+                            color = UNREAD_RED,
+                            size = 5.dp,
+                        )
+                        AnimatedVisibility(
+                            visible = unreadCount > 0,
+                            enter = if (reduceMotion) fadeIn(tween(0)) else fadeIn(tween(HeikaMotion.quick)) + scaleIn(tween(HeikaMotion.quick), initialScale = 0.7f),
+                            exit = if (reduceMotion) fadeOut(tween(0)) else fadeOut(tween(HeikaMotion.quick)) + scaleOut(tween(HeikaMotion.quick), targetScale = 0.7f),
+                        ) {
+                            HeikaAnimatedNumber(
+                                value = unreadCount,
+                                color = if (selected) UNREAD_RED else UNREAD_RED.copy(alpha = 0.90f),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
+                                style = tightNumStyle(),
+                                formatter = ::formatCountBadge,
                             )
                         }
                     }
@@ -576,12 +1155,841 @@ private fun NotificationSegmentedTabs(
     }
 }
 
+@Composable
+private fun UnreadTrailingDot(visible: Boolean) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(HeikaMotion.quick)) + scaleIn(tween(HeikaMotion.quick), initialScale = 0.35f),
+        exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.35f),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = 5.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(UNREAD_RED),
+        )
+    }
+}
+
+@Composable
+private fun CompactSemanticPill(
+    label: String,
+    textColor: Color,
+    bgColor: Color,
+    borderColor: Color? = null,
+) {
+    val shape = RoundedCornerShape(5.dp)
+    Box(
+        modifier = Modifier
+            .height(19.dp)
+            .clip(shape)
+            .background(bgColor)
+            .then(if (borderColor != null) Modifier.border(0.6.dp, borderColor, shape) else Modifier)
+            .padding(horizontal = 6.5.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            style = LocalTextStyle.current.copy(
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                fontFeatureSettings = "tnum",
+            ),
+        )
+    }
+}
+
+/* ==================== Template 1: System Notice Card ==================== */
+
+@Composable
+private fun SystemNotificationCard(
+    item: HeikaNotification,
+    onClick: () -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val isUnread = item.readAt == null
+    val (tagLabel, tone) = systemSemanticTag(item)
+    val accent = when (tone) {
+        "red" -> UNREAD_RED
+        "amber" -> WARN_AMBER
+        "blue" -> if (dark) CREATOR_BLUE else CREATOR_BLUE_LIGHT
+        else -> if (dark) GOLD else GOLD_LIGHT
+    }
+    val shape = RoundedCornerShape(14.dp)
+    val borderColor = if (isUnread) accent.copy(alpha = 0.36f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.8.dp, borderColor, shape)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CompactSemanticPill(
+                        label = tagLabel,
+                        textColor = accent,
+                        bgColor = accent.copy(alpha = 0.14f),
+                        borderColor = accent.copy(alpha = 0.28f),
+                    )
+                    Text(
+                        text = item.actorName.ifBlank { HeikaLocale.t("黑卡 HEIKA") },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = notificationTimeLabel(item.createdAt),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = tightNumStyle(),
+                    )
+                    UnreadTrailingDot(visible = isUnread)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = trimDisplayCopy(item.title).ifBlank { HeikaLocale.t("系统通知") },
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    item.body?.takeIf { it.isNotBlank() && it != item.title }?.let { bodyText ->
+                        Text(
+                            text = trimDisplayCopy(bodyText),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                item.imageUrl?.takeIf { it.isNotBlank() }?.let { image ->
+                    AsyncImage(
+                        model = image,
+                        contentDescription = null,
+                        imageLoader = LocalHeikaImageLoader.current,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = systemFallbackCta(item),
+                    color = accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = tightTextStyle(),
+                )
+                Icon(HeikaIcons.Forward, contentDescription = null, tint = accent, modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+/* ==================== Template 2: Interaction Social Row ==================== */
+
+@Composable
+private fun InteractionNotificationCard(
+    item: HeikaNotification,
+    onClick: () -> Unit,
+) {
+    val isUnread = item.readAt == null
+    val shape = RoundedCornerShape(14.dp)
+    val thumbUrl = item.postCoverUrl ?: item.imageUrl
+    val preview = item.body?.takeIf { it.isNotBlank() && it != item.title }
+        ?: item.postTitle?.takeIf { it.isNotBlank() && item.type != "comment" && item.type != "reply" }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 0.8.dp,
+                color = if (isUnread) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            HeikaAvatar(
+                imageUrl = item.actorAvatar,
+                label = item.actorName,
+                size = 38.dp,
+                contentDescription = HeikaLocale.t("${item.actorName}头像"),
+            )
+            HeikaAnimatedRedDot(
+                visible = isUnread,
+                color = UNREAD_RED,
+                size = 7.dp,
+                borderColor = MaterialTheme.colorScheme.surface,
+                borderWidth = 1.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 1.dp, y = (-1).dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = item.actorName,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = interactionActionVerb(item),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Text(
+                    text = notificationTimeLabel(item.createdAt),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = tightNumStyle(),
+                )
+            }
+            if (!preview.isNullOrBlank()) {
+                Text(
+                    text = trimDisplayCopy(preview),
+                    color = if (item.type == "comment" || item.type == "reply") MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 16.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!thumbUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = thumbUrl,
+                contentDescription = item.postTitle,
+                imageLoader = LocalHeikaImageLoader.current,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        } else if (!item.postId.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                    .padding(5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.postTitle?.take(6).orEmpty().ifBlank { HeikaLocale.t("作品") },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupedLikesNotificationCard(
+    items: List<HeikaNotification>,
+    onClick: () -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val first = items.first()
+    val hasUnread = items.any { it.readAt == null }
+    val distinctNames = items.map { it.actorName }.distinct()
+    val headline = "${first.actorName} 等 ${distinctNames.size.coerceAtLeast(items.size)} 人赞了你的作品"
+    val thumbUrl = items.firstNotNullOfOrNull { it.postCoverUrl ?: it.imageUrl }
+    val postTitle = items.firstNotNullOfOrNull { it.postTitle?.takeIf(String::isNotBlank) }
+    val shape = RoundedCornerShape(14.dp)
+    val backColor = if (dark) Color(0xFF20222E) else Color(0xFFF1F2F6)
+    val backBorderColor = if (hasUnread) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+    }
+
+    HeikaStackedDeck(
+        items = items,
+        expanded = false,
+        backCardColor = backColor,
+        backCardBorderColor = backBorderColor,
+        cornerRadius = 14.dp,
+        frontContent = { count ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (hasUnread) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                        shape = shape,
+                    )
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.width(42.dp).height(38.dp)) {
+                    if (items.size >= 2) {
+                        HeikaAvatar(
+                            imageUrl = items[1].actorAvatar,
+                            label = items[1].actorName,
+                            size = 26.dp,
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
+                    HeikaAvatar(
+                        imageUrl = first.actorAvatar,
+                        label = first.actorName,
+                        size = 30.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .border(1.2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                    )
+                    HeikaAnimatedRedDot(
+                        visible = hasUnread,
+                        color = UNREAD_RED,
+                        size = 7.dp,
+                        borderColor = MaterialTheme.colorScheme.surface,
+                        borderWidth = 1.dp,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = headline,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.sp,
+                        fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            CompactSemanticPill(
+                                label = HeikaLocale.t("$count 条合并"),
+                                textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            )
+                            if (!postTitle.isNullOrBlank()) {
+                                Text(
+                                    text = trimDisplayCopy(postTitle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Text(
+                            text = notificationTimeLabel(first.createdAt),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = tightNumStyle(),
+                        )
+                    }
+                }
+                if (!thumbUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = thumbUrl,
+                        contentDescription = postTitle,
+                        imageLoader = LocalHeikaImageLoader.current,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                }
+            }
+        },
+        expandedItemContent = { _, _ -> },
+    )
+}
+
+/* ==================== Template 3: Creator Data-Driven Matte Card ==================== */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreatorNotificationCard(
+    item: HeikaNotification,
+    onClick: () -> Unit,
+    onPoster: () -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val isUnread = item.readAt == null
+    val (typeLabel, tone) = creatorSemanticTag(item)
+    val accent = when (tone) {
+        "blue" -> if (dark) CREATOR_BLUE else CREATOR_BLUE_LIGHT
+        "amber" -> WARN_AMBER
+        else -> if (dark) GOLD else GOLD_LIGHT
+    }
+    val metrics = remember(item.title, item.body) { extractMetricChips(item) }
+    val (ctaLabel, isPosterCta) = creatorCtaSpec(item)
+    val shape = RoundedCornerShape(14.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 0.8.dp,
+                color = if (isUnread) accent.copy(alpha = 0.36f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CompactSemanticPill(
+                    label = typeLabel,
+                    textColor = accent,
+                    bgColor = accent.copy(alpha = 0.14f),
+                    borderColor = accent.copy(alpha = 0.28f),
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = notificationTimeLabel(item.createdAt),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = tightNumStyle(),
+                )
+                UnreadTrailingDot(visible = isUnread)
+            }
+        }
+        Text(
+            text = trimDisplayCopy(item.title).ifBlank { typeLabel },
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        item.body?.takeIf { it.isNotBlank() && it != item.title }?.let { bodyText ->
+            Text(
+                text = trimDisplayCopy(bodyText),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.5.sp,
+                lineHeight = 16.5.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (metrics.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                val emerald = if (dark) EMERALD_DARK else EMERALD_LIGHT
+                metrics.forEach { chip ->
+                    CompactSemanticPill(
+                        label = chip,
+                        textColor = emerald,
+                        bgColor = emerald.copy(alpha = 0.12f),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(accent.copy(alpha = 0.13f))
+                    .border(0.6.dp, accent.copy(alpha = 0.34f), RoundedCornerShape(7.dp))
+                    .clickable(onClick = if (isPosterCta) onPoster else onClick)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (isPosterCta) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+                }
+                Text(
+                    text = ctaLabel,
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = tightTextStyle(),
+                )
+                if (!isPosterCta) {
+                    Icon(HeikaIcons.Forward, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+                }
+            }
+        }
+    }
+}
+
+/* ==================== Anti-Spam Folded Reward Card ==================== */
+
+@Composable
+private fun NotificationChevronDownIcon(
+    color: Color,
+    size: Dp = 13.dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.22f, h * 0.36f)
+            lineTo(w * 0.50f, h * 0.66f)
+            lineTo(w * 0.78f, h * 0.36f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = (w * 0.12f).coerceAtLeast(1.4f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+private fun FoldedRewardsCard(
+    items: List<HeikaNotification>,
+    expanded: Boolean,
+    reduceMotion: Boolean,
+    onToggleExpand: () -> Unit,
+    onOpenItem: (HeikaNotification) -> Unit,
+    onPosterItem: (HeikaNotification) -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val hasUnread = items.any { it.readAt == null }
+    val gold = if (dark) GOLD else GOLD_LIGHT
+    val shape = RoundedCornerShape(14.dp)
+    val backColor = if (dark) Color(0xFF20222E) else Color(0xFFF1F2F6)
+    val backBorderColor = gold.copy(alpha = if (hasUnread) 0.30f else 0.20f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(HeikaMotion.quick, easing = FastOutSlowInEasing),
+        label = "notif-fold-chevron",
+    )
+
+    HeikaStackedDeck(
+        items = items,
+        expanded = expanded,
+        backCardColor = backColor,
+        backCardBorderColor = backBorderColor,
+        cornerRadius = 14.dp,
+        itemSpacing = 8.dp,
+        frontContent = { count ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (hasUnread) gold.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
+                        shape = shape,
+                    )
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(gold.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = gold, modifier = Modifier.size(16.dp))
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CompactSemanticPill(
+                            label = HeikaLocale.t("奖励折叠"),
+                            textColor = gold,
+                            bgColor = gold.copy(alpha = 0.14f),
+                        )
+                        HeikaAnimatedRedDot(
+                            visible = hasUnread,
+                            color = UNREAD_RED,
+                            size = 6.dp,
+                        )
+                    }
+                    Text(
+                        text = HeikaLocale.t("当日连获 $count 项发文/卡包奖励"),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = if (expanded) HeikaLocale.t("收起") else HeikaLocale.t("展开"),
+                        color = gold,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = tightTextStyle(),
+                    )
+                    NotificationChevronDownIcon(
+                        color = gold,
+                        size = 13.dp,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+            }
+        },
+        expandedItemContent = { _, child ->
+            CreatorNotificationCard(
+                item = child,
+                onClick = { onOpenItem(child) },
+                onPoster = { onPosterItem(child) },
+            )
+        },
+    )
+}
+
+/* ==================== Anti-Spam Folded System/Moderation Card ==================== */
+
+@Composable
+private fun FoldedSystemCard(
+    title: String,
+    items: List<HeikaNotification>,
+    expanded: Boolean,
+    reduceMotion: Boolean,
+    onToggleExpand: () -> Unit,
+    onOpenItem: (HeikaNotification) -> Unit,
+) {
+    val dark = LocalHeikaDark.current
+    val first = items.first()
+    val hasUnread = items.any { it.readAt == null }
+    val (tagLabel, tone) = systemSemanticTag(first)
+    val accent = when (tone) {
+        "red" -> UNREAD_RED
+        "amber" -> WARN_AMBER
+        "blue" -> if (dark) CREATOR_BLUE else CREATOR_BLUE_LIGHT
+        else -> if (dark) GOLD else GOLD_LIGHT
+    }
+    val shape = RoundedCornerShape(14.dp)
+    val backColor = if (dark) Color(0xFF20222E) else Color(0xFFF1F2F6)
+    val backBorderColor = accent.copy(alpha = if (hasUnread) 0.30f else 0.20f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reduceMotion) tween(0) else tween(HeikaMotion.quick, easing = FastOutSlowInEasing),
+        label = "notif-sys-fold-chevron",
+    )
+
+    HeikaStackedDeck(
+        items = items,
+        expanded = expanded,
+        backCardColor = backColor,
+        backCardBorderColor = backBorderColor,
+        cornerRadius = 14.dp,
+        itemSpacing = 8.dp,
+        frontContent = { count ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (hasUnread) accent.copy(alpha = 0.38f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.24f),
+                        shape = shape,
+                    )
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CompactSemanticPill(
+                            label = tagLabel,
+                            textColor = accent,
+                            bgColor = accent.copy(alpha = 0.14f),
+                            borderColor = accent.copy(alpha = 0.28f),
+                        )
+                        CompactSemanticPill(
+                            label = HeikaLocale.t("$count 条合并"),
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            bgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = notificationTimeLabel(first.createdAt),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = tightNumStyle(),
+                        )
+                        UnreadTrailingDot(visible = hasUnread)
+                    }
+                }
+                Text(
+                    text = title.ifBlank { HeikaLocale.t("系统通知") },
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = HeikaLocale.t("当日收到 $count 条同类通知"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = if (expanded) HeikaLocale.t("收起") else HeikaLocale.t("展开"),
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = tightTextStyle(),
+                        )
+                        NotificationChevronDownIcon(
+                            color = accent,
+                            size = 13.dp,
+                            modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
+                        )
+                    }
+                }
+            }
+        },
+        expandedItemContent = { _, child ->
+            SystemNotificationCard(
+                item = child,
+                onClick = { onOpenItem(child) },
+            )
+        },
+    )
+}
+
 private fun openNotificationSettings(context: Context) {
     val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
     runCatching { context.startActivity(intent) }.onFailure {
         runCatching {
-            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")))
+            context.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ),
+            )
         }
     }
 }
@@ -592,170 +2000,31 @@ fun SystemPermissionNotice(context: Context, refreshKey: Int = 0, onRequest: () 
     val channelEnabled = remember(context, refreshKey) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java).getNotificationChannel("heika-activity")?.importance != NotificationManager.IMPORTANCE_NONE
-        } else true
+        } else {
+            true
+        }
     }
     if (!enabled || !channelEnabled) {
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .34f), RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = .82f))
+                .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .32f), RoundedCornerShape(14.dp))
                 .clickable(onClick = onRequest)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .14f)),
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(HeikaIcons.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text("系统通知未开启", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("点击前往系统设置开启通知权限", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 1.dp))
+                Text(HeikaLocale.t("系统通知未开启"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("点击前往系统设置开启通知权限"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 1.dp))
             }
-            Text("去设置", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun NotificationCard(
-    item: HeikaNotification,
-    onGeneratePoster: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val isUnread = item.readAt == null
-    val isSystem = item.type == "system_announcement"
-    val isModeration = item.type in MODERATION_NOTIFICATION_TYPES
-    val isCreator = item.isCreatorNotice()
-    val isMilestone = item.isMilestoneNotice()
-    val badgeTint = when (item.type) {
-        "creator_incentive", "fan_milestone" -> GOLD
-        "post_milestone" -> MILESTONE_AMBER
-        "creator_daily" -> CREATOR_BLUE
-        "system_announcement" -> GOLD
-        else -> if (isModeration) Color(0xFFD97757) else MaterialTheme.colorScheme.primary
-    }
-    val shape = RoundedCornerShape(16.dp)
-    val borderColor = when {
-        isMilestone && isUnread -> GOLD.copy(alpha = 0.48f)
-        isUnread -> MaterialTheme.colorScheme.primary.copy(alpha = .30f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = .32f)
-    }
-    val background = if (isUnread) {
-        Brush.linearGradient(listOf(badgeTint.copy(alpha = .11f), MaterialTheme.colorScheme.surface.copy(alpha = .92f)))
-    } else {
-        Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface.copy(alpha = .80f), MaterialTheme.colorScheme.surface.copy(alpha = .80f)))
-    }
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(background)
-            .border(1.dp, borderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (isSystem || isModeration || isCreator || item.actorAvatar.isNullOrBlank()) {
-            val iconVector = when (item.type) {
-                "system_announcement" -> HeikaIcons.Megaphone
-                "creator_incentive" -> HeikaIcons.Sparkles
-                "creator_daily" -> HeikaIcons.Content
-                "fan_milestone" -> HeikaIcons.Medal
-                "post_milestone" -> HeikaIcons.StarFilled
-                else -> if (isModeration) HeikaIcons.Shield else HeikaIcons.Notifications
-            }
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(badgeTint.copy(alpha = .14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(iconVector, contentDescription = null, tint = badgeTint, modifier = Modifier.size(18.dp))
-            }
-        } else {
-            HeikaAvatar(item.actorAvatar, item.actorName, 38.dp, contentDescription = "${item.actorName}头像")
-        }
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    item.actorName,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(
-                    notificationActionLabel(item),
-                    Modifier.clip(RoundedCornerShape(999.dp))
-                        .background(if (isSystem || isCreator) badgeTint.copy(alpha = .16f) else MaterialTheme.colorScheme.onBackground.copy(alpha = .06f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = if (isSystem || isCreator) badgeTint else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 9.5.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(notificationTimeLabel(item.createdAt), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f), fontSize = 10.sp, maxLines = 1, softWrap = false)
-            }
-            Text(
-                item.title.ifBlank { notificationActionLabel(item) },
-                Modifier.padding(top = 6.dp, end = if (isUnread) 12.dp else 0.dp),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
-                fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            notificationExcerpt(item)?.takeIf { it.isNotBlank() && it != item.title }?.let { excerpt ->
-                Text(
-                    excerpt,
-                    Modifier.padding(top = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.5.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (onGeneratePoster != null) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 9.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(GOLD.copy(alpha = 0.16f))
-                        .border(0.7.dp, GOLD.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                        .clickable(onClick = onGeneratePoster)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(HeikaIcons.Sparkles, contentDescription = null, tint = GOLD, modifier = Modifier.size(12.dp))
-                    Text(
-                        text = if (item.type == "post_milestone" || item.posterMode == "post_milestone") "生成战报海报" else "生成纪念海报",
-                        color = GOLD,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            } else if (item.type == "creator_incentive" || item.type == "creator_daily") {
-                Row(
-                    modifier = Modifier.padding(top = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        item.actionLabel ?: if (item.type == "creator_incentive") "前往激励分析" else "查看创作者中心",
-                        color = badgeTint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Icon(HeikaIcons.Forward, contentDescription = null, tint = badgeTint, modifier = Modifier.size(12.dp))
-                }
-            }
-        }
-        if (isUnread) {
-            Box(Modifier.padding(top = 4.dp).size(7.dp).clip(CircleShape).background(if (isMilestone) GOLD else MaterialTheme.colorScheme.primary))
+            Text(HeikaLocale.t("去设置"), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

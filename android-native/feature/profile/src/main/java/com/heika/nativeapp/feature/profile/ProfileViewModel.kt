@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.profile
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -127,7 +128,7 @@ class ProfileViewModel @Inject constructor(
                 if (requestedOwnProfile && loadedFor != session?.userId) {
                     loadedFor = null
                     lastRefreshAt = 0L
-                    if (session == null) mutableState.value = ProfileState(loading = false, error = "登录后查看个人主页")
+                    if (session == null) mutableState.value = ProfileState(loading = false, error = HeikaLocale.t("登录后查看个人主页"))
                     else load(null, force = true)
                 }
             }
@@ -143,7 +144,7 @@ class ProfileViewModel @Inject constructor(
         requestedOwnProfile = requestedId == null
         val session = runCatching { auth.current() }.getOrNull()
         if (requestedId == null && session == null) {
-            mutableState.value = ProfileState(loading = false, error = "登录后查看个人主页")
+            mutableState.value = ProfileState(loading = false, error = HeikaLocale.t("登录后查看个人主页"))
             return@launch
         }
         val id = requestedId ?: session!!.userId
@@ -255,7 +256,7 @@ class ProfileViewModel @Inject constructor(
                 runCatching { repository.saveMyProfileCache(id, encodeSnapshot(full)) }
             } catch (error: Throwable) {
                 if (generation == loadGeneration && loadedFor == id) {
-                    mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
+                    mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: HeikaLocale.t("个人主页刷新失败")) }
                 }
                 if (error is CancellationException) throw error
             }
@@ -280,7 +281,7 @@ class ProfileViewModel @Inject constructor(
                 mutableState.value = updated
                 lastRefreshAt = System.currentTimeMillis()
             }.onFailure { error ->
-                if (generation == loadGeneration && loadedFor == id) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "个人主页刷新失败") }
+                if (generation == loadGeneration && loadedFor == id) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: HeikaLocale.t("个人主页刷新失败")) }
             }
         }
         }
@@ -326,7 +327,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 runCatching { repository.saveMyProfileCache(profileId, encodeSnapshot(mutableState.value)) }
             }
-            .onFailure { error -> mutableState.update { it.copy(loadingMore = null, error = error.message ?: "更多内容加载失败") } }
+            .onFailure { error -> mutableState.update { it.copy(loadingMore = null, error = error.message ?: HeikaLocale.t("更多内容加载失败")) } }
     }
 
     fun deleteOwnPost(post: HeikaPost) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -341,12 +342,12 @@ class ProfileViewModel @Inject constructor(
                         bookmarks = current.bookmarks.filterNot { it.id == post.id },
                         liked = current.liked.filterNot { it.id == post.id },
                         saving = false,
-                        notice = "作品已删除",
+                        notice = HeikaLocale.t("作品已删除"),
                     )
                 }
                 mutableState.value.profile?.id?.let { id -> runCatching { repository.saveMyProfileCache(id, encodeSnapshot(mutableState.value)) } }
             }
-            .onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: "删除作品失败") } }
+            .onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: HeikaLocale.t("删除作品失败")) } }
     }
 
     fun updateProfile(nickname: String, bio: String, details: JSONArray) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -354,16 +355,16 @@ class ProfileViewModel @Inject constructor(
         val name = nickname.trim()
         val description = bio.trim()
         if (name.length !in 1..24 || description.length > 80) {
-            mutableState.update { it.copy(error = "昵称需为 1–24 个字符，简介最多 80 个字符") }
+            mutableState.update { it.copy(error = HeikaLocale.t("昵称需为 1–24 个字符，简介最多 80 个字符")) }
             return@launch
         }
         mutableState.update { it.copy(saving = true, error = null, notice = null) }
         runCatching { repository.updateMyProfile(name, description, details) }.onSuccess { result ->
             val json = result.optJSONObject("profile") ?: result
             val updated = json.toProfile(previous.id).let { if (it.nickname == "探索者") previous.copy(nickname = name, bio = description) else it }
-            mutableState.update { it.copy(profile = updated, profileAttributes = profileAttributes(details), saving = false, notice = "资料已保存") }
+            mutableState.update { it.copy(profile = updated, profileAttributes = profileAttributes(details), saving = false, notice = HeikaLocale.t("资料已保存")) }
             runCatching { repository.saveMyProfileCache(previous.id, encodeSnapshot(mutableState.value)) }
-        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: "资料保存失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: HeikaLocale.t("资料保存失败")) } }
     }
 
     fun updateAvatar(fileName: String, mimeType: String, bytes: ByteArray) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -372,12 +373,12 @@ class ProfileViewModel @Inject constructor(
         runCatching { repository.uploadMyAvatar(fileName, mimeType, bytes) }.onSuccess { result ->
             val json = result.optJSONObject("profile") ?: result
             val avatar = json.optString("avatar_url").takeIf(String::isNotBlank)
-            if (avatar == null) mutableState.update { it.copy(saving = false, error = "头像已上传，但服务器未返回头像地址") }
+            if (avatar == null) mutableState.update { it.copy(saving = false, error = HeikaLocale.t("头像已上传，但服务器未返回头像地址")) }
             else {
-                mutableState.update { it.copy(profile = previous.copy(avatar = avatar), saving = false, notice = "头像已更新") }
+                mutableState.update { it.copy(profile = previous.copy(avatar = avatar), saving = false, notice = HeikaLocale.t("头像已更新")) }
                 runCatching { repository.saveMyProfileCache(previous.id, encodeSnapshot(mutableState.value)) }
             }
-        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: "头像上传失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: HeikaLocale.t("头像上传失败")) } }
     }
 
     fun reportError(message: String) { mutableState.update { it.copy(error = message) } }
@@ -387,7 +388,7 @@ class ProfileViewModel @Inject constructor(
         val current = mutableState.value.contentControls
         val alreadyPinned = current.isPinned(itemType, itemId)
         if (!alreadyPinned && current.pinnedItems.size >= current.maxPinned) {
-            HeikaNoticeBus.show("最多只能置顶 ${current.maxPinned} 项内容，请先取消一项", HeikaNoticeKind.INFO)
+            HeikaNoticeBus.show(HeikaLocale.t("最多只能置顶 ${current.maxPinned} 项内容，请先取消一项"), HeikaNoticeKind.INFO)
             return@launch
         }
         val action = if (alreadyPinned) "unpin" else "pin"
@@ -396,13 +397,13 @@ class ProfileViewModel @Inject constructor(
                 mutableState.update { st ->
                     st.copy(
                         contentControls = st.contentControls.copy(pinnedItems = nextPins),
-                        notice = if (alreadyPinned) "已取消置顶" else "已置顶",
+                        notice = if (alreadyPinned) HeikaLocale.t("已取消置顶") else HeikaLocale.t("已置顶"),
                     )
                 }
-                HeikaNoticeBus.show(if (alreadyPinned) "已取消置顶" else "已置顶（${nextPins.size}/${current.maxPinned}）", HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(if (alreadyPinned) HeikaLocale.t("已取消置顶") else HeikaLocale.t("已置顶（${nextPins.size}/${current.maxPinned}）"), HeikaNoticeKind.SUCCESS)
             }
             .onFailure { err ->
-                val msg = err.message ?: "置顶操作失败"
+                val msg = err.message ?: HeikaLocale.t("置顶操作失败")
                 mutableState.update { it.copy(error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             }
@@ -417,19 +418,19 @@ class ProfileViewModel @Inject constructor(
                         st.copy(
                             posts = st.posts.map { p -> if (p.cloudId == itemId) p.copy(visibility = visibility, visibleToUserIds = customUserIds) else p },
                             drafts = st.drafts.map { p -> if (p.cloudId == itemId) p.copy(visibility = visibility, visibleToUserIds = customUserIds) else p },
-                            notice = "可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」",
+                            notice = HeikaLocale.t("可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」"),
                         )
                     } else {
                         st.copy(
                             mySeries = st.mySeries.map { s -> if (s.id == itemId) s.copy(visibility = visibility, visibleToUserIds = customUserIds) else s },
-                            notice = "合集可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」",
+                            notice = HeikaLocale.t("合集可见度已更新为「${ContentControlsState.visibilityLabel(visibility)}」"),
                         )
                     }
                 }
-                HeikaNoticeBus.show("已设为${ContentControlsState.visibilityLabel(visibility)}", HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(HeikaLocale.t("已设为${ContentControlsState.visibilityLabel(visibility)}"), HeikaNoticeKind.SUCCESS)
             }
             .onFailure { err ->
-                val msg = err.message ?: "更新可见度失败"
+                val msg = err.message ?: HeikaLocale.t("更新可见度失败")
                 mutableState.update { it.copy(error = msg) }
                 HeikaNoticeBus.show(msg, HeikaNoticeKind.ERROR)
             }
@@ -447,17 +448,17 @@ class ProfileViewModel @Inject constructor(
                         ),
                     )
                 }
-                HeikaNoticeBus.show("列表可见度已更新", HeikaNoticeKind.SUCCESS)
+                HeikaNoticeBus.show(HeikaLocale.t("列表可见度已更新"), HeikaNoticeKind.SUCCESS)
             }
             .onFailure { err ->
-                HeikaNoticeBus.show(err.message ?: "更新失败", HeikaNoticeKind.ERROR)
+                HeikaNoticeBus.show(err.message ?: HeikaLocale.t("更新失败"), HeikaNoticeKind.ERROR)
             }
     }
 
     fun createSeries(title: String, description: String = "", kind: String = "serial") = viewModelScope.launch(HeikaCoroutineGuard) {
         val clean = title.trim()
         if (clean.isEmpty()) {
-            HeikaNoticeBus.show("请输入合集标题", HeikaNoticeKind.INFO)
+            HeikaNoticeBus.show(HeikaLocale.t("请输入合集标题"), HeikaNoticeKind.INFO)
             return@launch
         }
         mutableState.update { it.copy(saving = true) }
@@ -473,12 +474,12 @@ class ProfileViewModel @Inject constructor(
             )
         }.onSuccess { created ->
             mutableState.update { st ->
-                st.copy(saving = false, mySeries = listOf(created) + st.mySeries, notice = "合集已创建")
+                st.copy(saving = false, mySeries = listOf(created) + st.mySeries, notice = HeikaLocale.t("合集已创建"))
             }
-            HeikaNoticeBus.show("合集「$clean」已创建", HeikaNoticeKind.SUCCESS)
+            HeikaNoticeBus.show(HeikaLocale.t("合集「$clean」已创建"), HeikaNoticeKind.SUCCESS)
         }.onFailure { err ->
-            mutableState.update { it.copy(saving = false, error = err.message ?: "创建合集失败") }
-            HeikaNoticeBus.show(err.message ?: "创建合集失败", HeikaNoticeKind.ERROR)
+            mutableState.update { it.copy(saving = false, error = err.message ?: HeikaLocale.t("创建合集失败")) }
+            HeikaNoticeBus.show(err.message ?: HeikaLocale.t("创建合集失败"), HeikaNoticeKind.ERROR)
         }
     }
 
@@ -517,7 +518,7 @@ class ProfileViewModel @Inject constructor(
     fun toggleFollow() = viewModelScope.launch(HeikaCoroutineGuard) {
         val profile = mutableState.value.profile ?: return@launch
         if (runCatching { auth.current() }.getOrNull() == null) {
-            mutableState.update { it.copy(error = "登录后可以关注创作者") }
+            mutableState.update { it.copy(error = HeikaLocale.t("登录后可以关注创作者")) }
             return@launch
         }
         runCatching { repository.toggleCreatorFollow(profile.id) }.onSuccess { result ->
@@ -527,10 +528,10 @@ class ProfileViewModel @Inject constructor(
                     followerCount = result.optInt("followerCount"),
                     followingCount = if (result.has("followingCount")) result.optInt("followingCount") else it.followingCount,
                     error = null,
-                    notice = if (result.optBoolean("following")) "已关注" else "已取消关注",
+                    notice = if (result.optBoolean("following")) HeikaLocale.t("已关注") else HeikaLocale.t("已取消关注"),
                 )
             }
-        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "关注操作失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("关注操作失败")) } }
     }
 
     fun redeemCertificationCode(code: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -540,8 +541,8 @@ class ProfileViewModel @Inject constructor(
             runCatching { repository.myAccessCodes() }.onSuccess { data ->
                 val label = result.optJSONObject("badge")?.optString("label").orEmpty().ifBlank { "认证" }
                 mutableState.update { it.copy(saving = false, badges = parseBadges(data.optJSONArray("badges")), notice = "已获得「$label」标识", error = null) }
-            }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: "认证信息刷新失败") } }
-        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: "认证码兑换失败") } }
+            }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: HeikaLocale.t("认证信息刷新失败")) } }
+        }.onFailure { error -> mutableState.update { it.copy(saving = false, error = error.message ?: HeikaLocale.t("认证码兑换失败")) } }
     }
 
     private fun decodeSnapshot(root: JSONObject, own: Boolean): ProfileState {
@@ -675,7 +676,7 @@ class ProfileViewModel @Inject constructor(
                 .onFailure { err ->
                     mutableLinkedAppsSheet.update { cur ->
                         if (cur == null || cur.postId != postId) cur
-                        else cur.copy(loading = false, error = err.message ?: "加载关联应用失败")
+                        else cur.copy(loading = false, error = err.message ?: HeikaLocale.t("加载关联应用失败"))
                     }
                 }
         }
@@ -708,7 +709,7 @@ class ProfileViewModel @Inject constructor(
                 .onFailure { err ->
                     mutableLinkedAppsSheet.update { latest ->
                         if (latest == null || latest.postId != cur.postId) latest
-                        else latest.copy(loading = false, error = err.message ?: "搜索应用失败")
+                        else latest.copy(loading = false, error = err.message ?: HeikaLocale.t("搜索应用失败"))
                     }
                 }
         }
@@ -729,13 +730,13 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { appsRepository.updateLinkedApps(cur.postId, cur.selectedIds.toList()) }
                 .onSuccess {
-                    HeikaNoticeBus.show("已更新关联应用", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已更新关联应用"), HeikaNoticeKind.SUCCESS)
                     mutableLinkedAppsSheet.value = null
                 }
                 .onFailure { err ->
                     mutableLinkedAppsSheet.update { latest ->
                         if (latest == null || latest.postId != cur.postId) latest
-                        else latest.copy(saving = false, error = err.message ?: "保存失败，请重试")
+                        else latest.copy(saving = false, error = err.message ?: HeikaLocale.t("保存失败，请重试"))
                     }
                 }
         }

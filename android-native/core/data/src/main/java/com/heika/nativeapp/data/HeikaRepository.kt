@@ -15,7 +15,12 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -232,7 +237,7 @@ class HeikaRepository @Inject constructor(
 
     suspend fun revealCard(id: Int): HeikaPost = withContext(Dispatchers.IO) {
         val result = request("/api/demo/cards", method = "POST", body = JSONObject().put("id", id).toString()) as? JSONObject
-            ?: throw IOException("卡片内容暂不可用")
+            ?: throw IOException(HeikaLocale.t("卡片内容暂不可用"))
         HeikaPost.from(result)
     }
 
@@ -249,7 +254,7 @@ class HeikaRepository @Inject constructor(
                 .toString(),
             authenticated = true,
             requestId = requestId,
-        ) as? JSONObject ?: throw IOException("翻卡结果暂不可用，请重试")
+        ) as? JSONObject ?: throw IOException(HeikaLocale.t("翻卡结果暂不可用，请重试"))
     }
 
     suspend fun myLibraryState(): JSONObject = withContext(Dispatchers.IO) {
@@ -261,9 +266,11 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/library-state", method = "POST", body = body.toString(), authenticated = true)
     }
 
-    suspend fun loadNotifications(tab: String = "all"): JSONObject = withContext(Dispatchers.IO) {
-        val normalizedTab = tab.trim().lowercase().takeIf { it in setOf("all", "creator", "interaction") } ?: "all"
-        val query = if (normalizedTab == "all") "limit=30" else "limit=30&tab=${encode(normalizedTab)}"
+    suspend fun loadNotifications(tab: String = "all", page: Int = 1, limit: Int = 30): JSONObject = withContext(Dispatchers.IO) {
+        val normalizedTab = tab.trim().lowercase().takeIf { it in setOf("all", "system", "interaction", "creator") } ?: "all"
+        val safePage = page.coerceAtLeast(1)
+        val safeLimit = limit.coerceIn(1, 50)
+        val query = "limit=$safeLimit&page=$safePage&tab=${encode(normalizedTab)}"
         request("/api/v1/notifications?$query", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
@@ -324,9 +331,25 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/me/milestone-poster?$params", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun markNotification(id: String? = null, all: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun markNotification(
+        id: String? = null,
+        ids: List<String>? = null,
+        all: Boolean = false,
+        tab: String? = null,
+    ) = withContext(Dispatchers.IO) {
         val body = JSONObject().put("action", if (all) "read_all" else "read")
-        id?.let { body.put("id", it) }
+        if (all) {
+            val normalizedTab = tab?.trim()?.lowercase()?.takeIf { it in setOf("all", "system", "interaction", "creator") }
+            if (normalizedTab != null) body.put("tab", normalizedTab)
+        } else {
+            val cleanIds = ids?.map { it.trim() }?.filter { it.isNotBlank() }?.distinct().orEmpty()
+            if (cleanIds.size > 1) {
+                body.put("ids", JSONArray(cleanIds))
+            } else {
+                val singleId = cleanIds.firstOrNull() ?: id?.trim()?.takeIf { it.isNotBlank() }
+                singleId?.let { body.put("id", it) }
+            }
+        }
         request("/api/v1/notifications", method = "POST", body = body.toString(), authenticated = true)
     }
 
@@ -337,13 +360,13 @@ class HeikaRepository @Inject constructor(
 
     suspend fun postDetail(post: HeikaPost): HeikaPost = withContext(Dispatchers.IO) {
         val value = fetchPostDetail(post.cloudId, post.id)
-        val json = value as? JSONObject ?: throw IOException("内容暂不可用")
+        val json = value as? JSONObject ?: throw IOException(HeikaLocale.t("内容暂不可用"))
         HeikaPost.from(json).also { savePostDetail(post.cloudId.ifBlank { post.id.toString() }, it) }
     }
 
     suspend fun postDetailByKey(key: String): HeikaPost = withContext(Dispatchers.IO) {
         val id = key.removePrefix("client-").toIntOrNull() ?: 0
-        val value = fetchPostDetail(key, id) as? JSONObject ?: throw IOException("内容暂不可用")
+        val value = fetchPostDetail(key, id) as? JSONObject ?: throw IOException(HeikaLocale.t("内容暂不可用"))
         HeikaPost.from(value).also { savePostDetail(key, it) }
     }
 
@@ -949,7 +972,7 @@ class HeikaRepository @Inject constructor(
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
             .build()
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/admin/exploration-ad/image", "Bearer $token", body)
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
         val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
@@ -1090,18 +1113,82 @@ class HeikaRepository @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
-    /** 音频版权确认 + 预签直传 Storage（端侧严格 ≤15MB，源 ≤200MB / ≤10 分钟）。 */
+    /** 查询当前账号是否已签署音频版权声明（服务端持久化一次性签署）。 */
+    suspend fun audioConsentStatus(): JSONObject = withContext(Dispatchers.IO) {
+        request("/api/v1/media/audio-upload/consent-status", authenticated = true) as? JSONObject ?: JSONObject()
+    }
+
+    /** 基于原始文件 SHA-256 秒传去重校验；命中复用返回结果，未命中返回 null。 */
+    suspend fun checkAudioReuse(
+        originalSha256: String,
+        fileName: String,
+        fileSize: Long,
+        durationSec: Int,
+        consentText: String? = null,
+        termsVersion: String = UploadedAudioResult.TERMS_VERSION,
+    ): UploadedAudioResult? = withContext(Dispatchers.IO) {
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
+        val cleanHash = originalSha256.trim().lowercase()
+        val payload = JSONObject()
+            .put("original_sha256", cleanHash)
+            .put("file_name", fileName.ifBlank { "bgm.m4a" })
+            .put("file_size", fileSize)
+            .put("duration_sec", durationSec)
+            .put("terms_version", termsVersion)
+        val cleanConsent = consentText?.trim().orEmpty()
+        if (cleanConsent.isNotEmpty()) {
+            payload.put("consent_text", cleanConsent)
+        }
+        val req = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media/audio-upload/check")
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        videoUploadClient.newCall(req).execute().use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                val rawMsg = sequenceOf("error", "message")
+                    .map { root.optString(it) }
+                    .firstOrNull { it.isNotBlank() }
+                    .orEmpty()
+                val readable = when {
+                    rawMsg.contains("taken_down", ignoreCase = true) -> HeikaLocale.t("该音频因版权原因已被下架，无法复用")
+                    resp.code == 403 && rawMsg.isBlank() -> HeikaLocale.t("该音频已被下架或无权复用")
+                    resp.code == 400 && (rawMsg.isBlank() || rawMsg.contains("consent", ignoreCase = true)) ->
+                        HeikaLocale.t("请先签署音频版权声明后再试")
+                    rawMsg.isNotBlank() -> rawMsg
+                    else -> HeikaLocale.t("音频校验失败（${resp.code}）")
+                }
+                throw IOException(readable)
+            }
+            val data = (root.opt("data") as? JSONObject) ?: root
+            if (data.optBoolean("reused", false)) {
+                UploadedAudioResult.from(data).copy(reused = true)
+            } else {
+                null
+            }
+        }
+    }
+
+    /** 音频版权确认 + 预签直传 Storage（端侧严格 ≤15MB，源 ≤200MB / ≤10 分钟，支持 SHA-256 秒传复用与服务端一次性声明）。 */
     suspend fun uploadAudio(
         uploadId: String = java.util.UUID.randomUUID().toString(),
         fileName: String,
         bytes: ByteArray,
         originalBytes: Long = bytes.size.toLong(),
         durationSec: Int,
-        consentText: String,
+        originalSha256: String? = null,
+        consentText: String? = null,
+        termsVersion: String = UploadedAudioResult.TERMS_VERSION,
         onProgress: (Int) -> Unit = {},
     ): UploadedAudioResult = withContext(Dispatchers.IO) {
-        require(consentText.trim() == UploadedAudioResult.CONSENT_PHRASE) {
-            "请先手动输入「${UploadedAudioResult.CONSENT_PHRASE}」"
+        val cleanConsent = consentText?.trim()?.takeIf(String::isNotEmpty)
+        if (cleanConsent != null) {
+            require(cleanConsent == UploadedAudioResult.CONSENT_PHRASE) {
+                "请先手动输入「${UploadedAudioResult.CONSENT_PHRASE}」"
+            }
         }
         require(bytes.isNotEmpty() && bytes.size.toLong() <= UploadedAudioResult.MAX_UPLOAD_BYTES) {
             "压缩后的音频须小于等于 15 MB"
@@ -1109,13 +1196,16 @@ class HeikaRepository @Inject constructor(
         require(durationSec <= UploadedAudioResult.MAX_DURATION_SEC + 1) {
             "音频时长不能超过 10 分钟"
         }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val cleanHash = originalSha256?.trim()?.lowercase()?.takeIf(String::isNotEmpty)
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val initPayload = JSONObject()
             .put("upload_id", uploadId)
             .put("file_name", fileName.ifBlank { "bgm.m4a" })
             .put("file_size", bytes.size)
             .put("duration_sec", durationSec)
-            .put("consent_text", UploadedAudioResult.CONSENT_PHRASE)
+            .put("terms_version", termsVersion)
+        if (cleanHash != null) initPayload.put("original_sha256", cleanHash)
+        if (cleanConsent != null) initPayload.put("consent_text", cleanConsent)
         onProgress(10)
         val initReq = Request.Builder()
             .url("${BuildConfig.API_BASE_URL}/api/v1/media/audio-upload/init")
@@ -1125,16 +1215,21 @@ class HeikaRepository @Inject constructor(
             .build()
         val initData = videoUploadClient.newCall(initReq).execute().use { resp ->
             val content = resp.body?.string().orEmpty()
-            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
             if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
-                throw IOException(root.optString("error").ifBlank { "获取音频上传地址失败（${resp.code}）" })
+                val rawMsg = root.optString("error").ifBlank { root.optString("message") }
+                throw IOException(rawMsg.ifBlank { "获取音频上传地址失败（${resp.code}）" })
             }
             (root.opt("data") as? JSONObject) ?: root
         }
+        if (initData.optBoolean("reused", false)) {
+            onProgress(100)
+            return@withContext UploadedAudioResult.from(initData).copy(reused = true)
+        }
         val uploadUrl = initData.optString("upload_url").takeIf(String::isNotBlank)
-            ?: throw IOException("音频直传地址为空")
+            ?: throw IOException(HeikaLocale.t("音频直传地址为空"))
         val storagePath = initData.optString("path").takeIf(String::isNotBlank)
-            ?: throw IOException("音频路径为空")
+            ?: throw IOException(HeikaLocale.t("音频路径为空"))
         val mimeType = initData.optString("mime_type").ifBlank { "audio/mp4" }
         onProgress(35)
         val putReq = Request.Builder()
@@ -1145,7 +1240,7 @@ class HeikaRepository @Inject constructor(
             .build()
         videoUploadClient.newCall(putReq).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IOException("音频上传失败（${resp.code}）")
+                throw IOException(HeikaLocale.t("音频上传失败（${resp.code}）"))
             }
         }
         onProgress(80)
@@ -1155,7 +1250,9 @@ class HeikaRepository @Inject constructor(
             .put("file_name", fileName.ifBlank { "bgm.m4a" })
             .put("duration_sec", durationSec)
             .put("original_bytes", originalBytes)
-            .put("consent_text", UploadedAudioResult.CONSENT_PHRASE)
+            .put("terms_version", termsVersion)
+        if (cleanHash != null) commitPayload.put("original_sha256", cleanHash)
+        if (cleanConsent != null) commitPayload.put("consent_text", cleanConsent)
         val commitReq = Request.Builder()
             .url("${BuildConfig.API_BASE_URL}/api/v1/media/audio-upload/commit")
             .header("Authorization", "Bearer $token")
@@ -1164,9 +1261,10 @@ class HeikaRepository @Inject constructor(
             .build()
         videoUploadClient.newCall(commitReq).execute().use { resp ->
             val content = resp.body?.string().orEmpty()
-            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
             if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
-                throw IOException(root.optString("error").ifBlank { "音频确认入库失败（${resp.code}）" })
+                val rawMsg = root.optString("error").ifBlank { root.optString("message") }
+                throw IOException(rawMsg.ifBlank { "音频确认入库失败（${resp.code}）" })
             }
             onProgress(100)
             val data = (root.opt("data") as? JSONObject) ?: root
@@ -1195,6 +1293,45 @@ class HeikaRepository @Inject constructor(
         }
         request("/api/v1/posts/auto-classify", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject ?: JSONObject()
     }
+
+    private val imageUploadClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(45, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    private val livePhotoUploadClient: OkHttpClient by lazy {
+        videoUploadClient.newBuilder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    private suspend fun executeCancellable(client: OkHttpClient, req: Request): okhttp3.Response =
+        suspendCancellableCoroutine { cont ->
+            val call = client.newCall(req)
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    if (cont.isActive) {
+                        cont.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
 
     private val videoUploadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -1231,7 +1368,7 @@ class HeikaRepository @Inject constructor(
         }
         val safeMimeStr = if (!pre.shouldDeleteAfterUpload && mimeType.equals("video/webm", ignoreCase = true)) "video/webm" else "video/mp4"
         val taskKey = "android:video:$uploadId"
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
 
         try {
             // Step 1: 获取预签直传地址
@@ -1259,9 +1396,9 @@ class HeikaRepository @Inject constructor(
                 (root.opt("data") as? JSONObject) ?: root
             }
             val uploadUrl = initData.optString("upload_url").takeIf { it.isNotBlank() }
-                ?: throw IOException("直传地址为空，请稍后重试")
+                ?: throw IOException(HeikaLocale.t("直传地址为空，请稍后重试"))
             val storagePath = initData.optString("path").takeIf { it.isNotBlank() }
-                ?: throw IOException("直传路径为空，请稍后重试")
+                ?: throw IOException(HeikaLocale.t("直传路径为空，请稍后重试"))
             val putMime = initData.optString("mime_type").ifBlank { safeMimeStr }.toMediaType()
 
             // Step 2: 流式 PUT 直传 Storage（进度按 ≥1% 或 ≥150ms 节流，杜绝数千次 UI 重组）
@@ -1376,10 +1513,20 @@ class HeikaRepository @Inject constructor(
         result.optString("masked").takeIf(String::isNotBlank)
     }
 
-    suspend fun generateRecoveryCodes(): List<String> = withContext(Dispatchers.IO) {
-        val result = request("/api/v1/auth/recovery-codes", method = "POST", authenticated = true) as? JSONObject ?: JSONObject()
+    suspend fun generateRecoveryCodes(stepUpBody: JSONObject? = null): List<String> = withContext(Dispatchers.IO) {
+        val result = request(
+            "/api/v1/auth/recovery-codes",
+            method = "POST",
+            body = (stepUpBody ?: JSONObject()).toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
         result.optJSONArray("codes")?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }
-            ?.takeIf { it.isNotEmpty() } ?: throw IOException("恢复码生成失败，请重试")
+            ?.takeIf { it.isNotEmpty() } ?: run {
+            val serverError = sequenceOf("error", "message", "details")
+                .map { result.optString(it).trim() }
+                .firstOrNull { it.isNotBlank() }
+            throw IOException(serverError ?: HeikaLocale.t("恢复码生成失败，请重试"))
+        }
     }
 
     suspend fun cachedMyProfile(userId: String): JSONObject? = withContext(Dispatchers.IO) {
@@ -1431,7 +1578,7 @@ class HeikaRepository @Inject constructor(
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", fileName, bytes.toRequestBody(mimeType.toMediaType()))
             .build()
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/me/avatar", "Bearer $token", body)
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
         val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
@@ -1524,7 +1671,7 @@ class HeikaRepository @Inject constructor(
             payload.put("id", it)
         }
         request("/api/v1/ai-space", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject
-            ?: throw IOException("AI 内容暂不可用")
+            ?: throw IOException(HeikaLocale.t("AI 内容暂不可用"))
     }
 
     suspend fun aiWorkbench(
@@ -1544,7 +1691,7 @@ class HeikaRepository @Inject constructor(
         val payload = JSONObject().put("mode", mode).put("title", title.take(160)).put("content", content.take(6000))
             .put("category", category.take(40)).put("prompt", prompt.take(2000)).put("messages", history)
         val result = request("/api/v1/ai/workbench", method = "POST", body = payload.toString(), authenticated = true) as? JSONObject
-            ?: throw IOException("AI 工作台暂不可用")
+            ?: throw IOException(HeikaLocale.t("AI 工作台暂不可用"))
         result.optString("output").takeIf(String::isNotBlank) ?: throw IOException("AI 没有返回内容，请重试")
     }
 
@@ -1595,7 +1742,7 @@ class HeikaRepository @Inject constructor(
     suspend fun createTopic(name: String): TopicSummary = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("name", name.trim()).toString()
         val res = request("/api/v1/topics", method = "POST", body = payload, authenticated = true) as? JSONObject
-            ?: throw IOException("创建话题失败")
+            ?: throw IOException(HeikaLocale.t("创建话题失败"))
         val topicObj = res.optJSONObject("topic") ?: res
         TopicSummary.from(topicObj)
     }
@@ -1611,7 +1758,7 @@ class HeikaRepository @Inject constructor(
         val encoded = encodePathSegment(key.trim())
         val path = "/api/v1/topics/$encoded?sort=${encode(sort)}&channel=${encode(channel)}&page=$page&limit=$limit"
         val res = request(path, includeSession = true) as? JSONObject
-            ?: throw IOException("话题加载失败")
+            ?: throw IOException(HeikaLocale.t("话题加载失败"))
         TopicDetailData.from(res)
     }
 
@@ -1908,14 +2055,30 @@ class HeikaRepository @Inject constructor(
         request("/api/v1/library-state?submission_key=${encode(submissionKey)}", authenticated = true) as? JSONObject ?: JSONObject()
     }
 
-    suspend fun submitFeedback(category: String, message: String): JSONObject = withContext(Dispatchers.IO) {
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
-        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+    suspend fun submitFeedback(
+        category: String,
+        message: String,
+        attachmentBytes: ByteArray? = null,
+        attachmentMime: String? = null,
+        attachmentName: String? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
+        val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("category", category)
             .addFormDataPart("message", message)
             .addFormDataPart("website", "")
-            .build()
-        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/feedback", "Bearer $token", body)
+        if (attachmentBytes != null && attachmentBytes.isNotEmpty()) {
+            val safeName = attachmentName?.takeIf { it.isNotBlank() } ?: "feedback.jpg"
+            val safeMime = runCatching {
+                (attachmentMime?.takeIf { it.isNotBlank() } ?: "image/jpeg").toMediaType()
+            }.getOrElse { "image/jpeg".toMediaType() }
+            builder.addFormDataPart(
+                "attachment",
+                safeName,
+                attachmentBytes.toRequestBody(safeMime),
+            )
+        }
+        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/feedback", "Bearer $token", builder.build())
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
         val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
         if (!response.isSuccessful || root.has("error")) throw IOException(root.optString("error").ifBlank { "反馈提交失败（${response.code()}）" })
@@ -1969,11 +2132,11 @@ class HeikaRepository @Inject constructor(
 
     suspend fun explorationCalendar(userId: String, month: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val key = explorationCacheKey("calendar-${month ?: "current"}", userId)
-        val session = auth.current() ?: throw IOException("登录后查看探索日历")
-        if (session.userId != userId) throw IOException("账号已切换，请重新加载探索日历")
+        val session = auth.current() ?: throw IOException(HeikaLocale.t("登录后查看探索日历"))
+        if (session.userId != userId) throw IOException(HeikaLocale.t("账号已切换，请重新加载探索日历"))
         val monthQuery = month?.let { "?month=${encode(it)}" }.orEmpty()
         val result = request("/api/v1/exploration-calendar$monthQuery", authenticated = true) as? JSONObject
-            ?: throw IOException("探索日历暂不可用")
+            ?: throw IOException(HeikaLocale.t("探索日历暂不可用"))
         cache.put(key, result.toString())
         result
     }
@@ -2123,13 +2286,13 @@ class HeikaRepository @Inject constructor(
                 counting.flush()
             }
         }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val req = Request.Builder()
             .url("${BuildConfig.API_BASE_URL}/api/v1/media")
             .header("Authorization", "Bearer $token")
             .post(progressBody)
             .build()
-        videoUploadClient.newCall(req).execute().use { resp ->
+        executeCancellable(livePhotoUploadClient, req).use { resp ->
             val content = resp.body?.string().orEmpty()
             val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
             if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
@@ -2149,7 +2312,7 @@ class HeikaRepository @Inject constructor(
             .addFormDataPart("client_type", "android")
             .addFormDataPart("client_version", BuildConfig.VERSION_NAME)
         if (revisionMode) {
-            builder.addFormDataPart("revision_post_id", postId?.takeIf(String::isNotBlank) ?: throw IOException("内容编号无效"))
+            builder.addFormDataPart("revision_post_id", postId?.takeIf(String::isNotBlank) ?: throw IOException(HeikaLocale.t("内容编号无效")))
         } else if (postId.isNullOrBlank()) {
             builder.addFormDataPart("staging", "1")
         } else builder.addFormDataPart("post_id", postId)
@@ -2161,29 +2324,47 @@ class HeikaRepository @Inject constructor(
             override fun writeTo(sink: BufferedSink) {
                 val total = contentLength()
                 var written = 0L
+                var lastPct = -1
+                var lastAt = 0L
                 val counting = object : ForwardingSink(sink) {
                     override fun write(source: Buffer, byteCount: Long) {
                         super.write(source, byteCount)
                         written += byteCount
-                        if (total > 0) onProgress(((written * 100L) / total).toInt().coerceIn(0, 100))
+                        if (total > 0L) {
+                            val pct = ((written * 100L) / total).toInt().coerceIn(0, 100)
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (pct != lastPct && (pct == 100 || now - lastAt >= 80L || pct - lastPct >= 2)) {
+                                lastPct = pct
+                                lastAt = now
+                                onProgress(pct)
+                            }
+                        }
                     }
                 }.buffer()
                 requestBody.writeTo(counting)
                 counting.flush()
             }
         }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
-        val response = api.post("${BuildConfig.API_BASE_URL}/api/v1/media", "Bearer $token", progressBody)
-        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
-        val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
-        if (!response.isSuccessful || root.has("error")) throw IOException(root.optString("error").ifBlank { "图片上传失败（${response.code()}）" })
-        (root.opt("data") as? JSONObject) ?: root
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
+        val req = Request.Builder()
+            .url("${BuildConfig.API_BASE_URL}/api/v1/media")
+            .header("Authorization", "Bearer $token")
+            .post(progressBody)
+            .build()
+        executeCancellable(imageUploadClient, req).use { resp ->
+            val content = resp.body?.string().orEmpty()
+            val root = if (content.isBlank()) JSONObject() else JSONTokener(content).nextValue() as? JSONObject ?: JSONObject()
+            if (!resp.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                throw IOException(root.optString("error").ifBlank { "图片上传失败（${resp.code}）" })
+            }
+            (root.opt("data") as? JSONObject) ?: root
+        }
     }
 
     /** AI 内容附件：单个 ≤30 MB，最多 3 个，全服每天 20 个名额。 */
     suspend fun uploadAttachment(fileName: String, mimeType: String, bytes: ByteArray, uploadId: String, onProgress: (Int) -> Unit = {}): JSONObject = withContext(Dispatchers.IO) {
         require(bytes.size in 1..(30 * 1024 * 1024)) { "单个附件不能超过 30 MB" }
-        var token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        var token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val safeMime = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
         val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("uploadId", uploadId)
@@ -2211,7 +2392,7 @@ class HeikaRepository @Inject constructor(
             response.body()?.close()
             response.errorBody()?.close()
             val refreshed = auth.retryAfterUnauthorized()
-            if (refreshed == null) throw IOException("登录状态已失效，请重新登录后再上传附件")
+            if (refreshed == null) throw IOException(HeikaLocale.t("登录状态已失效，请重新登录后再上传附件"))
             token = refreshed
             response = api.post("${BuildConfig.API_BASE_URL}/api/v1/attachments", "Bearer $token", progressBody)
         }
@@ -2219,9 +2400,9 @@ class HeikaRepository @Inject constructor(
         val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
         if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
             val message = sequenceOf("error", "message").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-            throw IOException(message ?: "附件上传失败（HTTP ${response.code()}）")
+            throw IOException(message ?: HeikaLocale.t("附件上传失败（HTTP ${response.code()}）"))
         }
-        (root.opt("data") as? JSONObject) ?: throw IOException("附件上传失败")
+        (root.opt("data") as? JSONObject) ?: throw IOException(HeikaLocale.t("附件上传失败"))
     }
 
     /** 今日附件额度信息（包含不限额度账号的 remaining=null 情况）。 */
@@ -2230,15 +2411,15 @@ class HeikaRepository @Inject constructor(
     }
 
     suspend fun deleteAttachment(path: String) = withContext(Dispatchers.IO) {
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val response = api.delete("${BuildConfig.API_BASE_URL}/api/v1/attachments?path=${encode(path)}", "Bearer $token", JSONObject().toString().toRequestBody(JSON))
-        if (!response.isSuccessful) throw IOException("移除失败，请稍后重试")
+        if (!response.isSuccessful) throw IOException(HeikaLocale.t("移除失败，请稍后重试"))
     }
 
     /** 附件下载地址：私有桶需要签名链接。 */
     suspend fun attachmentUrl(path: String, name: String): String = withContext(Dispatchers.IO) {
         val data = request("/api/v1/attachments?path=${encode(path)}&name=${encode(name)}", authenticated = true) as? JSONObject
-            ?: throw IOException("附件下载链接获取失败")
+            ?: throw IOException(HeikaLocale.t("附件下载链接获取失败"))
         data.optString("url").takeIf(String::isNotBlank) ?: throw IOException("附件已失效")
     }
 
@@ -2252,7 +2433,7 @@ class HeikaRepository @Inject constructor(
     ): JSONObject = withContext(Dispatchers.IO) {
         require(bytes.isNotEmpty()) { "请选择图片或文件" }
         require(bytes.size <= 50 * 1024 * 1024) { "当前会员等级单个私聊文件不能超过 50 MB（免费 20 MB · Plus 30 MB · Pro 50 MB）" }
-        var token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        var token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val safeMime = runCatching { mimeType.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
         val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("conversation", conversationId)
@@ -2280,7 +2461,7 @@ class HeikaRepository @Inject constructor(
         if (response.code() == 401) {
             response.body()?.close()
             response.errorBody()?.close()
-            val refreshed = auth.retryAfterUnauthorized() ?: throw IOException("登录状态已失效，请重新登录后再上传")
+            val refreshed = auth.retryAfterUnauthorized() ?: throw IOException(HeikaLocale.t("登录状态已失效，请重新登录后再上传"))
             token = refreshed
             response = api.post("${BuildConfig.API_BASE_URL}/api/v1/messages/upload", "Bearer $token", progressBody)
         }
@@ -2288,9 +2469,148 @@ class HeikaRepository @Inject constructor(
         val root = if (content.isBlank()) JSONObject() else runCatching { JSONTokener(content).nextValue() as? JSONObject }.getOrNull() ?: JSONObject()
         if (!response.isSuccessful || (root.has("error") && !root.isNull("error"))) {
             val message = sequenceOf("error", "message").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-            throw IOException(message ?: "文件上传失败（HTTP ${response.code()}）")
+            throw IOException(message ?: HeikaLocale.t("文件上传失败（HTTP ${response.code()}）"))
         }
-        (root.opt("data") as? JSONObject) ?: throw IOException("文件上传失败")
+        (root.opt("data") as? JSONObject) ?: throw IOException(HeikaLocale.t("文件上传失败"))
+    }
+
+    private val chatFileUploadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.MINUTES)
+            .readTimeout(15, java.util.concurrent.TimeUnit.MINUTES)
+            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /** 私聊大文件预签流式直传：不将整文件读入内存，按 64 KB 分块推送进度并支持 mid-upload 取消。 */
+    suspend fun uploadChatFileStreaming(
+        context: android.content.Context,
+        conversationId: String,
+        uri: android.net.Uri,
+        fileName: String,
+        mimeType: String,
+        fileSize: Long,
+        onCallCreated: (okhttp3.Call) -> Unit = {},
+        onProgress: (written: Long, total: Long) -> Unit = { _, _ -> },
+    ): JSONObject = withContext(Dispatchers.IO) {
+        require(fileSize > 0L) { HeikaLocale.t("请选择非空文件") }
+        var token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
+
+        suspend fun postJsonWithAuthRetry(path: String, payload: JSONObject, fallbackError: String): JSONObject {
+            val url = "${BuildConfig.API_BASE_URL}$path"
+            val reqBody = payload.toString().toRequestBody(JSON)
+            fun buildReq(bearer: String) = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $bearer")
+                .header("Content-Type", "application/json")
+                .post(reqBody)
+                .build()
+
+            var resp = httpClient.newCall(buildReq(token)).execute()
+            if (resp.code == 401) {
+                resp.close()
+                val refreshed = auth.retryAfterUnauthorized()
+                    ?: throw IOException(HeikaLocale.t("登录状态已失效，请重新登录后再上传"))
+                token = refreshed
+                resp = httpClient.newCall(buildReq(token)).execute()
+            }
+            resp.use { r ->
+                val content = r.body?.string().orEmpty()
+                val root = if (content.isBlank()) JSONObject() else runCatching {
+                    JSONTokener(content).nextValue() as? JSONObject
+                }.getOrNull() ?: JSONObject()
+                if (!r.isSuccessful || (root.has("error") && !root.isNull("error"))) {
+                    val message = sequenceOf("error", "message").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
+                    throw IOException(message ?: HeikaLocale.t("$fallbackError（HTTP ${r.code}）"))
+                }
+                return (root.opt("data") as? JSONObject) ?: root
+            }
+        }
+
+        // Step 1: 申请预签直传地址（由服务端校验会话归属与会员等级上限 100/200/300 MB）
+        val safeRequestedMime = mimeType.trim().takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        val initPayload = JSONObject()
+            .put("conversation", conversationId)
+            .put("fileName", fileName)
+            .put("fileSize", fileSize)
+            .put("mimeType", safeRequestedMime)
+        val initData = postJsonWithAuthRetry("/api/v1/messages/upload/init", initPayload, "获取文件直传地址失败")
+        val uploadUrl = initData.optString("uploadUrl").takeIf(String::isNotBlank)
+            ?: throw IOException(HeikaLocale.t("直传地址为空，请稍后重试"))
+        val storagePath = initData.optString("storagePath").takeIf(String::isNotBlank)
+            ?: throw IOException(HeikaLocale.t("直传路径为空，请稍后重试"))
+        val safeName = initData.optString("name").takeIf(String::isNotBlank) ?: fileName
+        val safeMimeStr = initData.optString("mime").takeIf(String::isNotBlank) ?: safeRequestedMime
+        val safeMime = runCatching { safeMimeStr.toMediaType() }.getOrElse { "application/octet-stream".toMediaType() }
+
+        // Step 2: 64 KB 流式 PUT 直传预签 URL（不附带 Authorization 头，支持取消）
+        val activeCallRef = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+        val streamingBody = object : RequestBody() {
+            override fun contentType() = safeMime
+            override fun contentLength(): Long = if (fileSize > 0L) fileSize else -1L
+            override fun writeTo(sink: BufferedSink) {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IOException(HeikaLocale.t("无法读取所选文件"))
+                input.use { stream ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    var lastEmitAt = 0L
+                    val total = if (fileSize > 0L) fileSize else -1L
+                    while (true) {
+                        if (activeCallRef.get()?.isCanceled() == true) {
+                            throw IOException(HeikaLocale.t("上传已取消"))
+                        }
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        sink.write(buffer, 0, read)
+                        written += read
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (now - lastEmitAt >= 80L) {
+                            lastEmitAt = now
+                            onProgress(written, total)
+                        }
+                    }
+                    sink.flush()
+                    onProgress(written, if (total > 0L) total else written)
+                }
+            }
+        }
+        val putReq = Request.Builder()
+            .url(uploadUrl)
+            .header("Content-Type", safeMime.toString())
+            .header("x-upsert", "false")
+            .put(streamingBody)
+            .build()
+        val putCall = chatFileUploadClient.newCall(putReq)
+        activeCallRef.set(putCall)
+        onCallCreated(putCall)
+        try {
+            putCall.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val errBody = resp.body?.string().orEmpty().take(160)
+                    throw IOException(
+                        if (errBody.isNotBlank()) HeikaLocale.t("文件直传失败（HTTP ${resp.code}）：$errBody")
+                        else HeikaLocale.t("文件直传失败（HTTP ${resp.code}）")
+                    )
+                }
+            }
+        } catch (err: IOException) {
+            if (putCall.isCanceled()) {
+                throw IOException(HeikaLocale.t("上传已取消"), err)
+            }
+            throw err
+        }
+
+        // Step 3: 提交确认并获取最终文件元数据
+        val commitPayload = JSONObject()
+            .put("conversation", conversationId)
+            .put("storagePath", storagePath)
+            .put("fileName", safeName)
+            .put("mimeType", safeMimeStr)
+        postJsonWithAuthRetry("/api/v1/messages/upload/commit", commitPayload, "文件确认失败")
     }
 
     /** 聊天图片沿用统一上传接口，服务端会按会员等级限制大小并写入保留期。 */
@@ -2355,7 +2675,7 @@ class HeikaRepository @Inject constructor(
     }
 
     suspend fun deleteUploadedImage(postId: String?, path: String) = withContext(Dispatchers.IO) {
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val fileName = path.substringAfterLast('/')
         val uploadId = fileName.substringBeforeLast('.')
         val extension = fileName.substringAfterLast('.', "")
@@ -2398,7 +2718,7 @@ class HeikaRepository @Inject constructor(
     /** 合集详情：带章节明细、作者、关注状态与上次阅读章节。 */
     suspend fun collectionDetail(id: String): HeikaCollection = withContext(Dispatchers.IO) {
         val payload = request("/api/v1/series?id=${encode(id)}", includeSession = true) as? JSONObject
-            ?: throw IOException("合集暂不可用")
+            ?: throw IOException(HeikaLocale.t("合集暂不可用"))
         HeikaCollection.from(payload)
     }
 
@@ -2418,7 +2738,7 @@ class HeikaRepository @Inject constructor(
             channel?.takeIf(String::isNotBlank)?.let { add("channel=$it") }
         }
         val payload = request("/api/v1/series/discover?" + params.joinToString("&"), includeSession = true) as? JSONObject
-            ?: throw IOException("合集频道暂不可用")
+            ?: throw IOException(HeikaLocale.t("合集频道暂不可用"))
         HeikaSeriesDiscover.from(payload)
     }
 
@@ -2613,7 +2933,7 @@ class HeikaRepository @Inject constructor(
         coverUrl?.takeIf(String::isNotBlank)?.let { body.put("coverUrl", it) }
         categoryId?.takeIf { it > 0 }?.let { body.put("categoryId", it) }
         val payload = request("/api/v1/series", method = "POST", body = body.toString(), authenticated = true) as? JSONObject
-            ?: throw IOException("合集保存失败")
+            ?: throw IOException(HeikaLocale.t("合集保存失败"))
         HeikaCollection.from(payload)
     }
 
@@ -2779,6 +3099,48 @@ class HeikaRepository @Inject constructor(
         ) as? JSONObject ?: JSONObject()
     }
 
+    /** 读取我的关注/粉丝好友列表（互关优先），用于作品「指定人可见」原生选择器。 */
+    suspend fun fetchFriends(query: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val qs = encode(query.trim().take(60))
+        request(
+            "/api/v1/me/friends?q=$qs",
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 创作者中心：读取流量卡包（流量卡 / 曝光卡 / 30天有效期 / 4天签到进度 / 可投流作品与建议）。 */
+    suspend fun loadCreatorBoostCards(): JSONObject? = withContext(Dispatchers.IO) {
+        if (auth.current() == null) return@withContext null
+        try {
+            request("/api/v1/creator/boost-cards", authenticated = true) as? JSONObject
+        } catch (error: IOException) {
+            if (isUnauthorizedError(error)) null else throw error
+        }
+    }
+
+    /** 创作者中心：对指定已发布公开作品使用流量卡。 */
+    suspend fun useCreatorBoostCard(cardId: String, postId: String): JSONObject = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("cardId", cardId.trim())
+            .put("postId", postId.trim())
+        request(
+            "/api/v1/creator/boost-cards/use",
+            method = "POST",
+            body = payload.toString(),
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
+    /** 创作者中心：每日签到（满 4 天自动获赠 1 张流量卡）。 */
+    suspend fun performDailyBoostCheckin(): JSONObject = withContext(Dispatchers.IO) {
+        request(
+            "/api/v1/creator/boost-cards/checkin",
+            method = "POST",
+            body = "{}",
+            authenticated = true,
+        ) as? JSONObject ?: JSONObject()
+    }
+
     private fun isUnauthorizedError(error: IOException): Boolean {
         val message = error.message.orEmpty()
         return message.contains("HTTP 401") ||
@@ -2815,7 +3177,7 @@ class HeikaRepository @Inject constructor(
         suspend fun execute(): Any? {
             val url = BuildConfig.API_BASE_URL + path
             var token = if (includeSession) auth.currentToken() else null
-            if (authenticated && token == null) throw IOException("请先登录后继续")
+            if (authenticated && token == null) throw IOException(HeikaLocale.t("请先登录后继续"))
             var response = send(url, upperMethod, body, token, requestId)
             if (response.code() == 401 && token != null) {
                 response.body()?.close()
@@ -2825,7 +3187,7 @@ class HeikaRepository @Inject constructor(
                     token = refreshed
                     response = send(url, upperMethod, body, token, requestId)
                 } else if (authenticated) {
-                    throw IOException("登录状态已失效，请重新登录")
+                    throw IOException(HeikaLocale.t("登录状态已失效，请重新登录"))
                 } else {
                     response = send(url, upperMethod, body, null, requestId)
                 }

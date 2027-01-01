@@ -10,6 +10,7 @@ import {
   shanghaiWeekStart,
   syncCreatorIncentives,
 } from "@/lib/server/creator-incentives";
+import { getBoostSummaryForAnalytics } from "@/lib/server/boost-cards";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -1137,6 +1138,8 @@ export async function GET(req: NextRequest) {
     }
     const finalDiagnosticTips = diagnosticTips.slice(0, 3);
 
+    const boostSummary = await getBoostSummaryForAnalytics(admin, userId, publishedCount);
+
     const redDots = {
       overview: hasClaimableMission,
       works: pendingCount > 0 || rejectedCount > 0,
@@ -1148,6 +1151,7 @@ export async function GET(req: NextRequest) {
     return {
       days,
       generatedAt: new Date().toISOString(),
+      boostSummary,
       profile: {
         id: userId,
         nickname: profileRow?.nickname || "探索者",

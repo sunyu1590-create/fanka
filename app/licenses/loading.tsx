@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function LicensesLoading() {
-  return <PageSkeleton variant="detail" />;
+  return <SceneLoadingShell scene="licenses" delayMs={120} />;
 }

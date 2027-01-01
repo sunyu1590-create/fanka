@@ -2,7 +2,10 @@
 
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +13,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -61,24 +68,27 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heika.nativeapp.ui.HeikaAnimatedRedDot
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.performHeikaHaptic
 import java.util.Locale
 import kotlin.math.min
 
 private val WORK_FILTERS = listOf(
-    "all" to "全部",
-    "published" to "已发布",
-    "pending" to "审核中",
-    "draft" to "草稿",
-    "rejected" to "需修改",
+    "all" to HeikaLocale.t("全部"),
+    "published" to HeikaLocale.t("已发布"),
+    "pending" to HeikaLocale.t("审核中"),
+    "draft" to HeikaLocale.t("草稿"),
+    "rejected" to HeikaLocale.t("需修改"),
 )
 
 private val WORK_SORTS = listOf(
-    "newest" to "最新",
-    "views" to "曝光最高",
-    "likes" to "互动最多",
-    "saves" to "收藏最多",
+    "newest" to HeikaLocale.t("最新"),
+    "views" to HeikaLocale.t("曝光最高"),
+    "likes" to HeikaLocale.t("互动最多"),
+    "saves" to HeikaLocale.t("收藏最多"),
 )
 
 private const val POSTER_CREATOR_PATH = "/explore/poster?mode=creator&theme=amber"
@@ -137,9 +147,9 @@ private fun resolveFallbackStreak(data: CreatorAnalyticsData): CreatorStreak {
         else -> 0.0
     }
     val badge = when {
-        streak >= 14 -> "半月常青"
-        streak >= 7 -> "周更达人"
-        streak >= 3 -> "三日连更"
+        streak >= 14 -> HeikaLocale.t("半月常青")
+        streak >= 7 -> HeikaLocale.t("周更达人")
+        streak >= 3 -> HeikaLocale.t("三日连更")
         else -> null
     }
     val (nextTarget, nextBonus) = when {
@@ -175,7 +185,18 @@ fun CreatorAnalyticsSection(
     claimingKey: String?,
     claimingPerkKey: String?,
     protectingStreak: Boolean,
+    boostCards: List<CreatorBoostCard> = emptyList(),
+    boostSummary: CreatorBoostSummary? = null,
+    contributionTier: CreatorContributionTier? = null,
+    expiringCards: List<CreatorBoostCard> = emptyList(),
+    breakoutPosts: List<CreatorBoostEligiblePost> = emptyList(),
+    boostLoading: Boolean = false,
+    boostError: String? = null,
+    boostFilter: String = "available",
+    checkingIn: Boolean = false,
+    compareSelectedIds: List<String> = emptyList(),
     dismissedTipIds: Set<String>,
+    redDotsOverride: CreatorRedDots? = null,
     palette: CreatorPalette,
     onSubTabChange: (CreatorAnalyticsSub) -> Unit,
     onDaysChange: (CreatorRangeDays) -> Unit,
@@ -185,6 +206,12 @@ fun CreatorAnalyticsSection(
     onClaimMission: (String) -> Unit,
     onClaimPerk: (String) -> Unit,
     onProtectStreak: () -> Unit,
+    onBoostFilterChange: (String) -> Unit = {},
+    onCheckin: () -> Unit = {},
+    onOpenBoostSheet: (String?, String?) -> Unit = { _, _ -> },
+    onToggleCompareWork: (String) -> Unit = {},
+    onClearCompare: () -> Unit = {},
+    onRetryBoost: () -> Unit = {},
     onDismissTip: (String) -> Unit,
     onPublish: (String?) -> Unit,
     onOpenWork: (String) -> Unit,
@@ -194,10 +221,11 @@ fun CreatorAnalyticsSection(
 ) {
     var selectedWork by remember { mutableStateOf<CreatorWork?>(null) }
     var selectedLedgerItem by remember { mutableStateOf<CreatorIncentiveLedgerItem?>(null) }
-    val redDots = remember(data) { resolveRedDots(data) }
+    val redDots = redDotsOverride ?: remember(data, boostSummary) { resolveRedDots(data, boostSummary) }
     val incentiveSummary = remember(data) { data?.let(::resolveIncentiveSummary) }
     val motion = LocalHeikaMotion.current
     val reduceMotion = motion.turboPerformance || motion.mode == "reduce"
+    val haptics = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
@@ -230,11 +258,15 @@ fun CreatorAnalyticsSection(
                                 CreatorAnalyticsSub.WORKS -> redDots.works
                                 CreatorAnalyticsSub.FANS -> redDots.fans
                                 CreatorAnalyticsSub.REWARDS -> redDots.rewards
+                                CreatorAnalyticsSub.BOOST -> redDots.boost
                             }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { onSubTabChange(tab) }
+                                    .clickable {
+                                        if (!selected) performHeikaHaptic(haptics, motion.haptics)
+                                        onSubTabChange(tab)
+                                    }
                                     .padding(top = 6.dp, bottom = 7.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -249,15 +281,14 @@ fun CreatorAnalyticsSection(
                                         style = TIGHT_TEXT_STYLE,
                                         modifier = Modifier.padding(horizontal = 4.dp),
                                     )
-                                    if (hasDot && !selected) {
-                                        CreatorRedDot(
-                                            palette = palette,
-                                            size = 5.dp,
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 2.dp, y = (-1).dp),
-                                        )
-                                    }
+                                    HeikaAnimatedRedDot(
+                                        visible = hasDot && !selected,
+                                        color = palette.redDot,
+                                        size = 5.dp,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 2.dp, y = (-1).dp),
+                                    )
                                 }
                             }
                         }
@@ -283,7 +314,7 @@ fun CreatorAnalyticsSection(
         ) {
             val updatedDate = data?.generatedAt?.let(::formatShortDate).orEmpty()
             Text(
-                text = if (updatedDate.isNotBlank()) "近 ${days.days} 天统计 · 更新于 $updatedDate" else "近 ${days.days} 天统计",
+                text = if (updatedDate.isNotBlank()) HeikaLocale.t("近 ${days.days} 天统计 · 更新于 $updatedDate") else "近 ${days.days} 天统计",
                 color = palette.textMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -349,7 +380,7 @@ fun CreatorAnalyticsSection(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "重试",
+                        text = HeikaLocale.t("重试"),
                         color = palette.red,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -359,71 +390,133 @@ fun CreatorAnalyticsSection(
             }
         }
 
-        if (loading && data == null) {
-            repeat(3) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (it == 0) 210.dp else 120.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.card),
+        AnimatedContent(
+            targetState = subTab,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    val slideEnter = slideInHorizontally(tween(HeikaMotion.control, easing = FastOutSlowInEasing)) { w ->
+                        if (forward) w / 16 else -w / 16
+                    } + fadeIn(tween(HeikaMotion.control, easing = FastOutSlowInEasing))
+                    val slideExit = slideOutHorizontally(tween(HeikaMotion.control, easing = FastOutSlowInEasing)) { w ->
+                        if (forward) -w / 20 else w / 20
+                    } + fadeOut(tween(170, easing = FastOutSlowInEasing))
+                    slideEnter togetherWith slideExit
+                }
+            },
+            label = "analytics-subtab-body",
+        ) { activeSubTab ->
+            if (activeSubTab == CreatorAnalyticsSub.BOOST) {
+                CreatorBoostSection(
+                    works = data?.works.orEmpty(),
+                    cards = boostCards,
+                    summary = boostSummary,
+                    contributionTier = contributionTier,
+                    analyticsBoostSummary = data?.boostSummary,
+                    expiringCards = expiringCards,
+                    breakoutPosts = breakoutPosts,
+                    loading = boostLoading,
+                    error = boostError,
+                    filter = boostFilter,
+                    checkingIn = checkingIn,
+                    compareSelectedIds = compareSelectedIds,
+                    palette = palette,
+                    onFilterChange = onBoostFilterChange,
+                    onCheckin = onCheckin,
+                    onOpenUseSheet = onOpenBoostSheet,
+                    onOpenWork = onOpenWork,
+                    onToggleCompareWork = onToggleCompareWork,
+                    onClearCompare = onClearCompare,
+                    onRetry = onRetryBoost,
                 )
+            } else {
+                Crossfade(
+                    targetState = loading && data == null,
+                    animationSpec = tween(if (reduceMotion) 0 else HeikaMotion.control, easing = FastOutSlowInEasing),
+                    label = "analytics-loading-crossfade",
+                ) { isSkeleton ->
+                    if (isSkeleton) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            repeat(3) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (it == 0) 210.dp else 120.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.card),
+                                )
+                            }
+                        }
+                    } else if (data != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            when (activeSubTab) {
+                                CreatorAnalyticsSub.OVERVIEW -> OverviewSubContent(
+                                    data = data,
+                                    palette = palette,
+                                    onPublish = { onPublish(null) },
+                                )
+                                CreatorAnalyticsSub.WORKS -> WorksSubContent(
+                                    data = data,
+                                    workFilter = workFilter,
+                                    workSort = workSort,
+                                    workQuery = workQuery,
+                                    multiplier = incentiveSummary?.multiplier ?: 1.0,
+                                    activeBoostByPostId = data.boostSummary?.activeByPostId.orEmpty(),
+                                    palette = palette,
+                                    onWorkFilterChange = onWorkFilterChange,
+                                    onWorkSortChange = onWorkSortChange,
+                                    onWorkQuerySubmit = onWorkQuerySubmit,
+                                    onSelectWork = { selectedWork = it },
+                                    onBoostWork = { w -> onOpenBoostSheet(w.id, w.title) },
+                                    onPublish = { onPublish(null) },
+                                )
+                                CreatorAnalyticsSub.FANS -> FansSubContent(
+                                    data = data,
+                                    dismissedTipIds = dismissedTipIds,
+                                    palette = palette,
+                                    onDismissTip = onDismissTip,
+                                )
+                                CreatorAnalyticsSub.REWARDS -> RewardsSubContent(
+                                    data = data,
+                                    summary = incentiveSummary ?: resolveIncentiveSummary(data),
+                                    boostAvailableCount = boostSummary?.availableCount ?: data.boostSummary?.availableCount ?: 0,
+                                    claimingKey = claimingKey,
+                                    claimingPerkKey = claimingPerkKey,
+                                    protectingStreak = protectingStreak,
+                                    reduceMotion = reduceMotion,
+                                    palette = palette,
+                                    onClaimMission = onClaimMission,
+                                    onClaimPerk = onClaimPerk,
+                                    onProtectStreak = onProtectStreak,
+                                    onOpenBoostBag = { onSubTabChange(CreatorAnalyticsSub.BOOST) },
+                                    onPublish = { onPublish(null) },
+                                    onOpenPoster = { onOpenWebPath(POSTER_CREATOR_PATH) },
+                                    onOpenLedgerItem = { item ->
+                                        val matched = data.works.firstOrNull { w ->
+                                            (item.postId.isNotBlank() && w.id == item.postId) ||
+                                                (item.clientId != null && w.clientId == item.clientId)
+                                        }
+                                        if (matched != null) {
+                                            selectedWork = matched
+                                        } else {
+                                            selectedLedgerItem = item
+                                        }
+                                    },
+                                )
+                                CreatorAnalyticsSub.BOOST -> Unit
+                            }
+                        }
+                    }
+                }
             }
-            return@Column
-        }
-
-        if (data == null) return@Column
-
-        when (subTab) {
-            CreatorAnalyticsSub.OVERVIEW -> OverviewSubContent(
-                data = data,
-                palette = palette,
-                onPublish = { onPublish(null) },
-            )
-            CreatorAnalyticsSub.WORKS -> WorksSubContent(
-                data = data,
-                workFilter = workFilter,
-                workSort = workSort,
-                workQuery = workQuery,
-                multiplier = incentiveSummary?.multiplier ?: 1.0,
-                palette = palette,
-                onWorkFilterChange = onWorkFilterChange,
-                onWorkSortChange = onWorkSortChange,
-                onWorkQuerySubmit = onWorkQuerySubmit,
-                onSelectWork = { selectedWork = it },
-                onPublish = { onPublish(null) },
-            )
-            CreatorAnalyticsSub.FANS -> FansSubContent(
-                data = data,
-                dismissedTipIds = dismissedTipIds,
-                palette = palette,
-                onDismissTip = onDismissTip,
-            )
-            CreatorAnalyticsSub.REWARDS -> RewardsSubContent(
-                data = data,
-                summary = incentiveSummary ?: resolveIncentiveSummary(data),
-                claimingKey = claimingKey,
-                claimingPerkKey = claimingPerkKey,
-                protectingStreak = protectingStreak,
-                reduceMotion = reduceMotion,
-                palette = palette,
-                onClaimMission = onClaimMission,
-                onClaimPerk = onClaimPerk,
-                onProtectStreak = onProtectStreak,
-                onPublish = { onPublish(null) },
-                onOpenPoster = { onOpenWebPath(POSTER_CREATOR_PATH) },
-                onOpenLedgerItem = { item ->
-                    val matched = data.works.firstOrNull { w ->
-                        (item.postId.isNotBlank() && w.id == item.postId) ||
-                            (item.clientId != null && w.clientId == item.clientId)
-                    }
-                    if (matched != null) {
-                        selectedWork = matched
-                    } else {
-                        selectedLedgerItem = item
-                    }
-                },
-            )
         }
     }
 
@@ -484,12 +577,12 @@ private fun OverviewSubContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("账号诊断", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("近 ${data.days} 天五维能力对比同类作者", color = palette.textMuted, fontSize = 11.sp)
+                    Text(HeikaLocale.t("账号诊断"), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("近 ${data.days} 天五维能力对比同类作者"), color = palette.textMuted, fontSize = 11.sp)
                 }
                 if (data.generatedAt.isNotBlank()) {
                     CreatorCompactPill(
-                        label = "更新 ${formatShortDate(data.generatedAt)}",
+                        label = HeikaLocale.t("更新 ${formatShortDate(data.generatedAt)}"),
                         tone = "muted",
                         palette = palette,
                     )
@@ -513,11 +606,11 @@ private fun OverviewSubContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("经营数据", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("近 ${data.days} 天核心创作指标与环比变化", color = palette.textMuted, fontSize = 11.sp)
+                    Text(HeikaLocale.t("经营数据"), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("近 ${data.days} 天核心创作指标与环比变化"), color = palette.textMuted, fontSize = 11.sp)
                 }
                 Text(
-                    text = "去发布 ›",
+                    text = HeikaLocale.t("去发布 ›"),
                     color = palette.blue,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -526,12 +619,12 @@ private fun OverviewSubContent(
             }
 
             val cells = listOf(
-                KpiCell("投稿数", formatCompactNumber(periodPosts), null, "累计 ${formatCompactNumber(k.publishedCount)} 篇"),
-                KpiCell("阅读量", formatCompactNumber(k.periodViews), k.viewsDeltaPct, "累计 ${formatCompactNumber(k.totalViews)}"),
-                KpiCell("完读率", formatPct(k.completionRate), k.completionRate - k.prevCompletionRate, "均值 ${formatPct(data.radar.firstOrNull { it.key == "completionRate" }?.peerAvg ?: 0.0)}"),
-                KpiCell("互动率", formatPct(engRate), engDelta, "赞+藏+评 / 阅读"),
-                KpiCell("点赞量", formatCompactNumber(k.periodLikes), k.likesDeltaPct, "上期 ${formatCompactNumber(k.prevLikes)}"),
-                KpiCell("收藏量", formatCompactNumber(k.periodSaves), k.savesDeltaPct, "上期 ${formatCompactNumber(k.prevSaves)}"),
+                KpiCell(HeikaLocale.t("投稿数"), formatCompactNumber(periodPosts), null, HeikaLocale.t("累计 ${formatCompactNumber(k.publishedCount)} 篇")),
+                KpiCell(HeikaLocale.t("阅读量"), formatCompactNumber(k.periodViews), k.viewsDeltaPct, HeikaLocale.t("累计 ${formatCompactNumber(k.totalViews)}")),
+                KpiCell(HeikaLocale.t("完读率"), formatPct(k.completionRate), k.completionRate - k.prevCompletionRate, HeikaLocale.t("均值 ${formatPct(data.radar.firstOrNull { it.key == "completionRate" }?.peerAvg ?: 0.0)}")),
+                KpiCell(HeikaLocale.t("互动率"), formatPct(engRate), engDelta, HeikaLocale.t("赞+藏+评 / 阅读")),
+                KpiCell(HeikaLocale.t("点赞量"), formatCompactNumber(k.periodLikes), k.likesDeltaPct, HeikaLocale.t("上期 ${formatCompactNumber(k.prevLikes)}")),
+                KpiCell(HeikaLocale.t("收藏量"), formatCompactNumber(k.periodSaves), k.savesDeltaPct, HeikaLocale.t("上期 ${formatCompactNumber(k.prevSaves)}")),
             )
 
             cells.chunked(2).forEach { pair ->
@@ -588,7 +681,7 @@ private fun OverviewSubContent(
         Box(modifier = Modifier.padding(14.dp)) {
             CreatorTrendChart(
                 daily = data.daily,
-                title = "近 ${data.days} 天数据趋势",
+                title = HeikaLocale.t("近 ${data.days} 天数据趋势"),
                 palette = palette,
                 allowedMetrics = listOf(
                     CreatorTrendMetric.VIEWS,
@@ -610,11 +703,13 @@ private fun WorksSubContent(
     workSort: String,
     workQuery: String,
     multiplier: Double,
+    activeBoostByPostId: Map<String, String>,
     palette: CreatorPalette,
     onWorkFilterChange: (String) -> Unit,
     onWorkSortChange: (String) -> Unit,
     onWorkQuerySubmit: (String) -> Unit,
     onSelectWork: (CreatorWork) -> Unit,
+    onBoostWork: (CreatorWork) -> Unit,
     onPublish: () -> Unit,
 ) {
     var searchDraft by remember(workQuery) { mutableStateOf(workQuery) }
@@ -628,10 +723,10 @@ private fun WorksSubContent(
                 .padding(vertical = 12.dp, horizontal = 8.dp),
         ) {
             listOf(
-                Triple("已发布", data.kpis.publishedCount, palette.emeraldText),
-                Triple("草稿箱", data.kpis.draftCount, palette.textPrimary),
-                Triple("审核中", data.kpis.pendingCount, palette.amberText),
-                Triple("需修改", data.kpis.rejectedCount, if (data.kpis.rejectedCount > 0) palette.red else palette.textPrimary),
+                Triple(HeikaLocale.t("已发布"), data.kpis.publishedCount, palette.emeraldText),
+                Triple(HeikaLocale.t("草稿箱"), data.kpis.draftCount, palette.textPrimary),
+                Triple(HeikaLocale.t("审核中"), data.kpis.pendingCount, palette.amberText),
+                Triple(HeikaLocale.t("需修改"), data.kpis.rejectedCount, if (data.kpis.rejectedCount > 0) palette.red else palette.textPrimary),
             ).forEachIndexed { idx, (label, count, color) ->
                 if (idx > 0) {
                     Box(
@@ -713,7 +808,7 @@ private fun WorksSubContent(
                 )
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchDraft.isEmpty()) {
-                        Text("搜索标题或话题", color = palette.textMuted, fontSize = 12.sp)
+                        Text(HeikaLocale.t("搜索标题或话题"), color = palette.textMuted, fontSize = 12.sp)
                     }
                     BasicTextField(
                         value = searchDraft,
@@ -722,7 +817,7 @@ private fun WorksSubContent(
                             if (it.isBlank() && workQuery.isNotBlank()) onWorkQuerySubmit("")
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 12.sp),
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 12.sp, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                         cursorBrush = SolidColor(palette.blue),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onWorkQuerySubmit(searchDraft) }),
@@ -732,7 +827,7 @@ private fun WorksSubContent(
                 if (searchDraft.isNotEmpty()) {
                     Icon(
                         imageVector = HeikaIcons.Close,
-                        contentDescription = "清除",
+                        contentDescription = HeikaLocale.t("清除"),
                         tint = palette.textMuted,
                         modifier = Modifier
                             .size(14.dp)
@@ -756,7 +851,7 @@ private fun WorksSubContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    val sortLabel = WORK_SORTS.firstOrNull { it.first == workSort }?.second ?: "最新"
+                    val sortLabel = WORK_SORTS.firstOrNull { it.first == workSort }?.second ?: HeikaLocale.t("最新")
                     Text(sortLabel, color = palette.textPrimary, fontSize = 12.sp, maxLines = 1)
                     CreatorChevronDownIcon(color = palette.textMuted, size = 12.dp)
                 }
@@ -813,15 +908,15 @@ private fun WorksSubContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CreatorLayersIcon(color = palette.textMuted, size = 28.dp)
-                Text("当前筛选下暂无作品", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text("试试切换筛选条件，或发布一篇新的内容卡片", color = palette.textMuted, fontSize = 12.sp)
+                Text(HeikaLocale.t("当前筛选下暂无作品"), color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("试试切换筛选条件，或发布一篇新的内容卡片"), color = palette.textMuted, fontSize = 12.sp)
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = palette.ctaBg,
                     modifier = Modifier.clickable(onClick = onPublish),
                 ) {
                     Text(
-                        "去发布",
+                        HeikaLocale.t("去发布"),
                         color = palette.ctaText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -836,8 +931,10 @@ private fun WorksSubContent(
                 DouyinWorkCard(
                     work = work,
                     multiplier = multiplier,
+                    isBoosted = work.id.isNotBlank() && activeBoostByPostId.containsKey(work.id),
                     palette = palette,
                     onClick = { onSelectWork(work) },
+                    onBoost = { onBoostWork(work) },
                 )
             }
         }
@@ -848,12 +945,16 @@ private fun WorksSubContent(
 private fun DouyinWorkCard(
     work: CreatorWork,
     multiplier: Double,
+    isBoosted: Boolean,
     palette: CreatorPalette,
     onClick: () -> Unit,
+    onBoost: () -> Unit,
 ) {
     val status = mapWorkStatus(work.status)
     val incentive = remember(work, multiplier) { computeWorkIncentive(work, multiplier) }
-    val showBanner = (work.status.isBlank() || work.status == "published") || incentive.totalPoints > 0
+    val isPublished = work.status.isBlank() || work.status == "published"
+    val canBoost = isPublished && !work.isPrivate && work.visibility == "public" && !isBoosted
+    val showBanner = isPublished || incentive.totalPoints > 0
 
     CreatorCard(
         palette = palette,
@@ -892,7 +993,7 @@ private fun DouyinWorkCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        text = work.title.ifBlank { "未命名作品" },
+                        text = work.title.ifBlank { HeikaLocale.t("未命名作品") },
                         color = palette.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -905,6 +1006,9 @@ private fun DouyinWorkCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         CreatorStatusPill(label = status.label, tone = status.tone, palette = palette)
+                        if (isBoosted) {
+                            CreatorCompactPill(label = HeikaLocale.t("加速中"), tone = "blue", palette = palette)
+                        }
                         val timeText = formatDateTime(work.publishedAt ?: work.createdAt)
                         if (timeText.isNotBlank()) {
                             Text(
@@ -981,7 +1085,7 @@ private fun DouyinWorkCard(
                 ) {
                     CreatorTrendIcon(up = true, color = palette.emeraldText, size = 12.dp)
                     Text(
-                        text = "作品共获得 ${formatCompactNumber(incentive.totalPoints)} 流量激励",
+                        text = HeikaLocale.t("作品共获得 ${formatCompactNumber(incentive.totalPoints)} 流量激励"),
                         color = palette.emeraldText,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -989,12 +1093,38 @@ private fun DouyinWorkCard(
                         style = TIGHT_TABULAR_STYLE,
                     )
                 }
-                Icon(
-                    imageVector = HeikaIcons.Forward,
-                    contentDescription = null,
-                    tint = palette.emeraldText,
-                    modifier = Modifier.size(13.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (canBoost) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(palette.card)
+                                .border(0.6.dp, palette.emeraldText.copy(alpha = 0.35f), RoundedCornerShape(5.dp))
+                                .clickable(onClick = onBoost)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = HeikaLocale.t("投流"),
+                                color = palette.emeraldText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 11.sp,
+                                maxLines = 1,
+                                style = TIGHT_TEXT_STYLE,
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = HeikaIcons.Forward,
+                        contentDescription = null,
+                        tint = palette.emeraldText,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
             }
         }
     }
@@ -1040,7 +1170,7 @@ private fun WorkDetailBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("作品数据与激励明细", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("作品数据与激励明细"), color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Box(
                     modifier = Modifier
                         .size(30.dp)
@@ -1049,7 +1179,7 @@ private fun WorkDetailBottomSheet(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Close, contentDescription = "关闭", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -1059,7 +1189,7 @@ private fun WorkDetailBottomSheet(
                     CreatorCoverBadge(work, palette, modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp))
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(work.title.ifBlank { "未命名作品" }, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(work.title.ifBlank { HeikaLocale.t("未命名作品") }, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         CreatorStatusPill(status.label, status.tone, palette)
                         val t = formatDateTime(work.publishedAt ?: work.createdAt)
@@ -1122,7 +1252,7 @@ private fun WorkDetailBottomSheet(
                     ) {
                         CreatorEyeIcon(color = palette.ctaText, size = 15.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text("查看作品", color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("查看作品"), color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Surface(
@@ -1139,7 +1269,7 @@ private fun WorkDetailBottomSheet(
                     ) {
                         Icon(HeikaIcons.Edit, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("编辑作品", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("编辑作品"), color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -1182,7 +1312,7 @@ private fun LedgerFormulaBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("激励结算公式明细", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("激励结算公式明细"), color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Box(
                     modifier = Modifier
                         .size(30.dp)
@@ -1191,14 +1321,14 @@ private fun LedgerFormulaBottomSheet(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Close, contentDescription = "关闭", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                 }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 CreatorCoverImage(item.coverUrl, palette, cornerRadius = 8.dp, modifier = Modifier.size(width = 48.dp, height = 62.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.title.ifBlank { "未命名作品" }, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.title.ifBlank { HeikaLocale.t("未命名作品") }, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val timeText = formatDateTime(item.createdAt)
                     if (timeText.isNotBlank()) {
                         Text(timeText, color = palette.textMuted, fontSize = 11.sp, style = TABULAR_STYLE)
@@ -1231,7 +1361,7 @@ private fun LedgerFormulaBottomSheet(
                 ) {
                     CreatorEyeIcon(color = palette.ctaText, size = 15.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("查看作品", color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("查看作品"), color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1265,27 +1395,27 @@ private fun IncentiveBreakdownBox(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 CreatorFlameIcon(color = palette.emeraldText, size = 14.dp)
-                Text("流量激励明细", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("流量激励明细"), color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             CreatorCompactPill(
-                label = "综合倍率 ×${fmtMult(multiplier)}",
+                label = HeikaLocale.t("综合倍率 ×${fmtMult(multiplier)}"),
                 tone = "green",
                 palette = palette,
             )
         }
 
-        FormulaRow("基础分", "+${formatCompactNumber(basePoints)}", palette)
-        FormulaRow("质量分（赞/藏/评/完播）", "+${formatCompactNumber(qualityBonus)}", palette)
-        FormulaRow("话题加成", "+${formatCompactNumber(topicBonus)}", palette)
-        FormulaRow("专项内容加成", "+${formatCompactNumber(specialtyBonus)}", palette, accent = specialtyBonus > 0)
-        FormulaRow("综合倍率（活跃+连更）", "× ${fmtMult(multiplier)}", palette)
+        FormulaRow(HeikaLocale.t("基础分"), "+${formatCompactNumber(basePoints)}", palette)
+        FormulaRow(HeikaLocale.t("质量分（赞/藏/评/完播）"), "+${formatCompactNumber(qualityBonus)}", palette)
+        FormulaRow(HeikaLocale.t("话题加成"), "+${formatCompactNumber(topicBonus)}", palette)
+        FormulaRow(HeikaLocale.t("专项内容加成"), "+${formatCompactNumber(specialtyBonus)}", palette, accent = specialtyBonus > 0)
+        FormulaRow(HeikaLocale.t("综合倍率（活跃+连更）"), "× ${fmtMult(multiplier)}", palette)
         HorizontalDivider(color = palette.hairline, thickness = 0.6.dp)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("总计流量激励", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(HeikaLocale.t("总计流量激励"), color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 formatCompactNumber(totalPoints),
                 color = palette.emeraldText,
@@ -1344,7 +1474,7 @@ private fun FansSubContent(
         val tiles = listOf(
             FanTile(
                 CreatorTrendMetric.GAINED,
-                "粉丝总数",
+                HeikaLocale.t("粉丝总数"),
                 formatCompactNumber(data.fans.total),
                 "+${formatCompactNumber(data.fans.gained)}",
             ),
@@ -1417,7 +1547,7 @@ private fun FansSubContent(
         Box(modifier = Modifier.padding(14.dp)) {
             CreatorTrendChart(
                 daily = data.daily,
-                title = "粉丝数据趋势 · ${fanMetric.label}",
+                title = HeikaLocale.t("粉丝数据趋势 · ${fanMetric.label}"),
                 palette = palette,
                 metric = fanMetric,
                 showMetricTabs = false,
@@ -1450,7 +1580,7 @@ private fun FansSubContent(
                 )
                 Icon(
                     imageVector = HeikaIcons.Close,
-                    contentDescription = "关闭提示",
+                    contentDescription = HeikaLocale.t("关闭提示"),
                     tint = palette.textMuted,
                     modifier = Modifier
                         .size(15.dp)
@@ -1463,20 +1593,20 @@ private fun FansSubContent(
     CreatorCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("关注来源", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("读者从哪些渠道发现并关注了你", color = palette.textMuted, fontSize = 11.sp)
+                Text(HeikaLocale.t("关注来源"), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("读者从哪些渠道发现并关注了你"), color = palette.textMuted, fontSize = 11.sp)
             }
             if (data.fans.sources.isEmpty()) {
-                Text("暂无关注来源统计数据", color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Text(HeikaLocale.t("暂无关注来源统计数据"), color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp),
                 ) {
-                    Text("渠道", color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                    Text("占比", color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(0.8f))
-                    Text("较上期", color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(0.8f))
+                    Text(HeikaLocale.t("渠道"), color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
+                    Text(HeikaLocale.t("占比"), color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(0.8f))
+                    Text(HeikaLocale.t("较上期"), color = palette.textMuted, fontSize = 11.sp, modifier = Modifier.weight(0.8f))
                 }
                 HorizontalDivider(color = palette.hairline, thickness = 0.6.dp)
                 data.fans.sources.forEachIndexed { idx, src ->
@@ -1501,11 +1631,11 @@ private fun FansSubContent(
     CreatorCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("粉丝兴趣", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text("基于近期互动标签聚合", color = palette.textMuted, fontSize = 11.sp)
+                Text(HeikaLocale.t("粉丝兴趣"), color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("基于近期互动标签聚合"), color = palette.textMuted, fontSize = 11.sp)
             }
             if (data.fans.interests.isEmpty()) {
-                Text("暂无兴趣标签数据", color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                Text(HeikaLocale.t("暂无兴趣标签数据"), color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
             } else {
                 data.fans.interests.forEach { tag ->
                     val frac = (if (tag.pct <= 1.0 && tag.pct > 0.0) tag.pct else tag.pct / 100.0).toFloat().coerceIn(0.04f, 1f)
@@ -1551,6 +1681,7 @@ private fun FansSubContent(
 private fun RewardsSubContent(
     data: CreatorAnalyticsData,
     summary: CreatorIncentiveSummary,
+    boostAvailableCount: Int,
     claimingKey: String?,
     claimingPerkKey: String?,
     protectingStreak: Boolean,
@@ -1559,6 +1690,7 @@ private fun RewardsSubContent(
     onClaimMission: (String) -> Unit,
     onClaimPerk: (String) -> Unit,
     onProtectStreak: () -> Unit,
+    onOpenBoostBag: () -> Unit,
     onPublish: () -> Unit,
     onOpenPoster: () -> Unit,
     onOpenLedgerItem: (CreatorIncentiveLedgerItem) -> Unit,
@@ -1590,6 +1722,41 @@ private fun RewardsSubContent(
         onOpenPoster = onOpenPoster,
     )
 
+    // Compact 1-line link card straight to Boost Card Bag
+    CreatorCard(
+        palette = palette,
+        cornerRadius = 12.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenBoostBag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CreatorTicketIcon(color = palette.textPrimary, size = 15.dp)
+            Text(
+                text = HeikaLocale.t("我的流量卡包 · 可用 $boostAvailableCount 张 · 去使用"),
+                color = palette.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TIGHT_TABULAR_STYLE,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = HeikaIcons.Forward,
+                contentDescription = null,
+                tint = palette.textMuted,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+    }
+
     // ② 连更 Streak Card
     StreakCard(
         streak = streak,
@@ -1607,10 +1774,10 @@ private fun RewardsSubContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listOf(
-                Triple("经验值", formatCompactNumber(data.rewards.expTotal), "Lv.${data.rewards.level}"),
-                Triple("收到催更", formatCompactNumber(data.rewards.totalUrges), "近期 +${formatCompactNumber(data.rewards.periodUrges)}"),
-                Triple("合集数量", formatCompactNumber(data.rewards.seriesCount), "连载合集"),
-                Triple("应用获取", formatCompactNumber(data.rewards.appAcquisitions), "${data.rewards.appCount} 个应用"),
+                Triple(HeikaLocale.t("经验值"), formatCompactNumber(data.rewards.expTotal), "Lv.${data.rewards.level}"),
+                Triple(HeikaLocale.t("收到催更"), formatCompactNumber(data.rewards.totalUrges), HeikaLocale.t("近期 +${formatCompactNumber(data.rewards.periodUrges)}")),
+                Triple(HeikaLocale.t("合集数量"), formatCompactNumber(data.rewards.seriesCount), HeikaLocale.t("连载合集")),
+                Triple(HeikaLocale.t("应用获取"), formatCompactNumber(data.rewards.appAcquisitions), HeikaLocale.t("${data.rewards.appCount} 个应用")),
             ).forEachIndexed { idx, (label, value, sub) ->
                 if (idx > 0) {
                     Box(
@@ -1688,10 +1855,10 @@ private fun RewardsSubContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("本周创作任务", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("本周创作任务"), color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     val doneCount = data.rewards.weeklyMissions.count { it.progress >= it.target }
                     CreatorCompactPill(
-                        label = "已完成 $doneCount/${data.rewards.weeklyMissions.size}",
+                        label = HeikaLocale.t("已完成 $doneCount/${data.rewards.weeklyMissions.size}"),
                         tone = if (doneCount > 0) "green" else "muted",
                         palette = palette,
                     )
@@ -1723,7 +1890,7 @@ private fun RewardsSubContent(
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     CreatorCompactPill(
-                                        label = "+${m.points} 经验",
+                                        label = HeikaLocale.t("+${m.points} 经验"),
                                         tone = "green",
                                         palette = palette,
                                     )
@@ -1765,7 +1932,7 @@ private fun RewardsSubContent(
                                 }
                             }
                             when {
-                                m.claimed -> CreatorStatusPill("已领", "green", palette)
+                                m.claimed -> CreatorStatusPill(HeikaLocale.t("已领"), "green", palette)
                                 done -> {
                                     Box(
                                         modifier = Modifier
@@ -1796,7 +1963,7 @@ private fun RewardsSubContent(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = "去完成",
+                                            text = HeikaLocale.t("去完成"),
                                             color = palette.textSecondary,
                                             fontSize = 11.sp,
                                             style = TIGHT_TEXT_STYLE,
@@ -1819,8 +1986,8 @@ private fun RewardsSubContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("近期激励流水", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                Text("点击查看公式", color = palette.textMuted, fontSize = 10.5.sp, style = TIGHT_TEXT_STYLE)
+                Text(HeikaLocale.t("近期激励流水"), color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("点击查看公式"), color = palette.textMuted, fontSize = 10.5.sp, style = TIGHT_TEXT_STYLE)
             }
             val ledger = summary.ledger.ifEmpty {
                 data.works
@@ -1841,8 +2008,8 @@ private fun RewardsSubContent(
                             totalPoints = inc.totalPoints,
                             reason = inc.reason.ifBlank {
                                 buildString {
-                                    append("基础 +${inc.basePoints} · 互动 +${inc.qualityBonus}")
-                                    if (inc.specialtyBonus > 0) append(" · 专项 +${inc.specialtyBonus}")
+                                    append(HeikaLocale.t("基础 +${inc.basePoints} · 互动 +${inc.qualityBonus}"))
+                                    if (inc.specialtyBonus > 0) append(HeikaLocale.t(" · 专项 +${inc.specialtyBonus}"))
                                 }
                             },
                             createdAt = w.publishedAt ?: w.createdAt,
@@ -1850,7 +2017,7 @@ private fun RewardsSubContent(
                     }
             }
             if (ledger.isEmpty()) {
-                Text("发布作品后将在此显示单篇流量激励结算记录", color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                Text(HeikaLocale.t("发布作品后将在此显示单篇流量激励结算记录"), color = palette.textMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
             } else {
                 ledger.take(10).forEachIndexed { idx, row ->
                     if (idx > 0) HorizontalDivider(color = palette.hairline, thickness = 0.5.dp)
@@ -1865,7 +2032,7 @@ private fun RewardsSubContent(
                         CreatorCoverImage(row.coverUrl, palette, cornerRadius = 6.dp, emptyIconSize = 14.dp, modifier = Modifier.size(40.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
-                                row.title.ifBlank { "未命名作品" },
+                                row.title.ifBlank { HeikaLocale.t("未命名作品") },
                                 color = palette.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
@@ -1874,9 +2041,9 @@ private fun RewardsSubContent(
                             )
                             val detailLine = row.reason.ifBlank {
                                 buildString {
-                                    append("基础 +${row.basePoints} · 互动 +${row.qualityBonus}")
-                                    if (row.specialtyBonus > 0) append(" · 专项 +${row.specialtyBonus}")
-                                    else if (row.topicBonus > 0) append(" · 话题 +${row.topicBonus}")
+                                    append(HeikaLocale.t("基础 +${row.basePoints} · 互动 +${row.qualityBonus}"))
+                                    if (row.specialtyBonus > 0) append(HeikaLocale.t(" · 专项 +${row.specialtyBonus}"))
+                                    else if (row.topicBonus > 0) append(HeikaLocale.t(" · 话题 +${row.topicBonus}"))
                                 }
                             }
                             Text(
@@ -1937,10 +2104,10 @@ private fun RewardsHeroCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     CreatorFlameIcon(color = palette.emeraldText, size = 14.dp)
-                    Text("累计流量激励池", color = palette.textSecondary, fontSize = 12.sp, style = TIGHT_TEXT_STYLE)
+                    Text(HeikaLocale.t("累计流量激励池"), color = palette.textSecondary, fontSize = 12.sp, style = TIGHT_TEXT_STYLE)
                 }
                 Text(
-                    text = "本期 +${formatCompactNumber(summary.periodPoints)}",
+                    text = HeikaLocale.t("本期 +${formatCompactNumber(summary.periodPoints)}"),
                     color = palette.emeraldText,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -1970,9 +2137,9 @@ private fun RewardsHeroCard(
                     )
                 }
                 val subLine = buildString {
-                    append("Lv.${data.rewards.level} ${data.rewards.levelTitle} · 近7天发 ${summary.periodPublishedCount} 篇")
+                    append(HeikaLocale.t("Lv.${data.rewards.level} ${data.rewards.levelTitle} · 近7天发 ${summary.periodPublishedCount} 篇"))
                     if (streakBonus > 0.0) {
-                        append(" · 活跃 ×${fmtMult(activityMult)} + 连更 +${fmtMult(streakBonus)}")
+                        append(HeikaLocale.t(" · 活跃 ×${fmtMult(activityMult)} + 连更 +${fmtMult(streakBonus)}"))
                     }
                 }
                 Text(
@@ -2001,7 +2168,7 @@ private fun RewardsHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CreatorCompactPill(
-                    label = "今日额度 ${summary.dailyCapUsed}/${summary.dailyCapMax}",
+                    label = HeikaLocale.t("今日额度 ${summary.dailyCapUsed}/${summary.dailyCapMax}"),
                     tone = if (summary.dailyCapUsed >= summary.dailyCapMax) "amber" else "muted",
                     palette = palette,
                     outlined = true,
@@ -2010,8 +2177,8 @@ private fun RewardsHeroCard(
                 if (peer != null) {
                     val peerLabel = when {
                         peer.label.isNotBlank() -> peer.label
-                        peer.sampleSufficient -> "超过同等级 ${peer.percentile}%"
-                        else -> "同等级样本积累中"
+                        peer.sampleSufficient -> HeikaLocale.t("超过同等级 ${peer.percentile}%")
+                        else -> HeikaLocale.t("同等级样本积累中")
                     }
                     CreatorCompactPill(
                         label = peerLabel,
@@ -2022,7 +2189,7 @@ private fun RewardsHeroCard(
                 }
                 if (summary.isEstimated) {
                     CreatorCompactPill(
-                        label = "本地估算",
+                        label = HeikaLocale.t("本地估算"),
                         tone = "muted",
                         palette = palette,
                         outlined = true,
@@ -2045,7 +2212,7 @@ private fun RewardsHeroCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "去发文提倍率",
+                        text = HeikaLocale.t("去发文提倍率"),
                         color = palette.ctaText,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2074,7 +2241,7 @@ private fun RewardsHeroCard(
                             modifier = Modifier.size(13.5.dp),
                         )
                         Text(
-                            text = "生成战报海报",
+                            text = HeikaLocale.t("生成战报海报"),
                             color = palette.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -2140,14 +2307,14 @@ private fun SteppedTierBar(
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                text = "×1.0 起步",
+                text = HeikaLocale.t("×1.0 起步"),
                 color = if (reached1) palette.textPrimary else palette.textMuted,
                 fontSize = 10.sp,
                 fontWeight = if (!reached2) FontWeight.SemiBold else FontWeight.Normal,
                 style = TIGHT_TABULAR_STYLE,
             )
             Text(
-                text = "×1.2 · 3篇",
+                text = HeikaLocale.t("×1.2 · 3篇"),
                 color = if (reached2) palette.emeraldText else palette.textMuted,
                 fontSize = 10.sp,
                 fontWeight = if (reached2 && !reached3) FontWeight.SemiBold else FontWeight.Normal,
@@ -2155,7 +2322,7 @@ private fun SteppedTierBar(
                 style = TIGHT_TABULAR_STYLE,
             )
             Text(
-                text = "×1.5 · 5篇",
+                text = HeikaLocale.t("×1.5 · 5篇"),
                 color = if (reached3) palette.emeraldText else palette.textMuted,
                 fontSize = 10.sp,
                 fontWeight = if (reached3) FontWeight.SemiBold else FontWeight.Normal,
@@ -2223,7 +2390,7 @@ private fun StreakCard(
                         size = 15.dp,
                     )
                     Text(
-                        text = "连续更新 $current 天",
+                        text = HeikaLocale.t("连续更新 $current 天"),
                         color = palette.textPrimary,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2239,7 +2406,7 @@ private fun StreakCard(
                     }
                 }
                 Text(
-                    text = "历史最长 ${streak.bestDays} 天",
+                    text = HeikaLocale.t("历史最长 ${streak.bestDays} 天"),
                     color = palette.textMuted,
                     fontSize = 10.5.sp,
                     style = TIGHT_TABULAR_STYLE,
@@ -2286,9 +2453,9 @@ private fun StreakCard(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    StreakMilestoneCaption("3天", "+0.05", r3, Alignment.Start, palette, Modifier.weight(1f))
-                    StreakMilestoneCaption("7天", "+0.10", r7, Alignment.CenterHorizontally, palette, Modifier.weight(1f))
-                    StreakMilestoneCaption("14天", "+0.15", r14, Alignment.End, palette, Modifier.weight(1f))
+                    StreakMilestoneCaption(HeikaLocale.t("3天"), "+0.05", r3, Alignment.Start, palette, Modifier.weight(1f))
+                    StreakMilestoneCaption(HeikaLocale.t("7天"), "+0.10", r7, Alignment.CenterHorizontally, palette, Modifier.weight(1f))
+                    StreakMilestoneCaption(HeikaLocale.t("14天"), "+0.15", r14, Alignment.End, palette, Modifier.weight(1f))
                 }
             }
 
@@ -2311,10 +2478,10 @@ private fun StreakCard(
                         modifier = Modifier.size(13.dp),
                     )
                     val protDesc = when {
-                        !streak.protectedDate.isNullOrBlank() -> "已保护 ${formatShortDate(streak.protectedDate)}"
-                        streak.canProtectToday -> "今日尚未发文，可使用保护卡续命"
-                        streak.protectionAvailable -> "本月保护卡可用（已用 ${streak.protectionUsedThisMonth}/1）"
-                        else -> "本月保护卡已用（${streak.protectionUsedThisMonth}/1）"
+                        !streak.protectedDate.isNullOrBlank() -> HeikaLocale.t("已保护 ${formatShortDate(streak.protectedDate)}")
+                        streak.canProtectToday -> HeikaLocale.t("今日尚未发文，可使用保护卡续命")
+                        streak.protectionAvailable -> HeikaLocale.t("本月保护卡可用（已用 ${streak.protectionUsedThisMonth}/1）")
+                        else -> HeikaLocale.t("本月保护卡已用（${streak.protectionUsedThisMonth}/1）")
                     }
                     Text(
                         text = protDesc,
@@ -2339,7 +2506,7 @@ private fun StreakCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (protecting) "保护中…" else "使用保护卡",
+                            text = if (protecting) HeikaLocale.t("保护中…") else HeikaLocale.t("使用保护卡"),
                             color = palette.amberText,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2349,9 +2516,9 @@ private fun StreakCard(
                 } else {
                     CreatorCompactPill(
                         label = when {
-                            !streak.protectedDate.isNullOrBlank() -> "今日已保护"
-                            streak.protectionAvailable -> "保护卡可用"
-                            else -> "本月已用"
+                            !streak.protectedDate.isNullOrBlank() -> HeikaLocale.t("今日已保护")
+                            streak.protectionAvailable -> HeikaLocale.t("保护卡可用")
+                            else -> HeikaLocale.t("本月已用")
                         },
                         tone = if (streak.protectionAvailable || !streak.protectedDate.isNullOrBlank()) "green" else "muted",
                         palette = palette,
@@ -2404,7 +2571,7 @@ private fun StreakMilestoneCaption(
             style = TIGHT_TABULAR_STYLE,
         )
         Text(
-            text = "倍率 $bonusLabel",
+            text = HeikaLocale.t("倍率 $bonusLabel"),
             color = if (reached) palette.amberText else palette.textMuted,
             fontSize = 9.5.sp,
             style = TIGHT_TABULAR_STYLE,
@@ -2428,9 +2595,9 @@ private fun MilestonePerksCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("激励池里程碑权益", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("激励池里程碑权益"), color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 CreatorCompactPill(
-                    label = "已解锁 $unlockedCount/${perks.size}",
+                    label = HeikaLocale.t("已解锁 $unlockedCount/${perks.size}"),
                     tone = if (unlockedCount > 0) "green" else "muted",
                     palette = palette,
                 )
@@ -2521,7 +2688,7 @@ private fun MilestonePerksCard(
                                     style = TIGHT_TABULAR_STYLE,
                                 )
                                 when {
-                                    perk.claimed -> CreatorCompactPill("已领", "green", palette)
+                                    perk.claimed -> CreatorCompactPill(HeikaLocale.t("已领"), "green", palette)
                                     claimable -> {
                                         Box(
                                             modifier = Modifier
@@ -2571,9 +2738,9 @@ private fun SpecialtySummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("专项内容加成统计", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("专项内容加成统计"), color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 CreatorCompactPill(
-                    label = "合计 +${formatCompactNumber(specialty.totalSpecialtyBonus)}",
+                    label = HeikaLocale.t("合计 +${formatCompactNumber(specialty.totalSpecialtyBonus)}"),
                     tone = if (specialty.totalSpecialtyBonus > 0) "green" else "muted",
                     palette = palette,
                 )
@@ -2589,9 +2756,9 @@ private fun SpecialtySummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(
-                    Triple("实况首发", "${specialty.livePhotoCount} 篇", "+${formatCompactNumber(specialty.livePhotoBonus)}"),
-                    Triple("应用获取", "${specialty.appAcquisitionCount} 次", "+${formatCompactNumber(specialty.appAcquisitionBonus)}"),
-                    Triple("官方精选", "${specialty.featuredCount} 篇", "+${formatCompactNumber(specialty.featuredBonus)}"),
+                    Triple(HeikaLocale.t("实况首发"), HeikaLocale.t("${specialty.livePhotoCount} 篇"), "+${formatCompactNumber(specialty.livePhotoBonus)}"),
+                    Triple(HeikaLocale.t("应用获取"), HeikaLocale.t("${specialty.appAcquisitionCount} 次"), "+${formatCompactNumber(specialty.appAcquisitionBonus)}"),
+                    Triple(HeikaLocale.t("官方精选"), HeikaLocale.t("${specialty.featuredCount} 篇"), "+${formatCompactNumber(specialty.featuredBonus)}"),
                 ).forEachIndexed { idx, (title, countText, bonusText) ->
                     if (idx > 0) {
                         Box(
@@ -2646,32 +2813,32 @@ private fun FormulaRulesGridCard(
         listOf(
             FormulaGridItem(
                 key = "base",
-                title = "基础发布分",
+                title = HeikaLocale.t("基础发布分"),
                 valueHint = "+100 / +150",
                 detail = apiRulesByKey["base"]?.description
-                    ?: "视频或多图（≥2张）+150，普通图文 +100；单日最多前 5 篇计入基础分。",
+                    ?: HeikaLocale.t("视频或多图（≥2张）+150，普通图文 +100；单日最多前 5 篇计入基础分。"),
             ),
             FormulaGridItem(
                 key = "quality",
-                title = "互动质量分",
-                valueHint = "赞4 · 藏6 · 评5",
+                title = HeikaLocale.t("互动质量分"),
+                valueHint = HeikaLocale.t("赞4 · 藏6 · 评5"),
                 detail = apiRulesByKey["quality"]?.description
-                    ?: "点赞 ×4（上限200）+ 收藏 ×6（上限200）+ 评论 ×5（上限100）+ 完播 ×3（上限300）。",
+                    ?: HeikaLocale.t("点赞 ×4（上限200）+ 收藏 ×6（上限200）+ 评论 ×5（上限100）+ 完播 ×3（上限300）。"),
             ),
             FormulaGridItem(
                 key = "specialty",
-                title = "专项内容加成",
-                valueHint = "实况 · 应用 · 精选",
+                title = HeikaLocale.t("专项内容加成"),
+                valueHint = HeikaLocale.t("实况 · 应用 · 精选"),
                 detail = apiRulesByKey["specialty"]?.description
                     ?: apiRulesByKey["topic"]?.description
-                    ?: "实况首发 +60、关联应用每次获取 +20（上限200）、官方精选 +100；话题/活动单篇 +40。",
+                    ?: HeikaLocale.t("实况首发 +60、关联应用每次获取 +20（上限200）、官方精选 +100；话题/活动单篇 +40。"),
             ),
             FormulaGridItem(
                 key = "multiplier",
-                title = "活跃与连更倍率",
-                valueHint = "封顶 ×1.65",
+                title = HeikaLocale.t("活跃与连更倍率"),
+                valueHint = HeikaLocale.t("封顶 ×1.65"),
                 detail = apiRulesByKey["multiplier"]?.description
-                    ?: "3篇×1.2 / 5篇×1.5，连更3/7/14天再叠+0.05/+0.10/+0.15，封顶×1.65",
+                    ?: HeikaLocale.t("3篇×1.2 / 5篇×1.5，连更3/7/14天再叠+0.05/+0.10/+0.15，封顶×1.65"),
             ),
         )
     }
@@ -2683,8 +2850,8 @@ private fun FormulaRulesGridCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("激励计算公式", color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                Text("点击卡片查看上限", color = palette.textMuted, fontSize = 10.5.sp, style = TIGHT_TEXT_STYLE)
+                Text(HeikaLocale.t("激励计算公式"), color = palette.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("点击卡片查看上限"), color = palette.textMuted, fontSize = 10.5.sp, style = TIGHT_TEXT_STYLE)
             }
 
             items.chunked(2).forEach { pair ->

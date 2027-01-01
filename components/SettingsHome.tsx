@@ -1,6 +1,8 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { navigatePush } from "@/lib/nav-history";
 import {
   Activity, BadgeCheck, Bell, BookOpen, ChevronRight, Database, FileText, Hash, Inbox,
   Info, Layers, LayoutGrid, Megaphone, MessageSquare, Moon, Palette, PenLine, Save, Search,
@@ -8,8 +10,8 @@ import {
   Headphones,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/version";
-import { ensureHistoryEntryId, isStalePopState, pushHistoryEntry, replaceHistoryEntry } from "@/lib/app-page-history";
 
+export type SettingsCenterId = "appearance" | "notify" | "account" | "support" | "admin";
 export type SettingsDetail = "theme" | "font" | "motion" | "discoverLayout" | "profileLayout" | "homeMode" | "reading" | "detailTransition" | "notifications" | "profile" | "interests" | "security" | "membership" | "progression" | "creator" | "cache" | "feedback" | "announcement" | "certification" | "curatedPlayback" | "networkCheck" | "readingBg" | "chatBg";
 type Row = { label: string; value?: string; icon: typeof Moon; action: () => void };
 type Group = { title?: string; rows: Row[] };
@@ -36,6 +38,8 @@ type Props = {
   onOpenFeedbackAdmin: () => void;
   onNetworkCheck: () => void;
   onOpenModeration: () => void;
+  activeCenter?: SettingsCenterId | null;
+  onSelectCenter?: (center: SettingsCenterId | null) => void;
   onCenterChange?: (open: boolean) => void;
   onBack: () => void;
 };
@@ -82,8 +86,7 @@ const SETTINGS_KEYWORDS: Record<string, string> = {
   "公告管理": "公告 通知 官方 发布 管理系统通知",
   "反馈管理": "反馈 管理 用户反馈 工单",
 };
-type CenterId = "appearance" | "notify" | "account" | "support" | "admin";
-type Center = { id: CenterId; title: string; icon: typeof Moon; groups: Group[] };
+type Center = { id: SettingsCenterId; title: string; icon: typeof Moon; groups: Group[] };
 
 /**
  * 设置中心三级结构：
@@ -92,61 +95,25 @@ type Center = { id: CenterId; title: string; icon: typeof Moon; groups: Group[] 
  * 每组独立轻量容器 + 简短标题，组间留白，不再共用一个贯穿全页的大容器。
  * 当前值放右侧；文案只保留真实当前值与本地保存提示，不重复解释功能。
  */
-function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onNetworkCheck, onOpenModeration, onCenterChange, onBack }: Props) {
-  const [center, setCenter] = useState<CenterId | null>(null);
+function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransition, motionMode, motionSpeed, motionGlass, discoverLayout, profileLayout, messagesEnabled, accountId, isStaff, onOpenDetail, onOpenDecor, onOpenDrafts, onOpenAbout, onOpenContent, onOpenCreator, onOpenFeedbackAdmin, onNetworkCheck, onOpenModeration, activeCenter, onSelectCenter, onCenterChange, onBack }: Props) {
+  const router = useRouter();
+  const [localCenter, setLocalCenter] = useState<SettingsCenterId | null>(null);
   const [query, setQuery] = useState("");
   const listScroll = useRef(0);
+  const isControlled = activeCenter !== undefined;
+  const center = isControlled ? activeCenter : localCenter;
   const onCenterChangeRef = useRef(onCenterChange);
   onCenterChangeRef.current = onCenterChange;
 
+  const selectCenter = (next: SettingsCenterId | null) => {
+    if (!isControlled) setLocalCenter(next);
+    onSelectCenter?.(next);
+    onCenterChangeRef.current?.(next !== null);
+  };
+
   useEffect(() => {
-    ensureHistoryEntryId(window.history);
-    let scrollFrame = 0;
-    const readCenter = () => {
-      const value = window.history.state?.heikaSettingsCenter;
-      return value === "appearance" || value === "notify" || value === "account" || value === "support" || value === "admin"
-        ? value as CenterId
-        : null;
-    };
-    const savedScroll = window.history.state?.heikaSettingsCenterScroll;
-    if (typeof savedScroll === "number") {
-      listScroll.current = savedScroll;
-      requestAnimationFrame(() => window.scrollTo({ top: savedScroll, behavior: "instant" }));
-    }
-    const initialCenter = readCenter();
-    setCenter(initialCenter);
-    onCenterChangeRef.current?.(initialCenter !== null);
-    const onPop = (event: PopStateEvent) => {
-      if (isStalePopState(event.state, window.history.state)) return;
-      const next = readCenter();
-      setCenter(next);
-      onCenterChangeRef.current?.(next !== null);
-      if (!next) {
-        const position = window.history.state?.heikaSettingsCenterScroll;
-        const top = typeof position === "number" ? position : listScroll.current;
-        requestAnimationFrame(() => window.scrollTo({ top, behavior: "instant" }));
-      }
-    };
-    const onScroll = () => {
-      if (!window.history.state?.heikaSettingsCenter || scrollFrame) return;
-      scrollFrame = requestAnimationFrame(() => {
-        scrollFrame = 0;
-        if (!window.history.state?.heikaSettingsCenter) return;
-        listScroll.current = window.scrollY;
-        replaceHistoryEntry(window.history, {
-          ...(window.history.state || {}),
-          heikaSettingsCenterScroll: listScroll.current,
-        }, window.location.href);
-      });
-    };
-    window.addEventListener("popstate", onPop);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      if (scrollFrame) cancelAnimationFrame(scrollFrame);
-      window.removeEventListener("popstate", onPop);
-      window.removeEventListener("scroll", onScroll);
-    };
-  }, []);
+    onCenterChangeRef.current?.(center !== null);
+  }, [center]);
 
   // 空闲预热「关于」页面与首段版本日志 JSON，点开零等待
   useEffect(() => {
@@ -243,7 +210,7 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
               { label: "缓存与存储", icon: Database, action: () => onOpenDetail("cache") },
               { label: "网络访问检测", icon: Activity, action: onNetworkCheck },
               { label: "意见反馈", icon: MessageSquare, action: () => onOpenDetail("feedback") },
-              { label: "客服中心", icon: Headphones, action: () => { window.location.href = "/support"; } },
+              { label: "客服中心", icon: Headphones, action: () => { navigatePush(router, "/support", { from: "/?tab=settings", dir: "push" }); } },
               { label: "关于黑卡", value: `版本 ${APP_VERSION}`, icon: Info, action: onOpenAbout },
             ],
           },
@@ -279,8 +246,11 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
 
   return <section className="page settings-page settings-home-page">
     <button className="back settings-back" type="button" onClick={center ? () => {
-      if (window.history.state?.heikaSettingsCenter) { window.history.back(); return; }
-      setCenter(null); onCenterChangeRef.current?.(false); setQuery(""); requestAnimationFrame(() => window.scrollTo({ top: listScroll.current, behavior: "instant" }));
+      selectCenter(null);
+      setQuery("");
+      if (!isControlled) {
+        requestAnimationFrame(() => window.scrollTo({ top: listScroll.current, behavior: "instant" }));
+      }
     } : onBack}><span aria-hidden="true">‹</span> {center ? "设置" : "我的"}</button>
     <div className="settings-page-heading"><h1>{active ? active.title : "设置"}</h1></div>
 
@@ -296,11 +266,10 @@ function SettingsHome({ theme, fontChoice, homeMode, readingMode, detailTransiti
           const Icon = item.icon;
           return <button type="button" className="settings-center-card" key={item.id} onClick={() => {
             listScroll.current = window.scrollY;
-            const current = { ...(window.history.state || {}), heikaSettingsCenterScroll: listScroll.current };
-            replaceHistoryEntry(window.history, { ...current, heikaSettingsCenter: null }, window.location.href);
-            pushHistoryEntry(window.history, { ...current, heikaSettingsCenter: item.id }, window.location.href);
-            setCenter(item.id);
-            onCenterChangeRef.current?.(true);
+            selectCenter(item.id);
+            if (!isControlled) {
+              requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+            }
           }}>
             <span className="settings-center-icon" aria-hidden="true"><Icon size={19}/></span>
             <span className="settings-center-copy"><strong>{item.title}</strong></span>

@@ -3,17 +3,37 @@
 import "@/app/admin-bento.css";
 import "@/app/control-center.css";
 import "@/app/decor-center.css";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import dynamic from "next/dynamic";
-import { Check, Image as ImageIcon, ShieldCheck, Video, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ExternalLink,
+  Image as ImageIcon,
+  Layers,
+  MoreHorizontal,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  SkipForward,
+  Sparkles,
+  Trash2,
+  Video,
+  X,
+} from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
 import ChoiceSelect from "./ChoiceSelect";
-import { confirmInApp } from "@/lib/in-app-dialog";
+import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { userMessage } from "@/lib/user-message";
 import { MarkdownContent } from "./MarkdownContent";
 import ControlCenter2 from "./admin/ControlCenter2";
 import AdminHub from "./admin/AdminHub";
-import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab , useAdminToastSync } from "./admin/AdminUIKit";
+import AdminReviewShiftCard from "./admin/AdminReviewShiftCard";
+import { AdminShell, ADMIN_HUB_GROUPS, type AdminTab, useAdminToastSync } from "./admin/AdminUIKit";
 import { canonicalAdminSection } from "@/lib/admin-navigation";
 
 const AdminPanelLoading = () => <p className="ab-empty-line">正在加载模块…</p>;
@@ -27,6 +47,7 @@ const AdminAppeals = dynamic(() => import("./AdminAppeals"), { ssr: false, loadi
 const AdminMembership = dynamic(() => import("./AdminMembership"), { ssr: false, loading: AdminPanelLoading });
 const AdminMembershipExtras = dynamic(() => import("./AdminMembershipExtras"), { ssr: false, loading: AdminPanelLoading });
 const AdminSupportCenter = dynamic(() => import("./AdminSupportCenter"), { ssr: false, loading: AdminPanelLoading });
+const FeedbackAdmin = dynamic(() => import("./FeedbackAdmin"), { ssr: false, loading: AdminPanelLoading });
 const AdminAds = dynamic(() => import("./AdminAds"), { ssr: false, loading: AdminPanelLoading });
 const AdminAdsBilling = dynamic(() => import("./AdminAdsBilling"), { ssr: false, loading: AdminPanelLoading });
 const AdminAudioConsents = dynamic(() => import("./admin/AdminAudioConsents"), { ssr: false, loading: AdminPanelLoading });
@@ -68,68 +89,240 @@ const AdminSuperCenter = dynamic(() => import("./admin/AdminSuperCenter"), { ssr
 const AdminCommunicationCenter = dynamic(() => import("./admin/AdminCommunicationCenter"), { ssr: false, loading: AdminPanelLoading });
 const AdminStore = dynamic(() => import("./admin/AdminStore"), { ssr: false, loading: AdminPanelLoading });
 
+type ReportAction = "delete_target" | "hide_target" | "resolve_only" | "dismiss" | "downweight_reporter";
+
 type Report = {
   id: string;
+  report_ids?: string[];
+  report_count?: number;
+  reasons?: string[];
   reason: string;
   status: "open" | "resolved" | "dismissed";
   created_at: string;
   review_note: string | null;
   reviewed_at: string | null;
-  target: { type: "post" | "comment"; title: string; body: string; status: string; images: string[]; videos?: string[] };
+  target: {
+    type: "post" | "comment";
+    id?: string;
+    post_id?: string | null;
+    title: string;
+    body: string;
+    status: string;
+    images: string[];
+    videos?: string[];
+    ai_flag?: boolean;
+    ai_reason?: string | null;
+    ai_score?: number | null;
+    deletion_source?: string | null;
+  };
+  offender?: {
+    id: string;
+    nickname: string;
+    avatar_url?: string | null;
+    violations_30d: number;
+    total_reports: number;
+    account_age_days: number;
+  } | null;
+  context?: {
+    prev?: string | null;
+    next?: string | null;
+  } | null;
+  reporter?: {
+    id: string;
+    nickname: string;
+    accuracy: number;
+    downweighted: boolean;
+  } | null;
 };
+
+type CommentAiPolicy = {
+  enabled: boolean;
+  mode: "auto_delete" | "auto_hide" | "flag_only";
+  abuse_threshold: number;
+  keywords_block: boolean;
+};
+
+type PendingUndo = {
+  report: Report;
+  action: "dismiss" | "hide_target";
+  label: string;
+  payload: Record<string, unknown>;
+  timerId: number;
+  expiresAt: number;
+  index: number;
+};
+
 type Submission = { id: string; title: string; body: string; author: string; created_at: string; images: string[]; videos?: string[]; kind?: "new" | "revision"; originalTitle?: string | null; originalBody?: string | null; has_video?: boolean; media_type?: string | null; is_video?: boolean; review_mode?: "auto" | "manual" | string | null; reviewMode?: "auto" | "manual" | string | null; manual_review?: boolean; source?: string | null };
 type ReviewModeValue = "auto" | "manual";
 type ReviewModesState = { article: ReviewModeValue; video: ReviewModeValue };
-type AdminUser = { id: string; nickname: string; email: string; bio: string; role: "member" | "admin" | "content_manager" | "reviewer"; membership_tier: "free" | "plus" | "pro"; created_at: string; role_updated_at: string | null; community_restriction: { active: boolean; restricted_until: string | null; reason: string } | null };
 type DmReport = { id: string; reporter_id: string; user_id: string | null; message_id: string | null; reason: string; status: "open" | "resolved" | "dismissed"; created_at: string; review_note?: string | null; reviewed_at?: string | null };
 type TopicTag = { id: number; name: string };
 type TopicEventAdmin = { id: string; topic_id: number; title: string; description: string; starts_at: string; ends_at: string; is_active: boolean; interest_tags?: { name: string } | { name: string }[] | null };
 type Queue = { items: Report[]; total: number };
 type Submissions = { items: Submission[]; total: number };
 type Props = { onBack: () => void; role?: "admin" | "content_manager" | "reviewer" };
-type AdminSection = "business-ops" | "support" | "membership-benefits" | "membership-sponsor" | "membership-students" | "membership-notices" | "overview" | "review" | "monitor" | "super" | "store-overview" | "store-products" | "store-orders" | "store-recharges" | "store-refunds" | "store-creators" | "store-withdrawals" | "store-channels" | "store-settings" | "store-reconcile" | "store-audit" | "communication" | "comm-center" | "comm-events" | "comm-shares" | "comm-accounts" | "comm-messages" | "comm-policy" | "comm-review" | "comm-appeals" | "comm-audit" | "monitor-process" | "monitor-traffic" | "monitor-media-service" | "monitor-alerts" | "monitor-alert-rules" | "network-traffic" | "network-media-service" | "server-process" | "logs-alerts" | "logs-alert-rules" | "super-center" | "super-cases" | "super-policy" | "super-appeals" | "super-audit" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "access-logs" | "tcp" | "ips" | "network-notice" | "ip-rules" | "account-limits" | "video-beta" | "videos" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "apps-center" | "membership" | "ads" | "ads-billing" | "audio-consents" | "community-access" | "popup-announcement" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "app-splash" | "cover-templates" | "nexus";
+type AdminSection = "feedback-admin" | "business-ops" | "support" | "membership-benefits" | "membership-sponsor" | "membership-students" | "membership-notices" | "overview" | "review" | "monitor" | "super" | "store-overview" | "store-products" | "store-orders" | "store-recharges" | "store-refunds" | "store-creators" | "store-withdrawals" | "store-channels" | "store-settings" | "store-reconcile" | "store-audit" | "communication" | "comm-center" | "comm-events" | "comm-shares" | "comm-accounts" | "comm-messages" | "comm-policy" | "comm-review" | "comm-appeals" | "comm-audit" | "monitor-process" | "monitor-traffic" | "monitor-media-service" | "monitor-alerts" | "monitor-alert-rules" | "network-traffic" | "network-media-service" | "server-process" | "logs-alerts" | "logs-alert-rules" | "super-center" | "super-cases" | "super-policy" | "super-appeals" | "super-audit" | "network" | "access" | "server" | "media" | "ai" | "business" | "logs" | "access-logs" | "tcp" | "ips" | "network-notice" | "ip-rules" | "account-limits" | "video-beta" | "videos" | "services" | "deployments" | "emergency" | "review-stats" | "review-policy" | "trash" | "traffic" | "alert-rules" | "manage" | "reports" | "messages" | "content" | "comments" | "keywords" | "audit" | "users" | "topic-events" | "ai-settings" | "ai-space" | "ai-resource-center" | "ai-review" | "ai-batch" | "ai-classify" | "ai-usage" | "appeals" | "exploration-ad" | "app-download" | "apps-center" | "membership" | "ads" | "ads-billing" | "audio-consents" | "community-access" | "popup-announcement" | "official-notices" | "decor-review" | "media-service" | "storage" | "alerts" | "system-monitor" | "distribution" | "tasks" | "process" | "cost" | "home-banners" | "app-splash" | "cover-templates" | "nexus";
 type ExplorationAdSettings = { enabled: boolean; kind: "text" | "image"; title: string; body: string; image_url: string | null; post_id: string | null; post_client_id: number | null; post_status?: string | null };
 type ExplorationAdCandidate = { id: string; client_id: number; title: string; author: string; image_url: string | null };
 type AppDownloadSettings = { enabled: boolean; download_url: string | null; updated_at?: string };
 
 const filters = [["open", "待处理"], ["resolved", "已处理"], ["dismissed", "已驳回"], ["all", "全部"]] as const;
+const REPORT_PRESETS = ["辱骂攻击", "广告引流", "无违规", "互喷玩梗"] as const;
+const AI_POLICY_MODES: Array<{ value: CommentAiPolicy["mode"]; label: string; desc: string }> = [
+  { value: "auto_delete", label: "直接自动删除", desc: "高危评论秒删并留痕" },
+  { value: "auto_hide", label: "自动隐藏复核", desc: "先隐藏，待人工复核" },
+  { value: "flag_only", label: "仅标记", desc: "保留展示并高亮警示" },
+];
+const THRESHOLD_OPTIONS = [
+  { value: 0.6, label: "0.60 严格" },
+  { value: 0.72, label: "0.72 均衡" },
+  { value: 0.85, label: "0.85 保守" },
+] as const;
+
 const localDateTime = (value: Date) => { const local = new Date(value.getTime() - value.getTimezoneOffset() * 60000); return local.toISOString().slice(0, 16); };
 
-function CollapsibleMarkdown({ source, label }: { source: string; label: string }) {
-  const [open, setOpen] = useState(false);
-  return <details className="moderation-longtext" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}><summary>{open ? "收起" : label} · {source.length} 字</summary>{open && <MarkdownContent source={source} className="moderation-markdown"/>}</details>;
+function relativeTime(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "";
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "刚刚";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}小时前`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}天前`;
+  const d = new Date(ts);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function avatarHue(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const palettes = [
+    "linear-gradient(135deg,#2563eb,#1e40af)",
+    "linear-gradient(135deg,#7c3aed,#5b21b6)",
+    "linear-gradient(135deg,#059669,#065f46)",
+    "linear-gradient(135deg,#d97706,#92400e)",
+    "linear-gradient(135deg,#db2777,#9d174d)",
+  ];
+  return palettes[hash % palettes.length];
+}
+
+function OffenderAvatar({ url, name, seed }: { url?: string | null; name: string; seed: string }) {
+  const [broken, setBroken] = useState(false);
+  const initial = (name || "用").trim().slice(0, 1).toUpperCase() || "用";
+  if (url && !broken) {
+    return <img src={url} alt={name} className="rpt-avatar" loading="lazy" onError={() => setBroken(true)} />;
+  }
+  return (
+    <span className="rpt-avatar rpt-avatar--fallback" style={{ background: avatarHue(seed) }} aria-hidden="true">
+      {initial}
+    </span>
+  );
+}
+
+function CollapsibleMarkdown({ source, label, defaultOpen = false }: { source: string; label: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <details className="moderation-longtext" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{open ? "收起" : label} · {source.length} 字</summary>
+      {open && <MarkdownContent source={source} className="moderation-markdown" />}
+    </details>
+  );
 }
 
 function CollapsibleImages({ images, label }: { images: string[]; label: string }) {
   if (!images.length) return null;
-  return <details className="moderation-image-details"><summary>{label} · {images.length} 张</summary><div className="moderation-images">{images.map((url, index) => <img key={`${index}-${url}`} src={url} alt={`${label}，第 ${index + 1} 张`} loading="lazy" onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }} />)}</div></details>;
+  return (
+    <details className="moderation-image-details">
+      <summary>{label} · {images.length} 张</summary>
+      <div className="moderation-images">
+        {images.map((url, index) => (
+          <img
+            key={`${index}-${url}`}
+            src={url}
+            alt={`${label}，第 ${index + 1} 张`}
+            loading="lazy"
+            onError={(event) => {
+              if (!event.currentTarget.dataset.fallback) {
+                event.currentTarget.dataset.fallback = "true";
+                event.currentTarget.src = "/image-not-loaded.svg";
+              }
+            }}
+          />
+        ))}
+      </div>
+    </details>
+  );
 }
 
 function CollapsibleVideos({ videos, label }: { videos: string[]; label: string }) {
   if (!videos.length) return null;
-  return <details className="moderation-image-details"><summary>{label} · {videos.length} 段</summary><div className="moderation-images">{videos.map((url) => <video key={url} src={url} controls preload="metadata" aria-label={label} />)}</div></details>;
+  return (
+    <details className="moderation-image-details">
+      <summary>{label} · {videos.length} 段</summary>
+      <div className="moderation-images">
+        {videos.map((url) => <video key={url} src={url} controls preload="metadata" aria-label={label} />)}
+      </div>
+    </details>
+  );
 }
 
+const emitBadgesDirty = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("heika:admin-badges-dirty"));
+  }
+};
+
 export default function AdminModeration({ onBack, role = "admin" }: Props) {
-  const [section, setSection] = useState<AdminSection>("overview");
+  const [section, setSection] = useState<AdminSection>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const target = window.sessionStorage.getItem("heika-admin-target-section");
+        if (target) {
+          window.sessionStorage.removeItem("heika-admin-target-section");
+          return canonicalAdminSection(target) as AdminSection;
+        }
+      } catch { /* ignore storage errors */ }
+    }
+    return role === "reviewer" ? "reports" : "overview";
+  });
+  const initialRouteCheckedRef = useRef(false);
   const [status, setStatus] = useState<(typeof filters)[number][0]>("open");
   const [reports, setReports] = useState<Report[]>([]);
   const [reportOverview, setReportOverview] = useState<{ counts: Record<string, { total: number; open: number }>; recent: { source: string; id: string; status: string; reason: string; created_at: string; target: string }[] } | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [pendingReportTotal, setPendingReportTotal] = useState(0);
   const [submissionTotal, setSubmissionTotal] = useState(0);
-  const [userTotal, setUserTotal] = useState(0);
   const [messageReports, setMessageReports] = useState<DmReport[]>([]);
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [userQuery, setUserQuery] = useState("");
-  const [appliedUserQuery, setAppliedUserQuery] = useState("");
-  const [usersLoading, setUsersLoading] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [noteOpenMap, setNoteOpenMap] = useState<Record<string, boolean>>({});
+  const [selectedPresets, setSelectedPresets] = useState<Record<string, string>>({});
+  const [reportMenuId, setReportMenuId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useAdminToastSync(notice, error);
+
+  // AI auto-delete policy bar state
+  const [aiPolicy, setAiPolicy] = useState<CommentAiPolicy>({
+    enabled: true,
+    mode: "auto_delete",
+    abuse_threshold: 0.72,
+    keywords_block: true,
+  });
+  const [aiPolicyOpen, setAiPolicyOpen] = useState(false);
+  const [aiPolicySaving, setAiPolicySaving] = useState(false);
+  const [aiPolicyLoaded, setAiPolicyLoaded] = useState(false);
+
+  // Continuous review immersive mode
+  const [continuousMode, setContinuousMode] = useState(false);
+  const [continuousIndex, setContinuousIndex] = useState(0);
+  const [skippedIds, setSkippedIds] = useState<string[]>([]);
+
+  // 5-second Undo toast state for dismiss / hide_target
+  const [pendingUndo, setPendingUndo] = useState<PendingUndo | null>(null);
+  const pendingUndoRef = useRef<PendingUndo | null>(null);
+
   const [topicEvents, setTopicEvents] = useState<TopicEventAdmin[]>([]);
   const [topicTags, setTopicTags] = useState<TopicTag[]>([]);
   const [topicEventBusy, setTopicEventBusy] = useState(false);
@@ -143,9 +336,6 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [aiConfigured, setAiConfigured] = useState(false);
   const [aiMasked, setAiMasked] = useState("");
   const [aiSettingsBusy, setAiSettingsBusy] = useState(false);
-  const [restrictionTarget, setRestrictionTarget] = useState<string | null>(null);
-  const [restrictionReason, setRestrictionReason] = useState("");
-  const [restrictionDuration, setRestrictionDuration] = useState<"1h" | "24h" | "7d" | "30d" | "permanent">("24h");
   const [governanceRefreshKey, setGovernanceRefreshKey] = useState(0);
   const [explorationAd, setExplorationAd] = useState<ExplorationAdSettings | null>(null);
   const [explorationAdPostRef, setExplorationAdPostRef] = useState("");
@@ -165,6 +355,99 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
   const [reviewModeSaving, setReviewModeSaving] = useState<"article" | "video" | null>(null);
   const [reviewMediaFilter, setReviewMediaFilter] = useState<"" | "video" | "article">("");
   const [reviewModeFilter, setReviewModeFilter] = useState<"" | "manual">("");
+
+  const navigateAdminSection = useCallback((next: string) => {
+    setSection(canonicalAdminSection(next) as AdminSection);
+    setError("");
+    setNotice("");
+    setReportMenuId(null);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+
+  // One-time reviewer redirect & sessionStorage deep link guard
+  useEffect(() => {
+    if (initialRouteCheckedRef.current) return;
+    initialRouteCheckedRef.current = true;
+    try {
+      const target = window.sessionStorage.getItem("heika-admin-target-section");
+      if (target) {
+        window.sessionStorage.removeItem("heika-admin-target-section");
+        setSection(canonicalAdminSection(target) as AdminSection);
+        return;
+      }
+    } catch { /* ignore */ }
+    if (role === "reviewer" && section === "overview") {
+      setSection("reports");
+    }
+  }, [role, section]);
+
+  // Listen to CommandPalette cross-entity search jumps
+  useEffect(() => {
+    const onSearchFocus = (event: Event) => {
+      const detail = (event as CustomEvent<{ section?: string; kind?: string; query?: string; title?: string; id?: string; __replayed?: boolean }>).detail;
+      if (!detail || detail.__replayed || !detail.section) return;
+      const target = canonicalAdminSection(detail.section) as AdminSection;
+      setSection(target);
+      setError("");
+      setNotice("");
+      window.scrollTo({ top: 0, behavior: "instant" });
+      if ((detail.query || detail.title || detail.id) && (target === "comments" || target === "feedback-admin")) {
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("heika:admin-search-focus", {
+              detail: { ...detail, section: target, __replayed: true },
+            }),
+          );
+        }, 120);
+      }
+    };
+    window.addEventListener("heika:admin-search-focus", onSearchFocus);
+    return () => window.removeEventListener("heika:admin-search-focus", onSearchFocus);
+  }, []);
+
+  const loadAiPolicy = useCallback(async () => {
+    try {
+      const res = (await cloudRequest("/api/v1/admin/comment-ai-policy")) as Partial<CommentAiPolicy> | null;
+      if (res) {
+        setAiPolicy({
+          enabled: res.enabled !== false,
+          mode: res.mode === "auto_hide" || res.mode === "flag_only" ? res.mode : "auto_delete",
+          abuse_threshold: typeof res.abuse_threshold === "number" ? res.abuse_threshold : 0.72,
+          keywords_block: res.keywords_block !== false,
+        });
+      }
+    } catch { /* 接口未就绪时保持默认展示 */ }
+    finally { setAiPolicyLoaded(true); }
+  }, []);
+
+  useEffect(() => {
+    if (section === "reports" && !aiPolicyLoaded) void loadAiPolicy();
+  }, [section, aiPolicyLoaded, loadAiPolicy]);
+
+  const updateAiPolicy = async (patch: Partial<CommentAiPolicy>) => {
+    const prev = aiPolicy;
+    const next = { ...prev, ...patch };
+    setAiPolicy(next);
+    setAiPolicySaving(true);
+    setError("");
+    try {
+      const saved = (await cloudRequest("/api/v1/admin/comment-ai-policy", next, "POST")) as Partial<CommentAiPolicy> | null;
+      if (saved) {
+        setAiPolicy({
+          enabled: Boolean(saved.enabled),
+          mode: saved.mode === "auto_hide" || saved.mode === "flag_only" ? saved.mode : "auto_delete",
+          abuse_threshold: typeof saved.abuse_threshold === "number" ? saved.abuse_threshold : next.abuse_threshold,
+          keywords_block: saved.keywords_block !== false,
+        });
+      }
+      setNotice("AI 自动删评策略已更新并实时生效");
+    } catch (e) {
+      setAiPolicy(prev);
+      setError(userMessage(e, "AI 自动删评策略保存失败"));
+    } finally {
+      setAiPolicySaving(false);
+    }
+  };
 
   const loadReviewModes = useCallback(async () => {
     try {
@@ -319,17 +602,15 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       const postsQs = new URLSearchParams({ limit: "20" });
       if (reviewMediaFilter) postsQs.set("media", reviewMediaFilter);
       if (reviewModeFilter) postsQs.set("reviewMode", reviewModeFilter);
-      const [reportData, contentData, accountSummary, dmReportData] = await Promise.all([
-        cloudRequest(`/api/v1/admin/reports?status=${status}&limit=20`) as Promise<Queue>,
+      const [reportData, contentData, dmReportData] = await Promise.all([
+        cloudRequest(`/api/v1/admin/reports?status=${status}&grouped=1&limit=30`) as Promise<Queue>,
         cloudRequest(`/api/v1/admin/posts?${postsQs.toString()}`) as Promise<Submissions>,
-        role === "admin" ? cloudRequest("/api/v1/admin/users?limit=1") as Promise<{ total: number }> : Promise.resolve({ total: 0 }),
         cloudRequest("/api/v1/admin/message-reports") as Promise<DmReport[]>,
       ]);
       setReports(reportData?.items || []);
       if (status === "open") setPendingReportTotal(reportData?.total || 0);
       setSubmissions(contentData?.items || []);
       setSubmissionTotal(contentData?.total || 0);
-      setUserTotal(accountSummary?.total || 0);
       setMessageReports(dmReportData || []);
       cloudRequest("/api/v1/admin/reports/overview").then((result) => setReportOverview(result as { counts: Record<string, { total: number; open: number }>; recent: { source: string; id: string; status: string; reason: string; created_at: string; target: string }[] })).catch(() => {});
       cloudRequest("/api/v1/admin/ai-tasks").then((result) => setReviewCount(((result as { reviewItems?: unknown[] } | null)?.reviewItems || []).length)).catch(() => {});
@@ -339,70 +620,88 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [status, role, reviewMediaFilter, reviewModeFilter]);
+  }, [status, reviewMediaFilter, reviewModeFilter]);
 
-  const loadUsers = useCallback(async () => {
-    setUsersLoading(true); setError("");
+  useEffect(() => { void load(); }, [load]);
+
+  // Refresh counts when another panel (e.g. FeedbackAdmin / AdminGovernance) emits dirty signal
+  useEffect(() => {
+    const onDirty = () => {
+      void loadSupportBadge();
+      cloudRequest("/api/v1/admin/reports?status=open&grouped=1&limit=1")
+        .then((res) => {
+          const data = res as Queue | null;
+          if (typeof data?.total === "number") setPendingReportTotal(data.total);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("heika:admin-badges-dirty", onDirty);
+    return () => window.removeEventListener("heika:admin-badges-dirty", onDirty);
+  }, [loadSupportBadge]);
+
+  // Flush pending undo commit helper
+  const commitUndoNow = useCallback(async (item: PendingUndo) => {
+    window.clearTimeout(item.timerId);
+    if (pendingUndoRef.current?.report.id === item.report.id) {
+      pendingUndoRef.current = null;
+      setPendingUndo(null);
+    }
     try {
-      const result = await cloudRequest(`/api/v1/admin/users?limit=50${appliedUserQuery ? `&query=${encodeURIComponent(appliedUserQuery)}` : ""}`) as { items: AdminUser[]; total: number };
-      setUsers(result?.items || []);
-    } catch (e) { setError(e instanceof Error ? e.message : "账号列表加载失败"); }
-    finally { setUsersLoading(false); }
-  }, [appliedUserQuery]);
+      await cloudRequest(`/api/v1/admin/reports/${item.report.id}`, item.payload, "PATCH");
+      emitBadgesDirty();
+    } catch (e) {
+      setReports((prev) => {
+        if (prev.some((r) => r.id === item.report.id)) return prev;
+        const copy = [...prev];
+        copy.splice(Math.min(item.index, copy.length), 0, item.report);
+        return copy;
+      });
+      setError(userMessage(e, `${item.label}提交失败，已恢复到队列`));
+    }
+  }, []);
 
-  useEffect(() => { if (section === "users") void loadUsers(); }, [section, loadUsers]);
+  // Flush on pagehide / unmount so delayed commits are never dropped
+  useEffect(() => {
+    const flush = () => {
+      const item = pendingUndoRef.current;
+      if (item) void commitUndoNow(item);
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [commitUndoNow]);
 
-  const changeUserRole = async (account: AdminUser, role: AdminUser["role"]) => {
-    const roleLabels: Record<AdminUser["role"], string> = { member: "普通用户", admin: "超级管理员", content_manager: "内容管理员", reviewer: "审核员" };
-    if (role === account.role) return;
-    if (!await confirmInApp(`确定将「${account.nickname || "探索者"}」设置为${roleLabels[role]}吗？`, { title: "变更账号权限", confirmLabel: "确认变更" })) return;
-    setSaving(account.id); setError(""); setNotice("");
-    try {
-      await cloudRequest(`/api/v1/admin/users/${account.id}`, { role }, "PATCH");
-      setNotice(`${account.nickname || "账号"}的权限已更新。`);
-      await loadUsers();
-    } catch (e) { setError(e instanceof Error ? e.message : "账号权限更新失败"); }
-    finally { setSaving(null); }
-  };
+  const undoPendingAction = useCallback(() => {
+    const item = pendingUndoRef.current;
+    if (!item) return;
+    window.clearTimeout(item.timerId);
+    pendingUndoRef.current = null;
+    setPendingUndo(null);
+    setReports((prev) => {
+      if (prev.some((r) => r.id === item.report.id)) return prev;
+      const copy = [...prev];
+      copy.splice(Math.min(item.index, copy.length), 0, item.report);
+      return copy;
+    });
+    if (status === "open") {
+      setPendingReportTotal((prev) => prev + 1);
+    }
+    setNotice("已撤销操作，举报已恢复至待处理队列");
+  }, [status]);
 
-  const changeMembershipTier = async (account: AdminUser, membership_tier: AdminUser["membership_tier"]) => {
-    setSaving(account.id); setError(""); setNotice("");
-    try {
-      await cloudRequest(`/api/v1/admin/users/${account.id}`, { membership_tier }, "PATCH");
-      setUsers((current) => current.map((item) => item.id === account.id ? { ...item, membership_tier } : item));
-      setNotice(`${account.nickname || "探索者"} 的会员等级已更新。`);
-    } catch (e) { setError(e instanceof Error ? e.message : "会员等级更新失败"); }
-    finally { setSaving(null); }
-  };
-
-  const deleteAccount = async (account: AdminUser) => {
-    const ok = await confirmInApp(
-      `删除「${account.nickname || "探索者"}」的账号？该账号的作品、私信记录会一并删除，且无法恢复。`,
-      { title: "删除账号", confirmLabel: "确认删除" },
-    );
-    if (!ok) return;
-    setSaving(account.id); setError(""); setNotice("");
-    try {
-      await cloudRequest(`/api/v1/admin/users/${account.id}`, undefined, "DELETE");
-      setUsers((current) => current.filter((item) => item.id !== account.id));
-      setUserTotal((total) => Math.max(0, total - 1));
-      setNotice(`${account.nickname || "账号"}已删除。`);
-    } catch (e) { setError(userMessage(e, "账号删除失败")); }
-    finally { setSaving(null); }
-  };
-
-  const changeCommunityRestriction = async (account: AdminUser, active: boolean) => {
-    if (active && restrictionReason.trim().length < 3) { setError("请填写至少 3 个字的限制原因"); return; }
-    const durations: Record<Exclude<typeof restrictionDuration, "permanent">, number> = { "1h": 60 * 60_000, "24h": 24 * 60 * 60_000, "7d": 7 * 24 * 60 * 60_000, "30d": 30 * 24 * 60 * 60_000 };
-    const restricted_until = !active || restrictionDuration === "permanent" ? null : new Date(Date.now() + durations[restrictionDuration]).toISOString();
-    setSaving(account.id); setError(""); setNotice("");
-    try {
-      const result = await cloudRequest(`/api/v1/admin/users/${account.id}`, { community_restriction: active ? { active: true, restricted_until, reason: restrictionReason.trim() } : { active: false } }, "PATCH") as { community_restriction?: AdminUser["community_restriction"] };
-      setUsers((current) => current.map((item) => item.id === account.id ? { ...item, community_restriction: result.community_restriction ?? null } : item));
-      setRestrictionTarget(null); setRestrictionReason(""); setNotice(active ? `${account.nickname || "账号"}已限制发布、评论和私信。` : `${account.nickname || "账号"}的社区限制已解除。`);
-    } catch (e) { setError(userMessage(e, "账号限制更新失败")); }
-    finally { setSaving(null); }
-  };
+  // Close report overflow menu on outside click
+  useEffect(() => {
+    if (!reportMenuId) return;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".rpt-menu-wrap")) return;
+      setReportMenuId(null);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [reportMenuId]);
 
   const processMessageReport = async (report: DmReport, next: "resolved" | "dismissed") => {
     const note = notes[report.id]?.trim() || "";
@@ -411,25 +710,111 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     try {
       await cloudRequest("/api/v1/admin/message-reports", { id: report.id, status: next, review_note: note }, "PATCH");
       setNotice(next === "resolved" ? "私信举报已处理。" : "私信举报已驳回。");
+      emitBadgesDirty();
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "处理失败"); }
     finally { setSaving(null); }
   };
 
-  useEffect(() => { void load(); }, [load]);
+  const executeReportAction = useCallback(async (
+    report: Report,
+    action: ReportAction,
+    opts?: { muteHours?: number; label?: string },
+  ) => {
+    setReportMenuId(null);
+    const reportIds = report.report_ids && report.report_ids.length > 0 ? report.report_ids : [report.id];
+    const preset = selectedPresets[report.id] || undefined;
+    const customNote = (notes[report.id] || "").trim();
+    const reviewNote = customNote || preset || undefined;
+    const nextStatus: "resolved" | "dismissed" = action === "dismiss" ? "dismissed" : "resolved";
+    const payload: Record<string, unknown> = {
+      status: nextStatus,
+      action,
+      report_ids: reportIds,
+      ...(reviewNote ? { review_note: reviewNote } : {}),
+      ...(preset ? { preset } : {}),
+      ...(opts?.muteHours ? { mute_hours: opts.muteHours } : {}),
+    };
 
-  const processReport = async (report: Report, next: "resolved" | "dismissed") => {
-    const note = notes[report.id]?.trim() || "";
-    if (note.length < 3) { setError("请填写至少 3 个字的处理说明"); return; }
-    setSaving(report.id); setError("");
-    try {
-      await cloudRequest(`/api/v1/admin/reports/${report.id}`, { status: next, review_note: note }, "PATCH");
-      setNotice(next === "resolved" ? "举报已标记为处理完成" : "举报已驳回");
+    // Delayed 5s commit for reversible dismiss / hide_target actions
+    if ((action === "dismiss" || action === "hide_target") && !opts?.muteHours) {
+      if (pendingUndoRef.current) {
+        await commitUndoNow(pendingUndoRef.current);
+      }
+      const idx = reports.findIndex((r) => r.id === report.id);
+      const label = action === "dismiss" ? "已驳回举报" : "已隐藏目标并结案";
+      setReports((prev) => prev.filter((r) => r.id !== report.id));
+      if (status === "open") setPendingReportTotal((prev) => Math.max(0, prev - 1));
       setNotes((current) => ({ ...current, [report.id]: "" }));
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : "处理失败"); }
-    finally { setSaving(null); }
-  };
+      const timerId = window.setTimeout(() => {
+        const curr = pendingUndoRef.current;
+        if (curr && curr.report.id === report.id) {
+          void commitUndoNow(curr);
+        }
+      }, 5000);
+      const undoItem: PendingUndo = {
+        report,
+        action,
+        label,
+        payload,
+        timerId,
+        expiresAt: Date.now() + 5000,
+        index: Math.max(0, idx),
+      };
+      pendingUndoRef.current = undoItem;
+      setPendingUndo(undoItem);
+      return;
+    }
+
+    // Immediate commit for delete_target, mute, resolve_only, downweight_reporter
+    setSaving(report.id);
+    setError("");
+    try {
+      await cloudRequest(`/api/v1/admin/reports/${report.id}`, payload, "PATCH");
+      const msg =
+        opts?.label ||
+        (action === "delete_target"
+          ? opts?.muteHours
+            ? `已删除目标、结案 ${reportIds.length} 条举报并禁言 ${opts.muteHours}h`
+            : `已删除目标并结案（${reportIds.length} 条举报）`
+          : action === "downweight_reporter"
+            ? "已降低该举报人权重并结案"
+            : "举报已标记结案");
+      setNotice(msg);
+      setNotes((current) => ({ ...current, [report.id]: "" }));
+      setReports((prev) => prev.filter((r) => r.id !== report.id));
+      if (status === "open") setPendingReportTotal((prev) => Math.max(0, prev - 1));
+      emitBadgesDirty();
+    } catch (e) {
+      setError(userMessage(e, "举报处理失败"));
+    } finally {
+      setSaving(null);
+    }
+  }, [reports, selectedPresets, notes, status, commitUndoNow]);
+
+  const extractKeywordFromReport = useCallback(async (report: Report) => {
+    setReportMenuId(null);
+    const suggested = (report.target.body || report.target.title || "").trim().slice(0, 12);
+    const word = await promptInApp("输入要提炼加入拦截词库的关键词：", suggested, {
+      title: "提炼词入拦截库",
+      confirmLabel: "加入拦截库",
+    });
+    if (!word || !word.trim()) return;
+    setSaving(report.id);
+    setError("");
+    try {
+      await cloudRequest(
+        "/api/v1/admin/comments",
+        { action: "extract_keyword", keyword: word.trim(), scopes: ["comment", "post"] },
+        "POST",
+      );
+      setNotice(`已将「${word.trim()}」加入拦截词库`);
+    } catch (e) {
+      setError(userMessage(e, "提炼拦截词失败"));
+    } finally {
+      setSaving(null);
+    }
+  }, []);
 
   const processSubmission = async (post: Submission, next: "published" | "hidden", preset?: string) => {
     const note = (preset ?? notes[post.id] ?? "").trim();
@@ -439,23 +824,69 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       await cloudRequest(`/api/v1/admin/posts/${post.id}`, { status: next, review_note: note }, "PATCH");
       setNotice(post.kind === "revision" ? next === "published" ? "修改已审核并替换公开版本" : "修改已驳回，原公开版本保持不变" : next === "published" ? "内容已审核并公开" : "内容已驳回并保持隐藏");
       setNotes((current) => ({ ...current, [post.id]: "" }));
+      emitBadgesDirty();
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "审核失败"); }
     finally { setSaving(null); }
   };
 
+  // Continuous review queue derived list
+  const openQueueReports = useMemo(() => {
+    const base = reports.filter((r) => r.status === "open");
+    if (!skippedIds.length) return base;
+    const skippedSet = new Set(skippedIds);
+    return [...base.filter((r) => !skippedSet.has(r.id)), ...base.filter((r) => skippedSet.has(r.id))];
+  }, [reports, skippedIds]);
+
+  const activeContinuousReport = useMemo(() => {
+    if (!openQueueReports.length) return null;
+    const safeIdx = continuousIndex % openQueueReports.length;
+    return openQueueReports[safeIdx] || openQueueReports[0];
+  }, [openQueueReports, continuousIndex]);
+
+  const skipCurrentReport = useCallback(() => {
+    if (!activeContinuousReport) return;
+    setSkippedIds((prev) => (prev.includes(activeContinuousReport.id) ? prev : [...prev, activeContinuousReport.id]));
+    setContinuousIndex(0);
+  }, [activeContinuousReport]);
+
+  // Desktop keyboard shortcuts for continuous review mode
+  useEffect(() => {
+    if (section !== "reports" || !continuousMode || !activeContinuousReport) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "escape") {
+        event.preventDefault();
+        setContinuousMode(false);
+        return;
+      }
+      if (key === "d") {
+        event.preventDefault();
+        void executeReportAction(activeContinuousReport, "delete_target");
+      } else if (key === "h") {
+        event.preventDefault();
+        void executeReportAction(activeContinuousReport, "hide_target");
+      } else if (key === "r") {
+        event.preventDefault();
+        void executeReportAction(activeContinuousReport, "dismiss");
+      } else if (key === "j" || event.key === "ArrowRight") {
+        event.preventDefault();
+        skipCurrentReport();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [section, continuousMode, activeContinuousReport, executeReportAction, skipCurrentReport]);
+
   const pendingMessageReports = messageReports.filter((item) => item.status === "open").length;
-  const navigateAdminSection = (next: string) => {
-    setSection(canonicalAdminSection(next) as AdminSection);
-    setError("");
-    setNotice("");
-    window.scrollTo({ top: 0, behavior: "instant" });
-  };
   const refreshCurrent = () => {
     setSectionKey((value) => value + 1);
     setGovernanceRefreshKey((value) => value + 1);
-    if (section === "users") void loadUsers();
-    else if (section === "topic-events") void loadTopicEvents();
+    if (section === "topic-events") void loadTopicEvents();
     else if (section === "ai-settings") void loadAiSettings();
     else if (section === "exploration-ad") void loadExplorationAd();
     else if (section === "app-download") { void loadAppDownload(); void cloudRequest("/api/v1/app-version").then((result) => setVersionInfo((result as { data?: typeof versionInfo }).data || null)).catch(() => {}); }
@@ -469,6 +900,249 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
     "apps-center": pendingAppsCount,
     support: pendingSupportCount,
     alerts: 0,
+  };
+
+  const renderReportCard = (report: Report, immersive = false) => {
+    const count = Math.max(1, report.report_count ?? report.report_ids?.length ?? 1);
+    const reasonList = [...new Set((report.reasons && report.reasons.length ? report.reasons : [report.reason]).filter(Boolean))];
+    const isComment = report.target.type === "comment";
+    const postId = report.target.post_id || (report.target.type === "post" ? report.target.id : null);
+    const offender = report.offender;
+    const reporter = report.reporter;
+    const activePreset = selectedPresets[report.id] || "";
+    const noteOpen = Boolean(noteOpenMap[report.id] || notes[report.id]);
+    const isBusy = saving === report.id;
+    const accuracyPct = reporter ? Math.round(reporter.accuracy <= 1 ? reporter.accuracy * 100 : reporter.accuracy) : 0;
+
+    return (
+      <article className={`rpt-card${immersive ? " is-immersive" : ""}${report.target.ai_flag ? " is-ai-flag" : ""}`} key={report.id}>
+        <div className="rpt-card-head">
+          <div className="rpt-card-badges">
+            <span className={`rpt-count-badge${count >= 3 ? " is-hot" : ""}`}>
+              <Layers size={11} /> {count} 人举报
+            </span>
+            <span className="rpt-type-badge">{isComment ? "评论" : "作品"}</span>
+            {report.target.ai_flag && (
+              <span className="rpt-ai-badge" title={report.target.ai_reason || "AI 判定高危"}>
+                <AlertTriangle size={11} />
+                AI 高危
+                {typeof report.target.ai_score === "number" ? ` ${Math.round(report.target.ai_score * 100)}%` : ""}
+              </span>
+            )}
+            {report.target.deletion_source && (
+              <span className="rpt-del-badge">
+                {report.target.deletion_source === "ai" ? "AI 已自动删除" : `已删除 · ${report.target.deletion_source}`}
+              </span>
+            )}
+            {report.status !== "open" && (
+              <span className={`rpt-status-badge is-${report.status}`}>
+                {report.status === "resolved" ? "已处理" : "已驳回"}
+              </span>
+            )}
+          </div>
+          <time className="rpt-time" title={new Date(report.created_at).toLocaleString("zh-CN")}>
+            {relativeTime(report.created_at)}
+          </time>
+        </div>
+
+        {/* Grouped reason chips */}
+        <div className="rpt-reasons">
+          {reasonList.map((reason) => (
+            <span className="rpt-reason-chip" key={reason}>{reason}</span>
+          ))}
+        </div>
+
+        {/* Offender risk profile strip */}
+        {offender && (
+          <div className="rpt-offender">
+            <OffenderAvatar url={offender.avatar_url} name={offender.nickname} seed={offender.id} />
+            <div className="rpt-offender-main">
+              <strong>{offender.nickname || "匿名用户"}</strong>
+              <div className="rpt-offender-stats">
+                <span className={offender.violations_30d > 0 ? "is-danger" : ""}>
+                  近 30 天违规 {offender.violations_30d} 次
+                </span>
+                <span>累计举报 {offender.total_reports} 次</span>
+                <span>注册 {offender.account_age_days} 天</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Target content + context bubbles */}
+        <div className="rpt-target">
+          <div className="rpt-target-head">
+            <b className="rpt-target-title">{report.target.title}</b>
+            {postId && (
+              <a href={`/p/${postId}`} target="_blank" rel="noreferrer" className="rpt-post-link">
+                查看原帖 <ExternalLink size={11} />
+              </a>
+            )}
+          </div>
+
+          {report.context?.prev && (
+            <div className="rpt-context-bubble">
+              <em>上一条</em>
+              <span>{report.context.prev}</span>
+            </div>
+          )}
+
+          {isComment ? (
+            <p className="rpt-comment-body">{report.target.body}</p>
+          ) : (
+            <CollapsibleMarkdown source={report.target.body} label="展开查看正文" defaultOpen={immersive} />
+          )}
+
+          {report.context?.next && (
+            <div className="rpt-context-bubble">
+              <em>下一条</em>
+              <span>{report.context.next}</span>
+            </div>
+          )}
+
+          <CollapsibleImages images={report.target.images} label="查看图片" />
+          <CollapsibleVideos videos={report.target.videos || []} label="查看视频" />
+
+          {report.target.ai_flag && report.target.ai_reason && (
+            <p className="rpt-ai-note"><Sparkles size={11} /> {report.target.ai_reason}</p>
+          )}
+        </div>
+
+        {/* Reporter credibility strip */}
+        {reporter && (
+          <div className="rpt-reporter">
+            <span>举报人：<strong>{reporter.nickname || "匿名"}</strong></span>
+            {reporter.downweighted ? (
+              <span className="rpt-acc-pill is-downweighted">已降权</span>
+            ) : (
+              <span className={`rpt-acc-pill${accuracyPct >= 70 ? " is-ok" : accuracyPct < 40 ? " is-bad" : " is-warn"}`}>
+                有效率 {accuracyPct}%
+              </span>
+            )}
+          </div>
+        )}
+
+        {report.review_note && (
+          <p className="rpt-history">
+            <strong>处理记录</strong> {report.review_note}
+            {report.reviewed_at ? ` · ${new Date(report.reviewed_at).toLocaleString("zh-CN")}` : ""}
+          </p>
+        )}
+
+        {report.status === "open" && (
+          <div className="rpt-action-zone">
+            <div className="rpt-presets" role="group" aria-label="快捷结论标签">
+              {REPORT_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`rpt-preset-chip${activePreset === preset ? " is-selected" : ""}`}
+                  onClick={() =>
+                    setSelectedPresets((curr) => ({ ...curr, [report.id]: curr[report.id] === preset ? "" : preset }))
+                  }
+                >
+                  {preset}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="rpt-preset-toggle"
+                onClick={() => setNoteOpenMap((curr) => ({ ...curr, [report.id]: !noteOpen }))}
+              >
+                {noteOpen ? "收起备注" : "补充备注"}
+              </button>
+            </div>
+
+            {noteOpen && (
+              <textarea
+                className="rpt-note-input"
+                value={notes[report.id] || ""}
+                maxLength={500}
+                rows={2}
+                onChange={(event) => setNotes((current) => ({ ...current, [report.id]: event.target.value }))}
+                placeholder="可选：补充处理依据（不填将使用系统默认说明）"
+              />
+            )}
+
+            <div className="rpt-actions">
+              <button
+                type="button"
+                className="rpt-btn rpt-btn--danger"
+                disabled={isBusy}
+                onClick={() => void executeReportAction(report, "delete_target")}
+              >
+                <Trash2 size={14} /> 删除并结案
+              </button>
+              <button
+                type="button"
+                className="rpt-btn rpt-btn--warn"
+                disabled={isBusy}
+                onClick={() => void executeReportAction(report, "hide_target")}
+              >
+                <ShieldAlert size={14} /> 隐藏并结案
+              </button>
+              <button
+                type="button"
+                className="rpt-btn rpt-btn--ghost"
+                disabled={isBusy}
+                onClick={() => void executeReportAction(report, "dismiss")}
+              >
+                <X size={14} /> 一键驳回
+              </button>
+
+              <div className="rpt-menu-wrap">
+                <button
+                  type="button"
+                  className="rpt-icon-btn"
+                  aria-label="更多处置动作"
+                  aria-expanded={reportMenuId === report.id}
+                  onClick={() => setReportMenuId((curr) => (curr === report.id ? null : report.id))}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+                {reportMenuId === report.id && (
+                  <div className="rpt-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="is-danger"
+                      onClick={() => void executeReportAction(report, "delete_target", { muteHours: 24 })}
+                    >
+                      删评 + 禁言 24h
+                    </button>
+                    {role !== "reviewer" ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void extractKeywordFromReport(report)}
+                    >
+                      提炼词入拦截库
+                    </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="is-warn"
+                      onClick={() => void executeReportAction(report, "downweight_reporter")}
+                    >
+                      举报人降权
+                    </button>
+                    <div className="rpt-menu-sep" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => void executeReportAction(report, "resolve_only")}
+                    >
+                      仅标记已解决
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </article>
+    );
   };
 
   if (section === "nexus") {
@@ -489,10 +1163,17 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       onNavigate={navigateAdminSection}
       onBack={onBack}
       onRefresh={refreshCurrent}
-      refreshing={loading || usersLoading || topicEventBusy || aiSettingsBusy || explorationAdBusy || appDownloadBusy}
+      refreshing={loading || topicEventBusy || aiSettingsBusy || explorationAdBusy || appDownloadBusy}
     >
-      {section === "overview" ? <ControlCenter2 role={role} onNavigate={navigateAdminSection} refreshKey={sectionKey} /> : null}
-      {section !== "overview" && Object.prototype.hasOwnProperty.call(ADMIN_HUB_GROUPS, section) ? <AdminHub tab={section as Exclude<AdminTab, "overview">} counts={counts} onNavigate={navigateAdminSection} /> : null}
+      {section === "overview" ? (
+        <>
+          <div style={{ marginBottom: 12 }}>
+            <AdminReviewShiftCard />
+          </div>
+          <ControlCenter2 role={role} onNavigate={navigateAdminSection} refreshKey={sectionKey} />
+        </>
+      ) : null}
+      {section !== "overview" && Object.prototype.hasOwnProperty.call(ADMIN_HUB_GROUPS, section) ? <AdminHub tab={section as Exclude<AdminTab, "overview">} counts={counts} role={role} onNavigate={navigateAdminSection} /> : null}
       {section === "tcp" || section === "ips" || section === "network-notice" ? <AdminNetwork view={section} /> : null}
       {section === "ip-rules" || section === "account-limits" ? <AdminAccess view={section} onNotice={setNotice} /> : null}
       {section === "video-beta" ? <AdminVideoBeta onNotice={setNotice} /> : null}
@@ -521,34 +1202,887 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
       {section === "traffic" ? <AdminTraffic /> : null}
       {section === "alert-rules" ? <AdminAlertRules /> : null}
       {section === "apps-center" ? <AdminAppsCenter onReviewed={() => void load()} /> : null}
+      {section === "feedback-admin" ? <div className="ab-legacy" style={{ marginTop: 12 }}><FeedbackAdmin embedded /></div> : null}
 
       {["reports", "messages", "content", "users", "topic-events", "ai-settings", "exploration-ad", "app-download"].includes(section) ? (
-        <div className="ab-legacy" style={{ marginTop: 16 }}>
-          {section === "reports" ? <>
-            {reportOverview && <section className="report-overview" aria-label="举报总览">
-              <div className="report-overview-counts">
-                {([["content", "内容/评论举报"], ["dm", "私信举报"], ["app", "应用举报"], ["store", "商品举报"]] as const).map(([key, label]) => <div key={key} className={reportOverview.counts[key]?.open ? "has-open" : ""}>
-                  <span>{label}</span><strong>{reportOverview.counts[key]?.open ?? 0} 待处理</strong><small>累计 {reportOverview.counts[key]?.total ?? 0}</small>
-                </div>)}
+        <div className="ab-legacy" style={{ marginTop: 12 }}>
+          {section === "reports" ? (
+            <div className="rpt-shell">
+              <AdminReviewShiftCard />
+
+              {/* Collapsible AI Auto-Delete Policy Strip */}
+              <section className={`rpt-ai-strip${aiPolicyOpen ? " is-open" : ""}`} aria-label="AI 自动删评策略">
+                <button
+                  type="button"
+                  className="rpt-ai-strip-head"
+                  aria-expanded={aiPolicyOpen}
+                  onClick={() => setAiPolicyOpen((v) => !v)}
+                >
+                  <div className="rpt-ai-strip-left">
+                    <Bot size={15} />
+                    <strong>AI 自动删评策略</strong>
+                    <span className={`rpt-ai-dot${aiPolicy.enabled ? " is-on" : ""}`}>
+                      {aiPolicy.enabled ? "运行中" : "已暂停"}
+                    </span>
+                    <span className="rpt-ai-summary">
+                      {AI_POLICY_MODES.find((m) => m.value === aiPolicy.mode)?.label} · 阈值 {aiPolicy.abuse_threshold.toFixed(2)}
+                      {aiPolicy.keywords_block ? " · 拦截词联动" : ""}
+                    </span>
+                  </div>
+                  {aiPolicyOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                </button>
+
+                {aiPolicyOpen && (
+                  <div className="rpt-ai-strip-body">
+                    <div className="rpt-ai-row">
+                      <label className="rpt-switch">
+                        <input
+                          type="checkbox"
+                          checked={aiPolicy.enabled}
+                          disabled={aiPolicySaving}
+                          onChange={(e) => void updateAiPolicy({ enabled: e.target.checked })}
+                        />
+                        <span>启用 AI 评论自动处置</span>
+                      </label>
+                      <label className="rpt-switch">
+                        <input
+                          type="checkbox"
+                          checked={aiPolicy.keywords_block}
+                          disabled={aiPolicySaving}
+                          onChange={(e) => void updateAiPolicy({ keywords_block: e.target.checked })}
+                        />
+                        <span>命中拦截词库自动阻断</span>
+                      </label>
+                    </div>
+
+                    <div className="rpt-ai-row">
+                      <span className="rpt-ai-label">处置模式</span>
+                      <div className="rpt-seg" role="radiogroup" aria-label="AI 处置模式">
+                        {AI_POLICY_MODES.map((m) => (
+                          <button
+                            key={m.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={aiPolicy.mode === m.value}
+                            disabled={aiPolicySaving}
+                            className={aiPolicy.mode === m.value ? "is-active" : ""}
+                            title={m.desc}
+                            onClick={() => void updateAiPolicy({ mode: m.value })}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="rpt-ai-row">
+                      <span className="rpt-ai-label">辱骂阈值</span>
+                      <div className="rpt-threshold-group">
+                        <div className="rpt-seg" role="group" aria-label="预设阈值">
+                          {THRESHOLD_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={aiPolicySaving}
+                              className={Math.abs(aiPolicy.abuse_threshold - opt.value) < 0.01 ? "is-active" : ""}
+                              onClick={() => void updateAiPolicy({ abuse_threshold: opt.value })}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={0.95}
+                          step={0.01}
+                          value={aiPolicy.abuse_threshold}
+                          disabled={aiPolicySaving}
+                          aria-label="自定义辱骂阈值"
+                          onChange={(e) => setAiPolicy((curr) => ({ ...curr, abuse_threshold: Number(e.target.value) }))}
+                          onMouseUp={(e) => void updateAiPolicy({ abuse_threshold: Number((e.target as HTMLInputElement).value) })}
+                          onTouchEnd={(e) => void updateAiPolicy({ abuse_threshold: Number((e.target as HTMLInputElement).value) })}
+                        />
+                        <code className="rpt-threshold-val">{aiPolicy.abuse_threshold.toFixed(2)}</code>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {reportOverview && (
+                <section className="report-overview" aria-label="举报总览">
+                  <div className="report-overview-counts">
+                    {([["content", "内容/评论举报"], ["dm", "私信举报"], ["app", "应用举报"], ["store", "商品举报"]] as const).map(([key, label]) => (
+                      <div key={key} className={reportOverview.counts[key]?.open ? "has-open" : ""}>
+                        <span>{label}</span>
+                        <strong>{reportOverview.counts[key]?.open ?? 0} 待处理</strong>
+                        <small>累计 {reportOverview.counts[key]?.total ?? 0}</small>
+                      </div>
+                    ))}
+                  </div>
+                  {reportOverview.recent.length > 0 && (
+                    <details className="report-overview-recent">
+                      <summary>最近 30 条全渠道举报</summary>
+                      <div className="report-overview-list">
+                        {reportOverview.recent.map((item) => (
+                          <div key={`${item.source}-${item.id}`}>
+                            <em>{item.source === "content" ? "内容" : item.source === "dm" ? "私信" : item.source === "app" ? "应用" : "商品"}</em>
+                            <span>{item.target}</span>
+                            <small>{item.reason}</small>
+                            <time>{new Date(item.created_at).toLocaleString("zh-CN")} · {item.status}</time>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </section>
+              )}
+
+              {/* Filter tabs + continuous review mode CTA */}
+              <div className="rpt-toolbar">
+                <div className="moderation-filters" role="group" aria-label="举报状态">
+                  {filters.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={status === value ? "selected" : ""}
+                      onClick={() => {
+                        setStatus(value);
+                        if (value !== "open") setContinuousMode(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {status === "open" && openQueueReports.length > 0 && (
+                  <button
+                    type="button"
+                    className={`rpt-immersive-toggle${continuousMode ? " is-active" : ""}`}
+                    onClick={() => {
+                      setContinuousMode((v) => !v);
+                      setContinuousIndex(0);
+                      setSkippedIds([]);
+                    }}
+                  >
+                    <ChevronRight size={14} />
+                    <span>{continuousMode ? "退出连审" : `开始连审（${openQueueReports.length}）`}</span>
+                  </button>
+                )}
               </div>
-              {reportOverview.recent.length > 0 && <details className="report-overview-recent"><summary>最近 30 条全渠道举报</summary>
-                <div className="report-overview-list">{reportOverview.recent.map((item) => <div key={`${item.source}-${item.id}`}>
-                  <em>{item.source === "content" ? "内容" : item.source === "dm" ? "私信" : item.source === "app" ? "应用" : "商品"}</em>
-                  <span>{item.target}</span><small>{item.reason}</small><time>{new Date(item.created_at).toLocaleString("zh-CN")} · {item.status}</time>
-                </div>)}</div>
-              </details>}
-            </section>}
-            <div className="moderation-filters" role="group" aria-label="举报状态">
-              {filters.map(([value, label]) => <button key={value} className={status === value ? "selected" : ""} onClick={() => setStatus(value)}>{label}</button>)}
+
+              {continuousMode && status === "open" ? (
+                activeContinuousReport ? (
+                  <div className="rpt-immersive-stage">
+                    <div className="rpt-immersive-bar">
+                      <div className="rpt-immersive-progress">
+                        <strong>连审沉浸模式</strong>
+                        <span>剩余 {openQueueReports.length} 组举报{skippedIds.length ? ` · 已跳过 ${skippedIds.length}` : ""}</span>
+                      </div>
+                      <button type="button" className="rpt-btn rpt-btn--ghost" onClick={skipCurrentReport}>
+                        <SkipForward size={13} /> 跳过 (→/J)
+                      </button>
+                    </div>
+                    {renderReportCard(activeContinuousReport, true)}
+                    <div className="rpt-hotkeys" aria-label="键盘快捷键提示">
+                      <span><kbd>D</kbd> 删除并结案</span>
+                      <span><kbd>H</kbd> 隐藏并结案</span>
+                      <span><kbd>R</kbd> 一键驳回</span>
+                      <span><kbd>→</kbd>/<kbd>J</kbd> 跳过</span>
+                      <span><kbd>Esc</kbd> 退出</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rpt-empty-done">
+                    <Check size={20} />
+                    <strong>待处理举报已全部清空</strong>
+                    <button type="button" className="rpt-btn rpt-btn--ghost" onClick={() => setContinuousMode(false)}>
+                      返回列表
+                    </button>
+                  </div>
+                )
+              ) : reports.length ? (
+                <div className="rpt-list">{reports.map((report) => renderReportCard(report, false))}</div>
+              ) : (
+                <p className="moderation-empty">当前没有符合条件的举报。</p>
+              )}
+
+              {/* 5-second Undo toast */}
+              {pendingUndo && (
+                <div className="rpt-undo-toast" role="status" aria-live="polite">
+                  <div className="rpt-undo-copy">
+                    <strong>{pendingUndo.label}</strong>
+                    <span>5 秒内可撤销</span>
+                  </div>
+                  <button type="button" className="rpt-undo-btn" onClick={undoPendingAction}>
+                    <RotateCcw size={13} /> 撤销
+                  </button>
+                  <span className="rpt-undo-bar" key={pendingUndo.report.id} />
+                </div>
+              )}
+
+              <style jsx>{`
+                .rpt-shell {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                }
+                .rpt-ai-strip {
+                  border: 1px solid var(--ap-line, #1f2128);
+                  border-radius: var(--ap-r-lg, 8px);
+                  background: var(--ap-surface, #111216);
+                  overflow: hidden;
+                }
+                .rpt-ai-strip.is-open {
+                  border-color: var(--ap-line-strong, #2e313b);
+                }
+                .rpt-ai-strip-head {
+                  width: 100%;
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 10px;
+                  padding: 9px 12px;
+                  border: 0;
+                  background: transparent;
+                  color: var(--ap-ink, #f4f4f5);
+                  font-size: 12.5px;
+                  cursor: pointer;
+                  text-align: left;
+                }
+                .rpt-ai-strip-left {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 8px;
+                  min-width: 0;
+                }
+                .rpt-ai-dot {
+                  display: inline-flex;
+                  align-items: center;
+                  height: 18px;
+                  padding: 0 7px;
+                  border-radius: 999px;
+                  font-size: 10.5px;
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink-3, #8e94a0);
+                  border: 1px solid var(--ap-line, #1f2128);
+                }
+                .rpt-ai-dot.is-on {
+                  color: var(--ap-ok-text, #4ade80);
+                  border-color: var(--ap-ok-line, rgba(34, 197, 94, 0.3));
+                  background: var(--ap-ok-bg, rgba(34, 197, 94, 0.12));
+                }
+                .rpt-ai-summary {
+                  font-size: 11.5px;
+                  color: var(--ap-ink-3, #8e94a0);
+                  font-family: var(--ap-font-mono, ui-monospace, monospace);
+                }
+                .rpt-ai-strip-body {
+                  border-top: 1px solid var(--ap-line, #1f2128);
+                  padding: 12px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                }
+                .rpt-ai-row {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 10px 18px;
+                }
+                .rpt-ai-label {
+                  font-size: 12px;
+                  color: var(--ap-ink-2, #b4b4bc);
+                  min-width: 58px;
+                }
+                .rpt-switch {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 7px;
+                  font-size: 12.5px;
+                  cursor: pointer;
+                }
+                .rpt-switch input {
+                  accent-color: var(--ap-ok, #22c55e);
+                  width: 15px;
+                  height: 15px;
+                }
+                .rpt-seg {
+                  display: inline-flex;
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  border-radius: var(--ap-r-md, 6px);
+                  background: var(--ap-surface-2, #17181e);
+                  padding: 2px;
+                  gap: 2px;
+                  flex-wrap: wrap;
+                }
+                .rpt-seg button {
+                  height: 26px;
+                  padding: 0 10px;
+                  border: 0;
+                  border-radius: 4px;
+                  background: transparent;
+                  color: var(--ap-ink-2, #b4b4bc);
+                  font-size: 11.5px;
+                  cursor: pointer;
+                }
+                .rpt-seg button.is-active {
+                  background: var(--ap-primary, #f4f4f5);
+                  color: var(--ap-on-primary, #09090b);
+                  font-weight: 600;
+                }
+                .rpt-threshold-group {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 10px;
+                }
+                .rpt-threshold-group input[type="range"] {
+                  width: 130px;
+                  accent-color: var(--ap-warn, #f59e0b);
+                }
+                .rpt-threshold-val {
+                  font-family: var(--ap-font-mono, ui-monospace, monospace);
+                  font-size: 12px;
+                  color: var(--ap-warn-text, #fbbf24);
+                }
+                .rpt-toolbar {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  flex-wrap: wrap;
+                  gap: 8px;
+                }
+                .rpt-immersive-toggle {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 5px;
+                  height: 32px;
+                  padding: 0 13px;
+                  border-radius: 999px;
+                  border: 1px solid var(--ap-info-line, rgba(59, 130, 246, 0.35));
+                  background: var(--ap-info-bg, rgba(59, 130, 246, 0.12));
+                  color: var(--ap-info-text, #93c5fd);
+                  font-size: 12px;
+                  font-weight: 600;
+                  cursor: pointer;
+                }
+                .rpt-immersive-toggle.is-active {
+                  border-color: var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink, #f4f4f5);
+                }
+                .rpt-immersive-stage {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                  max-width: 780px;
+                }
+                .rpt-immersive-bar {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 10px;
+                  padding: 8px 12px;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-info-line, rgba(59, 130, 246, 0.25));
+                  background: var(--ap-surface, #111216);
+                }
+                .rpt-immersive-progress {
+                  display: flex;
+                  align-items: center;
+                  gap: 10px;
+                  font-size: 12.5px;
+                }
+                .rpt-immersive-progress span {
+                  color: var(--ap-ink-3, #8e94a0);
+                  font-size: 11.5px;
+                }
+                .rpt-hotkeys {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 10px;
+                  font-size: 11px;
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-hotkeys kbd {
+                  display: inline-block;
+                  padding: 1px 5px;
+                  border-radius: 3px;
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink, #f4f4f5);
+                  font-family: var(--ap-font-mono, ui-monospace, monospace);
+                  font-size: 10px;
+                  margin-right: 3px;
+                }
+                .rpt-list {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 10px;
+                }
+                .rpt-card {
+                  border: 1px solid var(--ap-line, #1f2128);
+                  border-radius: var(--ap-r-lg, 8px);
+                  background: var(--ap-surface, #111216);
+                  padding: 12px 14px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 9px;
+                }
+                .rpt-card.is-ai-flag {
+                  border-color: var(--ap-bad-line, rgba(239, 68, 68, 0.35));
+                }
+                .rpt-card.is-immersive {
+                  padding: 16px;
+                  border-color: var(--ap-line-strong, #2e313b);
+                }
+                .rpt-card-head {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 8px;
+                  flex-wrap: wrap;
+                }
+                .rpt-card-badges {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 5px;
+                }
+                .rpt-count-badge,
+                .rpt-type-badge,
+                .rpt-ai-badge,
+                .rpt-del-badge,
+                .rpt-status-badge {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 4px;
+                  height: 20px;
+                  padding: 0 7px;
+                  border-radius: 4px;
+                  font-size: 11px;
+                  font-weight: 600;
+                }
+                .rpt-count-badge {
+                  background: var(--ap-warn-bg, rgba(245, 158, 11, 0.14));
+                  color: var(--ap-warn-text, #fbbf24);
+                  border: 1px solid var(--ap-warn-line, rgba(245, 158, 11, 0.3));
+                }
+                .rpt-count-badge.is-hot {
+                  background: var(--ap-bad-bg, rgba(239, 68, 68, 0.15));
+                  color: var(--ap-bad-text, #f87171);
+                  border-color: var(--ap-bad-line, rgba(239, 68, 68, 0.35));
+                }
+                .rpt-type-badge {
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink-2, #b4b4bc);
+                  border: 1px solid var(--ap-line, #1f2128);
+                  font-weight: 500;
+                }
+                .rpt-ai-badge {
+                  background: var(--ap-bad-bg, rgba(239, 68, 68, 0.18));
+                  color: var(--ap-bad-text, #f87171);
+                  border: 1px solid var(--ap-bad-line, rgba(239, 68, 68, 0.42));
+                }
+                .rpt-del-badge {
+                  background: var(--ap-surface-3, #1e2028);
+                  color: var(--ap-ink-3, #8e94a0);
+                  font-weight: 500;
+                }
+                .rpt-status-badge.is-resolved {
+                  background: var(--ap-ok-bg, rgba(34, 197, 94, 0.12));
+                  color: var(--ap-ok-text, #4ade80);
+                }
+                .rpt-status-badge.is-dismissed {
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-time {
+                  font-size: 11px;
+                  color: var(--ap-ink-3, #8e94a0);
+                  font-family: var(--ap-font-mono, ui-monospace, monospace);
+                }
+                .rpt-reasons {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 5px;
+                }
+                .rpt-reason-chip {
+                  font-size: 11.5px;
+                  padding: 2px 8px;
+                  border-radius: 999px;
+                  background: var(--ap-surface-2, #17181e);
+                  border: 1px solid var(--ap-line, #1f2128);
+                  color: var(--ap-ink-2, #b4b4bc);
+                }
+                .rpt-offender {
+                  display: flex;
+                  align-items: center;
+                  gap: 8px;
+                  padding: 7px 10px;
+                  border-radius: var(--ap-r-md, 6px);
+                  background: var(--ap-surface-2, #17181e);
+                  border: 1px solid var(--ap-line, #1f2128);
+                }
+                :global(.rpt-avatar) {
+                  width: 26px;
+                  height: 26px;
+                  border-radius: 999px;
+                  object-fit: cover;
+                  flex: none;
+                }
+                :global(.rpt-avatar--fallback) {
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  font-size: 11px;
+                  font-weight: 600;
+                  color: #fff;
+                }
+                .rpt-offender-main {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 8px;
+                  font-size: 12px;
+                }
+                .rpt-offender-stats {
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 6px;
+                  font-size: 11px;
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-offender-stats span.is-danger {
+                  color: var(--ap-bad-text, #f87171);
+                  font-weight: 600;
+                }
+                .rpt-target {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 6px;
+                  padding: 10px;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-line, #1f2128);
+                  background: color-mix(in srgb, var(--ap-surface-2, #17181e) 55%, transparent);
+                }
+                .rpt-target-head {
+                  display: flex;
+                  align-items: center;
+                  justify-content: space-between;
+                  gap: 8px;
+                }
+                .rpt-target-title {
+                  font-size: 12.5px;
+                  color: var(--ap-ink, #f4f4f5);
+                }
+                .rpt-post-link {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 3px;
+                  font-size: 11px;
+                  color: var(--ap-info-text, #93c5fd);
+                  text-decoration: none;
+                  white-space: nowrap;
+                }
+                .rpt-context-bubble {
+                  display: flex;
+                  gap: 6px;
+                  font-size: 11.5px;
+                  color: var(--ap-ink-3, #8e94a0);
+                  padding: 5px 8px;
+                  border-radius: 5px;
+                  background: var(--ap-surface, #111216);
+                  border-left: 2px solid var(--ap-line-strong, #2e313b);
+                }
+                .rpt-context-bubble em {
+                  font-style: normal;
+                  flex: none;
+                  font-size: 10.5px;
+                  opacity: 0.75;
+                }
+                .rpt-comment-body {
+                  margin: 0;
+                  font-size: 13.5px;
+                  line-height: 1.55;
+                  color: var(--ap-ink, #f4f4f5);
+                  white-space: pre-wrap;
+                  word-break: break-word;
+                }
+                .rpt-ai-note {
+                  margin: 0;
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 4px;
+                  font-size: 11px;
+                  color: var(--ap-bad-text, #f87171);
+                }
+                .rpt-reporter {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 6px;
+                  font-size: 11.5px;
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-acc-pill {
+                  display: inline-flex;
+                  align-items: center;
+                  height: 18px;
+                  padding: 0 6px;
+                  border-radius: 4px;
+                  font-size: 10.5px;
+                  font-family: var(--ap-font-mono, ui-monospace, monospace);
+                }
+                .rpt-acc-pill.is-ok {
+                  background: var(--ap-ok-bg, rgba(34, 197, 94, 0.12));
+                  color: var(--ap-ok-text, #4ade80);
+                }
+                .rpt-acc-pill.is-warn {
+                  background: var(--ap-warn-bg, rgba(245, 158, 11, 0.12));
+                  color: var(--ap-warn-text, #fbbf24);
+                }
+                .rpt-acc-pill.is-bad,
+                .rpt-acc-pill.is-downweighted {
+                  background: var(--ap-bad-bg, rgba(239, 68, 68, 0.12));
+                  color: var(--ap-bad-text, #f87171);
+                }
+                .rpt-history {
+                  margin: 0;
+                  font-size: 11.5px;
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-action-zone {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 8px;
+                  border-top: 1px solid var(--ap-line, #1f2128);
+                  padding-top: 9px;
+                }
+                .rpt-presets {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 5px;
+                }
+                .rpt-preset-chip {
+                  height: 24px;
+                  padding: 0 8px;
+                  border-radius: 4px;
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink-2, #b4b4bc);
+                  font-size: 11px;
+                  cursor: pointer;
+                }
+                .rpt-preset-chip.is-selected {
+                  border-color: var(--ap-info, #60a5fa);
+                  background: var(--ap-info-bg, rgba(59, 130, 246, 0.14));
+                  color: var(--ap-info-text, #93c5fd);
+                  font-weight: 600;
+                }
+                .rpt-preset-toggle {
+                  margin-left: auto;
+                  border: 0;
+                  background: transparent;
+                  color: var(--ap-ink-3, #8e94a0);
+                  font-size: 11px;
+                  cursor: pointer;
+                  text-decoration: underline;
+                }
+                .rpt-note-input {
+                  width: 100%;
+                  resize: vertical;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink, #f4f4f5);
+                  padding: 7px 10px;
+                  font-size: 12px;
+                }
+                .rpt-actions {
+                  display: flex;
+                  align-items: center;
+                  flex-wrap: wrap;
+                  gap: 8px;
+                }
+                .rpt-btn {
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  gap: 5px;
+                  height: 32px;
+                  padding: 0 13px;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  font-size: 12px;
+                  font-weight: 600;
+                  cursor: pointer;
+                  white-space: nowrap;
+                }
+                .rpt-btn:disabled {
+                  opacity: 0.45;
+                  cursor: not-allowed;
+                }
+                .rpt-btn--danger {
+                  background: #dc2626;
+                  border-color: #dc2626;
+                  color: #fff;
+                }
+                .rpt-btn--danger:hover:not(:disabled) {
+                  background: #b91c1c;
+                }
+                .rpt-btn--warn {
+                  background: var(--ap-warn-bg, rgba(245, 158, 11, 0.14));
+                  border-color: var(--ap-warn-line, rgba(245, 158, 11, 0.42));
+                  color: var(--ap-warn-text, #fbbf24);
+                }
+                .rpt-btn--ghost {
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink, #f4f4f5);
+                }
+                .rpt-menu-wrap {
+                  position: relative;
+                  margin-left: auto;
+                }
+                .rpt-icon-btn {
+                  width: 32px;
+                  height: 32px;
+                  display: inline-flex;
+                  align-items: center;
+                  justify-content: center;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  color: var(--ap-ink-2, #b4b4bc);
+                  cursor: pointer;
+                }
+                .rpt-menu {
+                  position: absolute;
+                  right: 0;
+                  bottom: calc(100% + 4px);
+                  z-index: 45;
+                  min-width: 170px;
+                  border-radius: var(--ap-r-md, 6px);
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+                  padding: 4px;
+                  display: flex;
+                  flex-direction: column;
+                }
+                .rpt-menu button {
+                  width: 100%;
+                  text-align: left;
+                  padding: 7px 9px;
+                  border: 0;
+                  border-radius: 4px;
+                  background: transparent;
+                  color: var(--ap-ink, #f4f4f5);
+                  font-size: 12px;
+                  cursor: pointer;
+                }
+                .rpt-menu button:hover {
+                  background: var(--ap-active, rgba(255, 255, 255, 0.08));
+                }
+                .rpt-menu button.is-danger {
+                  color: var(--ap-bad-text, #f87171);
+                }
+                .rpt-menu button.is-warn {
+                  color: var(--ap-warn-text, #fbbf24);
+                }
+                .rpt-menu-sep {
+                  height: 1px;
+                  margin: 3px 4px;
+                  background: var(--ap-line, #1f2128);
+                }
+                .rpt-empty-done {
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  gap: 10px;
+                  padding: 36px 16px;
+                  border: 1px solid var(--ap-ok-line, rgba(34, 197, 94, 0.3));
+                  background: var(--ap-ok-bg, rgba(34, 197, 94, 0.08));
+                  border-radius: var(--ap-r-lg, 8px);
+                  color: var(--ap-ok-text, #4ade80);
+                }
+                .rpt-undo-toast {
+                  position: fixed;
+                  left: 50%;
+                  transform: translateX(-50%);
+                  bottom: calc(var(--ab-bottomnav-offset, var(--ap-bottomnav-h, 58px)) + env(safe-area-inset-bottom, 0px) + 14px);
+                  z-index: 80;
+                  display: flex;
+                  align-items: center;
+                  gap: 14px;
+                  min-width: 260px;
+                  max-width: calc(100vw - 24px);
+                  padding: 10px 14px;
+                  border-radius: 10px;
+                  border: 1px solid var(--ap-line-strong, #2e313b);
+                  background: var(--ap-surface-2, #17181e);
+                  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+                  overflow: hidden;
+                }
+                @media (min-width: 1024px) {
+                  .rpt-undo-toast {
+                    bottom: 24px;
+                  }
+                }
+                .rpt-undo-copy {
+                  display: flex;
+                  flex-direction: column;
+                  gap: 1px;
+                  flex: 1;
+                }
+                .rpt-undo-copy strong {
+                  font-size: 12.5px;
+                }
+                .rpt-undo-copy span {
+                  font-size: 11px;
+                  color: var(--ap-ink-3, #8e94a0);
+                }
+                .rpt-undo-btn {
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 4px;
+                  height: 28px;
+                  padding: 0 10px;
+                  border-radius: 6px;
+                  border: 1px solid var(--ap-info-line, rgba(59, 130, 246, 0.4));
+                  background: var(--ap-info-bg, rgba(59, 130, 246, 0.16));
+                  color: var(--ap-info-text, #93c5fd);
+                  font-size: 12px;
+                  font-weight: 600;
+                  cursor: pointer;
+                }
+                .rpt-undo-bar {
+                  position: absolute;
+                  left: 0;
+                  bottom: 0;
+                  height: 2px;
+                  width: 100%;
+                  background: var(--ap-info, #60a5fa);
+                  transform-origin: left;
+                  animation: rptCountdown 5s linear forwards;
+                }
+                @keyframes rptCountdown {
+                  from {
+                    transform: scaleX(1);
+                  }
+                  to {
+                    transform: scaleX(0);
+                  }
+                }
+              `}</style>
             </div>
-            {reports.length ? <div className="moderation-list">{reports.map((report) => <article className="moderation-item" key={report.id}>
-              <div className="moderation-item-heading"><strong>{report.target.type === "post" ? "内容举报" : "评论举报"}</strong><time>{new Date(report.created_at).toLocaleString("zh-CN")}</time></div>
-              <div className="moderation-target"><b>{report.target.title}</b><CollapsibleMarkdown source={report.target.body} label="展开查看正文" /><CollapsibleImages images={report.target.images} label="查看图片" /><CollapsibleVideos videos={report.target.videos || []} label="查看视频" /></div>
-              <p className="moderation-reason"><strong>举报原因</strong> {report.reason}</p>
-              {report.review_note && <p className="moderation-history"><strong>处理记录</strong> {report.review_note}{report.reviewed_at ? ` · ${new Date(report.reviewed_at).toLocaleString("zh-CN")}` : ""}</p>}
-              {report.status === "open" && <><label className="moderation-note">处理说明<textarea value={notes[report.id] || ""} maxLength={500} onChange={(event) => setNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="记录处理依据，至少 3 个字" /></label><div className="moderation-actions"><button disabled={saving === report.id} onClick={() => void processReport(report, "resolved")}><Check size={15} /> 标记已处理</button><button disabled={saving === report.id} onClick={() => void processReport(report, "dismissed")}><X size={15} /> 驳回举报</button></div></>}
-            </article>)}</div> : <p className="moderation-empty">当前没有符合条件的举报。</p>}
-          </> : null}
+          ) : null}
+
           {section === "messages" ? (messageReports.length ? <div className="moderation-list">{messageReports.map((report) => <article className="moderation-item" key={report.id}>
             <div className="moderation-item-heading"><strong>私信举报 · {report.status === "open" ? "待处理" : report.status === "resolved" ? "已处理" : "已驳回"}</strong><time>{new Date(report.created_at).toLocaleString("zh-CN")}</time></div>
             <p className="moderation-reason"><strong>举报原因</strong> {report.reason}</p>
@@ -556,6 +2090,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
             {report.review_note && <p className="moderation-history"><strong>处理记录</strong> {report.review_note}{report.reviewed_at ? ` · ${new Date(report.reviewed_at).toLocaleString("zh-CN")}` : ""}</p>}
             {report.status === "open" && <><label className="moderation-note">处理说明<textarea value={notes[report.id] || ""} maxLength={500} onChange={(event) => setNotes((current) => ({ ...current, [report.id]: event.target.value }))} placeholder="记录核查结论，至少 3 个字" /></label><div className="moderation-actions"><button disabled={saving === report.id} onClick={() => void processMessageReport(report, "resolved")}><Check size={15} /> 标记已处理</button><button disabled={saving === report.id} onClick={() => void processMessageReport(report, "dismissed")}><X size={15} /> 驳回举报</button></div></>}
           </article>)}</div> : <p className="moderation-empty">当前没有私信举报。</p>) : null}
+
           {section === "content" ? <>
             <div className="moderation-filters" role="group" aria-label="内容管理视图" style={{ marginBottom: 12 }}>
               <button type="button" className={contentTab === "review" ? "selected" : ""} onClick={() => setContentTab("review")}>待审核队列{submissions.length ? ` (${submissions.length})` : ""}</button>
@@ -623,6 +2158,7 @@ export default function AdminModeration({ onBack, role = "admin" }: Props) {
               })}</div> : <p className="moderation-empty">目前没有符合筛选条件的待审核内容。</p>}
             </>}
           </> : null}
+
           {section === "users" ? <AdminUsersWorkbench /> : null}
           {section === "topic-events" ? <>
             <form className="admin-topic-event-form" onSubmit={(event) => void saveTopicEvent(event)}>

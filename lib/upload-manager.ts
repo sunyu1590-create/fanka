@@ -133,6 +133,8 @@ type EnqueueInput = {
   target: MediaUploadTarget;
   onProgress?: (progress: MediaUploadProgress) => void;
   timeoutMs?: number;
+  signal?: AbortSignal;
+  maxAttempts?: number;
 };
 
 class UploadManager {
@@ -359,14 +361,21 @@ class UploadManager {
 
   private async run(taskId: string, entry: { input: EnqueueInput; resolve: (r: MediaUploadResult) => void; reject: (e: unknown) => void }) {
     const controller = new AbortController();
+    const externalSignal = entry.input.signal;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
     this.abortControllers.set(taskId, controller);
+    const maxAttempts = Math.max(1, entry.input.maxAttempts ?? 3);
     let attempt = 0;
     let lastError: unknown;
     const listeners = this.progressListeners.get(taskId);
     try {
-      while (attempt < 3) {
+      while (attempt < maxAttempts) {
         const item = this.items.get(taskId);
-        if (!item || item.status === "cancelled") throw new MediaUploadError("上传已取消", 0, false);
+        if (!item || item.status === "cancelled" || controller.signal.aborted) throw new MediaUploadError("上传已取消", 0, false);
         this.update(taskId, { status: "uploading", attempts: attempt + 1, error: undefined });
         try {
           const result = await uploadMediaFile({
@@ -400,7 +409,7 @@ class UploadManager {
         } catch (error) {
           lastError = error;
           const retryable = error instanceof MediaUploadError ? error.retryable : true;
-          if (!retryable || attempt === 2) break;
+          if (!retryable || controller.signal.aborted || attempt === maxAttempts - 1) break;
           attempt += 1;
           const delay = RETRY_DELAYS_MS[attempt - 1] ?? 8000;
           const jitter = Math.round(Math.random() * 400);
@@ -419,6 +428,7 @@ class UploadManager {
       this.abortControllers.delete(taskId);
       entry.reject(error);
     } finally {
+      if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
       this.progressListeners.delete(taskId);
     }
   }

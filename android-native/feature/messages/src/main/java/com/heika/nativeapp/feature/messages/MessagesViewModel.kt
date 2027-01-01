@@ -1,6 +1,8 @@
 package com.heika.nativeapp.feature.messages
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
+import android.net.Uri
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
@@ -17,7 +19,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.Call
 import org.json.JSONObject
 
 data class NativePeer(val id: String, val name: String, val avatar: String?, val bio: String, val badges: List<NativeBadge> = emptyList())
@@ -78,6 +84,7 @@ data class PendingMessage(
     val failed: Boolean = false,
     val replyTo: String? = null,
     val kind: String = "text",
+    val createdAtMs: Long = System.currentTimeMillis(),
 )
 
 /** 私聊上传中的附件任务：气泡内展示进度条、速度与预计剩余时间。 */
@@ -114,9 +121,9 @@ internal class UploadSpeedMeter(private val windowMs: Long = 3000) {
 }
 
 internal fun formatUploadBytes(bytes: Long): String {
+    if (bytes <= 0L) return HeikaLocale.t("大小未知")
     val value = bytes.coerceAtLeast(0L)
     return when {
-        value <= 0L -> "0 B"
         value < 1024 -> "$value B"
         value < 1024 * 1024 -> "%.1f KB".format(value / 1024.0)
         else -> "%.1f MB".format(value / 1024.0 / 1024.0)
@@ -126,7 +133,7 @@ internal fun formatUploadBytes(bytes: Long): String {
 internal fun formatUploadSpeed(bytesPerSecond: Long): String {
     val value = bytesPerSecond.coerceAtLeast(0L)
     return when {
-        value <= 0L -> "计算中"
+        value <= 0L -> HeikaLocale.t("计算中")
         value < 1024 -> "$value B/s"
         value < 1024 * 1024 -> "${value / 1024} KB/s"
         else -> "%.1f MB/s".format(value / 1024.0 / 1024.0)
@@ -136,9 +143,9 @@ internal fun formatUploadSpeed(bytesPerSecond: Long): String {
 internal fun formatUploadEta(seconds: Long): String {
     val value = seconds.coerceAtLeast(0L)
     return when {
-        value <= 0L -> "即将完成"
-        value < 60 -> "剩余 ${value + 1} 秒"
-        else -> "剩余 ${value / 60} 分 ${value % 60} 秒"
+        value <= 0L -> HeikaLocale.t("即将完成")
+        value < 60 -> HeikaLocale.t("剩余 ${value + 1} 秒")
+        else -> HeikaLocale.t("剩余 ${value / 60} 分 ${value % 60} 秒")
     }
 }
 
@@ -223,11 +230,11 @@ data class ChatDecoration(
     companion object {
         val THEMES = listOf("graphite", "paper", "ocean", "twilight")
         val THEME_NAMES = mapOf(
-            "graphite" to "石墨黑", "paper" to "纸质白", "ocean" to "深海蓝", "twilight" to "暮光紫",
+            "graphite" to HeikaLocale.t("石墨黑"), "paper" to HeikaLocale.t("纸质白"), "ocean" to HeikaLocale.t("深海蓝"), "twilight" to HeikaLocale.t("暮光紫"),
         )
         val BUBBLES = listOf("default", "amber", "teal", "violet")
         val BUBBLE_NAMES = mapOf(
-            "default" to "默认", "amber" to "琥珀", "teal" to "青灰", "violet" to "暮紫",
+            "default" to HeikaLocale.t("默认"), "amber" to HeikaLocale.t("琥珀"), "teal" to HeikaLocale.t("青灰"), "violet" to HeikaLocale.t("暮紫"),
         )
         val SCALES = listOf(0.9f, 1f, 1.1f, 1.2f)
         fun normalizeTheme(value: String?) = value?.takeIf { it in THEMES } ?: "graphite"
@@ -255,6 +262,8 @@ data class ScanPrompt(
     val categories: List<String> = emptyList(),
     val title: String = "",
     val body: String = "",
+    val nonce: String = UUID.randomUUID().toString(),
+    val replyToId: String? = null,
 )
 
 data class MessagesState(
@@ -330,8 +339,24 @@ class MessagesViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(MessagesState())
 
-    /** 上传失败后用于重试的原始字节（不入 Compose 状态，避免重组开销）。 */
+    private data class UploadRetryUri(
+        val uri: Uri,
+        val fileName: String,
+        val mimeType: String,
+        val fileSize: Long,
+    )
+
+    private val uploadLock = Any()
+
+    /** 流式文件上传失败后用于重试的 URI 元信息（不入 Compose 状态，避免重组开销）。 */
+    private val uploadRetryUris = mutableMapOf<String, UploadRetryUri>()
+
+    /** 兼容旧版图片上传失败重试的原始字节（仅用于图片消息）。 */
     private val uploadRetryBytes = mutableMapOf<String, ByteArray>()
+
+    /** 进行中的上传请求与协程，支持气泡内即时取消。 */
+    private val uploadCalls = mutableMapOf<String, Call>()
+    private val uploadJobs = mutableMapOf<String, Job>()
     val state = mutableState.asStateFlow()
     val chatBackground: StateFlow<ReadingBackgroundConfig> = preferences.chatBackground.stateIn(
         scope = viewModelScope,
@@ -347,6 +372,8 @@ class MessagesViewModel @Inject constructor(
     private var observedUserId: String? = null
     private var pollingJob: Job? = null
     private val sendMutex = Mutex()
+    private val sendInFlight = AtomicBoolean(false)
+    @Volatile private var lastSendAtMs = 0L
     private val inboxMutex = Mutex()
     private val conversationMutex = Mutex()
     private var conversationGeneration = 0L
@@ -363,6 +390,7 @@ class MessagesViewModel @Inject constructor(
                 val currentUserId = mutableState.value.userId
                 if (currentUserId != session?.userId && observedUserId != session?.userId) {
                     // Account switch: drop all account-scoped cache before loading the new one.
+                    cancelAllUploads()
                     currentUserId?.let { previous -> runCatching { repository.clearUserCache(previous) } }
                     pollingJob?.cancel()
                     conversationGeneration++
@@ -371,7 +399,7 @@ class MessagesViewModel @Inject constructor(
                     avatarLookupAttemptedFor = null
                     decorLoadedFor = null
                     requestsCheckedFor = null
-                    mutableState.value = MessagesState(loading = session != null, userId = session?.userId, error = if (session == null) "登录后查看私信" else null)
+                    mutableState.value = MessagesState(loading = session != null, userId = session?.userId, error = if (session == null) HeikaLocale.t("登录后查看私信") else null)
                     if (session != null) {
                         loadDecoration(session.userId)
                         load()
@@ -388,7 +416,7 @@ class MessagesViewModel @Inject constructor(
             observedUserId = session?.userId
         }
         if (session == null) {
-            mutableState.value = MessagesState(loading = false, error = "登录后查看私信")
+            mutableState.value = MessagesState(loading = false, error = HeikaLocale.t("登录后查看私信"))
             return@launch
         }
         if (!inboxMutex.tryLock()) return@launch
@@ -438,7 +466,7 @@ class MessagesViewModel @Inject constructor(
                 }
                 .onFailure { error ->
                     if (runCatching { auth.current()?.userId }.getOrNull() == requestUser) {
-                        mutableState.update { it.copy(loading = false, error = error.message ?: "消息列表加载失败") }
+                        mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("消息列表加载失败")) }
                     }
                 }
         } finally {
@@ -555,7 +583,7 @@ class MessagesViewModel @Inject constructor(
                 }
             }.onFailure { error ->
                 if (requestGeneration == conversationGeneration && mutableState.value.activeId == id) {
-                    mutableState.update { it.copy(loading = false, error = error.message ?: "会话加载失败") }
+                    mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("会话加载失败")) }
                 }
             }
         } finally {
@@ -587,7 +615,7 @@ class MessagesViewModel @Inject constructor(
             mutableState.update { state ->
                 if (state.activeId != id) state else state.copy(messages = (older + state.messages).distinctBy { it.id }.sortedBy { it.createdAt }, historyHasMore = data.optBoolean("has_more"), loadingHistory = false)
             }
-        }.onFailure { error -> mutableState.update { it.copy(loadingHistory = false, error = error.message ?: "更早消息加载失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(loadingHistory = false, error = error.message ?: HeikaLocale.t("更早消息加载失败")) } }
     }
 
     fun search(query: String) {
@@ -601,7 +629,7 @@ class MessagesViewModel @Inject constructor(
                 if (mutableState.value.query.trim() != requested) return@onSuccess
                 val people = data.optJSONArray("items").jsonObjects().map(::parsePeer).filter { it.id.isNotBlank() }.distinctBy { it.id }
                 mutableState.update { it.copy(people = people, searchingPeople = false) }
-            }.onFailure { error -> if (mutableState.value.query.trim() == requested) mutableState.update { it.copy(searchingPeople = false, error = error.message ?: "用户搜索失败") } }
+            }.onFailure { error -> if (mutableState.value.query.trim() == requested) mutableState.update { it.copy(searchingPeople = false, error = error.message ?: HeikaLocale.t("用户搜索失败")) } }
         }
     }
 
@@ -617,7 +645,7 @@ class MessagesViewModel @Inject constructor(
             val result = runCatching { repository.openConversation(peer.id) }
             result.onSuccess { data ->
                 val id = data.optString("conversation_id")
-                if (id.isBlank()) mutableState.update { it.copy(loading = false, error = "会话未创建") }
+                if (id.isBlank()) mutableState.update { it.copy(loading = false, error = HeikaLocale.t("会话未创建")) }
                 else {
                     mutableState.update { it.copy(activeId = id, activePeer = peer, messages = emptyList(), loading = false, replyTo = null) }
                     conversationGeneration++
@@ -625,7 +653,7 @@ class MessagesViewModel @Inject constructor(
                     loadActiveSettings(id)
                     load()
                 }
-            }.onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "无法打开会话") } }
+            }.onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("无法打开会话")) } }
         } finally {
             openingPeerId = null
         }
@@ -635,8 +663,8 @@ class MessagesViewModel @Inject constructor(
         if (userId.isBlank()) return@launch
         runCatching { repository.profile(userId) }.onSuccess { data ->
             val peer = parsePeer(data.optJSONObject("profile") ?: JSONObject())
-            if (peer.id.isNotBlank()) openPeer(peer) else mutableState.update { it.copy(error = "用户不存在") }
-        }.onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: "无法打开用户资料") } }
+            if (peer.id.isNotBlank()) openPeer(peer) else mutableState.update { it.copy(error = HeikaLocale.t("用户不存在")) }
+        }.onFailure { error -> mutableState.update { it.copy(loading = false, error = error.message ?: HeikaLocale.t("无法打开用户资料")) } }
     }
 
     fun openConversation(item: NativeConversation) = openConversationInternal(item.id, item.peer)
@@ -649,8 +677,8 @@ class MessagesViewModel @Inject constructor(
         } else {
             runCatching { repository.inbox() }.onSuccess { data ->
                 parseInbox(data).firstOrNull { it.id == id }?.let { openConversationInternal(id, it.peer) }
-                    ?: mutableState.update { it.copy(error = "会话不存在或已归档") }
-            }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "会话打开失败") } }
+                    ?: mutableState.update { it.copy(error = HeikaLocale.t("会话不存在或已归档")) }
+            }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("会话打开失败")) } }
         }
     }
 
@@ -678,58 +706,155 @@ class MessagesViewModel @Inject constructor(
     fun setDraft(value: String) = mutableState.update { it.copy(draft = value.take(2000)) }
     fun setReplyTo(message: NativeMessage?) = mutableState.update { it.copy(replyTo = message) }
 
-    fun send() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun send() {
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (lastSendAtMs != 0L && nowMs - lastSendAtMs < 300L) return
+        if (!sendInFlight.compareAndSet(false, true)) return
         val current = mutableState.value
-        val id = current.activeId ?: return@launch
+        val id = current.activeId
         val text = current.draft.trim()
-        if (text.isEmpty() || current.sending) return@launch
-        val scan = runCatching { repository.scanMessage(text, current.activePeer?.id) }.getOrNull()
-        val level = (scan?.optInt("level") ?: 0).coerceIn(0, 3)
-        if (scan != null && (level > 0 || scan.optBoolean("requires_confirm"))) {
-            val redactions = scan.optJSONArray("redactions")
-            val labels = buildList {
-                if (redactions != null) for (i in 0 until redactions.length()) {
-                    redactions.optJSONObject(i)?.optString("label")?.takeIf(String::isNotBlank)?.let(::add)
-                }
-            }.distinct().take(3)
-            val categories = buildList {
-                val arr = scan.optJSONArray("categories")
-                if (arr != null) for (i in 0 until arr.length()) {
-                    arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
-                }
-            }
-            val notice = scan.optJSONObject("notice")
-            mutableState.update {
-                it.copy(scanPrompt = ScanPrompt(
-                    text = text,
-                    redacted = scan.optString("redacted").ifBlank { text },
-                    labels = labels,
-                    severity = (if (redactions == null) 0 else (0 until redactions.length()).maxOfOrNull { i -> redactions.optJSONObject(i)?.optInt("severity") ?: 0 } ?: 0),
-                    level = level.coerceAtLeast(1),
-                    categories = categories,
-                    title = notice?.optString("title").orEmpty(),
-                    body = notice?.optString("body").orEmpty(),
-                ))
-            }
-            return@launch
+        val replyObj = current.replyTo
+        val replyId = replyObj?.id
+        val peerId = current.activePeer?.id
+        if (id == null || text.isEmpty() || current.sending) {
+            sendInFlight.set(false)
+            return
         }
-        sendWithNonce(id, text, UUID.randomUUID().toString(), current.replyTo?.id, "text")
+        lastSendAtMs = nowMs
+        val nonce = UUID.randomUUID().toString()
+        // Frame-0 optimistic update: clear draft, set sending, insert bubble immediately.
+        mutableState.update { s ->
+            s.copy(
+                draft = "",
+                replyTo = null,
+                sending = true,
+                error = null,
+                pendingMessages = s.pendingMessages.filterNot { it.nonce == nonce } +
+                    PendingMessage(nonce = nonce, conversationId = id, body = text, replyTo = replyId, kind = "text"),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            try {
+                val scan = runCatching { repository.scanMessage(text, peerId) }.getOrNull()
+                if (mutableState.value.activeId != id) {
+                    mutableState.update { s ->
+                        s.copy(
+                            sending = false,
+                            pendingMessages = s.pendingMessages.filterNot { it.nonce == nonce },
+                        )
+                    }
+                    return@launch
+                }
+                val level = (scan?.optInt("level") ?: 0).coerceIn(0, 3)
+                if (scan != null && (level > 0 || scan.optBoolean("requires_confirm"))) {
+                    val redactions = scan.optJSONArray("redactions")
+                    val labels = buildList {
+                        if (redactions != null) for (i in 0 until redactions.length()) {
+                            redactions.optJSONObject(i)?.optString("label")?.takeIf(String::isNotBlank)?.let(::add)
+                        }
+                    }.distinct().take(3)
+                    val categories = buildList {
+                        val arr = scan.optJSONArray("categories")
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
+                        }
+                    }
+                    val notice = scan.optJSONObject("notice")
+                    mutableState.update { s ->
+                        s.copy(
+                            sending = false,
+                            draft = if (s.draft.isBlank()) text else s.draft,
+                            replyTo = s.replyTo ?: replyObj,
+                            pendingMessages = s.pendingMessages.filterNot { it.nonce == nonce },
+                            scanPrompt = ScanPrompt(
+                                text = text,
+                                redacted = scan.optString("redacted").ifBlank { text },
+                                labels = labels,
+                                severity = (if (redactions == null) 0 else (0 until redactions.length()).maxOfOrNull { i -> redactions.optJSONObject(i)?.optInt("severity") ?: 0 } ?: 0),
+                                level = level.coerceAtLeast(1),
+                                categories = categories,
+                                title = notice?.optString("title").orEmpty(),
+                                body = notice?.optString("body").orEmpty(),
+                                nonce = nonce,
+                                replyToId = replyId,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                sendWithNonce(id, text, nonce, replyId, "text")
+            } finally {
+                sendInFlight.set(false)
+            }
+        }
     }
 
-    fun sendConfirmed() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun sendConfirmed() {
+        if (!sendInFlight.compareAndSet(false, true)) return
         val current = mutableState.value
-        val prompt = current.scanPrompt ?: return@launch
-        val id = current.activeId ?: return@launch
-        mutableState.update { it.copy(scanPrompt = null) }
-        sendWithNonce(id, prompt.text, UUID.randomUUID().toString(), current.replyTo?.id, "text", confirmed = true)
+        val prompt = current.scanPrompt
+        val id = current.activeId
+        if (prompt == null || id == null) {
+            sendInFlight.set(false)
+            return
+        }
+        val replyId = prompt.replyToId ?: current.replyTo?.id
+        lastSendAtMs = System.nanoTime() / 1_000_000L
+        mutableState.update { s ->
+            s.copy(
+                scanPrompt = null,
+                draft = if (s.draft.trim() == prompt.text) "" else s.draft,
+                replyTo = null,
+                sending = true,
+                error = null,
+                pendingMessages = s.pendingMessages.filterNot { it.nonce == prompt.nonce } +
+                    PendingMessage(nonce = prompt.nonce, conversationId = id, body = prompt.text, replyTo = replyId, kind = "text"),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            try {
+                sendWithNonce(id, prompt.text, prompt.nonce, replyId, "text", confirmed = true)
+            } finally {
+                sendInFlight.set(false)
+            }
+        }
     }
 
-    fun sendRedacted() = viewModelScope.launch(HeikaCoroutineGuard) {
+    fun sendRedacted() {
+        if (!sendInFlight.compareAndSet(false, true)) return
         val current = mutableState.value
-        val prompt = current.scanPrompt ?: return@launch
-        val id = current.activeId ?: return@launch
-        mutableState.update { it.copy(scanPrompt = null) }
-        sendWithNonce(id, prompt.redacted, UUID.randomUUID().toString(), current.replyTo?.id, "text")
+        val prompt = current.scanPrompt
+        val id = current.activeId
+        if (prompt == null || id == null) {
+            sendInFlight.set(false)
+            return
+        }
+        val replyId = prompt.replyToId ?: current.replyTo?.id
+        lastSendAtMs = System.nanoTime() / 1_000_000L
+        mutableState.update { s ->
+            s.copy(
+                scanPrompt = null,
+                draft = if (s.draft.trim() == prompt.text) "" else s.draft,
+                replyTo = null,
+                sending = true,
+                error = null,
+                pendingMessages = s.pendingMessages.filterNot { it.nonce == prompt.nonce } +
+                    PendingMessage(nonce = prompt.nonce, conversationId = id, body = prompt.redacted, replyTo = replyId, kind = "text"),
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            try {
+                sendWithNonce(id, prompt.redacted, prompt.nonce, replyId, "text")
+            } finally {
+                sendInFlight.set(false)
+            }
+        }
+    }
+
+    fun dismissPendingMessage(nonce: String) {
+        mutableState.update { s ->
+            s.copy(pendingMessages = s.pendingMessages.filterNot { it.nonce == nonce })
+        }
     }
 
     fun dismissScanPrompt() = mutableState.update { it.copy(scanPrompt = null) }
@@ -772,7 +897,7 @@ class MessagesViewModel @Inject constructor(
                             )
                         }
                     }
-                    .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: "应用加载失败") } }
+                    .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: HeikaLocale.t("应用加载失败")) } }
                 return@launch
             }
             runCatching { repository.pickerResources(category, page, mutableState.value.pickerQuery) }
@@ -796,7 +921,7 @@ class MessagesViewModel @Inject constructor(
                         )
                     }
                 }
-                .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: "资源加载失败") } }
+                .onFailure { error -> mutableState.update { it.copy(pickerLoading = false, pickerError = error.message ?: HeikaLocale.t("资源加载失败")) } }
         }
     }
 
@@ -853,38 +978,227 @@ class MessagesViewModel @Inject constructor(
         load()
     }
 
-    fun sendImageBytes(bytes: ByteArray, mimeType: String, fileName: String, camera: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
-        val current = mutableState.value
-        val id = current.activeId ?: return@launch
-        if (current.uploading) return@launch
-        mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = if (camera) "[拍摄]" else "[图片]", error = null) }
-        val nonce = "upload-${UUID.randomUUID()}"
-        startUploadTask(nonce, id, fileName, bytes.size.toLong(), "image", bytes)
-        runCatching {
-            val meter = UploadSpeedMeter()
-            val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes) { written, total ->
-                val (percent, speed, eta) = meter.update(written, if (total > 0) total else bytes.size.toLong())
-                updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = if (total > 0) total else bytes.size.toLong(), speed = speed, etaSeconds = eta) }
-            }
-            updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = it.total, speed = 0, etaSeconds = 0) }
-            repository.sendChatImage(id, uploaded.optString("path"), UUID.randomUUID().toString(), if (camera) "[拍摄]" else "[图片]")
-        }.onSuccess { data ->
-            parseMessage(data)?.let { message ->
-                mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
-            }
-            finishUploadTask(nonce)
-            loadConversation(id, forceRefresh = true)
-        }.onFailure { error ->
-            val message = error.message ?: "图片发送失败"
-            failUploadTask(nonce, message)
-            mutableState.update { it.copy(error = message) }
-        }
-        mutableState.update { it.copy(uploading = false, uploadProgress = 0, uploadLabel = null) }
+    override fun onCleared() {
+        cancelAllUploads()
+        super.onCleared()
     }
 
-    /** 建立上传任务（气泡内展示进度条）。 */
+    private fun cancelAllUploads() {
+        val calls: List<Call>
+        val jobs: List<Job>
+        synchronized(uploadLock) {
+            calls = uploadCalls.values.toList()
+            jobs = uploadJobs.values.toList()
+            uploadCalls.clear()
+            uploadJobs.clear()
+        }
+        calls.forEach { runCatching { it.cancel() } }
+        jobs.forEach { it.cancel() }
+        uploadRetryUris.clear()
+        uploadRetryBytes.clear()
+    }
+
+    fun sendImageBytes(bytes: ByteArray, mimeType: String, fileName: String, camera: Boolean) {
+        val current = mutableState.value
+        val id = current.activeId ?: return
+        if (current.uploading) return
+        val nonce = "upload-${UUID.randomUUID()}"
+        val job = viewModelScope.launch(HeikaCoroutineGuard, start = CoroutineStart.LAZY) {
+            mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = if (camera) "[拍摄]" else "[图片]", error = null) }
+            startUploadTask(nonce, id, fileName, bytes.size.toLong(), "image", bytes)
+            try {
+                val meter = UploadSpeedMeter()
+                val uploaded = repository.uploadChatImage(id, fileName, mimeType, bytes) { written, total ->
+                    val effectiveTotal = if (total > 0) total else bytes.size.toLong()
+                    val (percent, speed, eta) = meter.update(written, effectiveTotal)
+                    updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = effectiveTotal, speed = speed, etaSeconds = eta) }
+                }
+                updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = maxOf(it.loaded, it.total), speed = 0, etaSeconds = 0) }
+                val data = repository.sendChatImage(id, uploaded.optString("path"), UUID.randomUUID().toString(), if (camera) "[拍摄]" else "[图片]")
+                parseMessage(data)?.let { message ->
+                    mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+                }
+                finishUploadTask(nonce)
+                loadConversation(id, forceRefresh = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                val message = error.message ?: HeikaLocale.t("图片发送失败")
+                failUploadTask(nonce, message)
+                mutableState.update { it.copy(error = message) }
+            } finally {
+                synchronized(uploadLock) {
+                    uploadCalls.remove(nonce)
+                    uploadJobs.remove(nonce)
+                }
+                refreshUploadingFlag()
+            }
+        }
+        synchronized(uploadLock) { uploadJobs[nonce] = job }
+        job.start()
+    }
+
+    /** 以 Content URI 流式上传文件（最高 300 MB，零整包内存驻留）。 */
+    fun sendFileUri(uri: Uri, mimeType: String, fileName: String, fileSize: Long) {
+        val current = mutableState.value
+        val id = current.activeId ?: return
+        if (current.uploading) return
+        val nonce = "upload-${UUID.randomUUID()}"
+        val kind = uploadKindOf(fileName, mimeType)
+        val normalizedMime = mimeType.ifBlank { "application/octet-stream" }
+        val normalizedName = fileName.ifBlank { HeikaLocale.t("文件") }
+        val job = viewModelScope.launch(HeikaCoroutineGuard, start = CoroutineStart.LAZY) {
+            mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = normalizedName, error = null) }
+            startUploadUriTask(nonce, id, uri, normalizedName, normalizedMime, fileSize, kind)
+            try {
+                val meter = UploadSpeedMeter()
+                val uploaded = repository.uploadChatFileStreaming(
+                    context = appContext,
+                    conversationId = id,
+                    uri = uri,
+                    fileName = normalizedName,
+                    mimeType = normalizedMime,
+                    fileSize = fileSize,
+                    onCallCreated = { call ->
+                        val shouldCancel = synchronized(uploadLock) {
+                            val activeJob = uploadJobs[nonce]
+                            if (activeJob == null || !activeJob.isActive) {
+                                true
+                            } else {
+                                uploadCalls[nonce] = call
+                                false
+                            }
+                        }
+                        if (shouldCancel) runCatching { call.cancel() }
+                    },
+                    onProgress = { written, total ->
+                        val effectiveTotal = when {
+                            total > 0L -> total
+                            fileSize > 0L -> fileSize
+                            else -> 0L
+                        }
+                        val (percent, speed, eta) = meter.update(written, effectiveTotal)
+                        updateUploadTask(nonce) {
+                            it.copy(
+                                percent = percent,
+                                loaded = written,
+                                total = effectiveTotal,
+                                speed = speed,
+                                etaSeconds = eta,
+                            )
+                        }
+                    },
+                )
+                updateUploadTask(nonce) {
+                    it.copy(
+                        status = "sending",
+                        percent = 100,
+                        loaded = maxOf(it.loaded, it.total),
+                        speed = 0,
+                        etaSeconds = 0,
+                    )
+                }
+                val path = uploaded.optString("path")
+                val serverKind = uploaded.optString("kind")
+                val data = if (serverKind == "image" || kind == "image") {
+                    repository.sendChatImage(id, path, UUID.randomUUID().toString(), HeikaLocale.t("[图片]"))
+                } else {
+                    repository.sendChatFile(
+                        id,
+                        path,
+                        uploaded.optString("name").ifBlank { normalizedName },
+                        uploaded.optString("mime").ifBlank { normalizedMime },
+                        UUID.randomUUID().toString(),
+                    )
+                }
+                parseMessage(data)?.let { message ->
+                    mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+                }
+                finishUploadTask(nonce)
+                loadConversation(id, forceRefresh = true)
+                load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                val message = error.message ?: HeikaLocale.t("文件发送失败")
+                failUploadTask(nonce, message)
+                mutableState.update { it.copy(error = message) }
+            } finally {
+                synchronized(uploadLock) {
+                    uploadCalls.remove(nonce)
+                    uploadJobs.remove(nonce)
+                }
+                refreshUploadingFlag()
+            }
+        }
+        synchronized(uploadLock) { uploadJobs[nonce] = job }
+        job.start()
+    }
+
+    /** 取消进行中的上传（或移除失败的上传气泡）。 */
+    fun cancelUpload(nonce: String) {
+        val call: Call?
+        val job: Job?
+        synchronized(uploadLock) {
+            call = uploadCalls.remove(nonce)
+            job = uploadJobs.remove(nonce)
+        }
+        runCatching { call?.cancel() }
+        job?.cancel()
+        uploadRetryUris.remove(nonce)
+        uploadRetryBytes.remove(nonce)
+        mutableState.update { state ->
+            val remaining = state.uploadTasks.filterNot { it.nonce == nonce }
+            val stillUploading = remaining.any { it.status == "uploading" || it.status == "sending" }
+            state.copy(
+                uploadTasks = remaining,
+                uploading = stillUploading,
+                uploadProgress = if (stillUploading) state.uploadProgress else 0,
+                uploadLabel = if (stillUploading) state.uploadLabel else null,
+            )
+        }
+    }
+
+    private fun refreshUploadingFlag() {
+        val activeJobs = synchronized(uploadLock) { uploadJobs.isNotEmpty() }
+        mutableState.update { state ->
+            val activeTasks = activeJobs || state.uploadTasks.any { it.status == "uploading" || it.status == "sending" }
+            state.copy(
+                uploading = activeTasks,
+                uploadProgress = if (activeTasks) state.uploadProgress else 0,
+                uploadLabel = if (activeTasks) state.uploadLabel else null,
+            )
+        }
+    }
+
+    /** 建立上传任务（气泡内展示进度条）：流式 URI 文件通道。 */
+    private fun startUploadUriTask(
+        nonce: String,
+        conversationId: String,
+        uri: Uri,
+        name: String,
+        mimeType: String,
+        size: Long,
+        kind: String,
+    ) {
+        uploadRetryUris[nonce] = UploadRetryUri(uri, name, mimeType, size)
+        mutableState.update { state ->
+            state.copy(
+                uploadTasks = state.uploadTasks.filterNot { it.nonce == nonce } + PendingUpload(
+                    nonce = nonce,
+                    conversationId = conversationId,
+                    name = name,
+                    size = size.coerceAtLeast(0L),
+                    kind = kind,
+                    total = size.coerceAtLeast(0L),
+                )
+            )
+        }
+    }
+
+    /** 建立上传任务（气泡内展示进度条）：仅图片字节通道保留。 */
     private fun startUploadTask(nonce: String, conversationId: String, name: String, size: Long, kind: String, bytes: ByteArray) {
-        uploadRetryBytes[nonce] = bytes
+        if (kind == "image") uploadRetryBytes[nonce] = bytes
         mutableState.update { state ->
             state.copy(
                 uploadTasks = state.uploadTasks.filterNot { it.nonce == nonce } + PendingUpload(
@@ -906,6 +1220,7 @@ class MessagesViewModel @Inject constructor(
     }
 
     private fun finishUploadTask(nonce: String) {
+        uploadRetryUris.remove(nonce)
         uploadRetryBytes.remove(nonce)
         mutableState.update { state -> state.copy(uploadTasks = state.uploadTasks.filterNot { it.nonce == nonce }) }
     }
@@ -914,37 +1229,101 @@ class MessagesViewModel @Inject constructor(
         updateUploadTask(nonce) { it.copy(status = "failed", error = error) }
     }
 
-    /** 失败后重试上传：复用同一气泡与同一份字节。 */
-    fun retryUpload(nonce: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        val task = mutableState.value.uploadTasks.firstOrNull { it.nonce == nonce && it.status == "failed" } ?: return@launch
-        val bytes = uploadRetryBytes[nonce] ?: return@launch
+    /** 失败后重试上传：优先复用流式 URI，其次仅对图片兼容旧版字节缓存。 */
+    fun retryUpload(nonce: String) {
+        val task = mutableState.value.uploadTasks.firstOrNull { it.nonce == nonce && it.status == "failed" } ?: return
+        val retryUri = uploadRetryUris[nonce]
+        val legacyImageBytes = if (retryUri == null && task.kind == "image") uploadRetryBytes[nonce] else null
+        if (retryUri == null && legacyImageBytes == null) return
         val conversationId = task.conversationId
-        updateUploadTask(nonce) { it.copy(status = "uploading", error = null, percent = 0, loaded = 0, speed = 0, etaSeconds = 0) }
-        runCatching {
-            val meter = UploadSpeedMeter()
-            val uploaded = repository.uploadChatFile(conversationId, task.name, "application/octet-stream", bytes) { written, total ->
-                val (percent, speed, eta) = meter.update(written, if (total > 0) total else bytes.size.toLong())
-                updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = if (total > 0) total else bytes.size.toLong(), speed = speed, etaSeconds = eta) }
+        val job = viewModelScope.launch(HeikaCoroutineGuard, start = CoroutineStart.LAZY) {
+            mutableState.update { it.copy(uploading = true, uploadProgress = 0, uploadLabel = task.name, error = null) }
+            updateUploadTask(nonce) { it.copy(status = "uploading", error = null, percent = 0, loaded = 0, speed = 0, etaSeconds = 0) }
+            try {
+                val meter = UploadSpeedMeter()
+                val data = if (retryUri != null) {
+                    val uploaded = repository.uploadChatFileStreaming(
+                        context = appContext,
+                        conversationId = conversationId,
+                        uri = retryUri.uri,
+                        fileName = retryUri.fileName,
+                        mimeType = retryUri.mimeType,
+                        fileSize = retryUri.fileSize,
+                        onCallCreated = { call ->
+                            val shouldCancel = synchronized(uploadLock) {
+                                val activeJob = uploadJobs[nonce]
+                                if (activeJob == null || !activeJob.isActive) {
+                                    true
+                                } else {
+                                    uploadCalls[nonce] = call
+                                    false
+                                }
+                            }
+                            if (shouldCancel) runCatching { call.cancel() }
+                        },
+                        onProgress = { written, total ->
+                            val effectiveTotal = when {
+                                total > 0L -> total
+                                retryUri.fileSize > 0L -> retryUri.fileSize
+                                else -> 0L
+                            }
+                            val (percent, speed, eta) = meter.update(written, effectiveTotal)
+                            updateUploadTask(nonce) {
+                                it.copy(
+                                    percent = percent,
+                                    loaded = written,
+                                    total = effectiveTotal,
+                                    speed = speed,
+                                    etaSeconds = eta,
+                                )
+                            }
+                        },
+                    )
+                    updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = maxOf(it.loaded, it.total), speed = 0, etaSeconds = 0) }
+                    val path = uploaded.optString("path")
+                    val kind = uploaded.optString("kind")
+                    if (kind == "image" || task.kind == "image") {
+                        repository.sendChatImage(conversationId, path, UUID.randomUUID().toString(), HeikaLocale.t("[图片]"))
+                    } else {
+                        repository.sendChatFile(
+                            conversationId,
+                            path,
+                            uploaded.optString("name").ifBlank { retryUri.fileName },
+                            uploaded.optString("mime").ifBlank { retryUri.mimeType },
+                            UUID.randomUUID().toString(),
+                        )
+                    }
+                } else {
+                    val bytes = legacyImageBytes!!
+                    val uploaded = repository.uploadChatImage(conversationId, task.name, "image/jpeg", bytes) { written, total ->
+                        val effectiveTotal = if (total > 0) total else bytes.size.toLong()
+                        val (percent, speed, eta) = meter.update(written, effectiveTotal)
+                        updateUploadTask(nonce) { it.copy(percent = percent, loaded = written, total = effectiveTotal, speed = speed, etaSeconds = eta) }
+                    }
+                    updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = maxOf(it.loaded, it.total), speed = 0, etaSeconds = 0) }
+                    repository.sendChatImage(conversationId, uploaded.optString("path"), UUID.randomUUID().toString(), HeikaLocale.t("[图片]"))
+                }
+                parseMessage(data)?.let { message ->
+                    mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
+                }
+                finishUploadTask(nonce)
+                loadConversation(conversationId, forceRefresh = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                val message = error.message ?: HeikaLocale.t("文件上传失败")
+                failUploadTask(nonce, message)
+                mutableState.update { it.copy(error = message) }
+            } finally {
+                synchronized(uploadLock) {
+                    uploadCalls.remove(nonce)
+                    uploadJobs.remove(nonce)
+                }
+                refreshUploadingFlag()
             }
-            updateUploadTask(nonce) { it.copy(status = "sending", percent = 100, loaded = it.total, speed = 0, etaSeconds = 0) }
-            val path = uploaded.optString("path")
-            val kind = uploaded.optString("kind")
-            if (kind == "image") {
-                repository.sendChatImage(conversationId, path, UUID.randomUUID().toString(), "[图片]")
-            } else {
-                repository.sendChatFile(conversationId, path, uploaded.optString("name").ifBlank { task.name }, uploaded.optString("mime").ifBlank { "application/octet-stream" }, UUID.randomUUID().toString())
-            }
-        }.onSuccess { data ->
-            parseMessage(data)?.let { message ->
-                mutableState.update { s -> s.copy(messages = s.messages.filterNot { it.id == message.id } + message) }
-            }
-            finishUploadTask(nonce)
-            loadConversation(conversationId, forceRefresh = true)
-        }.onFailure { error ->
-            val message = error.message ?: "文件上传失败"
-            failUploadTask(nonce, message)
-            mutableState.update { it.copy(error = message) }
         }
+        synchronized(uploadLock) { uploadJobs[nonce] = job }
+        job.start()
     }
 
     /** 私聊文件下载：优先使用本机保留副本，其次按消息换取签名地址（历史附件仍走旧接口）。 */
@@ -962,7 +1341,7 @@ class MessagesViewModel @Inject constructor(
             else repository.attachmentUrl(path, name)
         }
             .onSuccess { url -> onReady(url, false) }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "文件已失效或无权访问") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("文件已失效或无权访问")) } }
     }
 
     fun sendFileBytes(bytes: ByteArray, mimeType: String, fileName: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -984,7 +1363,7 @@ class MessagesViewModel @Inject constructor(
             val path = uploaded.optString("path")
             val serverKind = uploaded.optString("kind")
             if (serverKind == "image" || kind == "image") {
-                repository.sendChatImage(id, path, UUID.randomUUID().toString(), "[图片]")
+                repository.sendChatImage(id, path, UUID.randomUUID().toString(), HeikaLocale.t("[图片]"))
             } else {
                 repository.sendChatFile(id, path, uploaded.optString("name").ifBlank { fileName }, uploaded.optString("mime").ifBlank { mimeType }, UUID.randomUUID().toString())
             }
@@ -996,7 +1375,7 @@ class MessagesViewModel @Inject constructor(
             loadConversation(id, forceRefresh = true)
             load()
         }.onFailure { error ->
-            val message = error.message ?: "文件发送失败"
+            val message = error.message ?: HeikaLocale.t("文件发送失败")
             failUploadTask(nonce, message)
             mutableState.update { it.copy(error = message) }
         }
@@ -1045,10 +1424,30 @@ class MessagesViewModel @Inject constructor(
         if (keptAny) mutableState.update { it.copy(localKeepVersion = it.localKeepVersion + 1) }
     }
 
-    fun retryMessage(nonce: String) = viewModelScope.launch(HeikaCoroutineGuard) {
-        val item = mutableState.value.pendingMessages.firstOrNull { it.nonce == nonce && it.failed } ?: return@launch
+    fun retryMessage(nonce: String) {
+        if (!sendInFlight.compareAndSet(false, true)) return
+        val item = mutableState.value.pendingMessages.firstOrNull { it.nonce == nonce && it.failed }
+        if (item == null) {
+            sendInFlight.set(false)
+            return
+        }
         // Same nonce => server-side idempotent replay; never mint a new id on retry.
-        sendWithNonce(item.conversationId, item.body, item.nonce, item.replyTo, item.kind)
+        mutableState.update { s ->
+            s.copy(
+                sending = true,
+                error = null,
+                pendingMessages = s.pendingMessages.map { p ->
+                    if (p.nonce == nonce) p.copy(failed = false) else p
+                },
+            )
+        }
+        viewModelScope.launch(HeikaCoroutineGuard) {
+            try {
+                sendWithNonce(item.conversationId, item.body, item.nonce, item.replyTo, item.kind)
+            } finally {
+                sendInFlight.set(false)
+            }
+        }
     }
 
     /**
@@ -1060,11 +1459,11 @@ class MessagesViewModel @Inject constructor(
         val conversationId = current.activeId ?: return@launch
         val target = current.messages.firstOrNull { it.id == messageId } ?: return@launch
         if (current.userId != null && target.senderId != current.userId) {
-            mutableState.update { it.copy(error = "只能撤回自己发送的消息") }
+            mutableState.update { it.copy(error = HeikaLocale.t("只能撤回自己发送的消息")) }
             return@launch
         }
         if (recallRemainingSeconds(target.createdAt) <= 0) {
-            mutableState.update { it.copy(error = "超过 3 分钟，这条消息已经无法撤回") }
+            mutableState.update { it.copy(error = HeikaLocale.t("超过 3 分钟，这条消息已经无法撤回")) }
             return@launch
         }
         val snapshot = current.messages
@@ -1076,35 +1475,55 @@ class MessagesViewModel @Inject constructor(
         runCatching { repository.recallMessage(conversationId, messageId) }
             .onFailure { error ->
                 mutableState.update {
-                    if (it.activeId == conversationId) it.copy(messages = snapshot, error = error.message ?: "撤回失败，请重试") else it
+                    if (it.activeId == conversationId) it.copy(messages = snapshot, error = error.message ?: HeikaLocale.t("撤回失败，请重试")) else it
                 }
             }
     }
 
     private suspend fun sendWithNonce(id: String, text: String, nonce: String, replyTo: String?, kind: String, confirmed: Boolean = false) = sendMutex.withLock {
-        val owner = mutableState.value.userId ?: return@withLock
-        mutableState.update {
-            it.copy(
-                sending = true, error = null,
-                pendingMessages = (it.pendingMessages.filterNot { p -> p.nonce == nonce } +
-                    PendingMessage(nonce, id, text, replyTo = replyTo, kind = kind)),
-            )
+        val owner = mutableState.value.userId ?: run {
+            mutableState.update { it.copy(sending = false) }
+            return@withLock
+        }
+        mutableState.update { s ->
+            val exists = s.pendingMessages.any { p -> p.nonce == nonce }
+            val updated = if (exists) {
+                s.pendingMessages.map { p -> if (p.nonce == nonce) p.copy(failed = false) else p }
+            } else {
+                s.pendingMessages + PendingMessage(nonce, id, text, replyTo = replyTo, kind = kind)
+            }
+            s.copy(sending = true, error = null, pendingMessages = updated)
         }
         val result = runCatching { repository.sendMessage2(id, text, nonce, kind, replyTo, confirmed = confirmed) }
-        if (runCatching { auth.current()?.userId }.getOrNull() != owner || mutableState.value.activeId != id) return@withLock
+        if (runCatching { auth.current()?.userId }.getOrNull() != owner || mutableState.value.activeId != id) {
+            mutableState.update { s -> s.copy(sending = false) }
+            return@withLock
+        }
         result.onSuccess { data ->
             val sent = parseMessage(data)
             mutableState.update { s ->
                 val merged = if (sent != null) s.messages.filterNot { it.id == sent.id } + sent else s.messages
-                s.copy(messages = merged, draft = if (s.draft.trim() == text) "" else s.draft, sending = false,
-                    replyTo = null, pendingMessages = s.pendingMessages.filterNot { p -> p.nonce == nonce })
+                s.copy(
+                    messages = merged,
+                    draft = if (s.draft.trim() == text) "" else s.draft,
+                    sending = false,
+                    replyTo = null,
+                    pendingMessages = s.pendingMessages.filterNot { p -> p.nonce == nonce },
+                )
             }
-            loadConversation(id, forceRefresh = true); load()
+            viewModelScope.launch(HeikaCoroutineGuard) {
+                loadConversation(id, forceRefresh = true)
+            }
+            load()
         }.onFailure { error ->
+            if (error is CancellationException) {
+                mutableState.update { s -> s.copy(sending = false) }
+                throw error
+            }
             mutableState.update { s ->
                 s.copy(sending = false, pendingMessages = s.pendingMessages.map { p ->
                     if (p.nonce == nonce) p.copy(failed = true) else p
-                }, error = error.message ?: "发送失败，可长按重试")
+                }, error = error.message ?: HeikaLocale.t("发送失败，可长按重试"))
             }
         }
     }
@@ -1130,7 +1549,7 @@ class MessagesViewModel @Inject constructor(
             }
             refreshConversationFlags(room, data)
         }.onFailure { error ->
-            mutableState.update { it.copy(error = error.message ?: "会话设置加载失败") }
+            mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("会话设置加载失败")) }
         }
     }
 
@@ -1164,7 +1583,7 @@ class MessagesViewModel @Inject constructor(
                 }
                 load()
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "归档失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("归档失败，请重试")) } }
     }
 
     fun markUnread(id: String? = null, unread: Boolean) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1179,7 +1598,7 @@ class MessagesViewModel @Inject constructor(
                 }
                 load()
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "标记失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("标记失败，请重试")) } }
     }
 
     private fun roomConversation(id: String?): NativeConversation? {
@@ -1217,7 +1636,7 @@ class MessagesViewModel @Inject constructor(
                 }
                 load()
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "设置保存失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("设置保存失败，请重试")) } }
     }
 
     // -----------------------------------------------------------------
@@ -1237,7 +1656,7 @@ class MessagesViewModel @Inject constructor(
         val room = current.activeId ?: return@launch
         val text = content.trim()
         if (text.isBlank()) {
-            mutableState.update { it.copy(error = "消息内容不能为空") }
+            mutableState.update { it.copy(error = HeikaLocale.t("消息内容不能为空")) }
             return@launch
         }
         runCatching { repository.editMessage(room, target.id, text, target.editCount) }
@@ -1253,14 +1672,14 @@ class MessagesViewModel @Inject constructor(
                     )
                 }
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "编辑失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("编辑失败，请重试")) } }
     }
 
     fun reactMessage(messageId: String, emoji: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val room = mutableState.value.activeId ?: return@launch
         runCatching { repository.reactMessage(room, messageId, emoji) }
             .onSuccess { loadReactions(room) }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "回应失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("回应失败，请重试")) } }
     }
 
     private fun loadReactions(room: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1291,14 +1710,14 @@ class MessagesViewModel @Inject constructor(
                     state.copy(favoriteIds = next)
                 }
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "收藏失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("收藏失败，请重试")) } }
     }
 
     /** 举报具体私信消息：保留消息上下文，走既有 dm_reports 管理流程。 */
     fun reportMessage(messageId: String, reason: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         val room = mutableState.value.activeId ?: return@launch
         if (reason.trim().length < 3) {
-            mutableState.update { it.copy(error = "举报原因至少需要 3 个字") }
+            mutableState.update { it.copy(error = HeikaLocale.t("举报原因至少需要 3 个字")) }
             return@launch
         }
         runCatching {
@@ -1307,24 +1726,24 @@ class MessagesViewModel @Inject constructor(
                     .put("message", messageId).put("reason", reason.trim())
             )
         }.onSuccess {
-            mutableState.update { it.copy(error = "举报已提交，等待管理员处理") }
+            mutableState.update { it.copy(error = HeikaLocale.t("举报已提交，等待管理员处理")) }
         }.onFailure { error ->
-            mutableState.update { it.copy(error = error.message ?: "举报失败，请重试") }
+            mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("举报失败，请重试")) }
         }
     }
 
     /** 屏蔽对方：以服务端 user_blocks 为准，屏蔽后对方无法再发私信或请求。 */
     fun blockPeer(userId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         if (!userId.matches(Regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))) {
-            mutableState.update { it.copy(error = "对方账号无效，暂时无法屏蔽") }
+            mutableState.update { it.copy(error = HeikaLocale.t("对方账号无效，暂时无法屏蔽")) }
             return@launch
         }
         runCatching { repository.blockAccount(userId) }
             .onSuccess {
-                mutableState.update { it.copy(error = "已屏蔽对方，对方无法再向你发送私信") }
+                mutableState.update { it.copy(error = HeikaLocale.t("已屏蔽对方，对方无法再向你发送私信")) }
                 load()
             }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "屏蔽失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("屏蔽失败，请重试")) } }
     }
 
     fun toggleMultiSelect() = mutableState.update {
@@ -1346,7 +1765,7 @@ class MessagesViewModel @Inject constructor(
         }
         mutableState.update {
             it.copy(multiSelect = false, selectedIds = emptySet(), replyTo = null,
-                error = if (failures > 0) "$failures 条消息转发失败" else null)
+                error = if (failures > 0) HeikaLocale.t("$failures 条消息转发失败") else null)
         }
         load(); loadConversation(targetConversationId)
     }
@@ -1384,7 +1803,7 @@ class MessagesViewModel @Inject constructor(
                 }.filter { it.id.isNotBlank() }
                 mutableState.update { it.copy(searchResults = hits, searchingMessages = false) }
             }
-            .onFailure { error -> mutableState.update { it.copy(searchingMessages = false, error = error.message ?: "搜索失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(searchingMessages = false, error = error.message ?: HeikaLocale.t("搜索失败，请重试")) } }
     }
 
     fun clearSearchResults() = mutableState.update { it.copy(searchResults = emptyList(), searchingMessages = false) }
@@ -1405,7 +1824,7 @@ class MessagesViewModel @Inject constructor(
                 }.filter { it.id.isNotBlank() }
                 mutableState.update { it.copy(mediaItems = items, loadingMedia = false) }
             }
-            .onFailure { error -> mutableState.update { it.copy(loadingMedia = false, error = error.message ?: "资源库加载失败") } }
+            .onFailure { error -> mutableState.update { it.copy(loadingMedia = false, error = error.message ?: HeikaLocale.t("资源库加载失败")) } }
     }
 
     fun loadRequests() = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1421,7 +1840,7 @@ class MessagesViewModel @Inject constructor(
                     )
                 }
             }
-            .onFailure { error -> mutableState.update { it.copy(loadingRequests = false, error = error.message ?: "消息请求加载失败") } }
+            .onFailure { error -> mutableState.update { it.copy(loadingRequests = false, error = error.message ?: HeikaLocale.t("消息请求加载失败")) } }
     }
 
     fun acceptRequest(requestId: String, peer: NativePeer) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1429,13 +1848,13 @@ class MessagesViewModel @Inject constructor(
             val id = data.optString("conversation_id")
             loadRequests()
             if (id.isNotBlank()) openConversationInternal(id, peer)
-        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "接受失败，请重试") } }
+        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("接受失败，请重试")) } }
     }
 
     fun updateRequest(requestId: String, status: String) = viewModelScope.launch(HeikaCoroutineGuard) {
         runCatching { repository.updateMessageRequest(requestId, status) }
             .onSuccess { loadRequests() }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "操作失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("操作失败，请重试")) } }
     }
 
     fun sendRequest(peerId: String, content: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1443,7 +1862,7 @@ class MessagesViewModel @Inject constructor(
         if (peerId.isBlank() || text.isBlank()) return@launch
         runCatching { repository.sendMessageRequest(peerId, text) }
             .onSuccess { loadRequests() }
-            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: "请求发送失败，请重试") } }
+            .onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("请求发送失败，请重试")) } }
     }
 
     fun loadFavorites() = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1462,14 +1881,14 @@ class MessagesViewModel @Inject constructor(
                     it.copy(favorites = items, loadingFavorites = false, favoriteIds = items.map { item -> item.messageId }.toSet())
                 }
             }
-            .onFailure { error -> mutableState.update { it.copy(loadingFavorites = false, error = error.message ?: "收藏加载失败") } }
+            .onFailure { error -> mutableState.update { it.copy(loadingFavorites = false, error = error.message ?: HeikaLocale.t("收藏加载失败")) } }
     }
 
     fun loadPrivacy() = viewModelScope.launch(HeikaCoroutineGuard) {
         mutableState.update { it.copy(loadingPrivacy = true) }
         runCatching { repository.chatPrivacy() }.onSuccess { data ->
             mutableState.update { it.copy(privacy = parsePrivacy(data), loadingPrivacy = false) }
-        }.onFailure { error -> mutableState.update { it.copy(loadingPrivacy = false, error = error.message ?: "隐私设置加载失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(loadingPrivacy = false, error = error.message ?: HeikaLocale.t("隐私设置加载失败")) } }
     }
 
     fun updatePrivacy(patch: JSONObject) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -1484,7 +1903,7 @@ class MessagesViewModel @Inject constructor(
                     ))
                 } ?: state
             }
-        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: "隐私设置保存失败") } }
+        }.onFailure { error -> mutableState.update { it.copy(error = error.message ?: HeikaLocale.t("隐私设置保存失败")) } }
     }
 
     // -----------------------------------------------------------------

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowUpRight, CheckCircle2, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { WeeklyChallengeItem } from "@/lib/growth";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
@@ -26,8 +27,8 @@ type GoalsResponse = {
 const STICKER_BY_INDEX = ["lucky", "star", "megaphone"] as const;
 const ACTION_BY_INDEX = [
   { href: "/", label: "去翻卡" },
-  { href: "/atlas", label: "看图鉴" },
-  { href: "/explore/chain", label: "去接龙" },
+  { href: buildChildHref("/atlas", "/explore/goals"), label: "看图鉴" },
+  { href: buildChildHref("/explore/chain", "/explore/goals"), label: "去接龙" },
 ] as const;
 
 export default function GoalsRoomClient() {
@@ -79,7 +80,7 @@ export default function GoalsRoomClient() {
       title="贴纸闯关板"
       accent="mint"
       right={
-        <Link href="/benefits" className="ex-sub-pill-btn">
+        <Link href={buildChildHref("/benefits", "/explore/goals")} className="ex-sub-pill-btn">
           <Sparkles size={14} />
           <span>福利中心</span>
         </Link>
@@ -180,7 +181,7 @@ export default function GoalsRoomClient() {
           </small>
         </div>
         <Link
-          href="/explore/poster?mode=recap&period=week&theme=ink"
+          href={buildChildHref("/explore/poster?mode=recap&period=week&theme=ink", "/explore/goals")}
           className="growth-btn-primary"
         >
           <Sparkles size={15} />

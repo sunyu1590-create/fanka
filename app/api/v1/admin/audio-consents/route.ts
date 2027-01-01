@@ -72,29 +72,36 @@ export async function PATCH(req: NextRequest) {
 
     const nowIso = new Date().toISOString();
     const isTakedown = action === "takedown";
-    const { error: updErr } = await admin
-      .from("audio_copyright_consents")
-      .update({
-        status: isTakedown ? "taken_down" : "active",
-        takedown_reason: isTakedown ? (reason || "版权投诉或管理员下架") : null,
-        handled_by: user.id,
-        handled_at: nowIso,
-      })
-      .eq("id", id);
-    dbError(updErr);
-
-    // 仅禁用/恢复背景音乐，绝不删除文章正文
-    if (row.post_id) {
-      await admin
+    const reasonText = isTakedown ? (reason || "版权投诉或管理员下架") : null;
+    const [blobUpd, consentUpd, postUpd] = await Promise.all([
+      admin
+        .from("audio_blobs")
+        .update({
+          status: isTakedown ? "taken_down" : "active",
+          takedown_reason: reasonText,
+        })
+        .eq("storage_path", row.storage_path),
+      admin
+        .from("audio_copyright_consents")
+        .update({
+          status: isTakedown ? "taken_down" : "active",
+          takedown_reason: reasonText,
+          handled_by: user.id,
+          handled_at: nowIso,
+        })
+        .eq("storage_path", row.storage_path),
+      // 仅禁用/恢复背景音乐，绝不删除文章正文，并同步所有引用该音频的文章
+      admin
         .from("posts")
-        .update({ bgm_disabled: isTakedown, bgm_disabled_reason: isTakedown ? (reason || "音乐已下架") : null })
-        .eq("id", row.post_id);
-    } else {
-      await admin
-        .from("posts")
-        .update({ bgm_disabled: isTakedown, bgm_disabled_reason: isTakedown ? (reason || "音乐已下架") : null })
-        .eq("bgm_path", row.storage_path);
-    }
+        .update({
+          bgm_disabled: isTakedown,
+          bgm_disabled_reason: isTakedown ? (reason || "音乐已下架") : null,
+        })
+        .eq("bgm_path", row.storage_path),
+    ]);
+    dbError(blobUpd.error);
+    dbError(consentUpd.error);
+    dbError(postUpd.error);
 
     await admin.from("admin_action_logs").insert({
       actor_id: user.id,

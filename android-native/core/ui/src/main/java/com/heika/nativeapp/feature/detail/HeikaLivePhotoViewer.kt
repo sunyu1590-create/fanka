@@ -1,11 +1,13 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,9 +76,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -91,12 +100,17 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val LIVE_HINT_PREFS = "heika_live_photo_prefs"
 private const val KEY_LIVE_HINT_SEEN = "heika_live_photo_hint_seen"
@@ -124,6 +138,7 @@ fun HeikaLivePhotoViewer(
     modifier: Modifier = Modifier,
     contentDescription: String = "实况动图",
     isActive: Boolean = true,
+    paused: Boolean = false,
     variant: LivePhotoViewerVariant = LivePhotoViewerVariant.Fullscreen,
     contentScale: ContentScale = if (variant == LivePhotoViewerVariant.Fullscreen) ContentScale.Fit else ContentScale.Crop,
     motionHasAudio: Boolean = true,
@@ -132,6 +147,7 @@ fun HeikaLivePhotoViewer(
     showMuteButton: Boolean = true,
     aspectRatio: Float? = null,
     onTapContent: (() -> Unit)? = null,
+    onSingleTapOverride: (() -> Unit)? = null,
     onZoomChanged: (Boolean) -> Unit = {},
     onSaveStatic: (() -> Unit)? = null,
     onSaveMotion: (() -> Unit)? = null,
@@ -165,6 +181,18 @@ fun HeikaLivePhotoViewer(
     var hasRenderedFirstFrameOnce by remember(coverUrl, motionUrl) { mutableStateOf(false) }
     var pendingAudioFade by remember(coverUrl, motionUrl) { mutableStateOf(false) }
     var motionError by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var isClipCached by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var isDownloadingClip by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var downloadPercent by remember(coverUrl, motionUrl) { mutableStateOf<Int?>(null) }
+    var downloadLengthUnknown by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var readyFlashTrigger by remember(coverUrl, motionUrl) { mutableIntStateOf(0) }
+    var autoRetryAttempted by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var pendingHoldPlay by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var bufferingHintFromTap by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var cacheCheckDone by remember(coverUrl, motionUrl) { mutableStateOf(false) }
+    var downloadRetryNonce by remember(coverUrl, motionUrl) { mutableIntStateOf(0) }
+    var activeDownloadJob by remember(coverUrl, motionUrl) { mutableStateOf<Job?>(null) }
+    var playerRetryJob by remember(coverUrl, motionUrl) { mutableStateOf<Job?>(null) }
     var liveEndedEventCount by remember(coverUrl, motionUrl) { mutableIntStateOf(0) }
     var livePlayTriggerCount by remember(coverUrl, motionUrl) { mutableIntStateOf(0) }
     var volumeRampJob by remember { mutableStateOf<Job?>(null) }
@@ -176,11 +204,18 @@ fun HeikaLivePhotoViewer(
     val pulseFlash = remember { Animatable(0f) }
     val density = LocalDensity.current
 
-    val effectivePlayable = isActive && hasMotion && !staticOnly && !motionError
+    val effectivePlayable = isActive && !paused && hasMotion && !staticOnly && !motionError
     val currentMuted by rememberUpdatedState(isMuted)
+    val currentIsActive by rememberUpdatedState(isActive)
+    val currentStaticOnly by rememberUpdatedState(staticOnly)
+    val currentMotionError by rememberUpdatedState(motionError)
+    val currentIsClipCached by rememberUpdatedState(isClipCached)
+    val currentIsDownloadingClip by rememberUpdatedState(isDownloadingClip)
+    val currentCacheCheckDone by rememberUpdatedState(cacheCheckDone)
     val currentEffectivePlayable by rememberUpdatedState(effectivePlayable)
     val currentMotionHasAudio by rememberUpdatedState(motionHasAudio)
     val currentOnTapContent by rememberUpdatedState(onTapContent)
+    val currentOnSingleTapOverride by rememberUpdatedState(onSingleTapOverride)
     val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
     val currentAutoLoop by rememberUpdatedState(autoLoopWithDwell)
     val isZoomed = zoomScale > 1.01f
@@ -235,6 +270,18 @@ fun HeikaLivePhotoViewer(
     // Hold MutableState reference so DisposableEffect(motionUrl) always releases the previous player instance.
     val exoPlayerState = remember(motionUrl) { mutableStateOf<ExoPlayer?>(null) }
 
+    val liveAudioAttributes = remember {
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+    }
+
+    fun syncPlayerAudioFocus(player: ExoPlayer, shouldPlayWithSound: Boolean) {
+        // Never request audio focus while muted or idle so silent previews never pause music on ColorOS/OriginOS.
+        runCatching { player.setAudioAttributes(liveAudioAttributes, shouldPlayWithSound) }
+    }
+
     fun markHintSeen() {
         if (!hintSeen) {
             hintSeen = true
@@ -261,6 +308,7 @@ fun HeikaLivePhotoViewer(
         if (!pendingAudioFade || !isPlayingLive) return
         pendingAudioFade = false
         val targetVolume = if (!currentMuted && currentMotionHasAudio) 1f else 0f
+        syncPlayerAudioFocus(player, targetVolume > 0f)
         if (targetVolume > 0f) {
             rampVolumeTo(player, targetVolume, 120L)
         } else {
@@ -274,6 +322,7 @@ fun HeikaLivePhotoViewer(
             val player = exoPlayerState.value
             if (player != null && isPlayingLive && !pendingAudioFade) {
                 val target = if (!lastMutedPref && currentMotionHasAudio) 1f else 0f
+                syncPlayerAudioFocus(player, target > 0f)
                 rampVolumeTo(player, target, 100L)
             }
         }
@@ -293,6 +342,7 @@ fun HeikaLivePhotoViewer(
         val player = exoPlayerState.value
         if (player != null && isPlayingLive && !pendingAudioFade) {
             val target = if (!nextMuted && currentMotionHasAudio) 1f else 0f
+            syncPlayerAudioFocus(player, target > 0f)
             rampVolumeTo(player, target, 100L)
         }
     }
@@ -302,6 +352,7 @@ fun HeikaLivePhotoViewer(
         if (!isPlayingLive) return
         isPlayingLive = false
         val player = exoPlayerState.value ?: return
+        syncPlayerAudioFocus(player, false)
         rampVolumeTo(player, 0f, 180L) {
             if (!isPlayingLive) {
                 runCatching {
@@ -320,6 +371,7 @@ fun HeikaLivePhotoViewer(
         pendingAudioFade = false
         state.value?.let { p ->
             runCatching {
+                p.setAudioAttributes(liveAudioAttributes, false)
                 p.volume = 0f
                 p.pause()
                 p.seekTo(0L)
@@ -329,14 +381,25 @@ fun HeikaLivePhotoViewer(
         state.value = null
     }
 
+    val startLivePlaybackRef = remember { mutableStateOf<(Boolean) -> Unit>({}) }
+
     fun ensurePlayer(): ExoPlayer? {
         if (motionUrl.isNullOrBlank()) return null
         exoPlayerState.value?.let { return it }
         return runCatching {
-            ExoPlayer.Builder(appContext)
+            val renderersFactory = DefaultRenderersFactory(appContext)
+                .setEnableDecoderFallback(true)
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1_500, 8_000, 250, 500)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+            ExoPlayer.Builder(appContext, renderersFactory)
                 .setMediaSourceFactory(HeikaVideoMediaCache.mediaSourceFactory(appContext))
+                .setLoadControl(loadControl)
                 .build()
                 .apply {
+                    setAudioAttributes(liveAudioAttributes, false)
+                    setHandleAudioBecomingNoisy(false)
                     repeatMode = Player.REPEAT_MODE_OFF
                     volume = 0f
                     playWhenReady = false
@@ -346,6 +409,17 @@ fun HeikaLivePhotoViewer(
                             motionReady = true
                             if (isPlayingLive) {
                                 startAudioFadeInIfReady(this@apply)
+                            }
+                        }
+
+                        override fun onVideoSizeChanged(videoSize: VideoSize) {
+                            // Respect rotation metadata (90/270) when cover hasn't already supplied intrinsic dimensions.
+                            val rotated = videoSize.unappliedRotationDegrees == 90 || videoSize.unappliedRotationDegrees == 270
+                            val vw = (if (rotated) videoSize.height else videoSize.width).toFloat()
+                            val vh = (if (rotated) videoSize.width else videoSize.height).toFloat()
+                            if (vw > 0f && vh > 0f && mediaIntrinsicRatio <= 0.05f) {
+                                val par = videoSize.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
+                                mediaIntrinsicRatio = (vw * par) / vh
                             }
                         }
 
@@ -365,16 +439,46 @@ fun HeikaLivePhotoViewer(
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
+                            // Gracefully fall back to the sharp still cover (including 10-bit HEVC decoder failures).
+                            val wasPlaying = isPlayingLive || pendingHoldPlay
                             volumeRampJob?.cancel()
                             pendingAudioFade = false
                             isPlayingLive = false
                             motionReady = false
                             hasRenderedFirstFrameOnce = false
-                            motionError = true
                             runCatching {
+                                setAudioAttributes(liveAudioAttributes, false)
                                 volume = 0f
                                 pause()
                                 seekTo(0L)
+                            }
+                            if (!autoRetryAttempted && currentIsActive && !currentStaticOnly && hasMotion) {
+                                // 1x silent auto-retry after 600ms before surfacing motionError.
+                                autoRetryAttempted = true
+                                playerRetryJob?.cancel()
+                                playerRetryJob = scope.launch {
+                                    delay(600L)
+                                    if (!currentIsActive || currentStaticOnly || currentMotionError || !hasMotion) return@launch
+                                    releasePlayerInstance(exoPlayerState)
+                                    val url = motionUrl
+                                    val cachedNow = !url.isNullOrBlank() && withContext(Dispatchers.IO) {
+                                        runCatching { HeikaVideoMediaCache.isUrlFullyCached(appContext, url) }.getOrDefault(false)
+                                    }
+                                    if (!currentIsActive || currentStaticOnly || currentMotionError) return@launch
+                                    if (!cachedNow) {
+                                        isClipCached = false
+                                        downloadRetryNonce += 1
+                                    } else if (wasPlaying && !currentAutoLoop && currentEffectivePlayable) {
+                                        startLivePlaybackRef.value(false)
+                                    }
+                                }
+                            } else {
+                                isDownloadingClip = false
+                                downloadPercent = null
+                                downloadLengthUnknown = false
+                                pendingHoldPlay = false
+                                bufferingHintFromTap = false
+                                motionError = true
                             }
                         }
                     })
@@ -384,8 +488,9 @@ fun HeikaLivePhotoViewer(
         }.getOrNull()?.also { exoPlayerState.value = it }
     }
 
-    fun startLivePlayback(fromAutoLoop: Boolean = false) {
-        if (!currentEffectivePlayable) return
+    fun startLivePlayback(fromAutoLoop: Boolean = false, ignoreErrorFlag: Boolean = false) {
+        val canStart = if (ignoreErrorFlag) isActive && !paused && hasMotion && !staticOnly else currentEffectivePlayable
+        if (!canStart) return
         if (!fromAutoLoop) {
             livePlayTriggerCount += 1
             markHintSeen()
@@ -425,6 +530,7 @@ fun HeikaLivePhotoViewer(
             startAudioFadeInIfReady(player)
         }
     }
+    startLivePlaybackRef.value = { fromAutoLoop -> startLivePlayback(fromAutoLoop = fromAutoLoop) }
 
     fun toggleMute() {
         if (!hasMotion || !currentMotionHasAudio) return
@@ -434,14 +540,209 @@ fun HeikaLivePhotoViewer(
         val player = exoPlayerState.value
         if (player != null && isPlayingLive && !pendingAudioFade) {
             val target = if (!nextMuted && currentMotionHasAudio) 1f else 0f
+            syncPlayerAudioFocus(player, target > 0f)
             rampVolumeTo(player, target, 100L)
         }
+    }
+
+    // Pre-cache uncached Live Photo clips with smooth % progress and 1x silent auto-retry.
+    LaunchedEffect(isActive, staticOnly, motionError, hasMotion, motionUrl, coverUrl, downloadRetryNonce) {
+        val url = motionUrl
+        if (!isActive || staticOnly || motionError || !hasMotion || url.isNullOrBlank()) {
+            activeDownloadJob?.cancel()
+            activeDownloadJob = null
+            playerRetryJob?.cancel()
+            playerRetryJob = null
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            pendingHoldPlay = false
+            bufferingHintFromTap = false
+            return@LaunchedEffect
+        }
+        if (isClipCached) {
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            cacheCheckDone = true
+            return@LaunchedEffect
+        }
+
+        val alreadyCached = withContext(Dispatchers.IO) {
+            runCatching { HeikaVideoMediaCache.isUrlFullyCached(appContext, url) }.getOrDefault(false)
+        }
+        cacheCheckDone = true
+        if (alreadyCached) {
+            // Already cached before entering: mark ready immediately with NO % and NO distracting flash.
+            isClipCached = true
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            return@LaunchedEffect
+        }
+
+        isDownloadingClip = true
+        downloadPercent = null
+        downloadLengthUnknown = false
+
+        val completion = CompletableDeferred<Boolean>()
+        val lastPushUptime = AtomicLong(0L)
+        val lastPushedPct = AtomicInteger(-2)
+
+        val job = HeikaVideoMediaCache.downloadToCacheWithProgress(
+            context = appContext,
+            url = url,
+            onProgress = { pct, _, _ ->
+                if (!completion.isActive) return@downloadToCacheWithProgress
+                val normalized = if (pct in 0..99) pct else -1
+                val prev = lastPushedPct.get()
+                val now = SystemClock.uptimeMillis()
+                if (normalized >= 0 && prev >= 0 && normalized < prev) return@downloadToCacheWithProgress
+                val shouldEmit = when {
+                    normalized < 0 -> prev == -2
+                    prev < 0 -> true
+                    normalized == prev -> false
+                    normalized >= 99 -> true
+                    now - lastPushUptime.get() >= 90L -> true
+                    else -> false
+                }
+                if (!shouldEmit) return@downloadToCacheWithProgress
+                lastPushedPct.set(normalized)
+                lastPushUptime.set(now)
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (!completion.isActive) return@launch
+                    if (normalized in 0..99) {
+                        downloadLengthUnknown = false
+                        downloadPercent = normalized
+                    } else {
+                        downloadLengthUnknown = true
+                    }
+                }
+            },
+            onComplete = { success ->
+                completion.complete(success)
+            },
+        )
+        activeDownloadJob = job
+        if (job == null) {
+            val recheckCached = withContext(Dispatchers.IO) {
+                runCatching { HeikaVideoMediaCache.isUrlFullyCached(appContext, url) }.getOrDefault(false)
+            }
+            val shouldAutoPlay = pendingHoldPlay
+            pendingHoldPlay = false
+            bufferingHintFromTap = false
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            if (recheckCached) {
+                isClipCached = true
+                readyFlashTrigger += 1
+            }
+            if (shouldAutoPlay && currentEffectivePlayable) {
+                startLivePlayback()
+            }
+            return@LaunchedEffect
+        }
+        job.invokeOnCompletion {
+            if (completion.isActive) completion.complete(false)
+        }
+        val success = try {
+            completion.await()
+        } finally {
+            completion.cancel()
+            if (job.isActive) {
+                job.cancel()
+            }
+            if (activeDownloadJob === job) {
+                activeDownloadJob = null
+            }
+        }
+        if (success) {
+            val shouldAutoPlay = pendingHoldPlay
+            pendingHoldPlay = false
+            bufferingHintFromTap = false
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            isClipCached = true
+            readyFlashTrigger += 1
+            if (shouldAutoPlay && currentEffectivePlayable) {
+                startLivePlayback()
+            }
+        } else if (!autoRetryAttempted) {
+            // 1x silent auto-retry after 600ms before surfacing motionError.
+            autoRetryAttempted = true
+            downloadPercent = null
+            downloadLengthUnknown = false
+            delay(600L)
+            if (currentIsActive && !currentStaticOnly && !currentMotionError) {
+                downloadRetryNonce += 1
+            }
+        } else {
+            isDownloadingClip = false
+            downloadPercent = null
+            downloadLengthUnknown = false
+            pendingHoldPlay = false
+            bufferingHintFromTap = false
+            motionError = true
+        }
+    }
+
+    // Fallback to ExoPlayer bufferedPercentage (1..99) when Content-Length is unknown.
+    LaunchedEffect(isDownloadingClip, downloadLengthUnknown, isActive, staticOnly, motionError, exoPlayerState.value) {
+        if (!isDownloadingClip || !downloadLengthUnknown || !isActive || staticOnly || motionError) {
+            return@LaunchedEffect
+        }
+        val player = exoPlayerState.value ?: return@LaunchedEffect
+        while (currentIsDownloadingClip && downloadLengthUnknown && currentIsActive && !currentStaticOnly && !currentMotionError) {
+            val bufPct = runCatching { player.bufferedPercentage }.getOrDefault(0)
+            if (bufPct in 1..99) {
+                downloadPercent = bufPct
+            }
+            delay(200L)
+        }
+    }
+
+    // Auto-dismiss tap-triggered buffering hint after a gentle pause or once download completes.
+    LaunchedEffect(bufferingHintFromTap, isDownloadingClip) {
+        if (!bufferingHintFromTap) return@LaunchedEffect
+        if (!isDownloadingClip) {
+            bufferingHintFromTap = false
+            return@LaunchedEffect
+        }
+        delay(2_200L)
+        bufferingHintFromTap = false
     }
 
     // Immediate mute, pause, reset, and release whenever inactive, staticOnly, errored, or motionUrl changes.
     LaunchedEffect(isActive, staticOnly, motionError, motionUrl) {
         if (!isActive || staticOnly || motionError) {
             releasePlayerInstance(exoPlayerState)
+        }
+    }
+    // Freeze cleanly on still cover frame while paused without releasing the prepared player.
+    LaunchedEffect(paused) {
+        if (paused) {
+            pendingAudioFade = false
+            pendingHoldPlay = false
+            volumeRampJob?.cancel()
+            if (isPlayingLive) {
+                isPlayingLive = false
+            }
+            exoPlayerState.value?.let { p ->
+                runCatching {
+                    p.setAudioAttributes(liveAudioAttributes, false)
+                    p.volume = 0f
+                    p.pause()
+                    p.seekTo(0L)
+                }
+            }
+        }
+    }
+    DisposableEffect(coverUrl, motionUrl) {
+        onDispose {
+            playerRetryJob?.cancel()
+            playerRetryJob = null
         }
     }
     DisposableEffect(motionUrl, exoPlayerState) {
@@ -451,11 +752,15 @@ fun HeikaLivePhotoViewer(
     }
 
     // Auto-play loop with calm static dwell (e.g. feed inline Live Photo): play once -> 320ms fade back -> dwell -> replay.
-    LaunchedEffect(autoLoopWithDwell, loopDwellMs, isActive, staticOnly, motionError, hasMotion, motionUrl, coverUrl) {
-        if (!autoLoopWithDwell || !isActive || staticOnly || motionError || !hasMotion) return@LaunchedEffect
+    LaunchedEffect(autoLoopWithDwell, loopDwellMs, isActive, paused, staticOnly, motionError, hasMotion, motionUrl, coverUrl) {
+        if (!autoLoopWithDwell || !isActive || paused || staticOnly || motionError || !hasMotion) return@LaunchedEffect
         val dwell = loopDwellMs.coerceAtLeast(300L)
         delay(280L)
         while (currentEffectivePlayable && !staticOnly && !motionError) {
+            while (currentEffectivePlayable && !staticOnly && !motionError && (!currentCacheCheckDone || currentIsDownloadingClip)) {
+                delay(80L)
+            }
+            if (!currentEffectivePlayable || staticOnly || motionError) break
             val expectedEnd = liveEndedEventCount
             startLivePlayback(fromAutoLoop = true)
             val startedAt = SystemClock.uptimeMillis()
@@ -484,7 +789,7 @@ fun HeikaLivePhotoViewer(
         label = "live-photo-scale",
     )
     val motionAlpha by animateFloatAsState(
-        targetValue = if (isPlayingLive && motionReady && !motionError) 1f else 0f,
+        targetValue = if (isPlayingLive && motionReady && hasRenderedFirstFrameOnce && !motionError) 1f else 0f,
         animationSpec = tween(
             durationMillis = if (isPlayingLive) 220 else 320,
             easing = FastOutSlowInEasing,
@@ -555,6 +860,7 @@ fun HeikaLivePhotoViewer(
                         var movedX = 0f
                         var movedY = 0f
                         var holdingLive = false
+                        var holdingWhileLoading = false
                         var startedByHold = false
                         var cancelledByDrag = false
                         var multiTouchSeen = false
@@ -570,8 +876,13 @@ fun HeikaLivePhotoViewer(
                             delay(longPressMs)
                             if (!cancelledByDrag && !multiTouchSeen && !finished && zoomScale <= 1.02f && currentEffectivePlayable && !currentAutoLoop) {
                                 holdingLive = true
-                                startedByHold = true
-                                startLivePlayback()
+                                if (currentIsDownloadingClip && !currentIsClipCached) {
+                                    holdingWhileLoading = true
+                                    pendingHoldPlay = true
+                                } else {
+                                    startedByHold = true
+                                    startLivePlayback()
+                                }
                             }
                         }
                         try {
@@ -588,11 +899,15 @@ fun HeikaLivePhotoViewer(
                                         holdJob.cancel()
                                         pendingTapJob?.cancel()
                                         pendingTapJob = null
-                                        if (startedByHold) {
+                                        if (holdingWhileLoading) {
+                                            holdingWhileLoading = false
+                                            pendingHoldPlay = false
+                                        }
+                                        if (startedByHold || (holdingLive && isPlayingLive)) {
                                             startedByHold = false
-                                            holdingLive = false
                                             stopLivePlayback()
                                         }
+                                        holdingLive = false
                                     }
                                     val p0 = pressed[0].position
                                     val p1 = pressed[1].position
@@ -648,13 +963,20 @@ fun HeikaLivePhotoViewer(
                             }
                         } finally {
                             holdJob.cancel()
-                            if (startedByHold) {
+                            val wasHoldInteraction = startedByHold || holdingLive
+                            if (holdingWhileLoading) {
+                                holdingWhileLoading = false
+                                pendingHoldPlay = false
+                                if (isPlayingLive) {
+                                    stopLivePlayback()
+                                }
+                            } else if (startedByHold) {
                                 stopLivePlayback()
                             }
                             if (zoomScale < 1.04f && (zoomScale != 1f || zoomOffset != Offset.Zero)) {
                                 animateZoomTo(1f, Offset.Zero)
                             }
-                            if (finished && !multiTouchSeen && !startedByHold && !cancelledByDrag) {
+                            if (finished && !multiTouchSeen && !wasHoldInteraction && !cancelledByDrag) {
                                 val now = SystemClock.uptimeMillis()
                                 val tapPos = down.position
                                 val isDoubleTap = now - lastTapMs < 280L && (tapPos - lastTapPos).getDistance() < 260f
@@ -664,19 +986,25 @@ fun HeikaLivePhotoViewer(
                                     lastTapMs = 0L
                                     if (zoomScale > 1.02f) {
                                         animateZoomTo(1f, Offset.Zero)
-                                    } else {
+                                    } else if (variant != LivePhotoViewerVariant.Inline || currentOnSingleTapOverride == null) {
                                         animateZoomTo(2.2f, Offset.Zero)
                                     }
                                 } else {
                                     lastTapMs = now
                                     lastTapPos = tapPos
-                                    val tapCb = currentOnTapContent
+                                    val overrideCb = if (variant == LivePhotoViewerVariant.Inline) currentOnSingleTapOverride else null
+                                    val tapCb = overrideCb ?: currentOnTapContent
                                     if (tapCb != null) {
                                         pendingTapJob?.cancel()
                                         pendingTapJob = scope.launch {
                                             delay(240L)
                                             pendingTapJob = null
-                                            currentOnTapContent?.invoke()
+                                            val activeCb = if (variant == LivePhotoViewerVariant.Inline) {
+                                                currentOnSingleTapOverride ?: currentOnTapContent
+                                            } else {
+                                                currentOnTapContent
+                                            }
+                                            activeCb?.invoke()
                                         }
                                     }
                                 }
@@ -719,12 +1047,15 @@ fun HeikaLivePhotoViewer(
                             false,
                         ) as PlayerView).apply {
                             useController = false
+                            setKeepContentOnPlayerReset(true)
                             resizeMode = if (contentScale == ContentScale.Crop) {
                                 AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             } else {
                                 AspectRatioFrameLayout.RESIZE_MODE_FIT
                             }
                             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            findViewById<android.view.View?>(androidx.media3.ui.R.id.exo_shutter)
+                                ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -733,9 +1064,20 @@ fun HeikaLivePhotoViewer(
                         }
                     },
                     update = { view ->
+                        val targetResize = if (contentScale == ContentScale.Crop) {
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        } else {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        }
+                        if (view.resizeMode != targetResize) {
+                            view.resizeMode = targetResize
+                        }
                         if (view.player !== activePlayer) {
                             view.player = activePlayer
                         }
+                    },
+                    onRelease = { view ->
+                        view.player = null
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -775,14 +1117,17 @@ fun HeikaLivePhotoViewer(
         ) {
             LivePhotoPill(
                 label = when {
-                    staticOnly -> "静图"
+                    staticOnly -> HeikaLocale.t("静图")
                     variant == LivePhotoViewerVariant.Inline -> "LIVE"
-                    else -> "LIVE · 实况动图"
+                    else -> HeikaLocale.t("LIVE · 实况动图")
                 },
                 isPlaying = isPlayingLive && !motionError,
                 isStaticOnly = staticOnly,
                 isActive = isActive,
+                isDownloadingClip = isDownloadingClip && !isClipCached && !motionError,
+                downloadPercent = downloadPercent,
                 playTriggerCount = livePlayTriggerCount,
+                readyFlashTrigger = readyFlashTrigger,
                 hazeState = mediaHazeState,
                 modifier = Modifier.align(Alignment.TopStart),
                 onClick = {
@@ -790,10 +1135,17 @@ fun HeikaLivePhotoViewer(
                     if (motionError) {
                         motionError = false
                         staticOnly = false
-                        startLivePlayback()
+                        autoRetryAttempted = false
+                        if (isClipCached) {
+                            startLivePlayback(ignoreErrorFlag = true)
+                        } else {
+                            downloadRetryNonce += 1
+                        }
                     } else if (staticOnly) {
                         staticOnly = false
-                        if (!autoLoopWithDwell) startLivePlayback()
+                        if (!autoLoopWithDwell && isClipCached) startLivePlayback()
+                    } else if (isDownloadingClip && !isClipCached) {
+                        bufferingHintFromTap = true
                     } else if (isPlayingLive) {
                         if (autoLoopWithDwell) staticOnly = true
                         stopLivePlayback()
@@ -818,9 +1170,9 @@ fun HeikaLivePhotoViewer(
                     Icon(
                         imageVector = if (isMuted || !motionHasAudio) HeikaIcons.VolumeOff else HeikaIcons.VolumeOn,
                         contentDescription = when {
-                            !motionHasAudio -> "此实况无声音"
-                            isMuted -> "取消静音"
-                            else -> "静音"
+                            !motionHasAudio -> HeikaLocale.t("此实况无声音")
+                            isMuted -> HeikaLocale.t("取消静音")
+                            else -> HeikaLocale.t("静音")
                         },
                         tint = Color.White.copy(alpha = if (motionHasAudio) 0.94f else 0.48f),
                         modifier = Modifier.size(if (variant == LivePhotoViewerVariant.Fullscreen) 17.dp else 14.dp),
@@ -845,9 +1197,9 @@ fun HeikaLivePhotoViewer(
                 ),
         ) {
             Text(
-                text = "实况加载失败，已显示静图",
+                text = HeikaLocale.t("实况加载失败，已显示静图"),
                 color = Color.White.copy(alpha = 0.88f),
-                style = TextStyle(
+                style = LocalTextStyle.current.copy(
                     fontSize = 11.sp,
                     lineHeight = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -863,9 +1215,51 @@ fun HeikaLivePhotoViewer(
             )
         }
 
+        // Gentle hold/tap-while-loading buffering hint (never a video scrubber or progress bar)
+        val showBufferingHint = hasMotion && !staticOnly && !motionError && isDownloadingClip && !isClipCached && (pendingHoldPlay || bufferingHintFromTap)
+        AnimatedVisibility(
+            visible = showBufferingHint,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .then(
+                    if (variant == LivePhotoViewerVariant.Fullscreen) {
+                        Modifier.navigationBarsPadding().padding(bottom = 78.dp)
+                    } else {
+                        Modifier.padding(bottom = 12.dp)
+                    },
+                ),
+        ) {
+            val pct = downloadPercent
+            val hintText = if (pct != null && pct in 0..99) {
+                "${HeikaLocale.t("实况缓冲中")} $pct%"
+            } else {
+                HeikaLocale.t("实况缓冲中…")
+            }
+            Text(
+                text = hintText,
+                color = Color.White.copy(alpha = 0.90f),
+                style = LocalTextStyle.current.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xA614161D))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+
         // First-time subtle ceremonial hint ("按住画面感受实况"), dismissed permanently after first activation
         AnimatedVisibility(
-            visible = variant == LivePhotoViewerVariant.Fullscreen && !hintSeen && effectivePlayable && !isPlayingLive && !motionError,
+            visible = variant == LivePhotoViewerVariant.Fullscreen && !hintSeen && effectivePlayable && !isPlayingLive && !motionError && !showBufferingHint,
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(200)),
             modifier = Modifier
@@ -874,9 +1268,9 @@ fun HeikaLivePhotoViewer(
                 .padding(bottom = 78.dp),
         ) {
             Text(
-                text = "按住画面感受实况",
+                text = HeikaLocale.t("按住画面感受实况"),
                 color = Color.White.copy(alpha = 0.90f),
-                style = TextStyle(
+                style = LocalTextStyle.current.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -908,7 +1302,7 @@ fun HeikaLivePhotoViewer(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 LiveBottomPillItem(
-                    label = if (staticOnly) "静态" else "实况",
+                    label = if (staticOnly) HeikaLocale.t("静态") else HeikaLocale.t("实况"),
                     active = !staticOnly,
                     onClick = {
                         val nextStatic = !staticOnly
@@ -923,7 +1317,7 @@ fun HeikaLivePhotoViewer(
                             .background(Color.White.copy(alpha = 0.18f)),
                     )
                     LiveBottomPillItem(
-                        label = "保存静图",
+                        label = HeikaLocale.t("保存静图"),
                         active = false,
                         onClick = onSaveStatic,
                     )
@@ -935,7 +1329,7 @@ fun HeikaLivePhotoViewer(
                             .background(Color.White.copy(alpha = 0.18f)),
                     )
                     LiveBottomPillItem(
-                        label = "保存实况",
+                        label = HeikaLocale.t("保存实况"),
                         active = false,
                         onClick = onSaveMotion,
                     )
@@ -951,7 +1345,10 @@ private fun LivePhotoPill(
     isPlaying: Boolean,
     isStaticOnly: Boolean,
     isActive: Boolean,
+    isDownloadingClip: Boolean = false,
+    downloadPercent: Int? = null,
     playTriggerCount: Int,
+    readyFlashTrigger: Int = 0,
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -964,19 +1361,35 @@ private fun LivePhotoPill(
     val iconAnim = remember { Animatable(0f) }
     val shimmerAnim = remember { Animatable(-0.6f) }
     var textWidthPx by remember { mutableFloatStateOf(0f) }
+    var lastPlayTrigger by remember { mutableIntStateOf(playTriggerCount) }
+    var lastReadyTrigger by remember { mutableIntStateOf(readyFlashTrigger) }
 
-    LaunchedEffect(isActive, playTriggerCount, isStaticOnly) {
-        if (isActive && !isStaticOnly) {
+    LaunchedEffect(isActive, playTriggerCount, readyFlashTrigger, isStaticOnly) {
+        val playChanged = playTriggerCount > 0 && playTriggerCount != lastPlayTrigger
+        val readyChanged = readyFlashTrigger > 0 && readyFlashTrigger != lastReadyTrigger
+        lastPlayTrigger = playTriggerCount
+        lastReadyTrigger = readyFlashTrigger
+        if (!isActive || isStaticOnly) {
+            iconAnim.snapTo(0f)
+            shimmerAnim.snapTo(-0.6f)
+        } else if (playChanged || readyChanged) {
             iconAnim.snapTo(0f)
             shimmerAnim.snapTo(-0.6f)
             launch {
                 iconAnim.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
             }
             shimmerAnim.animateTo(1.6f, tween(durationMillis = 650, easing = FastOutSlowInEasing))
-        } else {
-            iconAnim.snapTo(0f)
-            shimmerAnim.snapTo(-0.6f)
         }
+    }
+
+    val showPercent = !isStaticOnly && downloadPercent != null && downloadPercent in 0..99
+    val showUnknownDot = !isStaticOnly && isDownloadingClip && !showPercent
+    val showLoadingSuffix = showPercent || showUnknownDot
+    val suffixHolder = remember { arrayOf("") }
+    if (showPercent) {
+        suffixHolder[0] = "$downloadPercent%"
+    } else if (showUnknownDot) {
+        suffixHolder[0] = "…"
     }
 
     val shimmerPos = shimmerAnim.value
@@ -1028,9 +1441,11 @@ private fun LivePhotoPill(
                 pillShape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.5.dp, vertical = 2.dp),
+            .animateContentSize(tween(durationMillis = 180, easing = FastOutSlowInEasing))
+            .heightIn(min = 24.dp)
+            .padding(horizontal = 9.5.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.5.dp),
     ) {
         val iconProgress = iconAnim.value
         val iconPop = if (iconProgress in 0.001f..0.999f) {
@@ -1043,7 +1458,7 @@ private fun LivePhotoPill(
             isStaticOnly = isStaticOnly,
             animProgress = iconProgress,
             modifier = Modifier
-                .size(10.5.dp)
+                .size(12.5.dp)
                 .graphicsLayer {
                     rotationZ = 90f * iconProgress
                     scaleX = iconPop
@@ -1051,21 +1466,23 @@ private fun LivePhotoPill(
                 },
         )
         val textStyle = if (shimmerBrush != null) {
-            TextStyle(
+            LocalTextStyle.current.copy(
                 brush = shimmerBrush,
-                fontSize = 9.5.sp,
-                lineHeight = 11.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.3.sp,
+                fontFeatureSettings = "tnum",
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             )
         } else {
-            TextStyle(
+            LocalTextStyle.current.copy(
                 color = baseTextColor,
-                fontSize = 9.5.sp,
-                lineHeight = 11.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.3.sp,
+                fontFeatureSettings = "tnum",
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             )
         }
@@ -1076,6 +1493,25 @@ private fun LivePhotoPill(
             onTextLayout = { textWidthPx = it.size.width.toFloat() },
             style = textStyle,
         )
+        AnimatedVisibility(
+            visible = showLoadingSuffix,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(180)),
+        ) {
+            Text(
+                text = suffixHolder[0],
+                maxLines = 1,
+                softWrap = false,
+                style = LocalTextStyle.current.copy(
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+            )
+        }
     }
 }
 
@@ -1089,7 +1525,7 @@ private fun LiveConcentricRingsIcon(
     Canvas(modifier = modifier) {
         val c = center
         val maxR = size.minDimension / 2f
-        val strokePx = 0.85.dp.toPx()
+        val strokePx = 0.95.dp.toPx()
         val baseAlpha = if (isStaticOnly) 0.42f else 0.90f
         val dotAlpha = when {
             isStaticOnly -> 0.42f
@@ -1148,7 +1584,7 @@ private fun LiveBottomPillItem(
             text = label,
             maxLines = 1,
             softWrap = false,
-            style = TextStyle(
+            style = LocalTextStyle.current.copy(
                 color = Color.White.copy(alpha = if (active) 1f else 0.84f),
                 fontSize = 11.sp,
                 lineHeight = 13.sp,

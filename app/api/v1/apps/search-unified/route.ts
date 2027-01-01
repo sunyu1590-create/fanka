@@ -3,6 +3,7 @@ import { context, respond } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { getCachedOrFetch } from "@/lib/server/ttl-cache";
 import { enforceGuestRate, enforceGuestTotal } from "@/lib/server/guest-rate";
+import { enforceGuestAllSearchQuota } from "@/lib/server/github-live";
 import { queryAppsCatalog } from "@/lib/server/apps-search";
 import { getUnifiedSearchSnapshot, queryUnifiedSuggestions } from "@/lib/server/unified-search";
 
@@ -42,6 +43,9 @@ export async function GET(req: NextRequest) {
         didYouMean: null,
         guestCapped: false,
       };
+    }
+    if (!user) {
+      await enforceGuestAllSearchQuota(req, safeQ);
     }
     const cacheKey = `unified_search_v3:${safeQ.toLowerCase()}`;
 

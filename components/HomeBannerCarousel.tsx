@@ -821,11 +821,7 @@ export default function HomeBannerCarousel({
               className="hb-mute"
               aria-label={userPaused ? "继续自动轮播" : "暂停自动轮播"}
               onClick={() => {
-                setUserPaused((value) => {
-                  if (!value) flash("已暂停自动轮播");
-                  else flash("已继续自动轮播");
-                  return !value;
-                });
+                setUserPaused((value) => !value);
               }}
             >
               {userPaused ? <Play size={13} /> : <Pause size={13} />}
@@ -844,7 +840,6 @@ export default function HomeBannerCarousel({
           </span>
         ) : null}
 
-        {userPaused ? <span className="hb-badge">已暂停</span> : null}
         {notice ? <span className="hb-badge hb-badge--notice" role="status">{notice}</span> : null}
         {fromCache ? <span className="hb-badge hb-badge--cache">本地缓存 · 正在校验</span> : null}
       </div>

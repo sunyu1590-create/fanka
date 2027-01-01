@@ -60,18 +60,32 @@ test("Official link parser and canonical helpers support /apps/<slug> and /apps/
   assert.match(canonicalDeveloperLink("heika-lab"), /\/apps\/developers\/heika-lab$/);
 });
 
-test("HEIKA APPS server security: 100MB limit, SSRF guard, real scanner/quarantine, store_entitlements, atomic RPC", () => {
+test("HEIKA APPS server security: 600MB limit, streaming direct upload, SSRF guard, real scanner/quarantine, store_entitlements, atomic RPC", () => {
   const appsLib = fs.readFileSync(path.join(root, "lib/server/apps.ts"), "utf8");
-  assert.match(appsLib, /100 \* 1024 \* 1024/);
+  assert.match(appsLib, /600 \* 1024 \* 1024/);
   assert.match(appsLib, /169\\\.254\\\./);
   assert.match(appsLib, /127\\\./);
   assert.match(appsLib, /localhost/);
   assert.match(appsLib, /verifyAppFileSignature/);
   assert.match(appsLib, /store_entitlements/);
+  for (const ext of ["apks", "xapk", "apkm", "aab", "msix", "msixbundle", "appx", "pkg", "rpm", "flatpak", "snap", "xz", "bz2", "ipa", "hap"]) {
+    assert.match(appsLib, new RegExp(`"${ext}"`), `Missing app extension ${ext}`);
+  }
+  assert.match(appsLib, /\.tar\.xz/);
+  assert.match(appsLib, /\.tar\.bz2/);
+  assert.match(appsLib, /0xfd/);
+  assert.match(appsLib, /0x78 && bytes\[1\] === 0x61 && bytes\[2\] === 0x72 && bytes\[3\] === 0x21/);
+  assert.match(appsLib, /0xed && bytes\[1\] === 0xab && bytes\[2\] === 0xee && bytes\[3\] === 0xdb/);
 
   const uploadRoute = fs.readFileSync(path.join(root, "app/api/v1/apps/upload/route.ts"), "utf8");
   assert.match(uploadRoute, /clamscan/);
   assert.match(uploadRoute, /quarantined/);
+
+  const initRoute = fs.readFileSync(path.join(root, "app/api/v1/apps/upload/init/route.ts"), "utf8");
+  assert.match(initRoute, /createSignedUploadUrl/);
+  const commitRoute = fs.readFileSync(path.join(root, "app/api/v1/apps/upload/commit/route.ts"), "utf8");
+  assert.match(commitRoute, /createHash\("sha256"\)/);
+  assert.match(commitRoute, /quarantined/);
 
   const adminRoute = fs.readFileSync(path.join(root, "app/api/v1/admin/apps/route.ts"), "utf8");
   assert.match(adminRoute, /quarantinedFiles/);
@@ -131,6 +145,8 @@ test("HEIKA APPS full feature wiring: post_app_links, DM share, developer team/r
   assert.match(publishClient, /作品定位与基础信息/);
   assert.match(publishClient, /视觉封面与详情呈现/);
   assert.match(publishClient, /预览与提交审核/);
+  assert.doesNotMatch(publishClient, /自动病毒扫描/);
+  assert.match(publishClient, /SHA-256 校验 \+ 安全复核上架/);
   assert.match(devClient, /recall_version/);
   assert.match(devClient, /add_member/);
   assert.match(devClient, /revoke_member/);

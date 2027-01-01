@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.series
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.tourTarget
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -72,13 +73,11 @@ import com.heika.nativeapp.ui.HeikaSharedSourceTracker
 import com.heika.nativeapp.ui.LocalHeikaImageLoader
 import com.heika.nativeapp.ui.heikaElasticPress
 import com.heika.nativeapp.ui.heikaSharedSeriesCover
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.heikaCoverGradientBrush
 import com.heika.nativeapp.ui.rememberHeikaCoverAccent
-import kotlinx.coroutines.launch
 import com.heika.nativeapp.ui.heikaSmallCoverRequest
 
 private val SORTS = listOf("recommended" to "推荐", "hot" to "热门", "updated" to "更新", "new" to "最新", "follows" to "收藏")
@@ -102,7 +101,6 @@ fun SeriesChannelPane(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     var showAllContinue by remember { mutableStateOf(false) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 36 }
@@ -115,7 +113,7 @@ fun SeriesChannelPane(
         return
     }
     if (state.error != null && data == null) {
-        SeriesChannelError(state.error ?: "合集加载失败", onRetry = viewModel::refresh, modifier = modifier.padding(top = topContentPadding))
+        SeriesChannelError(state.error ?: HeikaLocale.t("合集加载失败"), onRetry = viewModel::refresh, modifier = modifier.padding(top = topContentPadding))
         return
     }
 
@@ -141,7 +139,7 @@ fun SeriesChannelPane(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     item(key = "all") {
-                        SeriesChip("全部", state.category == null) { viewModel.selectCategory(null) }
+                        SeriesChip(HeikaLocale.t("全部"), state.category == null) { viewModel.selectCategory(null) }
                     }
                     items(data.categories, key = { "cat-${it.first}" }, contentType = { "cat-chip" }) { (id, name) ->
                         SeriesChip(name, state.category == id) { viewModel.selectCategory(if (state.category == id) null else id) }
@@ -156,8 +154,8 @@ fun SeriesChannelPane(
                     if (data.categories.size > 1) SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = if (data.featuredSource == "editorial") "编辑精选" else "值得从头读",
-                        title = "本周精选",
-                        trailing = "${data.featured.size} 个合集",
+                        title = HeikaLocale.t("本周精选"),
+                        trailing = HeikaLocale.t("${data.featured.size} 个合集"),
                     )
                     val lead = data.featured.first()
                     val rest = data.featured.drop(1).take(3)
@@ -174,7 +172,7 @@ fun SeriesChannelPane(
                         ) {
                             HeikaSharedSourceTracker.selectSeries(lead.id, "series-featured")
                             HeikaSharedSourceTracker.putSeriesPreview(
-                                HeikaSeriesPreview(lead.id, lead.title, lead.coverUrl, "合集", lead.chapters, lead.followCount),
+                                HeikaSeriesPreview(lead.id, lead.title, lead.coverUrl, HeikaLocale.t("合集"), lead.chapters, lead.followCount),
                             )
                             onOpenSeries(lead.id)
                         }
@@ -189,7 +187,7 @@ fun SeriesChannelPane(
                                     ) {
                                         HeikaSharedSourceTracker.selectSeries(card.id, "series-mini")
                                         HeikaSharedSourceTracker.putSeriesPreview(
-                                            HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                            HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                                         )
                                         onOpenSeries(card.id)
                                     }
@@ -198,37 +196,7 @@ fun SeriesChannelPane(
                         }
                     }
 
-                    // 4 个应用中心同款水印方块：图标放右下角并倾斜淡显，背景从对应合集封面异步提取主色混色。
-                    Spacer(Modifier.height(10.dp))
-                    val scrollToAll: (String) -> Unit = { sortKey ->
-                        viewModel.selectSort(sortKey)
-                        scope.launch {
-                            val idx = listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == "all-head" }?.index
-                                ?: (listState.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
-                            listState.animateScrollToItem(idx)
-                        }
-                    }
-                    SeriesQuickTilesGrid(
-                        featuredCover = data.featured.firstOrNull()?.coverUrl,
-                        trendingCover = data.trending.firstOrNull()?.coverUrl ?: data.all.getOrNull(1)?.coverUrl,
-                        updatedCover = data.updated.firstOrNull()?.coverUrl ?: data.all.getOrNull(2)?.coverUrl,
-                        savedCover = data.continueReading.firstOrNull()?.coverUrl ?: data.all.getOrNull(3)?.coverUrl,
-                        onOpenFeatured = {
-                            val target = data.featured.first()
-                            HeikaSharedSourceTracker.selectSeries(target.id, "series-quick-featured")
-                            HeikaSharedSourceTracker.putSeriesPreview(
-                                HeikaSeriesPreview(target.id, target.title, target.coverUrl, "合集", target.chapters, target.followCount),
-                            )
-                            onOpenSeries(target.id)
-                        },
-                        onOpenTrending = { scrollToAll("hot") },
-                        onOpenUpdated = { scrollToAll("updated") },
-                        onOpenSaved = {
-                            if (data.continueReading.isNotEmpty()) showAllContinue = true
-                            else scrollToAll("follows")
-                        },
-                    )
+                    // 已按产品要求隐藏 4 个快捷筛选方块（编辑精选 / 近期热门 / 最近更新 / 继续阅读），保留 SeriesQuickTilesGrid 定义以便后续恢复。
                 }
             }
         }
@@ -237,7 +205,7 @@ fun SeriesChannelPane(
             item(key = "trending") {
                 Column(Modifier.padding(top = 16.dp)) {
                     SeriesSectionDivider()
-                    SeriesSectionHead(kicker = "近 72 小时互动", title = "近期热门", trailing = "按点赞 · 收藏 · 阅读")
+                    SeriesSectionHead(kicker = "近 72 小时互动", title = HeikaLocale.t("近期热门"), trailing = HeikaLocale.t("按点赞 · 收藏 · 阅读"))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -251,7 +219,7 @@ fun SeriesChannelPane(
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-trending")
                                 HeikaSharedSourceTracker.putSeriesPreview(
-                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                                 )
                                 onOpenSeries(card.id)
                             }
@@ -268,8 +236,8 @@ fun SeriesChannelPane(
                     SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = "接着上次",
-                        title = "继续阅读",
-                        trailing = "全部 ${data.continueReading.size} ›",
+                        title = HeikaLocale.t("继续阅读"),
+                        trailing = HeikaLocale.t("全部 ${data.continueReading.size} ›"),
                         onTrailingClick = { showAllContinue = true },
                     )
                     LazyRow(
@@ -285,7 +253,7 @@ fun SeriesChannelPane(
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-continue")
                                 HeikaSharedSourceTracker.putSeriesPreview(
-                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                                 )
                                 onOpenSeries(card.id)
                             }
@@ -306,8 +274,8 @@ fun SeriesChannelPane(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("继续阅读", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${data.continueReading.size} 个合集", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(HeikaLocale.t("继续阅读"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("${data.continueReading.size} 个合集"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                             HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                             LazyColumn(
@@ -324,7 +292,7 @@ fun SeriesChannelPane(
                                                     showAllContinue = false
                                                     HeikaSharedSourceTracker.selectSeries(card.id, "series-continue")
                                                     HeikaSharedSourceTracker.putSeriesPreview(
-                                                        HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                                        HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                                                     )
                                                     onOpenSeries(card.id)
                                                 }
@@ -336,7 +304,7 @@ fun SeriesChannelPane(
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                    Text(HeikaLocale.t("已读 ${card.readCount}/${card.chapters} 章"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                                     Text("${card.progressPercent}%", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                                 Box(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -359,7 +327,7 @@ fun SeriesChannelPane(
             item(key = "updated") {
                 Column(Modifier.padding(top = 16.dp)) {
                     SeriesSectionDivider()
-                    SeriesSectionHead(kicker = "刚更新", title = "最近更新", trailing = null)
+                    SeriesSectionHead(kicker = "刚更新", title = HeikaLocale.t("最近更新"), trailing = null)
                     Column(Modifier.padding(horizontal = 18.dp)) {
                         val updatedList = data.updated.take(6)
                         updatedList.forEachIndexed { index, card ->
@@ -371,7 +339,7 @@ fun SeriesChannelPane(
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-updated")
                                 HeikaSharedSourceTracker.putSeriesPreview(
-                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                    HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                                 )
                                 onOpenSeries(card.id)
                             }
@@ -394,7 +362,7 @@ fun SeriesChannelPane(
                     SeriesSectionDivider()
                     SeriesSectionHead(
                         kicker = if (data.recommendedColdStart) "先看看大家都在读" else "按你的收藏与阅读",
-                        title = "为你推荐",
+                        title = HeikaLocale.t("为你推荐"),
                         trailing = null,
                     )
                     LazyRow(
@@ -411,7 +379,7 @@ fun SeriesChannelPane(
                             ) {
                                 HeikaSharedSourceTracker.selectSeries(card.id, "series-rec")
                                 HeikaSharedSourceTracker.putSeriesPreview(
-                                    HeikaSeriesPreview(resolved.id, resolved.title, resolved.coverUrl, "合集", resolved.chapters, resolved.followCount),
+                                    HeikaSeriesPreview(resolved.id, resolved.title, resolved.coverUrl, HeikaLocale.t("合集"), resolved.chapters, resolved.followCount),
                                 )
                                 onOpenSeries(card.id)
                             }
@@ -424,7 +392,7 @@ fun SeriesChannelPane(
         item(key = "all-head") {
             Column(Modifier.padding(top = 18.dp)) {
                 SeriesSectionDivider()
-                SeriesSectionHead(kicker = "按标签读下去", title = "全部合集", trailing = "${data.total} 个")
+                SeriesSectionHead(kicker = "按标签读下去", title = HeikaLocale.t("全部合集"), trailing = HeikaLocale.t("${data.total} 个"))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -446,11 +414,11 @@ fun SeriesChannelPane(
                 ) {
                     Icon(HeikaIcons.List, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f), modifier = Modifier.size(26.dp))
                     Text(
-                        if (state.category != null) "这个分类下暂时没有合集" else "还没有公开的合集",
+                        if (state.category != null) HeikaLocale.t("这个分类下暂时没有合集") else HeikaLocale.t("还没有公开的合集"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
-                    Text("合集由作者把相关作品收在一起，按顺序读下去。", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), fontSize = 10.sp, textAlign = TextAlign.Center)
+                    Text(HeikaLocale.t("合集由作者把相关作品收在一起，按顺序读下去。"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), fontSize = 10.sp, textAlign = TextAlign.Center)
                 }
             }
         } else {
@@ -469,7 +437,7 @@ fun SeriesChannelPane(
                         ) {
                             HeikaSharedSourceTracker.selectSeries(card.id, "series-all")
                             HeikaSharedSourceTracker.putSeriesPreview(
-                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, "合集", card.chapters, card.followCount),
+                                HeikaSeriesPreview(card.id, card.title, card.coverUrl, HeikaLocale.t("合集"), card.chapters, card.followCount),
                             )
                             onOpenSeries(card.id)
                         }
@@ -488,7 +456,7 @@ fun SeriesChannelPane(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (state.appending) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 1.6.dp)
-                        else Text("加载更多", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        else Text(HeikaLocale.t("加载更多"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }
@@ -588,7 +556,7 @@ private fun SeriesCover(
             }
             AsyncImage(
                 model = request,
-                contentDescription = "${card.title}封面",
+                contentDescription = HeikaLocale.t("${card.title}封面"),
                 imageLoader = LocalHeikaImageLoader.current,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -649,6 +617,7 @@ private data class SeriesQuickTileSpec(
 )
 
 /** 参考应用中心顶部 4 方块风格：封面异步取色微渐变底 + 左上小图标徽章 + 右下倾斜低透明水印图标。 */
+@Suppress("unused")
 @Composable
 private fun SeriesQuickTilesGrid(
     featuredCover: String?,
@@ -664,10 +633,10 @@ private fun SeriesQuickTilesGrid(
     val surface = MaterialTheme.colorScheme.surface
     val line = MaterialTheme.colorScheme.outline.copy(alpha = if (dark) 0.36f else 0.28f)
     val tiles = listOf(
-        SeriesQuickTileSpec("编辑精选", "值得从头读", HeikaIcons.Sparkles, featuredCover, Color(0xFFD4AF37), onOpenFeatured),
-        SeriesQuickTileSpec("近期热门", "互动热度排行", HeikaIcons.StarFilled, trendingCover, Color(0xFFFB923C), onOpenTrending),
-        SeriesQuickTileSpec("最近更新", "连载新章节", HeikaIcons.Album, updatedCover, Color(0xFF38BDF8), onOpenUpdated),
-        SeriesQuickTileSpec("继续阅读", "进度与收藏", HeikaIcons.List, savedCover, Color(0xFF34D399), onOpenSaved),
+        SeriesQuickTileSpec(HeikaLocale.t("编辑精选"), HeikaLocale.t("值得从头读"), HeikaIcons.Sparkles, featuredCover, Color(0xFFD4AF37), onOpenFeatured),
+        SeriesQuickTileSpec(HeikaLocale.t("近期热门"), HeikaLocale.t("互动热度排行"), HeikaIcons.StarFilled, trendingCover, Color(0xFFFB923C), onOpenTrending),
+        SeriesQuickTileSpec(HeikaLocale.t("最近更新"), HeikaLocale.t("连载新章节"), HeikaIcons.Album, updatedCover, Color(0xFF38BDF8), onOpenUpdated),
+        SeriesQuickTileSpec(HeikaLocale.t("继续阅读"), HeikaLocale.t("进度与收藏"), HeikaIcons.List, savedCover, Color(0xFF34D399), onOpenSaved),
     )
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
@@ -770,25 +739,25 @@ private fun FeaturedSeriesCard(
                             fontSize = 8.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text("${card.chapters} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp)
+                        Text(HeikaLocale.t("${card.chapters} 篇"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.sp)
                     }
                     Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        card.description.ifBlank { "把相关作品收在一起，按顺序读下去。" },
+                        card.description.ifBlank { HeikaLocale.t("把相关作品收在一起，按顺序读下去。") },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 9.5.sp,
                         lineHeight = 13.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text("${card.authorName} · ${card.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(HeikaLocale.t("${card.authorName} · ${card.followCount} 人收藏"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("查看合集", color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("查看合集"), color = accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Icon(HeikaIcons.Forward, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
             }
@@ -828,7 +797,7 @@ private fun MiniSeriesRow(
             SeriesCover(card, Modifier.width(36.dp).aspectRatio(.75f), compact = true, sourceTag = "series-mini", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
-                Text("${card.chapters} 篇 · ${card.followCount} 收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(HeikaLocale.t("${card.chapters} 篇 · ${card.followCount} 收藏"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -858,7 +827,7 @@ private fun ContinueSeriesCard(
         SeriesCover(card, Modifier.width(42.dp).aspectRatio(.75f), compact = true, sourceTag = "series-continue", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Column(Modifier.widthIn(max = 170.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("已读 ${card.readCount}/${card.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.5.sp)
+            Text(HeikaLocale.t("已读 ${card.readCount}/${card.chapters} 章"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 8.5.sp)
             Box(Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                 Box(Modifier.fillMaxWidth((card.progressPercent / 100f).coerceIn(0f, 1f)).height(3.5.dp).clip(RoundedCornerShape(50)).background(accent))
             }
@@ -889,7 +858,7 @@ private fun TrendingSeriesCard(
             )
         }
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 2, lineHeight = 13.sp, overflow = TextOverflow.Ellipsis)
-        Text("${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(HeikaLocale.t("${card.chapters} 篇 · ${card.authorName}"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -919,7 +888,7 @@ private fun UpdatedSeriesRow(
         SeriesCover(card, Modifier.width(30.dp).aspectRatio(.75f), compact = true, sourceTag = "series-updated", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(HeikaLocale.t("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(timeAgo(card.updatedAt), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f), fontSize = 8.sp)
     }
@@ -937,7 +906,7 @@ private fun RecommendSeriesCard(
     Column(Modifier.width(126.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f), sourceTag = "series-rec", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(card.reason ?: "${card.kindLabel} · ${card.chapters} 篇", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(card.reason ?: HeikaLocale.t("${card.kindLabel} · ${card.chapters} 篇"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -954,7 +923,7 @@ private fun SeriesGridCard(
     Column(modifier.clip(RoundedCornerShape(HeikaRadii.collectionCard)).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         SeriesCover(card, Modifier.fillMaxWidth().aspectRatio(.75f), sourceTag = "series-all", sharedTransitionScope = sharedTransitionScope, animatedVisibilityScope = animatedVisibilityScope, sharedElementsEnabled = sharedElementsEnabled)
         Text(card.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(HeikaLocale.t("${card.kindLabel} · ${card.chapters} 篇 · ${card.authorName}"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(timeAgo(card.updatedAt), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f), fontSize = 8.sp)
     }
 }
@@ -991,7 +960,7 @@ private fun SeriesChannelError(message: String, onRetry: () -> Unit, modifier: M
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
         Text(
-            "重试",
+            HeikaLocale.t("重试"),
             Modifier.clip(RoundedCornerShape(50))
                 .border(.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = .6f), RoundedCornerShape(50))
                 .clickable(onClick = onRetry)
@@ -1006,9 +975,9 @@ private fun timeAgo(iso: String): String {
     val time = runCatching { java.time.Instant.parse(iso) }.getOrNull() ?: return ""
     val hours = java.time.Duration.between(time, java.time.Instant.now()).toHours()
     return when {
-        hours < 1 -> "刚刚更新"
-        hours < 24 -> "${hours} 小时前更新"
-        hours < 24 * 30 -> "${hours / 24} 天前更新"
-        else -> "${hours / (24 * 30)} 个月前更新"
+        hours < 1 -> HeikaLocale.t("刚刚更新")
+        hours < 24 -> HeikaLocale.t("${hours} 小时前更新")
+        hours < 24 * 30 -> HeikaLocale.t("${hours / 24} 天前更新")
+        else -> HeikaLocale.t("${hours / (24 * 30)} 个月前更新")
     }
 }

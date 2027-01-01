@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.exploration
 
+import com.heika.nativeapp.data.HeikaLocale
 import java.time.DayOfWeek
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -22,16 +23,16 @@ data class DailyMissionSummary(val completed: Int, val totalPoints: Int, val pro
 
 object ExplorationLogic {
     val levels = listOf(
-        ExperienceLevel(1, 0, "黑卡探索者", "获得黑卡探索者身份。"),
-        ExperienceLevel(2, 100, "LV2 探索徽章", "在个人资料中展示 LV2 探索徽章。"),
-        ExperienceLevel(3, 240, "头像边框", "解锁个人头像的金属边框。"),
-        ExperienceLevel(4, 430, "专属卡背", "解锁专属黑卡卡背样式。"),
-        ExperienceLevel(5, 680, "置顶收藏位 +1", "收藏夹额外增加一个置顶位置。"),
-        ExperienceLevel(6, 1000, "个人页主题色", "解锁个人主页主题色。"),
-        ExperienceLevel(7, 1390, "翻卡揭晓动效", "解锁专属翻卡揭晓动效。"),
-        ExperienceLevel(8, 1850, "置顶内容位 +1", "作品额外增加一个置顶位置。"),
-        ExperienceLevel(9, 2380, "探索者专属称号", "解锁个人资料专属称号。"),
-        ExperienceLevel(10, 2980, "黑卡收藏家边框", "获得黑卡收藏家头像边框。"),
+        ExperienceLevel(1, 0, HeikaLocale.t("黑卡探索者"), HeikaLocale.t("获得黑卡探索者身份。")),
+        ExperienceLevel(2, 100, HeikaLocale.t("LV2 探索徽章"), HeikaLocale.t("在个人资料中展示 LV2 探索徽章。")),
+        ExperienceLevel(3, 240, HeikaLocale.t("头像边框"), HeikaLocale.t("解锁个人头像的金属边框。")),
+        ExperienceLevel(4, 430, HeikaLocale.t("专属卡背"), HeikaLocale.t("解锁专属黑卡卡背样式。")),
+        ExperienceLevel(5, 680, HeikaLocale.t("置顶收藏位 +1"), HeikaLocale.t("收藏夹额外增加一个置顶位置。")),
+        ExperienceLevel(6, 1000, HeikaLocale.t("个人页主题色"), HeikaLocale.t("解锁个人主页主题色。")),
+        ExperienceLevel(7, 1390, HeikaLocale.t("翻卡揭晓动效"), HeikaLocale.t("解锁专属翻卡揭晓动效。")),
+        ExperienceLevel(8, 1850, HeikaLocale.t("置顶内容位 +1"), HeikaLocale.t("作品额外增加一个置顶位置。")),
+        ExperienceLevel(9, 2380, HeikaLocale.t("探索者专属称号"), HeikaLocale.t("解锁个人资料专属称号。")),
+        ExperienceLevel(10, 2980, HeikaLocale.t("黑卡收藏家边框"), HeikaLocale.t("获得黑卡收藏家头像边框。")),
     )
 
     fun progression(total: Int): ExperienceProgress {

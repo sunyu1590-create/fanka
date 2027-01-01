@@ -1456,3 +1456,359 @@ html[data-theme="light"] .explore-welfare-go {
     padding: 18px 20px;
   }
 }
+
+/* ============================================================================
+ * 福利中心 v2 视觉层次重构：黑金资产主卡 + 双列 Bento 高价值卡 + 紧凑任务分组
+ * ============================================================================ */
+.wf-hero-card {
+  position: relative;
+  border-radius: 18px;
+  padding: 18px 16px 14px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(200, 168, 107, 0.14) 0%, rgba(200, 168, 107, 0.02) 48%, transparent 72%),
+    var(--wf-surface, #15171c);
+  border: 1px solid rgba(200, 168, 107, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wf-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wf-hero-balance-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wf-hero-eyebrow {
+  font-size: 12px;
+  color: var(--wf-ink-3, #8b909a);
+  letter-spacing: 0.02em;
+}
+
+.wf-hero-balance-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.wf-hero-balance {
+  font-size: 32px;
+  line-height: 1.05;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--wf-ink, #f4f5f7);
+}
+
+.wf-hero-ledger-btn {
+  font-size: 11.5px;
+  color: var(--wf-gold, #c8a86b);
+  background: rgba(200, 168, 107, 0.1);
+  border: 1px solid rgba(200, 168, 107, 0.24);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.wf-hero-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--wf-gold, #c8a86b);
+  background: rgba(200, 168, 107, 0.12);
+  border: 1px solid rgba(200, 168, 107, 0.28);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.wf-hero-checkin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.wf-hero-checkin-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.wf-ico.is-sm {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.wf-hero-checkin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-hero-checkin-copy strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--wf-ink, #f4f5f7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-hero-checkin-copy span {
+  font-size: 11.5px;
+  color: var(--wf-ink-3, #8b909a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-chevron.is-rotated {
+  transform: rotate(180deg);
+}
+
+.wf-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: linear-gradient(135deg, #d7ba80 0%, #c19e5c 100%);
+  color: #15120c;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.wf-hero-cta:active {
+  transform: scale(0.97);
+}
+
+.wf-hero-cta.is-done {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--wf-ink-2, #b4b9c2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+}
+
+.wf-hero-expand {
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.wf-newbie-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(200, 168, 107, 0.15) 0%, rgba(200, 168, 107, 0.04) 100%);
+  border: 1px solid rgba(200, 168, 107, 0.34);
+}
+
+.wf-newbie-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wf-section-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 2px 2px;
+}
+
+.wf-section-label span {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--wf-ink, #f4f5f7);
+  letter-spacing: 0.01em;
+}
+
+.wf-section-label small {
+  font-size: 11.5px;
+  color: var(--wf-ink-3, #8b909a);
+}
+
+.wf-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wf-bento-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 14px 13px 13px;
+  border-radius: 16px;
+  background: var(--wf-surface, #15171c);
+  border: 1px solid var(--wf-border, rgba(255, 255, 255, 0.08));
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 160ms ease, transform 140ms ease, background 160ms ease;
+}
+
+.wf-bento-card.is-highlight {
+  background:
+    radial-gradient(110% 80% at 100% 0%, rgba(200, 168, 107, 0.09) 0%, transparent 65%),
+    var(--wf-surface, #15171c);
+}
+
+.wf-bento-card.is-active {
+  border-color: rgba(200, 168, 107, 0.48);
+  box-shadow: 0 0 0 1px rgba(200, 168, 107, 0.16);
+}
+
+.wf-bento-card:active {
+  transform: scale(0.985);
+}
+
+.wf-bento-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.wf-bento-stat {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--wf-gold, #c8a86b);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+
+.wf-bento-card.is-done .wf-bento-stat {
+  color: var(--wf-ink-2, #b4b9c2);
+}
+
+.wf-bento-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--wf-ink, #f4f5f7);
+  margin-bottom: 2px;
+}
+
+.wf-bento-sub {
+  font-size: 11.5px;
+  color: var(--wf-ink-3, #8b909a);
+  line-height: 1.35;
+}
+
+.wf-bento-panel {
+  border-radius: 16px;
+  padding: 14px 15px;
+  background: var(--wf-surface, #15171c);
+  border: 1px solid rgba(200, 168, 107, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-bento-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-bento-panel-head strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--wf-ink, #f4f5f7);
+}
+
+.wf-bento-panel-head span {
+  font-size: 11.5px;
+  color: var(--wf-ink-3, #8b909a);
+}
+
+.wf-grouped-list {
+  border-radius: 16px;
+  background: var(--wf-surface, #15171c);
+  border: 1px solid var(--wf-border, rgba(255, 255, 255, 0.08));
+  overflow: hidden;
+}
+
+.wf-card.is-grouped {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wf-card.is-grouped + .wf-card.is-grouped {
+  border-top: 1px solid var(--wf-border, rgba(255, 255, 255, 0.07));
+}
+
+.wf-card.is-claimed-muted {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.wf-card.is-claimed-muted .wf-card-head {
+  padding: 11px 14px;
+}
+
+[data-theme="light"] .wf-hero-card,
+[data-theme="light"] .wf-bento-card,
+[data-theme="light"] .wf-bento-panel,
+[data-theme="light"] .wf-grouped-list {
+  background: #ffffff;
+  border-color: rgba(20, 24, 32, 0.09);
+}
+
+[data-theme="light"] .wf-hero-checkin {
+  border-top-color: rgba(20, 24, 32, 0.08);
+}
+
+[data-theme="light"] .wf-hero-cta.is-done {
+  background: rgba(20, 24, 32, 0.05);
+  border-color: rgba(20, 24, 32, 0.1);
+}
+

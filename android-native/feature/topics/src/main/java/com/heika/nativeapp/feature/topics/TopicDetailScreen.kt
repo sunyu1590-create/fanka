@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.topics
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -97,10 +98,10 @@ private data class TopicCoverPreset(
 )
 
 private val topicCoverPresets = listOf(
-    TopicCoverPreset("obsidian", "曜黑冷银", "#8E96A4", Color(0xFF16181D), Color(0xFF282D38)),
-    TopicCoverPreset("glacier", "冰川冷蓝", "#4A7FB5", Color(0xFF101926), Color(0xFF1F3B5C)),
-    TopicCoverPreset("slate-teal", "深海青灰", "#3F8E8B", Color(0xFF0E1A1B), Color(0xFF1D4342)),
-    TopicCoverPreset("mist-violet", "暮烟紫灰", "#7E6BA8", Color(0xFF171422), Color(0xFF342A4F)),
+    TopicCoverPreset("obsidian", HeikaLocale.t("曜黑冷银"), "#8E96A4", Color(0xFF16181D), Color(0xFF282D38)),
+    TopicCoverPreset("glacier", HeikaLocale.t("冰川冷蓝"), "#4A7FB5", Color(0xFF101926), Color(0xFF1F3B5C)),
+    TopicCoverPreset("slate-teal", HeikaLocale.t("深海青灰"), "#3F8E8B", Color(0xFF0E1A1B), Color(0xFF1D4342)),
+    TopicCoverPreset("mist-violet", HeikaLocale.t("暮烟紫灰"), "#7E6BA8", Color(0xFF171422), Color(0xFF342A4F)),
 )
 
 private fun parseAccentColor(hex: String?, iconKey: String?): Color {
@@ -178,8 +179,8 @@ class TopicDetailViewModel @Inject constructor(
                     )
                 }
             }.onFailure { err ->
-                _state.update { it.copy(loading = false, loadingMore = false, error = if (append) null else (err.message ?: "话题加载失败")) }
-                if (append) HeikaNoticeBus.show(err.message ?: "加载更多失败")
+                _state.update { it.copy(loading = false, loadingMore = false, error = if (append) null else (err.message ?: HeikaLocale.t("话题加载失败"))) }
+                if (append) HeikaNoticeBus.show(err.message ?: HeikaLocale.t("加载更多失败"))
             }
         }
     }
@@ -223,12 +224,12 @@ class TopicDetailViewModel @Inject constructor(
                             ),
                         )
                     }
-                    HeikaNoticeBus.show("已更新话题氛围封面")
+                    HeikaNoticeBus.show(HeikaLocale.t("已更新话题氛围封面"))
                     onDone()
                 }
                 .onFailure { err ->
                     _state.update { it.copy(coverBusy = false) }
-                    HeikaNoticeBus.show(err.message ?: "保存失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("保存失败"))
                 }
         }
     }
@@ -254,12 +255,12 @@ class TopicDetailViewModel @Inject constructor(
                             ),
                         )
                     }
-                    HeikaNoticeBus.show("已更新话题封面")
+                    HeikaNoticeBus.show(HeikaLocale.t("已更新话题封面"))
                     onDone()
                 }
                 .onFailure { err ->
                     _state.update { it.copy(coverBusy = false) }
-                    HeikaNoticeBus.show(err.message ?: "保存失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("保存失败"))
                 }
         }
     }
@@ -276,12 +277,12 @@ class TopicDetailViewModel @Inject constructor(
                             topic = current.copy(coverUrl = null, coverAccent = null, coverTemplateId = null, description = ""),
                         )
                     }
-                    HeikaNoticeBus.show("已恢复默认氛围")
+                    HeikaNoticeBus.show(HeikaLocale.t("已恢复默认氛围"))
                     onDone()
                 }
                 .onFailure { err ->
                     _state.update { it.copy(coverBusy = false) }
-                    HeikaNoticeBus.show(err.message ?: "重置失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("重置失败"))
                 }
         }
     }
@@ -300,11 +301,11 @@ class TopicDetailViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.toggleTopicFollow(current.id, next) }
                 .onSuccess {
-                    HeikaNoticeBus.show(if (next) "已订阅 #${current.name}，有新内容会通知你" else "已取消订阅")
+                    HeikaNoticeBus.show(if (next) HeikaLocale.t("已订阅 #${current.name}，有新内容会通知你") else HeikaLocale.t("已取消订阅"))
                 }
                 .onFailure { err ->
                     _state.update { it.copy(topic = current) }
-                    HeikaNoticeBus.show(err.message ?: "订阅失败，请先登录")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("订阅失败，请先登录"))
                 }
         }
     }
@@ -324,13 +325,13 @@ class TopicDetailViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.toggleTopicEvent(event.id) }
                 .onSuccess {
-                    HeikaNoticeBus.show(if (nextJoined) "已加入共创活动" else "已退出共创活动")
+                    HeikaNoticeBus.show(if (nextJoined) HeikaLocale.t("已加入共创活动") else HeikaLocale.t("已退出共创活动"))
                 }
                 .onFailure { err ->
                     _state.update { st ->
                         st.copy(activeEvents = st.activeEvents.map { if (it.id == event.id) event else it })
                     }
-                    HeikaNoticeBus.show(err.message ?: "操作失败，请先登录")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("操作失败，请先登录"))
                 }
         }
     }
@@ -446,7 +447,7 @@ fun TopicDetailScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${topic?.postCount ?: 0} 篇 · ${topic?.participantCount ?: 0} 位创作者 · ${topic?.followerCount ?: 0} 订阅",
+                                text = HeikaLocale.t("${topic?.postCount ?: 0} 篇 · ${topic?.participantCount ?: 0} 位创作者 · ${topic?.followerCount ?: 0} 订阅"),
                                 color = muted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -484,7 +485,7 @@ fun TopicDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (topic?.following == true) "已订阅" else "订阅话题",
+                                text = if (topic?.following == true) HeikaLocale.t("已订阅") else "订阅话题",
                                 color = primaryFg,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -504,7 +505,7 @@ fun TopicDetailScreen(
                                 .clickable(interactionSource = publishInteraction, indication = null) { onPublishWithTopic(displayTitle) },
                         ) {
                             Text(
-                                text = "参与发布",
+                                text = HeikaLocale.t("参与发布"),
                                 color = onBg,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -537,7 +538,7 @@ fun TopicDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(ev.title, color = onBg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${ev.participantCount} 人参与", color = muted, fontSize = 11.sp)
+                                    Text(HeikaLocale.t("${ev.participantCount} 人参与"), color = muted, fontSize = 11.sp)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Box(
@@ -550,7 +551,7 @@ fun TopicDetailScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            if (ev.joined) "已加入" else "加入共创",
+                                            if (ev.joined) HeikaLocale.t("已加入") else HeikaLocale.t("加入共创"),
                                             color = if (ev.joined) onBg else (if (dark) Color.Black else Color.White),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -566,7 +567,7 @@ fun TopicDetailScreen(
                                                 .padding(horizontal = 13.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("去创作", color = onBg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                            Text(HeikaLocale.t("去创作"), color = onBg, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                 }
@@ -585,7 +586,7 @@ fun TopicDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         item(key = "creators-label") {
-                            Text("活跃", color = muted, fontSize = 11.5.sp)
+                            Text(HeikaLocale.t("活跃"), color = muted, fontSize = 11.5.sp)
                         }
                         items(state.topCreators, key = { it.id }) { creator ->
                             Row(
@@ -656,7 +657,7 @@ fun TopicDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val sortKeys = remember { listOf("latest", "hot", "featured") }
-                    val sortLabels = remember { listOf("最新", "最热", "精选") }
+                    val sortLabels = remember { listOf(HeikaLocale.t("最新"), HeikaLocale.t("最热"), HeikaLocale.t("精选")) }
                     HeikaLiquidSegmentedBar(
                         labels = sortLabels,
                         selectedIndex = sortKeys.indexOf(state.sort).coerceAtLeast(0),
@@ -670,7 +671,7 @@ fun TopicDetailScreen(
                     Spacer(Modifier.weight(1f))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf("all" to "全部", "community" to "社区", "ai" to "AI").forEach { (key, label) ->
+                        listOf("all" to HeikaLocale.t("全部"), "community" to HeikaLocale.t("社区"), "ai" to "AI").forEach { (key, label) ->
                             val active = state.channel == key
                             val chInteraction = remember(key) { MutableInteractionSource() }
                             val chPressed by chInteraction.collectIsPressedAsState()
@@ -734,7 +735,7 @@ fun TopicDetailScreen(
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("重新加载", color = if (dark) Color(0xFF0E1014) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("重新加载"), color = if (dark) Color(0xFF0E1014) else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Box(
                                 modifier = Modifier
@@ -745,7 +746,7 @@ fun TopicDetailScreen(
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("返回上一页", color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(HeikaLocale.t("返回上一页"), color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -753,7 +754,7 @@ fun TopicDetailScreen(
             } else if (state.items.isEmpty()) {
                 item(key = "empty") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                        Text("该话题下暂无公开内容", color = muted, fontSize = 13.sp)
+                        Text(HeikaLocale.t("该话题下暂无公开内容"), color = muted, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -792,7 +793,7 @@ fun TopicDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (state.loadingMore) "正在加载…" else "加载更多",
+                                text = if (state.loadingMore) HeikaLocale.t("正在加载…") else "加载更多",
                                 color = onBg,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -819,7 +820,7 @@ fun TopicDetailScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onBack),
             ) {
-                Icon(HeikaIcons.Back, contentDescription = "返回", tint = onBg, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.Back, contentDescription = HeikaLocale.t("返回"), tint = onBg, modifier = Modifier.size(18.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (topic?.canEditCover == true) {
@@ -836,7 +837,7 @@ fun TopicDetailScreen(
                                 viewModel.loadCoverCandidates()
                             },
                     ) {
-                        Icon(HeikaIcons.Image, contentDescription = "自定义封面", tint = onBg, modifier = Modifier.size(17.dp))
+                        Icon(HeikaIcons.Image, contentDescription = HeikaLocale.t("自定义封面"), tint = onBg, modifier = Modifier.size(17.dp))
                     }
                 }
                 HeikaLiquidGlassBox(
@@ -853,8 +854,8 @@ fun TopicDetailScreen(
                                 HeikaSharePayload(
                                     sheetTitle = "分享话题",
                                     title = "#$displayTitle",
-                                    subtitle = "${topic?.postCount ?: 0} 篇内容 · ${topic?.followerCount ?: 0} 人订阅",
-                                    badge = "话题",
+                                    subtitle = HeikaLocale.t("${topic?.postCount ?: 0} 篇内容 · ${topic?.followerCount ?: 0} 人订阅"),
+                                    badge = HeikaLocale.t("话题"),
                                     thumbUrl = topic?.coverUrl,
                                     shareUrl = shareUrl,
                                     shareText = "来黑卡看看话题 #$displayTitle\n$shareUrl",
@@ -864,7 +865,7 @@ fun TopicDetailScreen(
                             )
                         },
                 ) {
-                    Icon(HeikaIcons.Share, contentDescription = "分享话题", tint = onBg, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Share, contentDescription = HeikaLocale.t("分享话题"), tint = onBg, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -920,11 +921,11 @@ private fun TopicCoverDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("自定义话题封面", color = onBg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Icon(HeikaIcons.Close, contentDescription = "关闭", tint = muted, modifier = Modifier.size(18.dp).clickable(onClick = onDismiss))
+                Text(HeikaLocale.t("自定义话题封面"), color = onBg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = muted, modifier = Modifier.size(18.dp).clickable(onClick = onDismiss))
             }
             if (candidates.isNotEmpty()) {
-                Text("选择作品图", color = muted, fontSize = 11.5.sp)
+                Text(HeikaLocale.t("选择作品图"), color = muted, fontSize = 11.5.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(candidates, key = { it.postId }) { cand ->
                         AsyncImage(
@@ -941,7 +942,7 @@ private fun TopicCoverDialog(
                     }
                 }
             }
-            Text("预设氛围", color = muted, fontSize = 11.5.sp)
+            Text(HeikaLocale.t("预设氛围"), color = muted, fontSize = 11.5.sp)
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 topicCoverPresets.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -965,7 +966,7 @@ private fun TopicCoverDialog(
             OutlinedTextField(
                 value = desc,
                 onValueChange = { if (it.length <= 120) desc = it },
-                placeholder = { Text("可选：一句话简介", fontSize = 12.sp) },
+                placeholder = { Text(HeikaLocale.t("可选：一句话简介"), fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -979,7 +980,7 @@ private fun TopicCoverDialog(
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("恢复默认", color = muted, fontSize = 12.sp)
+                    Text(HeikaLocale.t("恢复默认"), color = muted, fontSize = 12.sp)
                 }
                 Box(
                     modifier = Modifier
@@ -990,7 +991,7 @@ private fun TopicCoverDialog(
                         .padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("完成", color = if (dark) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("完成"), color = if (dark) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1048,7 +1049,7 @@ private fun TopicPostGridCard(
                             .border(0.7.dp, Color.White.copy(alpha = 0.28f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HeikaIcons.Play, contentDescription = "视频", tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(HeikaIcons.Play, contentDescription = HeikaLocale.t("视频"), tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -1098,7 +1099,7 @@ private fun TopicPostGridCard(
                             .border(0.7.dp, Color.White.copy(alpha = 0.20f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HeikaIcons.Play, contentDescription = "视频", tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
+                        Icon(HeikaIcons.Play, contentDescription = HeikaLocale.t("视频"), tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(16.dp))
                     }
                 } else {
                     Text(
@@ -1118,7 +1119,7 @@ private fun TopicPostGridCard(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
-                text = post.title.ifBlank { "无标题作品" },
+                text = post.title.ifBlank { HeikaLocale.t("无标题作品") },
                 color = onBg,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1127,7 +1128,7 @@ private fun TopicPostGridCard(
                 lineHeight = 16.sp,
             )
             Text(
-                text = post.author.ifBlank { "黑卡创作者" },
+                text = post.author.ifBlank { HeikaLocale.t("黑卡创作者") },
                 color = muted,
                 fontSize = 10.5.sp,
                 maxLines = 1,

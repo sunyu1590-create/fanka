@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -136,8 +137,8 @@ class AppUpdateViewModel @Inject constructor(
                     val dest = File(dir, "heika-update-${current.code}.apk")
                     val req = Request.Builder().url(apkUrl).build()
                     okHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("下载失败（HTTP ${resp.code}）")
-                        val body = resp.body ?: error("安装包响应为空")
+                        if (!resp.isSuccessful) error(HeikaLocale.t("下载失败（HTTP ${resp.code}）"))
+                        val body = resp.body ?: error(HeikaLocale.t("安装包响应为空"))
                         val total = body.contentLength().takeIf { it > 0 } ?: current.sizeBytes
                         val digest = MessageDigest.getInstance("SHA-256")
                         var copied = 0L
@@ -165,7 +166,7 @@ class AppUpdateViewModel @Inject constructor(
                             val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
                             if (actualSha != current.sha256) {
                                 dest.delete()
-                                error("安装包校验失败，请重试")
+                                error(HeikaLocale.t("安装包校验失败，请重试"))
                             }
                         }
                     }
@@ -176,10 +177,10 @@ class AppUpdateViewModel @Inject constructor(
                 mutableDownload.value = AppUpdateDownloadState(downloading = false, progress = 1f, statusText = "校验通过，正在拉起安装器…")
                 val launched = launchApkInstaller(file)
                 if (!launched) {
-                    mutableDownload.value = AppUpdateDownloadState(error = "无法拉起安装器，请前往下载页安装")
+                    mutableDownload.value = AppUpdateDownloadState(error = HeikaLocale.t("无法拉起安装器，请前往下载页安装"))
                 }
             }.onFailure { err ->
-                mutableDownload.value = AppUpdateDownloadState(error = err.message ?: "下载失败，可点击改用浏览器下载")
+                mutableDownload.value = AppUpdateDownloadState(error = err.message ?: HeikaLocale.t("下载失败，可点击改用浏览器下载"))
             }
         }
     }

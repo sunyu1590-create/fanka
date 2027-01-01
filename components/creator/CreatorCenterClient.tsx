@@ -31,12 +31,20 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { cloudRequest } from "@/lib/cloud";
+import { cloudFetch, cloudRequest } from "@/lib/cloud";
+import { goBack } from "@/lib/nav-history";
+import { buildChildHref, registerBackLayer } from "@/lib/nav-token";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
+import BoostCardModal, {
+  normalizeBoostCardsPayload,
+  type BoostCardModalPostRef,
+} from "./BoostCardModal";
 import CreatorAnalyticsView from "./CreatorAnalyticsView";
 import CreatorCheckView from "./CreatorCheckView";
 import CreatorInspirationView from "./CreatorInspirationView";
 import CreatorToolsSheet from "./CreatorToolsSheet";
 import {
+  computeCreatorDotSignatures,
   formatCompactNumber,
   formatDelta,
   formatDuration,
@@ -44,11 +52,16 @@ import {
   formatShortDate,
   getWorkHref,
   mapAccountStatus,
+  readCreatorSeenMap,
   resolveIncentiveSummary,
-  resolveRedDots,
   resolveWeeklyCalendar,
+  writeCreatorDotHint,
+  writeCreatorSeenMap,
+  type BoostCardsPayload,
   type CreatorAnalyticsData,
   type CreatorAnalyticsSub,
+  type CreatorDotKey,
+  type CreatorDotSignatures,
   type CreatorInspirationItem,
   type CreatorInspirationTab,
   type CreatorMainTab,
@@ -79,7 +92,7 @@ function parseMainTab(raw: string | null): CreatorMainTab {
 }
 
 function parseSubTab(raw: string | null): CreatorAnalyticsSub {
-  if (raw === "works" || raw === "fans" || raw === "rewards") return raw;
+  if (raw === "works" || raw === "fans" || raw === "rewards" || raw === "cards") return raw;
   return "overview";
 }
 
@@ -107,6 +120,91 @@ function DeltaBadge({ value }: { value: number | null | undefined }) {
   );
 }
 
+function useCreatorRedDotSeen(
+  userId: string | null,
+  signatures: CreatorDotSignatures,
+) {
+  const [seenMap, setSeenMap] = useState<Partial<Record<CreatorDotKey, string>>>({});
+  const loadedUserRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!userId) {
+      loadedUserRef.current = null;
+      setSeenMap({});
+      return;
+    }
+    if (loadedUserRef.current !== userId) {
+      loadedUserRef.current = userId;
+      setSeenMap(readCreatorSeenMap(userId));
+    }
+  }, [userId]);
+
+  const markSeen = useCallback(
+    (keys: CreatorDotKey | CreatorDotKey[]) => {
+      if (!userId) return;
+      const list = Array.isArray(keys) ? keys : [keys];
+      setSeenMap((prev) => {
+        let changed = false;
+        const next: Partial<Record<CreatorDotKey, string>> = { ...prev };
+        for (const k of list) {
+          const sig = signatures[k];
+          if (sig && next[k] !== sig) {
+            next[k] = sig;
+            changed = true;
+          }
+        }
+        if (changed) {
+          writeCreatorSeenMap(userId, next);
+          return next;
+        }
+        return prev;
+      });
+    },
+    [userId, signatures],
+  );
+
+  const visibleDots = useMemo<Record<CreatorDotKey, boolean>>(() => {
+    const out: Record<CreatorDotKey, boolean> = {
+      analytics: false,
+      overview: false,
+      works: false,
+      fans: false,
+      rewards: false,
+      cards: false,
+      inspiration: false,
+      check: false,
+    };
+    const keys: CreatorDotKey[] = [
+      "overview",
+      "works",
+      "fans",
+      "rewards",
+      "cards",
+      "inspiration",
+      "check",
+    ];
+    for (const k of keys) {
+      out[k] = Boolean(signatures[k]) && seenMap[k] !== signatures[k];
+    }
+    const anyChildVisible = out.overview || out.works || out.fans || out.rewards || out.cards;
+    out.analytics =
+      Boolean(signatures.analytics) &&
+      seenMap.analytics !== signatures.analytics &&
+      (anyChildVisible || (!signatures.overview && !signatures.works && !signatures.fans && !signatures.rewards && !signatures.cards));
+    return out;
+  }, [signatures, seenMap]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const activeKeys = (Object.keys(visibleDots) as CreatorDotKey[]).filter((k) => visibleDots[k]);
+    const hasDot = activeKeys.length > 0;
+    const combinedSig = activeKeys.map((k) => `${k}=${signatures[k]}`).join("|");
+    writeCreatorDotHint(userId, hasDot, combinedSig);
+  }, [userId, visibleDots, signatures]);
+
+  return { visibleDots, markSeen };
+}
+
 export default function CreatorCenterClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -131,14 +229,29 @@ export default function CreatorCenterClient() {
   const [loading, setLoading] = useState(true);
   const [unauth, setUnauth] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const analyticsReqSeqRef = useRef(0);
 
   const [previewInspiration, setPreviewInspiration] = useState<CreatorInspirationItem[]>([]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
   const [claimingPerkKey, setClaimingPerkKey] = useState<string | null>(null);
   const [protectingStreak, setProtectingStreak] = useState(false);
+  const [boostData, setBoostData] = useState<BoostCardsPayload | null>(null);
+  const [boostLoading, setBoostLoading] = useState(false);
+  const [boostError, setBoostError] = useState<string | null>(null);
+  const [checkingInBoost, setCheckingInBoost] = useState(false);
+  const [boostModalOpen, setBoostModalOpen] = useState(false);
+  const [boostModalPost, setBoostModalPost] = useState<BoostCardModalPostRef | null>(null);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+
+  const dotSignatures = useMemo(
+    () => computeCreatorDotSignatures(analytics, boostData),
+    [analytics, boostData],
+  );
+  const userId = analytics?.profile?.id ?? null;
+  const { visibleDots, markSeen } = useCreatorRedDotSeen(userId, dotSignatures);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -157,12 +270,46 @@ export default function CreatorCenterClient() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMetricsModalOpen(false);
     };
+    const unregister = registerBackLayer(() => {
+      setMetricsModalOpen(false);
+      return true;
+    });
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      unregister();
+    };
   }, [metricsModalOpen]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    return registerBackLayer(() => {
+      setToolsOpen(false);
+      return true;
+    });
+  }, [toolsOpen]);
+
+  useEffect(() => {
+    if (!boostModalOpen) return;
+    return registerBackLayer(() => {
+      setBoostModalOpen(false);
+      return true;
+    });
+  }, [boostModalOpen]);
 
   const navigate = useCallback(
     (nextTab: CreatorMainTab, nextSub?: CreatorAnalyticsSub, nextKind?: CreatorInspirationTab) => {
+      if (nextTab === "analytics") {
+        if (nextSub) {
+          markSeen(nextSub);
+        } else {
+          markSeen(["analytics", "overview"]);
+        }
+      } else if (nextTab === "inspiration") {
+        markSeen("inspiration");
+      } else if (nextTab === "check") {
+        markSeen("check");
+      }
       const params = new URLSearchParams();
       if (nextTab !== "home") params.set("tab", nextTab);
       if (nextTab === "analytics" && nextSub && nextSub !== "overview") params.set("sub", nextSub);
@@ -171,22 +318,20 @@ export default function CreatorCenterClient() {
         params.set("kind", nextKind);
       }
       const qs = params.toString();
-      router.push(qs ? `/creator?${qs}` : "/creator", { scroll: false });
+      router.replace(qs ? `/creator?${qs}` : "/creator", { scroll: false });
     },
-    [router],
+    [router, markSeen],
   );
 
   const handleBack = useCallback(() => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push("/");
-    }
+    goBack(router, "/?tab=mine", { dir: "pop" });
   }, [router]);
 
   const fetchAnalytics = useCallback(async () => {
+    const reqSeq = ++analyticsReqSeqRef.current;
     setLoading(true);
     setError(null);
+    let timeoutId: number | null = null;
     try {
       const params = new URLSearchParams({
         days: String(days),
@@ -194,7 +339,16 @@ export default function CreatorCenterClient() {
         sort: workSort,
         q: workQuery,
       });
-      const res = (await cloudRequest(`/api/v1/creator/analytics?${params.toString()}`)) as CreatorAnalyticsData | null;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          reject(new Error("加载创作者数据超时，请重试"));
+        }, 15_000);
+      });
+      const res = (await Promise.race([
+        cloudRequest(`/api/v1/creator/analytics?${params.toString()}`),
+        timeoutPromise,
+      ])) as CreatorAnalyticsData | null;
+      if (reqSeq !== analyticsReqSeqRef.current) return;
       if (res === null) {
         setUnauth(true);
         setAnalytics(null);
@@ -203,15 +357,138 @@ export default function CreatorCenterClient() {
         setAnalytics(res);
       }
     } catch (err) {
+      if (reqSeq !== analyticsReqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "无法加载创作者数据");
     } finally {
-      setLoading(false);
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      if (reqSeq === analyticsReqSeqRef.current) setLoading(false);
     }
   }, [days, workFilter, workQuery, workSort]);
 
   useEffect(() => {
     fetchAnalytics();
   }, [fetchAnalytics]);
+
+  const fetchBoostCards = useCallback(async () => {
+    setBoostLoading(true);
+    setBoostError(null);
+    try {
+      const raw = await cloudRequest("/api/v1/creator/boost-cards");
+      if (raw === null) {
+        setBoostData(null);
+        return;
+      }
+      setBoostData(normalizeBoostCardsPayload(raw));
+    } catch (err) {
+      setBoostError(err instanceof Error ? err.message : "加载卡包失败");
+    } finally {
+      setBoostLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (unauth) return;
+    void fetchBoostCards();
+  }, [unauth, fetchBoostCards]);
+
+  // Fetch unread notification count for header bell red dot (gated behind !unauth && userId to avoid initial 401)
+  useEffect(() => {
+    if (unauth || !userId) {
+      setUnreadNotifications(0);
+      return;
+    }
+    let cancelled = false;
+    const loadUnread = async () => {
+      try {
+        const res = await cloudFetch("/api/v1/notifications?limit=1", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          data?: { unread?: number; unreadCounts?: { all?: number } };
+        };
+        if (cancelled) return;
+        const next =
+          typeof json?.data?.unreadCounts?.all === "number"
+            ? json.data.unreadCounts.all
+            : Number(json?.data?.unread) || 0;
+        setUnreadNotifications(Math.max(0, next));
+      } catch {
+        /* ignore */
+      }
+    };
+    void loadUnread();
+    const onNotifUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ all?: number }>).detail;
+      if (detail && typeof detail.all === "number") {
+        setUnreadNotifications(Math.max(0, detail.all));
+      } else {
+        void loadUnread();
+      }
+    };
+    const onFocus = () => void loadUnread();
+    window.addEventListener("heika:notifications-updated", onNotifUpdated);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("heika:notifications-updated", onNotifUpdated);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [unauth, userId]);
+
+  // Mark currently active tab dot seen once signatures hydrate after refresh
+  useEffect(() => {
+    if (!userId || !analytics) return;
+    if (mainTab === "analytics") {
+      markSeen(["analytics", subTab]);
+    } else if (mainTab === "inspiration") {
+      markSeen("inspiration");
+    } else if (mainTab === "check") {
+      markSeen("check");
+    }
+  }, [userId, analytics, mainTab, subTab, markSeen]);
+
+  const handleCheckinBoost = useCallback(async () => {
+    if (checkingInBoost) return;
+    setCheckingInBoost(true);
+    try {
+      const res = (await cloudRequest(
+        "/api/v1/creator/boost-cards/checkin",
+        {},
+        "POST",
+      )) as {
+        message?: string;
+        alreadyCheckedIn?: boolean;
+        daysUntilNextCard?: number;
+        grantedCard?: unknown;
+        cardGranted?: boolean;
+        overview?: unknown;
+      } | null;
+      const msg =
+        res?.message ||
+        (res?.alreadyCheckedIn
+          ? "今日已签到"
+          : res?.grantedCard || res?.cardGranted
+            ? "签到成功，已获得 1 张流量卡"
+            : typeof res?.daysUntilNextCard === "number"
+              ? `签到成功，再签 ${res.daysUntilNextCard} 天可得流量卡`
+              : "签到成功");
+      showNotice(msg);
+      if (res?.overview) {
+        setBoostData(normalizeBoostCardsPayload(res.overview));
+        await fetchAnalytics();
+      } else {
+        await Promise.all([fetchBoostCards(), fetchAnalytics()]);
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : "签到失败，请稍后重试");
+    } finally {
+      setCheckingInBoost(false);
+    }
+  }, [checkingInBoost, fetchAnalytics, fetchBoostCards, showNotice]);
+
+  const handleOpenBoostModal = useCallback((preselected?: BoostCardModalPostRef | null) => {
+    setBoostModalPost(preselected ?? null);
+    setBoostModalOpen(true);
+  }, []);
 
   useEffect(() => {
     if (unauth || mainTab !== "home") return;
@@ -277,7 +554,6 @@ export default function CreatorCenterClient() {
     }
   }, [fetchAnalytics, showNotice]);
 
-  const redDots = useMemo(() => resolveRedDots(analytics), [analytics]);
   const weeklyCalendar = useMemo(
     () => (analytics ? resolveWeeklyCalendar(analytics) : []),
     [analytics],
@@ -329,8 +605,14 @@ export default function CreatorCenterClient() {
               <Grid2x2 size={16} strokeWidth={1.9} />
               <span className="cc-hide-xs">全部工具</span>
             </button>
-            <Link href="/?tab=messages" className="cc-icon-btn" aria-label="消息通知">
+            <Link
+              href="/?tab=notifications"
+              className="cc-icon-btn cc-bell-btn"
+              aria-label={unreadNotifications > 0 ? `消息通知，${unreadNotifications} 条未读` : "消息通知"}
+              onClick={() => setUnreadNotifications(0)}
+            >
               <Bell size={18} strokeWidth={1.8} />
+              {unreadNotifications > 0 ? <i className="cc-bell-dot" aria-hidden="true" /> : null}
             </Link>
             <Link href="/?tab=settings" className="cc-icon-btn" aria-label="设置">
               <Settings size={18} strokeWidth={1.8} />
@@ -338,12 +620,12 @@ export default function CreatorCenterClient() {
           </div>
         </div>
 
-        {/* Mobile 4-tab bar with rose short underline indicator & red dots */}
+        {/* Mobile 4-tab bar with crisp white underline indicator & red dots */}
         <nav className="cc-mobile-tabs" aria-label="创作者中心导航">
           {MAIN_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = mainTab === tab.key;
-            const showDot = tab.key !== "home" && redDots[tab.key];
+            const showDot = tab.key !== "home" && visibleDots[tab.key];
             return (
               <button
                 key={tab.key}
@@ -371,7 +653,7 @@ export default function CreatorCenterClient() {
               {MAIN_TABS.map((tab) => {
                 const Icon = tab.icon;
                 const active = mainTab === tab.key;
-                const showDot = tab.key !== "home" && redDots[tab.key];
+                const showDot = tab.key !== "home" && visibleDots[tab.key];
                 return (
                   <button
                     key={tab.key}
@@ -409,6 +691,7 @@ export default function CreatorCenterClient() {
         </aside>
 
         <main className="cc-main">
+          <HeikaPageMotion variant="push">
           {unauth ? (
             <section className="cc-auth-stage">
               <div className="cc-auth-icon">
@@ -468,6 +751,14 @@ export default function CreatorCenterClient() {
               onClaimPerk={handleClaimPerk}
               protectingStreak={protectingStreak}
               onProtectStreak={handleProtectStreak}
+              boostData={boostData}
+              boostLoading={boostLoading}
+              boostError={boostError}
+              checkingInBoost={checkingInBoost}
+              onRefreshBoost={() => void fetchBoostCards()}
+              onCheckinBoost={handleCheckinBoost}
+              onOpenBoostModal={handleOpenBoostModal}
+              visibleDots={visibleDots}
             />
           ) : mainTab === "inspiration" ? (
             <CreatorInspirationView
@@ -478,7 +769,14 @@ export default function CreatorCenterClient() {
             <CreatorCheckView />
           ) : (
             <div className="cc-view cc-stack">
-              {error ? <div className="cc-alert is-danger">{error}</div> : null}
+              {error ? (
+                <div className="cc-alert is-danger" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                  <span>{error}</span>
+                  <button type="button" className="cc-btn cc-btn-ghost cc-btn-sm" onClick={() => void fetchAnalytics()}>
+                    重新加载
+                  </button>
+                </div>
+              ) : null}
 
               {loading && !analytics ? (
                 <div className="cc-skeleton-stack">
@@ -797,11 +1095,14 @@ export default function CreatorCenterClient() {
                           role="tab"
                           aria-selected={homePreviewTab === "rewards"}
                           className={`cc-underline-tab is-lg${homePreviewTab === "rewards" ? " is-active" : ""}`}
-                          onClick={() => setHomePreviewTab("rewards")}
+                          onClick={() => {
+                            setHomePreviewTab("rewards");
+                            markSeen("rewards");
+                          }}
                         >
                           <span className="cc-tab-label">
                             权益激励
-                            {redDots.rewards ? <i className="cc-red-dot" aria-hidden="true" /> : null}
+                            {visibleDots.rewards ? <i className="cc-red-dot" aria-hidden="true" /> : null}
                           </span>
                         </button>
                       </div>
@@ -925,7 +1226,7 @@ export default function CreatorCenterClient() {
                           >
                             查看激励明细
                           </button>
-                          <Link href="/explore/poster?mode=creator&theme=amber" className="cc-btn cc-btn-rose cc-btn-sm">
+                          <Link href={buildChildHref("/explore/poster?mode=creator&theme=amber", "/creator")} className="cc-btn cc-btn-rose cc-btn-sm">
                             <Award size={14} strokeWidth={2} />
                             生成战报海报
                           </Link>
@@ -937,6 +1238,7 @@ export default function CreatorCenterClient() {
               ) : null}
             </div>
           )}
+          </HeikaPageMotion>
         </main>
       </div>
 
@@ -997,6 +1299,22 @@ export default function CreatorCenterClient() {
         open={toolsOpen}
         onClose={() => setToolsOpen(false)}
         onNavigateTab={(tab, kind, sub) => navigate(tab, sub, kind)}
+      />
+
+      <BoostCardModal
+        open={boostModalOpen}
+        preselectedPost={boostModalPost}
+        onClose={() => setBoostModalOpen(false)}
+        onNotice={showNotice}
+        onSuccess={(msg) => {
+          showNotice(msg);
+          void fetchBoostCards();
+          void fetchAnalytics();
+        }}
+        onChanged={() => {
+          void fetchBoostCards();
+          void fetchAnalytics();
+        }}
       />
 
       {notice ? (

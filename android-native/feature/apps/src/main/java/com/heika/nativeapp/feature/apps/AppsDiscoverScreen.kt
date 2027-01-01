@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
@@ -77,6 +78,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -120,11 +122,11 @@ private val ANDROID_PLATFORM_OPTIONS = listOf(
 )
 
 private val ANDROID_CHANNEL_OPTIONS = listOf(
-    "heika_hosted" to "黑卡托管",
-    "web_app" to "Web 应用",
+    "heika_hosted" to HeikaLocale.t("黑卡托管"),
+    "web_app" to HeikaLocale.t("Web 应用"),
     "github" to "GitHub",
-    "wechat_miniprogram" to "微信小程序",
-    "agent_platform" to "Agent 平台",
+    "wechat_miniprogram" to HeikaLocale.t("微信小程序"),
+    "agent_platform" to HeikaLocale.t("Agent 平台"),
 )
 
 private fun buildHighlightedAnnotated(text: String, term: String, highlightColor: Color) = buildAnnotatedString {
@@ -160,6 +162,7 @@ fun AppsDiscoverScreen(
     initialChannel: String = "",
     onOpenHome: () -> Unit,
     onOpenAppDetail: (slug: String) -> Unit,
+    onOpenGithubDetail: (owner: String, repo: String) -> Unit = { _, _ -> },
     onOpenAcquisitions: () -> Unit,
     onOpenDeveloper: () -> Unit,
     onOpenPublish: () -> Unit,
@@ -194,7 +197,7 @@ fun AppsDiscoverScreen(
                     turboActive = motion.turboPerformance,
                     dismissed = emptySet(),
                     onEnableTurbo = {
-                        com.heika.nativeapp.ui.HeikaNoticeBus.show("请在「设置 -> 动效与材质」中确认极速性能模式", com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
+                        com.heika.nativeapp.ui.HeikaNoticeBus.show(HeikaLocale.t("请在「设置 -> 动效与材质」中确认极速性能模式"), com.heika.nativeapp.ui.HeikaNoticeKind.INFO)
                     },
                     onDismissForever = {},
                 )
@@ -262,7 +265,7 @@ fun AppsDiscoverScreen(
                             onValueChange = { viewModel.updateQuery(it) },
                             singleLine = true,
                             cursorBrush = SolidColor(p.gold),
-                            textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
+                            textStyle = TextStyle(color = p.ink, fontSize = 14.sp, fontFamily = LocalTextStyle.current.fontFamily),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
@@ -271,7 +274,7 @@ fun AppsDiscoverScreen(
                                 },
                             ),
                             decorationBox = { inner ->
-                                if (state.query.isEmpty()) Text("搜索应用、拼音、开发者或关键词", color = p.ink3, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (state.query.isEmpty()) Text(HeikaLocale.t("搜索应用、拼音、开发者或关键词"), color = p.ink3, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 inner()
                             },
                             modifier = Modifier
@@ -281,7 +284,7 @@ fun AppsDiscoverScreen(
                         if (state.query.isNotEmpty()) {
                             Icon(
                                 imageVector = HeikaIcons.Close,
-                                contentDescription = "清空",
+                                contentDescription = HeikaLocale.t("清空"),
                                 tint = p.ink3,
                                 modifier = Modifier
                                     .size(15.dp)
@@ -292,7 +295,7 @@ fun AppsDiscoverScreen(
 
                     if (state.searchFocused) {
                         Text(
-                            text = "取消",
+                            text = HeikaLocale.t("取消"),
                             color = p.ink2,
                             fontSize = 13.sp,
                             modifier = Modifier
@@ -319,7 +322,7 @@ fun AppsDiscoverScreen(
                             ) {
                                 Icon(
                                     HeikaIcons.Filter,
-                                    contentDescription = "多维筛选",
+                                    contentDescription = HeikaLocale.t("多维筛选"),
                                     tint = if (state.activeFilterCount > 0) p.gold else p.ink,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -362,7 +365,7 @@ fun AppsDiscoverScreen(
                         ) {
                             if (state.query.isNotBlank()) {
                                 if (state.suggest.directApps.isNotEmpty()) {
-                                    Text("应用直达", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("应用直达"), color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         state.suggest.directApps.forEach { app ->
                                             Row(
@@ -390,20 +393,20 @@ fun AppsDiscoverScreen(
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
-                                                        text = app.tagline.ifBlank { app.categoryName ?: "直达详情" },
+                                                        text = app.tagline.ifBlank { app.categoryName ?: HeikaLocale.t("直达详情") },
                                                         color = p.ink3,
                                                         fontSize = 11.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
-                                                Text("直达 →", color = p.gold, fontSize = 11.5.sp)
+                                                Text(HeikaLocale.t("直达 →"), color = p.gold, fontSize = 11.5.sp)
                                             }
                                         }
                                     }
                                 }
                                 if (state.suggest.keywords.isNotEmpty()) {
-                                    Text("相关联想", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("相关联想"), color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         state.suggest.keywords.forEach { kw ->
                                             Surface(
@@ -437,7 +440,7 @@ fun AppsDiscoverScreen(
                                     border = BorderStroke(0.6.dp, p.gold.copy(alpha = 0.35f)),
                                 ) {
                                     Text(
-                                        text = "搜索「${state.query.trim()}」全部结果 →",
+                                        text = HeikaLocale.t("搜索「${state.query.trim()}」全部结果 →"),
                                         color = p.gold,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -452,9 +455,9 @@ fun AppsDiscoverScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("最近搜索", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(HeikaLocale.t("最近搜索"), color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            "清空",
+                                            HeikaLocale.t("清空"),
                                             color = p.ink3,
                                             fontSize = 11.5.sp,
                                             modifier = Modifier.clickable { viewModel.clearRecentSearches() },
@@ -483,7 +486,7 @@ fun AppsDiscoverScreen(
                                                     )
                                                     Icon(
                                                         HeikaIcons.Close,
-                                                        contentDescription = "删除",
+                                                        contentDescription = HeikaLocale.t("删除"),
                                                         tint = p.ink3,
                                                         modifier = Modifier
                                                             .size(12.dp)
@@ -495,7 +498,7 @@ fun AppsDiscoverScreen(
                                     }
                                 }
                                 if (state.suggest.hotKeywords.isNotEmpty()) {
-                                    Text("大家都在搜", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("大家都在搜"), color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         state.suggest.hotKeywords.forEach { kw ->
                                             Surface(
@@ -518,7 +521,7 @@ fun AppsDiscoverScreen(
                                     }
                                 }
                                 if (state.suggest.hotCategories.isNotEmpty()) {
-                                    Text("热门分类", color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("热门分类"), color = p.ink3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         state.suggest.hotCategories.forEach { cat ->
                                             val active = state.category == cat.slug
@@ -560,11 +563,11 @@ fun AppsDiscoverScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         val sorts = buildList {
-                            if (state.appliedQuery.isNotBlank()) add("relevance" to "综合相关")
-                            add("latest" to "最新")
-                            add("popular" to "最多获取")
-                            add("rating" to "最高评分")
-                            add("featured" to "精选")
+                            if (state.appliedQuery.isNotBlank()) add("relevance" to HeikaLocale.t("综合相关"))
+                            add("latest" to HeikaLocale.t("最新"))
+                            add("popular" to HeikaLocale.t("最多获取"))
+                            add("rating" to HeikaLocale.t("最高评分"))
+                            add("featured" to HeikaLocale.t("精选"))
                         }
                         items(sorts, key = { it.first }) { (key, label) ->
                             val active = state.sort == key
@@ -582,7 +585,7 @@ fun AppsDiscoverScreen(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("共 ${state.total} 款", color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
+                        Text(HeikaLocale.t("共 ${state.total} 款"), color = p.ink3, fontSize = 11.5.sp, maxLines = 1)
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
@@ -599,7 +602,7 @@ fun AppsDiscoverScreen(
                             ) {
                                 Icon(
                                     imageVector = HeikaIcons.List,
-                                    contentDescription = "列表视图",
+                                    contentDescription = HeikaLocale.t("列表视图"),
                                     tint = if (state.viewMode != "card") p.gold else p.ink3,
                                     modifier = Modifier.size(14.dp),
                                 )
@@ -639,14 +642,14 @@ fun AppsDiscoverScreen(
                             val active = "android" in state.platforms
                             val cnt = state.facets.platform["android"]
                             QuickFilterChip(
-                                label = if (cnt != null) "适配 Android $cnt" else "适配 Android",
+                                label = if (cnt != null) HeikaLocale.t("适配 Android $cnt") else HeikaLocale.t("适配 Android"),
                                 active = active,
                                 onClick = { viewModel.togglePlatform("android") },
                             )
                         }
                         item {
                             QuickFilterChip(
-                                label = if (state.facets.openSource > 0) "开源 ${state.facets.openSource}" else "开源",
+                                label = if (state.facets.openSource > 0) HeikaLocale.t("开源 ${state.facets.openSource}") else HeikaLocale.t("开源"),
                                 active = state.openSource,
                                 onClick = { viewModel.toggleOpenSource() },
                             )
@@ -655,7 +658,7 @@ fun AppsDiscoverScreen(
                             val active = "web_app" in state.channels
                             val cnt = state.facets.channel["web_app"]
                             QuickFilterChip(
-                                label = if (cnt != null) "即开即用 $cnt" else "即开即用",
+                                label = if (cnt != null) HeikaLocale.t("即开即用 $cnt") else HeikaLocale.t("即开即用"),
                                 active = active,
                                 onClick = { viewModel.toggleChannel("web_app") },
                             )
@@ -664,14 +667,14 @@ fun AppsDiscoverScreen(
                             val active = state.pricing == "free"
                             val cnt = state.facets.pricing["free"]
                             QuickFilterChip(
-                                label = if (cnt != null) "免费 $cnt" else "免费",
+                                label = if (cnt != null) HeikaLocale.t("免费 $cnt") else HeikaLocale.t("免费"),
                                 active = active,
                                 onClick = { viewModel.toggleFreeOnly() },
                             )
                         }
                         item {
                             QuickFilterChip(
-                                label = activeCategoryName?.let { "分类：$it" } ?: "全部分类 ▾",
+                                label = activeCategoryName?.let { HeikaLocale.t("分类：$it") } ?: HeikaLocale.t("全部分类 ▾"),
                                 active = state.category != "all",
                                 onClick = { viewModel.setFilterSheetOpen(true) },
                             )
@@ -695,7 +698,7 @@ fun AppsDiscoverScreen(
                                     )
                                     Icon(
                                         HeikaIcons.Close,
-                                        contentDescription = "删除预设",
+                                        contentDescription = HeikaLocale.t("删除预设"),
                                         tint = p.ink3,
                                         modifier = Modifier
                                             .size(12.dp)
@@ -713,7 +716,7 @@ fun AppsDiscoverScreen(
                                     modifier = Modifier.clickable { viewModel.saveCurrentPreset() },
                                 ) {
                                     Text(
-                                        "+ 存为常用",
+                                        HeikaLocale.t("+ 存为常用"),
                                         color = p.gold,
                                         fontSize = 12.sp,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -735,16 +738,16 @@ fun AppsDiscoverScreen(
                             }
                             if (state.pricing != "all") {
                                 val prLabel = when (state.pricing) {
-                                    "free" -> "免费"
-                                    "freemium" -> "免费+增值"
-                                    else -> "付费"
+                                    "free" -> HeikaLocale.t("免费")
+                                    "freemium" -> HeikaLocale.t("免费+增值")
+                                    else -> HeikaLocale.t("付费")
                                 }
                                 item {
                                     ActiveConditionChip(prLabel) { viewModel.selectPricing("all") }
                                 }
                             }
                             if (state.openSource) {
-                                item { ActiveConditionChip("仅看开源") { viewModel.toggleOpenSource() } }
+                                item { ActiveConditionChip(HeikaLocale.t("仅看开源")) { viewModel.toggleOpenSource() } }
                             }
                             items(state.platforms.toList(), key = { "plat:$it" }) { plat ->
                                 val lbl = ANDROID_PLATFORM_OPTIONS.firstOrNull { it.first == plat }?.second ?: plat
@@ -756,7 +759,7 @@ fun AppsDiscoverScreen(
                             }
                             item {
                                 Text(
-                                    "清空筛选",
+                                    HeikaLocale.t("清空筛选"),
                                     color = p.ink3,
                                     fontSize = 11.5.sp,
                                     modifier = Modifier
@@ -845,7 +848,7 @@ fun AppsDiscoverScreen(
                             }
 
                             state.error != null -> item {
-                                AppsEmptyBlock(state.error ?: "加载失败", "点击重试", actionLabel = "重试") { viewModel.load() }
+                                AppsEmptyBlock(state.error ?: HeikaLocale.t("加载失败"), HeikaLocale.t("点击重试"), actionLabel = HeikaLocale.t("重试")) { viewModel.load() }
                             }
 
                             state.items.isEmpty() -> item {
@@ -871,7 +874,7 @@ fun AppsDiscoverScreen(
                                             modifier = Modifier.clickable { viewModel.submitSearch(suggestion) },
                                         ) {
                                             Text(
-                                                "你是不是想搜：$suggestion ？",
+                                                HeikaLocale.t("你是不是想搜：$suggestion ？"),
                                                 color = p.gold,
                                                 fontSize = 12.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -887,7 +890,7 @@ fun AppsDiscoverScreen(
                                                 modifier = Modifier.clickable { viewModel.clearFiltersOnly() },
                                             ) {
                                                 Text(
-                                                    "移除筛选，查看 ${state.unfilteredQueryTotal} 款",
+                                                    HeikaLocale.t("移除筛选，查看 ${state.unfilteredQueryTotal} 款"),
                                                     color = p.primaryInk,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -901,7 +904,7 @@ fun AppsDiscoverScreen(
                                                 border = BorderStroke(0.5.dp, p.gold.copy(alpha = 0.35f)),
                                                 modifier = Modifier.clickable { viewModel.resetFilters() },
                                             ) {
-                                                Text("重置筛选", color = p.gold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                                Text(HeikaLocale.t("重置筛选"), color = p.gold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                                             }
                                         }
                                         Surface(
@@ -910,7 +913,7 @@ fun AppsDiscoverScreen(
                                             border = BorderStroke(0.5.dp, p.line),
                                             modifier = Modifier.clickable { onOpenPublish() },
                                         ) {
-                                            Text("去发布 / 求收录", color = p.ink2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                            Text(HeikaLocale.t("去发布 / 求收录"), color = p.ink2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                                         }
                                     }
                                 }
@@ -945,7 +948,7 @@ fun AppsDiscoverScreen(
                                                 .padding(vertical = 16.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("正在加载更多应用…", color = p.ink3, fontSize = 12.sp)
+                                            Text(HeikaLocale.t("正在加载更多应用…"), color = p.ink3, fontSize = 12.sp)
                                         }
                                     }
                                 } else if (!state.hasMore && state.items.size >= 24) {
@@ -956,10 +959,33 @@ fun AppsDiscoverScreen(
                                                 .padding(vertical = 14.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("已展示全部 ${state.items.size} 款应用", color = p.ink3, fontSize = 11.5.sp)
+                                            Text(HeikaLocale.t("已展示全部 ${state.items.size} 款应用"), color = p.ink3, fontSize = 11.5.sp)
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // GitHub 实时探索（紧凑衔接，无大段空白，原生液态玻璃卡片）
+                        if (state.appliedQuery.isNotBlank()) {
+                            item(key = "discover_github_live") {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                GithubLiveDiscoverSection(
+                                    state = state,
+                                    hazeState = hazeState,
+                                    p = p,
+                                    onOpenAppDetail = onOpenAppDetail,
+                                    onOpenGithubDetail = onOpenGithubDetail,
+                                    onOpenDeveloper = onOpenDeveloper,
+                                    onRefresh = { viewModel.refreshGithubLive() },
+                                    onStartGithubBind = {
+                                        viewModel.startGithubBind { url ->
+                                            runCatching {
+                                                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                                            }
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
@@ -1001,7 +1027,7 @@ fun AppsDiscoverScreen(
                                 modifier = Modifier.padding(end = 2.dp),
                             )
                             Text(
-                                text = "已选 ${state.compareItems.size}/3 款",
+                                text = HeikaLocale.t("已选 ${state.compareItems.size}/3 款"),
                                 color = p.ink,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1010,7 +1036,7 @@ fun AppsDiscoverScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "清空",
+                                    text = HeikaLocale.t("清空"),
                                     color = p.ink2,
                                     fontSize = 12.sp,
                                     modifier = Modifier.clickable {
@@ -1053,14 +1079,14 @@ fun AppsDiscoverScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("多维筛选", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                Text("重置", color = p.gold, fontSize = 12.sp, modifier = Modifier.clickable { viewModel.clearFiltersOnly() })
+                                Text(HeikaLocale.t("多维筛选"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(HeikaLocale.t("重置"), color = p.gold, fontSize = 12.sp, modifier = Modifier.clickable { viewModel.clearFiltersOnly() })
                             }
 
                             if (state.categories.isNotEmpty()) {
-                                Text("分类", color = p.ink2, fontSize = 12.sp)
+                                Text(HeikaLocale.t("分类"), color = p.ink2, fontSize = 12.sp)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AppFilterPill("全部", state.category == "all") { viewModel.selectCategory("all") }
+                                    AppFilterPill(HeikaLocale.t("全部"), state.category == "all") { viewModel.selectCategory("all") }
                                     state.categories.forEach { cat ->
                                         val cnt = state.facets.category[cat.slug] ?: 0
                                         val active = state.category == cat.slug
@@ -1071,9 +1097,9 @@ fun AppsDiscoverScreen(
                                 }
                             }
 
-                            Text("定价与开源", color = p.ink2, fontSize = 12.sp)
+                            Text(HeikaLocale.t("定价与开源"), color = p.ink2, fontSize = 12.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("all" to "全部", "free" to "免费", "freemium" to "免费+增值", "paid" to "付费").forEach { (k, label) ->
+                                listOf("all" to HeikaLocale.t("全部"), "free" to HeikaLocale.t("免费"), "freemium" to HeikaLocale.t("免费+增值"), "paid" to HeikaLocale.t("付费")).forEach { (k, label) ->
                                     val cnt = if (k == "all") null else (state.facets.pricing[k] ?: 0)
                                     val active = state.pricing == k
                                     Box(modifier = Modifier.alpha(if (!active && cnt == 0) 0.42f else 1f)) {
@@ -1082,11 +1108,11 @@ fun AppsDiscoverScreen(
                                 }
                                 val osCnt = state.facets.openSource
                                 Box(modifier = Modifier.alpha(if (!state.openSource && osCnt == 0) 0.42f else 1f)) {
-                                    AppFilterPill("仅看开源 $osCnt", state.openSource) { viewModel.toggleOpenSource() }
+                                    AppFilterPill(HeikaLocale.t("仅看开源 $osCnt"), state.openSource) { viewModel.toggleOpenSource() }
                                 }
                             }
 
-                            Text("支持平台", color = p.ink2, fontSize = 12.sp)
+                            Text(HeikaLocale.t("支持平台"), color = p.ink2, fontSize = 12.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ANDROID_PLATFORM_OPTIONS.forEach { (k, label) ->
                                     val cnt = state.facets.platform[k] ?: 0
@@ -1097,7 +1123,7 @@ fun AppsDiscoverScreen(
                                 }
                             }
 
-                            Text("分发渠道", color = p.ink2, fontSize = 12.sp)
+                            Text(HeikaLocale.t("分发渠道"), color = p.ink2, fontSize = 12.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ANDROID_CHANNEL_OPTIONS.forEach { (k, label) ->
                                     val cnt = state.facets.channel[k] ?: 0
@@ -1116,7 +1142,7 @@ fun AppsDiscoverScreen(
                                 color = p.gold,
                             ) {
                                 Box(modifier = Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                                    Text("查看 ${state.total} 款应用", color = Color(0xFF0B0C0F), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(HeikaLocale.t("查看 ${state.total} 款应用"), color = Color(0xFF0B0C0F), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -1132,10 +1158,10 @@ fun AppsDiscoverScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("应用多维对比", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(HeikaLocale.t("应用多维对比"), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 Icon(
                                     imageVector = HeikaIcons.Close,
-                                    contentDescription = "关闭",
+                                    contentDescription = HeikaLocale.t("关闭"),
                                     tint = p.ink2,
                                     modifier = Modifier
                                         .size(18.dp)
@@ -1155,11 +1181,11 @@ fun AppsDiscoverScreen(
                                 }
                             }
                             HorizontalDivider(color = p.line, thickness = 0.5.dp)
-                            CompareMetricRow("评分", state.compareItems.map { if (it.ratingCount > 0) "★ ${String.format("%.1f", it.rating)}" else "★ 5.0" })
-                            CompareMetricRow("获取数", state.compareItems.map { "${it.acquisitions}" })
-                            CompareMetricRow("定价", state.compareItems.map { if (it.priceCoins > 0) "${it.priceCoins} 币" else "免费" })
-                            CompareMetricRow("开源", state.compareItems.map { if (it.openSource) "开源" else "闭源" })
-                            CompareMetricRow("分类", state.compareItems.map { it.category?.name ?: "工具" })
+                            CompareMetricRow(HeikaLocale.t("评分"), state.compareItems.map { if (it.ratingCount > 0) "★ ${String.format("%.1f", it.rating)}" else "★ 5.0" })
+                            CompareMetricRow(HeikaLocale.t("获取数"), state.compareItems.map { "${it.acquisitions}" })
+                            CompareMetricRow(HeikaLocale.t("定价"), state.compareItems.map { if (it.priceCoins > 0) "${it.priceCoins} 币" else "免费" })
+                            CompareMetricRow(HeikaLocale.t("开源"), state.compareItems.map { if (it.openSource) "开源" else "闭源" })
+                            CompareMetricRow(HeikaLocale.t("分类"), state.compareItems.map { it.category?.name ?: HeikaLocale.t("工具") })
                         }
                     }
                 }
@@ -1223,7 +1249,7 @@ private fun ActiveConditionChip(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(label, color = p.gold, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            Icon(HeikaIcons.Close, contentDescription = "移除", tint = p.gold, modifier = Modifier.size(11.dp))
+            Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("移除"), tint = p.gold, modifier = Modifier.size(11.dp))
         }
     }
 }
@@ -1271,7 +1297,7 @@ private fun DiscoverListRow(
         val clean = app.license?.trim().orEmpty()
         when {
             clean.isNotEmpty() -> clean.take(12)
-            app.openSource -> "开源"
+            app.openSource -> HeikaLocale.t("开源")
             else -> null
         }
     }
@@ -1282,7 +1308,7 @@ private fun DiscoverListRow(
                 add(if (app.acquisitions >= 1000) "${String.format("%.1f", app.acquisitions / 1000.0)}k 获取" else "${app.acquisitions} 获取")
             }
         }
-        if (parts.isNotEmpty()) parts.joinToString(" · ") else app.category?.name ?: "独立软件"
+        if (parts.isNotEmpty()) parts.joinToString(" · ") else app.category?.name ?: HeikaLocale.t("独立软件")
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -1325,7 +1351,7 @@ private fun DiscoverListRow(
                             .background(p.gold),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HeikaIcons.Check, contentDescription = "已选对比", tint = p.primaryInk, modifier = Modifier.size(10.dp))
+                        Icon(HeikaIcons.Check, contentDescription = HeikaLocale.t("已选对比"), tint = p.primaryInk, modifier = Modifier.size(10.dp))
                     }
                 }
             }
@@ -1338,7 +1364,7 @@ private fun DiscoverListRow(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                        style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .heikaSharedAppText(
@@ -1370,7 +1396,7 @@ private fun DiscoverListRow(
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                        style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                         modifier = if (snippet == null) {
                             Modifier.heikaSharedAppText(
                                 sharedTransitionScope = sharedTransitionScope,
@@ -1405,7 +1431,7 @@ private fun DiscoverListRow(
                                 color = p.ink2,
                                 fontSize = 9.5.sp,
                                 maxLines = 1,
-                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                             )
                         }
                     }
@@ -1423,7 +1449,7 @@ private fun DiscoverListRow(
                                 color = p.ink3,
                                 fontSize = 9.sp,
                                 maxLines = 1,
-                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                             )
                         }
                     }
@@ -1436,7 +1462,7 @@ private fun DiscoverListRow(
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                        style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                     )
                 }
             }
@@ -1451,7 +1477,7 @@ private fun DiscoverListRow(
             ) {
                 Icon(
                     imageVector = HeikaIcons.SaveOutline,
-                    contentDescription = "加入装机清单",
+                    contentDescription = HeikaLocale.t("加入装机清单"),
                     tint = p.ink2,
                     modifier = Modifier.size(13.5.dp),
                 )
@@ -1466,11 +1492,11 @@ private fun DiscoverListRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                    text = if (acquired) HeikaLocale.t("打开") else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
                     color = if (acquired) p.gold else p.primaryInk,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                    style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 )
             }
         }
@@ -1907,7 +1933,7 @@ private fun HoneycombAppsView(
                     border = BorderStroke(0.5.dp, p.line),
                 ) {
                     Text(
-                        "加载中…",
+                        HeikaLocale.t("加载中…"),
                         color = p.ink3,
                         fontSize = 10.5.sp,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -1929,7 +1955,7 @@ private fun HoneycombAppsView(
                     },
                 ) {
                     Text(
-                        "回中",
+                        HeikaLocale.t("回中"),
                         color = p.gold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2021,7 +2047,7 @@ private fun HoneycombAppsView(
                             }
                         }
                         Text(
-                            text = focusedApp.tagline.ifBlank { focusedApp.category?.name ?: "点击查看应用详情" },
+                            text = focusedApp.tagline.ifBlank { focusedApp.category?.name ?: HeikaLocale.t("点击查看应用详情") },
                             color = p.ink2,
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -2046,7 +2072,7 @@ private fun HoneycombAppsView(
                             .clickable { onBookmark(focusedApp) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(HeikaIcons.SaveOutline, contentDescription = "收藏", tint = p.ink2, modifier = Modifier.size(13.dp))
+                        Icon(HeikaIcons.SaveOutline, contentDescription = HeikaLocale.t("收藏"), tint = p.ink2, modifier = Modifier.size(13.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -2061,7 +2087,7 @@ private fun HoneycombAppsView(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (isAcquired) "打开" else if (focusedApp.priceCoins > 0) "${focusedApp.priceCoins} 币" else "获取",
+                            text = if (isAcquired) HeikaLocale.t("打开") else if (focusedApp.priceCoins > 0) "${focusedApp.priceCoins} 币" else "获取",
                             color = if (isAcquired) p.gold else p.primaryInk,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,

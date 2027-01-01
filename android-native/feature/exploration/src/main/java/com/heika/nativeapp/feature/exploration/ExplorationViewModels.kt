@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.exploration
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -104,7 +105,7 @@ class ExplorationViewModel @Inject constructor(
         if (userId == null) {
             activeUserId = null
             generation++
-            mutableState.value = ExplorationCenterState(loading = false, error = "登录后查看探索成长")
+            mutableState.value = ExplorationCenterState(loading = false, error = HeikaLocale.t("登录后查看探索成长"))
             return@launch
         }
         if (activeUserId != userId) {
@@ -175,7 +176,7 @@ class ExplorationViewModel @Inject constructor(
             lastLoadedAtByUser[userId] = System.currentTimeMillis()
         } catch (error: Exception) {
             if (activeUserId == userId && requestGeneration == generation) {
-                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "探索数据加载失败") }
+                mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: HeikaLocale.t("探索数据加载失败")) }
             }
         } finally {
             if (loadingUserId == userId) loadingUserId = null
@@ -192,12 +193,12 @@ class ExplorationViewModel @Inject constructor(
         runCatching { repository.claimDailyMission(key) }
             .onSuccess { result ->
                 if (activeUserId != userId) return@onSuccess
-                val notice = if (result.optBoolean("claimed")) "已领取 ${result.optInt("points")} EXP" else "这项任务奖励已领取"
+                val notice = if (result.optBoolean("claimed")) HeikaLocale.t("已领取 ${result.optInt("points")} EXP") else HeikaLocale.t("这项任务奖励已领取")
                 mutableState.update { it.copy(busyMission = null, notice = notice) }
                 load(force = true)
             }
             .onFailure { error ->
-                if (activeUserId == userId) mutableState.update { it.copy(busyMission = null, error = error.message ?: "领取失败，请重试") }
+                if (activeUserId == userId) mutableState.update { it.copy(busyMission = null, error = error.message ?: HeikaLocale.t("领取失败，请重试")) }
             }
     }
 
@@ -210,12 +211,12 @@ class ExplorationViewModel @Inject constructor(
         runCatching { repository.claimExperienceReward(level) }
             .onSuccess { result ->
                 if (activeUserId != userId) return@onSuccess
-                val notice = if (result.optBoolean("claimed")) "已领取：${reward.reward}" else "该等级奖励已领取"
+                val notice = if (result.optBoolean("claimed")) HeikaLocale.t("已领取：${reward.reward}") else HeikaLocale.t("该等级奖励已领取")
                 mutableState.update { it.copy(busyLevel = null, notice = notice) }
                 load(force = true)
             }
             .onFailure { error ->
-                if (activeUserId == userId) mutableState.update { it.copy(busyLevel = null, error = error.message ?: "奖励领取失败，请重试") }
+                if (activeUserId == userId) mutableState.update { it.copy(busyLevel = null, error = error.message ?: HeikaLocale.t("奖励领取失败，请重试")) }
             }
     }
 
@@ -404,7 +405,7 @@ class ExplorationCalendarViewModel @Inject constructor(
         val session = runCatching { auth.current() }.getOrNull()
         if (session == null) {
             activeUserId = null
-            mutableState.value = ExplorationCalendarState(loading = false, error = "登录后查看探索日历")
+            mutableState.value = ExplorationCalendarState(loading = false, error = HeikaLocale.t("登录后查看探索日历"))
             return@launch
         }
         if (activeUserId != session.userId) {
@@ -442,7 +443,7 @@ class ExplorationCalendarViewModel @Inject constructor(
                 lastLoadedCalendarAt = System.currentTimeMillis()
             }
             .onFailure { error ->
-                if (activeUserId == session.userId && requestGeneration == generation) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "日历加载失败") }
+                if (activeUserId == session.userId && requestGeneration == generation) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: HeikaLocale.t("日历加载失败")) }
             }
         if (activeUserId == session.userId && requestGeneration == generation) mutableState.update { it.copy(loading = false, refreshing = false) }
         }
@@ -539,7 +540,7 @@ class CoExploreViewModel @Inject constructor(
         val session = runCatching { auth.current() }.getOrNull()
         if (session == null) {
             activeUserId = null
-            mutableState.value = CoExploreRoomState(loading = false, error = "登录后使用双人探索")
+            mutableState.value = CoExploreRoomState(loading = false, error = HeikaLocale.t("登录后使用双人探索"))
             return@launch
         }
         if (activeUserId != session.userId) {
@@ -571,23 +572,23 @@ class CoExploreViewModel @Inject constructor(
             .onSuccess { result ->
                 if (activeUserId != userId) return@onSuccess
                 val code = result.optString("invite_code").uppercase()
-                if (code.isBlank()) mutableState.update { it.copy(busy = false, error = "服务端没有返回邀请码") }
-                else loadRoom(code, "双人探索已创建，邀请朋友加入吧")
+                if (code.isBlank()) mutableState.update { it.copy(busy = false, error = HeikaLocale.t("服务端没有返回邀请码")) }
+                else loadRoom(code, HeikaLocale.t("双人探索已创建，邀请朋友加入吧"))
             }
-            .onFailure { if (activeUserId == userId) failAction(it.message ?: "创建房间失败") }
+            .onFailure { if (activeUserId == userId) failAction(it.message ?: HeikaLocale.t("创建房间失败")) }
     }
 
     fun join(code: String = mutableState.value.joiningCode) = viewModelScope.launch(HeikaCoroutineGuard) {
         val userId = mutableState.value.accountId ?: return@launch
         if (mutableState.value.busy) return@launch
         val invite = code.trim().uppercase()
-        if (invite.length < 6) { mutableState.update { it.copy(error = "请输入有效邀请码") }; return@launch }
+        if (invite.length < 6) { mutableState.update { it.copy(error = HeikaLocale.t("请输入有效邀请码")) }; return@launch }
         beginAction()
         runCatching { repository.joinCoExploreRoom(invite) }
             .onSuccess {
-                if (activeUserId == userId) loadRoom(invite, "已加入双人探索")
+                if (activeUserId == userId) loadRoom(invite, HeikaLocale.t("已加入双人探索"))
             }
-            .onFailure { if (activeUserId == userId) failAction(it.message ?: "加入失败") }
+            .onFailure { if (activeUserId == userId) failAction(it.message ?: HeikaLocale.t("加入失败")) }
     }
 
     fun refresh() {
@@ -604,9 +605,9 @@ class CoExploreViewModel @Inject constructor(
         beginAction()
         runCatching { repository.pickCoExplorePost(code, postId, current.note) }
             .onSuccess {
-                if (activeUserId == userId) loadRoom(code, "已锁定选择，双方完成后即可揭晓")
+                if (activeUserId == userId) loadRoom(code, HeikaLocale.t("已锁定选择，双方完成后即可揭晓"))
             }
-            .onFailure { if (activeUserId == userId) failAction(it.message ?: "保存选择失败") }
+            .onFailure { if (activeUserId == userId) failAction(it.message ?: HeikaLocale.t("保存选择失败")) }
     }
 
     private suspend fun loadRoom(code: String, notice: String?) {
@@ -621,7 +622,7 @@ class CoExploreViewModel @Inject constructor(
             }
             .onFailure { error ->
                 if (activeUserId == userId && requestId == roomRequestGeneration) {
-                    val message = error.message ?: "房间加载失败"
+                    val message = error.message ?: HeikaLocale.t("房间加载失败")
                     val expired = message.contains("已过期") || message.contains("不存在或已过期")
                     mutableState.update { it.copy(busy = false, loading = false, expired = expired, error = message) }
                 }
@@ -631,7 +632,7 @@ class CoExploreViewModel @Inject constructor(
     private suspend fun applyRoom(room: JSONObject, userId: String, code: String, notice: String?) {
         val roomJson = room.optJSONObject("room")
         if (roomJson == null) {
-            mutableState.update { it.copy(busy = false, loading = false, error = "房间数据无效") }
+            mutableState.update { it.copy(busy = false, loading = false, error = HeikaLocale.t("房间数据无效")) }
             return
         }
         val picks = room.optJSONArray("picks").jsonObjects().map { pick ->
@@ -726,7 +727,7 @@ class ExplorationChainsViewModel @Inject constructor(
         val session = runCatching { auth.current() }.getOrNull()
         if (session == null) {
             activeUserId = null
-            mutableState.value = ExplorationChainsState(loading = false, error = "登录后查看故事接龙")
+            mutableState.value = ExplorationChainsState(loading = false, error = HeikaLocale.t("登录后查看故事接龙"))
             return@launch
         }
         if (activeUserId != session.userId) {
@@ -751,7 +752,7 @@ class ExplorationChainsViewModel @Inject constructor(
             lastChainsLoadUserId = session.userId
             lastChainsLoadAt = System.currentTimeMillis()
         } catch (error: Exception) {
-            if (activeUserId == session.userId && token == generation) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: "接龙加载失败") }
+            if (activeUserId == session.userId && token == generation) mutableState.update { it.copy(loading = false, refreshing = false, error = error.message ?: HeikaLocale.t("接龙加载失败")) }
         }
         }
         chainsLoadJob = job
@@ -769,10 +770,10 @@ class ExplorationChainsViewModel @Inject constructor(
             .onSuccess { response ->
                 if (activeUserId != userId) return@onSuccess
                 val id = response.optString("id")
-                mutableState.update { it.copy(busy = false, selectedPostId = null, createdChainId = id.takeIf(String::isNotBlank), notice = "接龙已发起") }
+                mutableState.update { it.copy(busy = false, selectedPostId = null, createdChainId = id.takeIf(String::isNotBlank), notice = HeikaLocale.t("接龙已发起")) }
                 load(force = true)
             }
-            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: "创建失败，请检查输入后重试") } }
+            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: HeikaLocale.t("创建失败，请检查输入后重试")) } }
     }
 
     fun contribute(chainId: String, content: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -782,10 +783,10 @@ class ExplorationChainsViewModel @Inject constructor(
         runCatching { repository.contributeExplorationChain(chainId, content) }
             .onSuccess {
                 if (activeUserId != userId) return@onSuccess
-                mutableState.update { it.copy(busy = false, notice = "续写已加入接龙") }
+                mutableState.update { it.copy(busy = false, notice = HeikaLocale.t("续写已加入接龙")) }
                 load(force = true)
             }
-            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: "续写失败，请重试") } }
+            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: HeikaLocale.t("续写失败，请重试")) } }
     }
 
     fun close(chainId: String) = viewModelScope.launch(HeikaCoroutineGuard) {
@@ -795,10 +796,10 @@ class ExplorationChainsViewModel @Inject constructor(
         runCatching { repository.closeExplorationChain(chainId) }
             .onSuccess {
                 if (activeUserId != userId) return@onSuccess
-                mutableState.update { it.copy(busy = false, notice = "接龙已结束，记录仍会保留") }
+                mutableState.update { it.copy(busy = false, notice = HeikaLocale.t("接龙已结束，记录仍会保留")) }
                 load(force = true)
             }
-            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: "结束接龙失败") } }
+            .onFailure { error -> if (activeUserId == userId) mutableState.update { it.copy(busy = false, error = error.message ?: HeikaLocale.t("结束接龙失败")) } }
     }
 
     fun clearCreatedId() = mutableState.update { it.copy(createdChainId = null) }

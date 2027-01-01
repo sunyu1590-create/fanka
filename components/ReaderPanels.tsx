@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { ChevronDown, ChevronUp, Heart, ListTree, MessageSquare, MoreHorizontal, X } from "lucide-react";
 import { markdownOutline, type OutlineItem } from "./MarkdownContent";
 import AdSlot from "./AdSlot";
+import CommentInlineText, { type CommentNavSegment } from "./CommentInlineText";
 
 export type ReaderCommentAttachment = { path: string; width?: number; height?: number };
 
@@ -26,6 +27,7 @@ type ReaderComment = {
   pinned?: boolean;
   /** 已删除占位：保留 id、时间与回复关系，正文不再展示 */
   deleted?: boolean;
+  deletionSource?: "self" | "author" | "admin" | "ai_auto";
   edited?: boolean;
   editedAt?: number;
   attachments?: ReaderCommentAttachment[];
@@ -35,15 +37,11 @@ type ReaderComment = {
   failed?: boolean;
 };
 
-/** 正文中的 @昵称 高亮：纯前端展示，不额外调用任何接口 */
-function renderMentions(text: string): ReactNode {
-  if (!text || !text.includes("@")) return text;
-  const parts = text.split(/(@[\u4e00-\u9fa5A-Za-z0-9_-]{1,20})/g);
-  return parts.map((part, index) => (
-    /^@[\u4e00-\u9fa5A-Za-z0-9_-]{1,20}$/.test(part)
-      ? <span className="comment-mention" key={`mention-${index}`}>{part}</span>
-      : part
-  ));
+function deletedCommentText(source?: "self" | "author" | "admin" | "ai_auto"): string {
+  if (source === "author") return "该评论已被作者移除";
+  if (source === "ai_auto") return "该评论因违规已被系统自动删除";
+  if (source === "admin") return "该评论已被管理员删除";
+  return "该评论已删除";
 }
 
 export function relativeTime(time: number) {
@@ -447,6 +445,7 @@ export function CommentPanel({
   onEdit,
   onPin,
   onNotice: _onNotice,
+  onNavigateLink,
   focusToken,
   expandedThreads,
   onToggleThread,
@@ -474,6 +473,7 @@ export function CommentPanel({
   onEdit: (comment: ReaderComment) => void;
   onPin: (comment: ReaderComment) => void;
   onNotice: (message: string) => void;
+  onNavigateLink?: (href: string, segment: CommentNavSegment) => boolean | void;
   focusToken: number;
   expandedThreads: Record<number, boolean>;
   onToggleThread: (commentId: number) => void;
@@ -528,6 +528,14 @@ export function CommentPanel({
   }, [comments, sort]);
 
   const childrenOf = useCallback((id: number) => comments.filter((c) => c.parent === id).sort((a, b) => a.time - b.time), [comments]);
+  const canDeleteComment = (item: ReaderComment) =>
+    Boolean(
+      accountId &&
+      !item.deleted &&
+      !item.pending &&
+      !item.failed &&
+      (item.authorId === accountId || (postAuthorId && accountId === postAuthorId)),
+    );
 
   if (!open) return null;
 
@@ -631,10 +639,10 @@ export function CommentPanel({
                     {comment.failed && <span className="comment-edited">发送失败，内容已恢复</span>}
                   </div>
                   {comment.deleted ? (
-                    <p className="comment-body comment-deleted">该评论已删除</p>
+                    <p className="comment-body comment-deleted">{deletedCommentText(comment.deletionSource)}</p>
                   ) : (
                     <>
-                      <p className="comment-body">{renderMentions(shown)}</p>
+                      <p className="comment-body"><CommentInlineText text={shown} onNavigate={onNavigateLink} /></p>
                       {attachments.length > 0 && (
                         <div className="comment-attachments">
                           {attachments.map((item) => (
@@ -665,7 +673,7 @@ export function CommentPanel({
                         {accountId && postAuthorId && accountId === postAuthorId && !comment.deleted && !comment.parent && (
                           <button type="button" onClick={() => onPin(comment)}>{comment.pinned ? "取消置顶" : "置顶"}</button>
                         )}
-                        {accountId && comment.authorId === accountId && !comment.deleted && !comment.pending && !comment.failed && <button type="button" onClick={() => onDelete(comment)}>删除</button>}
+                        {canDeleteComment(comment) && <button type="button" onClick={() => onDelete(comment)}>删除</button>}
                         {accountId && comment.cloudId && comment.authorId !== accountId && <button type="button" onClick={() => onReport(comment)}>举报</button>}
                       </div>
                     </details>
@@ -686,10 +694,28 @@ export function CommentPanel({
                               <span>回复</span>
                               <strong>{reply.replyToName || comment.name || "探索者"}</strong>
                             </div>
-                            {reply.deleted ? <p className="comment-deleted">该评论已删除</p> : <p>{renderMentions(reply.body)}</p>}
+                            {reply.deleted ? <p className="comment-deleted">{deletedCommentText(reply.deletionSource)}</p> : <p><CommentInlineText text={reply.body} onNavigate={onNavigateLink} /></p>}
                             <div className="comment-meta">
                               <time>{relativeTime(reply.time)}</time>
-                              <button type="button" onClick={() => onReply({ ...reply, parent: comment.id })}>回复</button>
+                              {!reply.deleted && <button type="button" onClick={() => onReply({ ...reply, parent: comment.id })}>回复</button>}
+                              {(() => {
+                                const canCopyReply = !reply.deleted;
+                                const canEditReply = Boolean(accountId && reply.authorId === accountId && !reply.deleted && !reply.pending && !reply.failed && Date.now() - reply.time < 15 * 60 * 1000);
+                                const canDelReply = canDeleteComment(reply);
+                                const canReportReply = Boolean(accountId && reply.cloudId && reply.authorId !== accountId && !reply.deleted);
+                                if (!canCopyReply && !canEditReply && !canDelReply && !canReportReply) return null;
+                                return (
+                                  <details className="comment-actions-menu">
+                                    <summary aria-label="回复操作"><MoreHorizontal size={14} /></summary>
+                                    <div className="comment-actions-panel">
+                                      {canCopyReply && <button type="button" onClick={() => onCopy(reply)}>复制</button>}
+                                      {canEditReply && <button type="button" onClick={() => onEdit(reply)}>编辑</button>}
+                                      {canDelReply && <button type="button" onClick={() => onDelete(reply)}>删除</button>}
+                                      {canReportReply && <button type="button" onClick={() => onReport(reply)}>举报</button>}
+                                    </div>
+                                  </details>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import coil3.request.crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -49,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -236,8 +238,8 @@ fun AppsShellHeader(
                 shadowElevation = 0.dp,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("黑卡", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
-                    Text("应用", color = p.ink2, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
+                    Text(HeikaLocale.t("黑卡"), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
+                    Text(HeikaLocale.t("应用"), color = p.ink2, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
                 }
             }
 
@@ -262,7 +264,7 @@ fun AppsShellHeader(
                         shadowElevation = 0.dp,
                         rimWidth = 0.75.dp,
                     ) {
-                        Icon(HeikaIcons.Search, contentDescription = "搜索", tint = p.ink, modifier = Modifier.size(18.dp))
+                        Icon(HeikaIcons.Search, contentDescription = HeikaLocale.t("搜索"), tint = p.ink, modifier = Modifier.size(18.dp))
                     }
                 }
                 val publishInteraction = remember { MutableInteractionSource() }
@@ -286,7 +288,7 @@ fun AppsShellHeader(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(HeikaIcons.Add, contentDescription = null, tint = p.gold, modifier = Modifier.size(15.dp))
-                        Text("发布", color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("发布"), color = p.gold, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 val bookmarkInteraction = remember { MutableInteractionSource() }
@@ -307,7 +309,7 @@ fun AppsShellHeader(
                     shadowElevation = 0.dp,
                     rimWidth = 0.75.dp,
                 ) {
-                    Icon(HeikaIcons.SaveOutline, contentDescription = "装机清单", tint = p.ink, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.SaveOutline, contentDescription = HeikaLocale.t("装机清单"), tint = p.ink, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -432,7 +434,7 @@ fun AppsGlassBottomBar(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val tabKeys = remember { listOf("home", "discover", "acquisitions", "developer") }
-    val tabLabels = remember { listOf("首页", "发现", "已获取", "我的") }
+    val tabLabels = remember { listOf(HeikaLocale.t("首页"), HeikaLocale.t("发现"), HeikaLocale.t("已获取"), HeikaLocale.t("我的")) }
     val tabIcons = listOf(HeikaIcons.Home, HeikaIcons.Discovery, HeikaIcons.Download, HeikaIcons.Profile)
     val selectedIndex = tabKeys.indexOf(selectedTab).coerceAtLeast(0)
     val lastIndex = tabKeys.lastIndex
@@ -718,7 +720,7 @@ fun AppTier3Badge(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            style = TextStyle(fontFamily = LocalTextStyle.current.fontFamily, platformStyle = PlatformTextStyle(includeFontPadding = false)),
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
         )
     }
@@ -845,7 +847,7 @@ fun AppsCollectionsDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = if (targetApp != null) "加入装机清单 · ${targetApp.name}" else "我的装机清单",
+                    text = if (targetApp != null) HeikaLocale.t("加入装机清单 · ${targetApp.name}") else "我的装机清单",
                     color = p.ink,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -855,7 +857,7 @@ fun AppsCollectionsDialog(
                 )
                 Icon(
                     imageVector = HeikaIcons.Close,
-                    contentDescription = "关闭",
+                    contentDescription = HeikaLocale.t("关闭"),
                     tint = p.ink2,
                     modifier = Modifier
                         .size(20.dp)
@@ -871,7 +873,7 @@ fun AppsCollectionsDialog(
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { if (it.length <= 40) newTitle = it },
-                    placeholder = { Text("新建清单名称（如 AI 效率工具）", fontSize = 12.sp) },
+                    placeholder = { Text(HeikaLocale.t("新建清单名称（如 AI 效率工具）"), fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -884,7 +886,7 @@ fun AppsCollectionsDialog(
                     },
                 ) {
                     Text(
-                        text = "创建",
+                        text = HeikaLocale.t("创建"),
                         color = p.primaryInk,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -901,7 +903,7 @@ fun AppsCollectionsDialog(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("还没有自定义装机清单", color = p.ink2, fontSize = 13.sp)
+                    Text(HeikaLocale.t("还没有自定义装机清单"), color = p.ink2, fontSize = 13.sp)
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = p.surface2,
@@ -911,7 +913,7 @@ fun AppsCollectionsDialog(
                         },
                     ) {
                         Text(
-                            text = "去发现应用",
+                            text = HeikaLocale.t("去发现应用"),
                             color = p.ink,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp),
@@ -938,7 +940,7 @@ fun AppsCollectionsDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(col.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("${col.appSlugs.size} 款应用", color = p.ink3, fontSize = 11.sp)
+                                Text(HeikaLocale.t("${col.appSlugs.size} 款应用"), color = p.ink3, fontSize = 11.sp)
                             }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -952,7 +954,7 @@ fun AppsCollectionsDialog(
                                 }
                                 Icon(
                                     imageVector = HeikaIcons.Delete,
-                                    contentDescription = "删除清单",
+                                    contentDescription = HeikaLocale.t("删除清单"),
                                     tint = p.ink3,
                                     modifier = Modifier
                                         .size(17.dp)

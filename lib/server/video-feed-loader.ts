@@ -125,11 +125,14 @@ function interleaveByRatio<T>(videos: T[], articles: T[], videoRatioPct: number,
   if (ratio >= 100 || !articles.length) return videos.slice(0, limit);
   if (ratio <= 0 || !videos.length) return articles.slice(0, limit);
   const out: T[] = [];
+  const targetV = ratio / 100;
   let vi = 0;
   let ai = 0;
   while (out.length < limit && (vi < videos.length || ai < articles.length)) {
-    const currentVideoShare = out.length === 0 ? 0 : (vi / Math.max(1, vi + ai)) * 100;
-    if (vi < videos.length && (currentVideoShare <= ratio || ai >= articles.length)) {
+    const nextTotal = out.length + 1;
+    const vDeficit = targetV * nextTotal - vi;
+    const aDeficit = (1 - targetV) * nextTotal - ai;
+    if (vi < videos.length && (ai >= articles.length || vDeficit >= aDeficit)) {
       out.push(videos[vi++]);
     } else if (ai < articles.length) {
       out.push(articles[ai++]);

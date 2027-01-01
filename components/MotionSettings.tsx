@@ -44,7 +44,7 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
     };
     onChange(next);
     applyMotionSettings(next);
-    onNotice("已关闭装饰动效，保留清晰毛玻璃质感");
+    onNotice("已开启极速性能模式，已关闭全部动画、页面转场与实时模糊");
   };
 
   const reset = () => {
@@ -148,7 +148,7 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
           <input
             type="range"
             min={0}
-            max={1.6}
+            max={1.15}
             step={0.05}
             value={bloomValue}
             aria-label="自定义按压膨大强度"
@@ -255,7 +255,7 @@ export default function MotionSettings({ settings, onChange, onNotice }: Props) 
           >
             <span className="motion-toggle-copy">
               <strong>极速性能模式</strong>
-              <small>{settings.turboMode ? "已开启 · 关闭实时模糊与装饰动画，大幅降低 GPU 负担" : "默认关闭 · 按设备性能保留完整材质反馈"}</small>
+              <small>{settings.turboMode ? "已开启 · 已关闭全部动画、页面转场与实时模糊，流畅度与续航最佳" : "默认关闭 · 开启后关闭全部动画、页面转场与实时模糊，获得极致流畅与省电体验"}</small>
             </span>
             <span className={`motion-switch${settings.turboMode ? " on" : ""}`} aria-hidden="true">
               <i />

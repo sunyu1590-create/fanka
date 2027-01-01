@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +94,7 @@ fun CreatorTrendChart(
     val activeMetric = if (showMetricTabs && onMetricChange == null) internalMetric else metric
     var activeIndex by remember(daily, activeMetric) { mutableIntStateOf(-1) }
     val textMeasurer = rememberTextMeasurer()
+    val chartFontFamily = com.heika.nativeapp.ui.LocalHeikaFontFamily.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -120,7 +122,7 @@ fun CreatorTrendChart(
                 val total = daily.sumOf { it.valueFor(activeMetric) }
                 val tText = if (activeMetric.isDelta && total > 0) "+${formatCompactNumber(total)}" else formatCompactNumber(total)
                 Text(
-                    text = "累计 $tText",
+                    text = HeikaLocale.t("累计 $tText"),
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
@@ -176,7 +178,7 @@ fun CreatorTrendChart(
                     .background(palette.inset),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("暂无趋势数据", color = palette.textMuted, fontSize = 12.sp)
+                Text(HeikaLocale.t("暂无趋势数据"), color = palette.textMuted, fontSize = 12.sp)
             }
             return@Column
         }
@@ -227,7 +229,7 @@ fun CreatorTrendChart(
                 val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
                 val gridColor = palette.hairline
-                val tickStyle = TextStyle(color = palette.textMuted, fontSize = 10.sp)
+                val tickStyle = TextStyle(color = palette.textMuted, fontSize = 10.sp, fontFamily = chartFontFamily)
 
                 // Horizontal rectangular grid + right-aligned Y labels (4 ticks)
                 val yTicks = 3
@@ -336,7 +338,7 @@ fun CreatorTrendChart(
                     val rawVal = daily[activeIndex].valueFor(activeMetric)
                     val valLabel = if (activeMetric.isDelta && rawVal > 0) "+${formatCompactNumber(rawVal)}" else formatCompactNumber(rawVal)
                     val tipText = "${formatShortDate(daily[activeIndex].date)}  $valLabel"
-                    val tipStyle = TextStyle(color = palette.tooltipText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    val tipStyle = TextStyle(color = palette.tooltipText, fontSize = 11.sp, fontWeight = FontWeight.Medium, fontFamily = chartFontFamily)
                     val tipMeasured = textMeasurer.measure(tipText, tipStyle)
                     val padH = 8.dp.toPx()
                     val padV = 4.dp.toPx()
@@ -384,7 +386,7 @@ fun CreatorRadarChart(
                 .background(palette.inset),
             contentAlignment = Alignment.Center,
         ) {
-            Text("暂无诊断数据", color = palette.textMuted, fontSize = 12.sp)
+            Text(HeikaLocale.t("暂无诊断数据"), color = palette.textMuted, fontSize = 12.sp)
         }
         return
     }
@@ -393,6 +395,7 @@ fun CreatorRadarChart(
     val safeIdx = selectedIdx.coerceIn(0, items.lastIndex)
     val selected = items[safeIdx]
     val textMeasurer = rememberTextMeasurer()
+    val chartFontFamily = com.heika.nativeapp.ui.LocalHeikaFontFamily.current
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -402,14 +405,14 @@ fun CreatorRadarChart(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(palette.blue))
-                Text("你的账号", color = palette.textSecondary, fontSize = 12.sp)
+                Text(HeikaLocale.t("你的账号"), color = palette.textSecondary, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(palette.peerSlate))
-                Text("同类作者", color = palette.textSecondary, fontSize = 12.sp)
+                Text(HeikaLocale.t("同类作者"), color = palette.textSecondary, fontSize = 12.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text("近 ${days} 天 · ${formatCompactNumber(periodViews)} 阅读", color = palette.textMuted, fontSize = 11.sp)
+            Text(HeikaLocale.t("近 ${days} 天 · ${formatCompactNumber(periodViews)} 阅读"), color = palette.textMuted, fontSize = 11.sp)
         }
 
         Spacer(Modifier.height(8.dp))
@@ -517,6 +520,7 @@ fun CreatorRadarChart(
                     color = if (isSelected) palette.blue else palette.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontFamily = chartFontFamily,
                 )
                 val measured = textMeasurer.measure(item.label, style)
                 drawText(
@@ -585,7 +589,7 @@ fun CreatorRadarChart(
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("同类均值", color = palette.textMuted, fontSize = 11.sp)
+                Text(HeikaLocale.t("同类均值"), color = palette.textMuted, fontSize = 11.sp)
                 Text(
                     text = formatMetricValue(selected.key, selected.peerAvg),
                     color = palette.textSecondary,
@@ -600,7 +604,7 @@ fun CreatorRadarChart(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
-                    text = "超过 ${selected.percentile}% 同类",
+                    text = HeikaLocale.t("超过 ${selected.percentile}% 同类"),
                     color = if (selected.percentile >= 50) palette.emeraldText else palette.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -642,7 +646,7 @@ fun CreatorHourlyBars(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "24 小时活跃分布",
+                text = HeikaLocale.t("24 小时活跃分布"),
                 color = palette.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -650,8 +654,8 @@ fun CreatorHourlyBars(
             val label = when {
                 selectedHour in 0..23 && buckets[selectedHour] > 0 ->
                     "${selectedHour}:00 · ${formatCompactNumber(buckets[selectedHour])}"
-                peakHour >= 0 -> "高峰 ${peakHour}:00"
-                else -> "暂无活跃记录"
+                peakHour >= 0 -> HeikaLocale.t("高峰 ${peakHour}:00")
+                else -> HeikaLocale.t("暂无活跃记录")
             }
             Text(
                 text = label,

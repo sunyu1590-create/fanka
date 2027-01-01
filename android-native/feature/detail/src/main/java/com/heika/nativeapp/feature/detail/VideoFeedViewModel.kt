@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -81,8 +82,12 @@ class VideoFeedViewModel @Inject constructor(
     private val likeCommittedState = mutableMapOf<String, Boolean>()
 
     private fun absUrl(raw: String?): String? {
-        val u = raw?.takeIf { it.isNotBlank() && it != "null" } ?: return null
-        return if (u.startsWith("http://") || u.startsWith("https://")) u else "$apiBase$u"
+        val u = raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } ?: return null
+        return when {
+            u.startsWith("http://") || u.startsWith("https://") -> u
+            u.startsWith("/") -> "$apiBase$u"
+            else -> "$apiBase/$u"
+        }
     }
 
     fun loadFeed(startId: String, baseUrl: String, prefsOverride: HeikaStreamPrefs? = null) {
@@ -276,7 +281,7 @@ class VideoFeedViewModel @Inject constructor(
 
     fun toggleLike(entry: HeikaVideoFeedEntry) {
         if (entry.clientId <= 0) {
-            HeikaNoticeBus.show("该作品暂不支持点赞")
+            HeikaNoticeBus.show(HeikaLocale.t("该作品暂不支持点赞"))
             return
         }
         val wasLiked = entry.id in _state.value.likedIds
@@ -313,14 +318,14 @@ class VideoFeedViewModel @Inject constructor(
                             likeDeltas = it.likeDeltas + (entry.id to ((it.likeDeltas[entry.id] ?: 0) + deltaFix)),
                         )
                     }
-                    HeikaNoticeBus.show(err.message ?: "请先登录后再点赞", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录后再点赞"), HeikaNoticeKind.ERROR)
                 }
         }
     }
 
     fun toggleBookmark(entry: HeikaVideoFeedEntry) {
         if (entry.clientId <= 0) {
-            HeikaNoticeBus.show("该作品暂不支持收藏")
+            HeikaNoticeBus.show(HeikaLocale.t("该作品暂不支持收藏"))
             return
         }
         val wasSaved = entry.id in _state.value.savedIds
@@ -334,7 +339,7 @@ class VideoFeedViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.setPostInteraction(entry.clientId, "bookmark", next) }
                 .onSuccess {
-                    HeikaNoticeBus.show(if (next) "已收藏" else "已取消收藏", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(if (next) HeikaLocale.t("已收藏") else HeikaLocale.t("已取消收藏"), HeikaNoticeKind.SUCCESS)
                 }
                 .onFailure { err ->
                     _state.update {
@@ -343,7 +348,7 @@ class VideoFeedViewModel @Inject constructor(
                             saveDeltas = it.saveDeltas + (entry.id to ((it.saveDeltas[entry.id] ?: 0) - if (next) 1 else -1)),
                         )
                     }
-                    HeikaNoticeBus.show(err.message ?: "请先登录后再收藏", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录后再收藏"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -367,7 +372,7 @@ class VideoFeedViewModel @Inject constructor(
                             followingAuthorIds = if (confirmed) it.followingAuthorIds + entry.authorId else it.followingAuthorIds - entry.authorId,
                         )
                     }
-                    HeikaNoticeBus.show(if (confirmed) "已关注 ${entry.authorName}" else "已取消关注", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(if (confirmed) HeikaLocale.t("已关注 ${entry.authorName}") else HeikaLocale.t("已取消关注"), HeikaNoticeKind.SUCCESS)
                 }
                 .onFailure { err ->
                     _state.update {
@@ -375,7 +380,7 @@ class VideoFeedViewModel @Inject constructor(
                             followingAuthorIds = if (wasFollowing) it.followingAuthorIds + entry.authorId else it.followingAuthorIds - entry.authorId,
                         )
                     }
-                    HeikaNoticeBus.show(err.message ?: "请先登录后再关注", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录后再关注"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -396,7 +401,7 @@ class VideoFeedViewModel @Inject constructor(
                                     parentId = o.optString("parent_id").takeIf { it.isNotBlank() && it != "null" },
                                     authorId = o.optString("author_id").ifBlank { authorObj?.optString("id").orEmpty() },
                                     authorName = authorObj?.optString("nickname")?.takeIf(String::isNotBlank) ?: "黑卡成员",
-                                    authorAvatar = absUrl(authorObj?.optString("avatar_url")),
+                                    authorAvatar = if (authorObj == null || authorObj.isNull("avatar_url")) null else absUrl(authorObj.optString("avatar_url")),
                                     body = o.optString("body"),
                                     createdAt = o.optString("created_at").take(10),
                                     pinned = o.optBoolean("pinned", false),
@@ -428,7 +433,7 @@ class VideoFeedViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.addComment(entry.id, text, parentId) }
                 .onSuccess {
-                    HeikaNoticeBus.show("评论已发布", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("评论已发布"), HeikaNoticeKind.SUCCESS)
                     _state.update {
                         it.copy(
                             commentSending = false,
@@ -439,7 +444,7 @@ class VideoFeedViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     _state.update { it.copy(commentSending = false) }
-                    HeikaNoticeBus.show(err.message ?: "请先登录后再评论", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录后再评论"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -463,7 +468,7 @@ class VideoFeedViewModel @Inject constructor(
                         } ?: return@update st
                         st.copy(commentsByPost = st.commentsByPost + (postId to reverted))
                     }
-                    HeikaNoticeBus.show("请先登录后再点赞评论", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(HeikaLocale.t("请先登录后再点赞评论"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -479,7 +484,7 @@ class VideoFeedViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.deleteComment(comment.id) }
                 .onSuccess {
-                    HeikaNoticeBus.show("评论已删除", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("评论已删除"), HeikaNoticeKind.SUCCESS)
                 }
                 .onFailure { err ->
                     _state.update { st ->
@@ -488,7 +493,7 @@ class VideoFeedViewModel @Inject constructor(
                             commentDeltas = st.commentDeltas + (postId to ((st.commentDeltas[postId] ?: 0) + 1)),
                         )
                     }
-                    HeikaNoticeBus.show(err.message ?: "删除评论失败", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("删除评论失败"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -498,11 +503,11 @@ class VideoFeedViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repository.pinComment(comment.id, nextPinned) }
                 .onSuccess {
-                    HeikaNoticeBus.show(if (nextPinned) "已设为作者置顶" else "已取消置顶", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(if (nextPinned) HeikaLocale.t("已设为作者置顶") else HeikaLocale.t("已取消置顶"), HeikaNoticeKind.SUCCESS)
                     loadComments(postId)
                 }
                 .onFailure { err ->
-                    HeikaNoticeBus.show(err.message ?: "操作失败", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("操作失败"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -521,7 +526,7 @@ class VideoFeedViewModel @Inject constructor(
                                 VideoShareContactUi(
                                     id = id,
                                     nickname = o.optString("nickname").ifBlank { "探索者" },
-                                    avatarUrl = absUrl(o.optString("avatar_url")),
+                                    avatarUrl = if (o.isNull("avatar_url")) null else absUrl(o.optString("avatar_url")),
                                 ),
                             )
                         }
@@ -546,11 +551,11 @@ class VideoFeedViewModel @Inject constructor(
                 )
             }
                 .onSuccess {
-                    HeikaNoticeBus.show("已发送给 ${contact.nickname}", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已发送给 ${contact.nickname}"), HeikaNoticeKind.SUCCESS)
                     onDone()
                 }
                 .onFailure { err ->
-                    HeikaNoticeBus.show(err.message ?: "请先登录再私信分享", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录再私信分享"), HeikaNoticeKind.ERROR)
                 }
         }
     }
@@ -572,11 +577,11 @@ class VideoFeedViewModel @Inject constructor(
                 )
             }
                 .onSuccess {
-                    HeikaNoticeBus.show("已转发评论给 ${contact.nickname}", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已转发评论给 ${contact.nickname}"), HeikaNoticeKind.SUCCESS)
                     onDone()
                 }
                 .onFailure { err ->
-                    HeikaNoticeBus.show(err.message ?: "请先登录再私信转发", HeikaNoticeKind.ERROR)
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("请先登录再私信转发"), HeikaNoticeKind.ERROR)
                 }
         }
     }

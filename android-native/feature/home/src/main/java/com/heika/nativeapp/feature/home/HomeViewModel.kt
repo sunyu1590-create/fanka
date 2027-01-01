@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.home
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -147,7 +148,7 @@ class HomeViewModel @Inject constructor(
             }
             libraryResult.onFailure {
                 Log.w(TAG, "requestId=$requestId phase=sync_daily_state elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(it)}")
-                if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = "翻卡状态暂时无法同步，请检查网络后重试")
+                if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = HeikaLocale.t("翻卡状态暂时无法同步，请检查网络后重试"))
             }
         }
 
@@ -159,7 +160,7 @@ class HomeViewModel @Inject constructor(
                 }
                 .onFailure {
                     Log.w(TAG, "requestId=$requestId phase=load_candidates elapsedMs=${elapsedMs(startedAt)} result=error type=${errorType(it)}")
-                    if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = "卡片列表暂时无法加载，请重试")
+                    if (posts.isEmpty()) mutableState.value = mutableState.value.copy(error = HeikaLocale.t("卡片列表暂时无法加载，请重试"))
                 }
         }
         if (opened.isNotEmpty()) {
@@ -210,7 +211,7 @@ class HomeViewModel @Inject constructor(
                 val current = mutableState.value
                 if (current.openingId != null || id in current.openedIds) return@withLock
                 if (current.userId == HomeUiState.GUEST_ID && current.openedIds.size >= current.allowance) {
-                    mutableState.value = current.copy(notice = "今天的翻卡次数已用完，已解锁内容仍可查看")
+                    mutableState.value = current.copy(notice = HeikaLocale.t("今天的翻卡次数已用完，已解锁内容仍可查看"))
                     return@withLock
                 }
                 val requestId = UUID.randomUUID().toString()
@@ -235,7 +236,7 @@ class HomeViewModel @Inject constructor(
                             allowance = allowance,
                             luckyRewardCardId = if (extra > 0) id else null,
                             luckyRewardAmount = if (extra > 0) extra else 0,
-                            notice = if (extra > 0) "幸运加成 +$extra 次" else null,
+                            notice = if (extra > 0) HeikaLocale.t("幸运加成 +$extra 次") else null,
                         )
                         if (extra > 0) {
                             viewModelScope.launch {
@@ -253,12 +254,12 @@ class HomeViewModel @Inject constructor(
                         val latest = mutableState.value
                         if (latest.userId != current.userId || latest.openingId != id) return@onFailure
                         val friendlyError = when {
-                            error is TimeoutCancellationException -> "翻卡请求超时，请检查网络连接后重试"
-                            error.message?.contains("401") == true -> "登录状态已失效，请重新登录后再翻卡"
+                            error is TimeoutCancellationException -> HeikaLocale.t("翻卡请求超时，请检查网络连接后重试")
+                            error.message?.contains("401") == true -> HeikaLocale.t("登录状态已失效，请重新登录后再翻卡")
                             error.message?.contains("409") == true || error.message?.contains("次数已用完") == true ->
-                                error.message?.take(120) ?: "本周期翻卡次数已用完"
-                            error.message?.contains("404") == true -> "该卡片暂不可用，请换一张尝试"
-                            else -> error.message?.take(120)?.takeIf { it.isNotBlank() } ?: "卡片暂时无法翻开，请检查网络后重试"
+                                error.message?.take(120) ?: HeikaLocale.t("本周期翻卡次数已用完")
+                            error.message?.contains("404") == true -> HeikaLocale.t("该卡片暂不可用，请换一张尝试")
+                            else -> error.message?.take(120)?.takeIf { it.isNotBlank() } ?: HeikaLocale.t("卡片暂时无法翻开，请检查网络后重试")
                         }
                         mutableState.value = latest.copy(
                             openingId = null,
@@ -292,15 +293,15 @@ class HomeViewModel @Inject constructor(
     private suspend fun confirmFlip(current: HomeUiState, id: Int, requestId: String): FlipConfirmation {
         if (current.userId == HomeUiState.GUEST_ID) {
             val post = repository.revealCard(id)
-            if (post.id != id) throw IOException("返回的卡片与所选卡片不一致")
+            if (post.id != id) throw IOException(HeikaLocale.t("返回的卡片与所选卡片不一致"))
             val extra = if (current.luckyBonus >= 10) 0 else DailyDeckLogic.luckyBonusFor(kotlin.random.Random.nextDouble()).coerceAtMost(10 - current.luckyBonus)
             return FlipConfirmation(post = post, bonusAwarded = extra, bonusTotal = current.luckyBonus + extra, allowance = current.allowance + extra)
         }
-        if (auth.current()?.userId != current.userId) throw IOException("账号已切换，请重新加载首页")
+        if (auth.current()?.userId != current.userId) throw IOException(HeikaLocale.t("账号已切换，请重新加载首页"))
         val payload = repository.confirmDailyFlip(id, current.day, requestId)
         val postJson = payload.optJSONObject("post") ?: throw IOException("翻卡内容暂不可用，请重试")
         val post = HeikaPost.from(postJson)
-        if (post.id != id) throw IOException("返回的卡片与所选卡片不一致")
+        if (post.id != id) throw IOException(HeikaLocale.t("返回的卡片与所选卡片不一致"))
         val state = payload.optJSONObject("flipState")
         val serverOpenedIds = state?.optJSONArray("openedIds")?.let { ids ->
             buildList<Int> {

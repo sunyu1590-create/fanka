@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -125,11 +126,11 @@ fun LinkWarningPage(
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(HeikaIcons.Back, "返回", tint = onBg, modifier = Modifier.size(18.dp))
+                        Icon(HeikaIcons.Back, HeikaLocale.t("返回"), tint = onBg, modifier = Modifier.size(18.dp))
                     }
                 }
                 Text(
-                    "外部链接提示",
+                    HeikaLocale.t("外部链接提示"),
                     color = onBg,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -170,13 +171,13 @@ fun LinkWarningPage(
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
-                                    if (valid) "即将离开黑卡" else "这个链接打不开",
+                                    if (valid) HeikaLocale.t("即将离开黑卡") else HeikaLocale.t("这个链接打不开"),
                                     color = onBg,
                                     fontSize = 19.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    if (valid) "接下来将唤起外部浏览器打开站外地址，它不属于黑卡，也不受黑卡管理。"
+                                    if (valid) HeikaLocale.t("接下来将唤起外部浏览器打开站外地址，它不属于黑卡，也不受黑卡管理。")
                                     else "这个地址无效，或者不是可以打开的站外链接。",
                                     color = muted,
                                     fontSize = 12.5.sp,
@@ -231,12 +232,12 @@ fun LinkWarningPage(
                                             .clip(CircleShape)
                                             .clickable {
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cm.setPrimaryClip(ClipData.newPlainText("站外链接", url.trim()))
-                                                HeikaNoticeBus.show("已复制链接", HeikaNoticeKind.SUCCESS)
+                                                cm.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("站外链接"), url.trim()))
+                                                HeikaNoticeBus.show(HeikaLocale.t("已复制链接"), HeikaNoticeKind.SUCCESS)
                                             },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(HeikaIcons.Copy, "复制链接", tint = muted, modifier = Modifier.size(14.dp))
+                                        Icon(HeikaIcons.Copy, HeikaLocale.t("复制链接"), tint = muted, modifier = Modifier.size(14.dp))
                                     }
                                 }
                                 Text(
@@ -250,8 +251,8 @@ fun LinkWarningPage(
                             Spacer(Modifier.height(16.dp))
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 listOf(
-                                    "站外页面可能要求登录、付款或下载文件，请先确认来源可信。",
-                                    "不要在任何站外页面输入黑卡账号、密码或恢复码。",
+                                    HeikaLocale.t("站外页面可能要求登录、付款或下载文件，请先确认来源可信。"),
+                                    HeikaLocale.t("不要在任何站外页面输入黑卡账号、密码或恢复码。"),
                                     "下载安装包、脚本或可执行文件前，请自行确认安全性。",
                                 ).forEach { line ->
                                     Row(Modifier.fillMaxWidth()) {
@@ -262,7 +263,7 @@ fun LinkWarningPage(
                             }
                             HorizontalDivider(Modifier.padding(vertical = 16.dp), thickness = 0.5.dp, color = hairline)
                             Text(
-                                "继续访问即表示你理解并自行承担相关风险，黑卡不对站外内容负责。",
+                                HeikaLocale.t("继续访问即表示你理解并自行承担相关风险，黑卡不对站外内容负责。"),
                                 color = muted.copy(alpha = 0.80f),
                                 fontSize = 11.sp,
                                 lineHeight = 17.sp,
@@ -287,7 +288,7 @@ fun LinkWarningPage(
                                             runCatching {
                                                 context.startActivity(Intent(Intent.ACTION_VIEW, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                             }.onFailure {
-                                                HeikaNoticeBus.show("没有能打开该链接的应用", HeikaNoticeKind.ERROR)
+                                                HeikaNoticeBus.show(HeikaLocale.t("没有能打开该链接的应用"), HeikaNoticeKind.ERROR)
                                             }
                                         }
                                     },

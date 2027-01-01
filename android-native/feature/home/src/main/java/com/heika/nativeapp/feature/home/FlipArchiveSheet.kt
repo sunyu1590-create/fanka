@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.home
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,10 +67,10 @@ fun FlipArchiveSheet(
     val openedPosts = state.openedIds.mapNotNull { state.posts[it] }
     val rarityCounts = openedPosts.groupingBy { resolvePostRarity(it) }.eachCount()
     val rarities = listOf(
-        RarityMeta("SSS", "典藏黑金", HeikaPalette.Gold, rarityCounts["SSS"] ?: 0),
-        RarityMeta("SS", "稀缺精选", Color(0xFF8B7CF6), rarityCounts["SS"] ?: 0),
-        RarityMeta("S", "高光推荐", Color(0xFF3DA9FC), rarityCounts["S"] ?: 0),
-        RarityMeta("N", "日常发现", MaterialTheme.colorScheme.onSurfaceVariant, rarityCounts["N"] ?: 0),
+        RarityMeta("SSS", HeikaLocale.t("典藏黑金"), HeikaPalette.Gold, rarityCounts["SSS"] ?: 0),
+        RarityMeta("SS", HeikaLocale.t("稀缺精选"), Color(0xFF8B7CF6), rarityCounts["SS"] ?: 0),
+        RarityMeta("S", HeikaLocale.t("高光推荐"), Color(0xFF3DA9FC), rarityCounts["S"] ?: 0),
+        RarityMeta("N", HeikaLocale.t("日常发现"), MaterialTheme.colorScheme.onSurfaceVariant, rarityCounts["N"] ?: 0),
     )
     val today = runCatching { LocalDate.parse(state.day) }.getOrElse { LocalDate.now() }
     val recentDays = (13 downTo 0).map { offset -> today.minusDays(offset.toLong()) }
@@ -86,9 +87,9 @@ fun FlipArchiveSheet(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("翻咔日历与稀有度图鉴", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("翻咔日历与稀有度图鉴"), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "本周期已翻开 ${state.openedIds.size} / ${state.allowance} 张${if (state.luckyBonus > 0) " · 幸运加成 +${state.luckyBonus}" else ""}",
+                        HeikaLocale.t("本周期已翻开 ${state.openedIds.size} / ${state.allowance} 张${if (state.luckyBonus > 0) " · 幸运加成 +${state.luckyBonus}" else ""}"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.5.sp,
                     )
@@ -103,7 +104,7 @@ fun FlipArchiveSheet(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("近 14 天探索轨迹", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("近 14 天探索轨迹"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 recentDays.chunked(7).forEach { week ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         week.forEach { date ->
@@ -151,7 +152,7 @@ fun FlipArchiveSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(item.code, color = item.color, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text("${item.count} 张", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("${item.count} 张"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(item.label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
                     }
                 }
@@ -165,7 +166,7 @@ fun FlipArchiveSheet(
                         .padding(vertical = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("翻开首页卡片后，已解锁图鉴会实时收录在这里", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text(HeikaLocale.t("翻开首页卡片后，已解锁图鉴会实时收录在这里"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             } else {
                 LazyColumn(
@@ -195,9 +196,9 @@ fun FlipArchiveSheet(
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${post.tag.ifBlank { "精选" }} · ${post.author}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(HeikaLocale.t("${post.tag.ifBlank { "精选" }} · ${post.author}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Text("阅读", color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("阅读"), color = MaterialTheme.colorScheme.primary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

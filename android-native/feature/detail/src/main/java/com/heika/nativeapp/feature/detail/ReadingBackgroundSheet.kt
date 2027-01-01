@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Context
 import android.graphics.Bitmap
@@ -94,12 +95,12 @@ data class ReadingSolidPreset(
 )
 
 val ReadingSolidPresets = listOf(
-    ReadingSolidPreset("深炭黑", "#121316", isLight = false),
-    ReadingSolidPreset("暖墨褐", "#1C1713", isLight = false),
-    ReadingSolidPreset("松石绿", "#101B18", isLight = false),
-    ReadingSolidPreset("午夜蓝", "#111622", isLight = false),
-    ReadingSolidPreset("暖纸白", "#F6F2E9", isLight = true),
-    ReadingSolidPreset("雾灰白", "#F2F4F7", isLight = true),
+    ReadingSolidPreset(HeikaLocale.t("深炭黑"), "#121316", isLight = false),
+    ReadingSolidPreset(HeikaLocale.t("暖墨褐"), "#1C1713", isLight = false),
+    ReadingSolidPreset(HeikaLocale.t("松石绿"), "#101B18", isLight = false),
+    ReadingSolidPreset(HeikaLocale.t("午夜蓝"), "#111622", isLight = false),
+    ReadingSolidPreset(HeikaLocale.t("暖纸白"), "#F6F2E9", isLight = true),
+    ReadingSolidPreset(HeikaLocale.t("雾灰白"), "#F2F4F7", isLight = true),
 )
 
 private object ReadingBgBlurCache {
@@ -212,7 +213,7 @@ fun BackgroundCenterScreen(
     onBack: () -> Unit,
 ) {
     var sceneIdx by remember { mutableIntStateOf(0) }
-    val sceneLabels = remember { listOf("全局", "主页", "卡片", "阅读", "私聊") }
+    val sceneLabels = remember { listOf(HeikaLocale.t("全局"), HeikaLocale.t("主页"), HeikaLocale.t("卡片"), HeikaLocale.t("阅读"), HeikaLocale.t("私聊")) }
     val activeConfig = when (sceneIdx) {
         0 -> globalBg
         1 -> homeBg
@@ -229,7 +230,7 @@ fun BackgroundCenterScreen(
     }
     val previewPalette = heikaReadingPalette(activeConfig)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("背景装扮", onBack)
+        BackHeader(HeikaLocale.t("背景装扮"), onBack)
         com.heika.nativeapp.ui.HeikaLiquidSegmentedBar(
             labels = sceneLabels,
             selectedIndex = sceneIdx,
@@ -247,7 +248,7 @@ fun BackgroundCenterScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "默认/跟随全局的页面会自动同步全局背景",
+                HeikaLocale.t("默认/跟随全局的页面会自动同步全局背景"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -271,7 +272,7 @@ fun BackgroundCenterScreen(
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Text(
-                            if (isFollowingGlobal) "私聊背景预览 · 跟随全局" else "私聊背景预览",
+                            if (isFollowingGlobal) HeikaLocale.t("私聊背景预览 · 跟随全局") else HeikaLocale.t("私聊背景预览"),
                             color = previewPalette.muted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
@@ -285,7 +286,7 @@ fun BackgroundCenterScreen(
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Text(
-                                    "这张背景的模糊度刚刚好",
+                                    HeikaLocale.t("这张背景的模糊度刚刚好"),
                                     color = previewPalette.body,
                                     fontSize = 11.5.sp,
                                 )
@@ -300,7 +301,7 @@ fun BackgroundCenterScreen(
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                             ) {
                                 Text(
-                                    "文字和气泡对比度很清晰",
+                                    HeikaLocale.t("文字和气泡对比度很清晰"),
                                     color = previewPalette.title,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
@@ -333,14 +334,14 @@ fun BackgroundCenterScreen(
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    "设计中的留白与克制",
+                                    HeikaLocale.t("设计中的留白与克制"),
                                     color = previewPalette.title,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                 )
                                 Text(
-                                    "黑卡 HEIKA · 分享卡片",
+                                    HeikaLocale.t("黑卡 HEIKA · 分享卡片"),
                                     color = previewPalette.muted,
                                     fontSize = 9.5.sp,
                                     maxLines = 1,
@@ -354,7 +355,7 @@ fun BackgroundCenterScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            "${sceneLabels[sceneIdx]}背景预览",
+                            HeikaLocale.t("${sceneLabels[sceneIdx]}背景预览"),
                             color = previewPalette.muted,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -366,7 +367,7 @@ fun BackgroundCenterScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "黑卡自动适配正文、标题与气泡对比度，确保任何配色下都清晰锐利。",
+                            HeikaLocale.t("黑卡自动适配正文、标题与气泡对比度，确保任何配色下都清晰锐利。"),
                             color = previewPalette.body,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -392,7 +393,7 @@ fun ReadingBackgroundScreen(
 ) {
     val previewPalette = heikaReadingPalette(config)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("阅读背景", onBack)
+        BackHeader(HeikaLocale.t("阅读背景"), onBack)
         Column(
             Modifier
                 .weight(1f)
@@ -416,19 +417,19 @@ fun ReadingBackgroundScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "黑卡阅读预览",
+                        HeikaLocale.t("黑卡阅读预览"),
                         color = previewPalette.muted,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        "当阅读回到安静与克制",
+                        HeikaLocale.t("当阅读回到安静与克制"),
                         color = previewPalette.title,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "你可以选择克制的纯色底色，或上传喜爱的图片自由裁切并调节柔焦模糊度与压暗强度，深浅模式均会自动适配文字对比度。",
+                        HeikaLocale.t("你可以选择克制的纯色底色，或上传喜爱的图片自由裁切并调节柔焦模糊度与压暗强度，深浅模式均会自动适配文字对比度。"),
                         color = previewPalette.body,
                         fontSize = 12.5.sp,
                         lineHeight = 20.sp,
@@ -456,7 +457,7 @@ fun ReadingBackgroundEditorContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // 模式分段选择（含极光微彩氛围渐变官方预设）
-        val modes = listOf("default" to "纯色默认", "ambient" to "极光氛围", "solid" to "自定义纯色", "image" to "自定义图片")
+        val modes = listOf("default" to HeikaLocale.t("纯色默认"), "ambient" to HeikaLocale.t("极光氛围"), "solid" to HeikaLocale.t("自定义纯色"), "image" to HeikaLocale.t("自定义图片"))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -497,7 +498,7 @@ fun ReadingBackgroundEditorContent(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("精选纯色底色", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("精选纯色底色"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     ReadingSolidPresets.forEach { preset ->
                         val swatchColor = runCatching { Color(android.graphics.Color.parseColor(preset.hex)) }.getOrDefault(Color(0xFF121316))
@@ -524,7 +525,7 @@ fun ReadingBackgroundEditorContent(
                                 if (selected) {
                                     Icon(
                                         HeikaIcons.Check,
-                                        contentDescription = "已选中",
+                                        contentDescription = HeikaLocale.t("已选中"),
                                         tint = if (preset.isLight) Color(0xFF171717) else Color.White,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -559,13 +560,13 @@ fun ReadingBackgroundEditorContent(
                     ) {
                         Icon(HeikaIcons.Image, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(if (config.imagePath.isBlank()) "选择图片并裁切" else "更换图片并重新裁切", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (config.imagePath.isBlank()) HeikaLocale.t("选择图片并裁切") else HeikaLocale.t("更换图片并重新裁切"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "模糊程度",
+                            HeikaLocale.t("模糊程度"),
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -587,7 +588,7 @@ fun ReadingBackgroundEditorContent(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("护眼遮罩强度", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("护眼遮罩强度"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         Text("${(config.dimAlpha * 100f).roundToInt()}%", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Slider(
@@ -604,12 +605,12 @@ fun ReadingBackgroundEditorContent(
             OutlinedButton(
                 onClick = {
                     onUpdate(ReadingBackgroundConfig())
-                    HeikaNoticeBus.show("已恢复默认阅读背景", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已恢复默认阅读背景"), HeikaNoticeKind.SUCCESS)
                 },
                 modifier = Modifier.weight(1f).height(40.dp),
                 shape = RoundedCornerShape(12.dp),
             ) {
-                Text("恢复默认", fontSize = 12.5.sp)
+                Text(HeikaLocale.t("恢复默认"), fontSize = 12.5.sp)
             }
             if (onDone != null) {
                 Button(
@@ -621,7 +622,7 @@ fun ReadingBackgroundEditorContent(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                    Text("完成", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("完成"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -637,9 +638,9 @@ fun ReadingBackgroundEditorContent(
                     pendingCropUri = null
                     if (savedPath != null) {
                         onUpdate(config.copy(mode = "image", imagePath = savedPath))
-                        HeikaNoticeBus.show("已保存裁切后的阅读背景", HeikaNoticeKind.SUCCESS)
+                        HeikaNoticeBus.show(HeikaLocale.t("已保存裁切后的阅读背景"), HeikaNoticeKind.SUCCESS)
                     } else {
-                        HeikaNoticeBus.show("图片裁切失败，请换一张图片重试", HeikaNoticeKind.ERROR)
+                        HeikaNoticeBus.show(HeikaLocale.t("图片裁切失败，请换一张图片重试"), HeikaNoticeKind.ERROR)
                     }
                 }
             },
@@ -678,9 +679,9 @@ private fun ReadingImageCropDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text("取消", color = Color.White.copy(alpha = .78f)) }
+                TextButton(onClick = onDismiss) { Text(HeikaLocale.t("取消"), color = Color.White.copy(alpha = .78f)) }
                 Text(
-                    "裁切阅读背景（双指缩放 / 拖拽）",
+                    HeikaLocale.t("裁切阅读背景（双指缩放 / 拖拽）"),
                     color = Color.White,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -692,7 +693,7 @@ private fun ReadingImageCropDialog(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) {
-                    Text("确认裁切", fontSize = 12.sp)
+                    Text(HeikaLocale.t("确认裁切"), fontSize = 12.sp)
                 }
             }
 
@@ -725,7 +726,7 @@ private fun ReadingImageCropDialog(
                     bitmap?.let { bmp ->
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "待裁切背景图",
+                            contentDescription = HeikaLocale.t("待裁切背景图"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()

@@ -64,6 +64,9 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
     private var offlineBanner: TextView? = null
     private var lastTopInsetPx: Int = 0
     private var lastNavBottomPx: Int = 0
+    private var lastLeftInsetPx: Int = 0
+    private var lastRightInsetPx: Int = 0
+    private var hasReceivedWindowInsets: Boolean = false
 
     private var webContentVisible = false
     private var lastSafePath: String = "/"
@@ -149,6 +152,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         outerRoot = outer
         root = webHost
         setContentView(outer)
+        applyTheme(LiteRuntimeState.darkActive)
         applySystemBarPadding(outer, webHost)
 
         registerBackCallback()
@@ -174,6 +178,8 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         webContentVisible = false
 
         val origin = Uri.parse(BuildConfig.WEB_APP_ORIGIN)
+        val trustedOrigins = trustedHosts.map { "$trustedScheme://$it" }.toSet() + origin.toString()
+        LiteSafeAreaBridge.install(view, trustedOrigins, currentInsetsSnapshot())
         val newBridge = LiteBridge(
             webView = view,
             trustedScheme = trustedScheme,
@@ -258,20 +264,21 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
                 val path = (uri.encodedPath ?: "/") + (uri.encodedQuery?.let { "?$it" } ?: "")
                 lastSafePath = path
             }
+            LiteSafeAreaBridge.sync(view, currentInsetsSnapshot())
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
             webContentVisible = true
             hideLoadingOverlay()
             hideRecoveryOverlay()
-            injectSafeAreaBridge(view)
+            LiteSafeAreaBridge.sync(view, currentInsetsSnapshot())
             diagnostics.record("web_content_visible")
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             diagnostics.record("web_page_finished")
-            injectSafeAreaBridge(view)
-            mainHandler.postDelayed({ webView?.let { injectSafeAreaBridge(it) } }, 600L)
+            LiteSafeAreaBridge.sync(view, currentInsetsSnapshot())
+            mainHandler.postDelayed({ webView?.let { LiteSafeAreaBridge.sync(it, currentInsetsSnapshot()) } }, 400L)
             if (!webContentVisible) hideLoadingOverlay()
         }
 
@@ -306,6 +313,7 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            LiteSafeAreaBridge.sync(view, currentInsetsSnapshot())
             bridge?.emit("navigation.changed", JSONObject()
                 .put("canGoBack", view.canGoBack())
                 .put("path", lastSafePath))
@@ -721,73 +729,54 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         runCatching { view.setLayerType(if (accelerated) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null) }
     }
 
+    private fun currentInsetsSnapshot(): LiteSafeAreaBridge.InsetsSnapshot {
+        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+        val effectiveTop = if (hasReceivedWindowInsets) {
+            lastTopInsetPx
+        } else {
+            maxOf(lastTopInsetPx, LiteSafeAreaBridge.fallbackStatusBarHeightPx(this))
+        }
+        return LiteSafeAreaBridge.InsetsSnapshot(
+            topPx = effectiveTop,
+            bottomPx = lastNavBottomPx,
+            leftPx = lastLeftInsetPx,
+            rightPx = lastRightInsetPx,
+            density = density
+        )
+    }
+
     private fun applySystemBarPadding(outer: FrameLayout, webHost: FrameLayout) {
         ViewCompat.setOnApplyWindowInsetsListener(outer) { _, insets ->
-            // 恢复物理全屏 Edge-to-Edge（与 Edge PWA 一致），不在外层硬推 paddingTop，
-            // 避免私聊/视频/应用详情页顶部出现纯黑断层；底部仅响应软键盘高度，
-            // 状态栏与挖孔安全高度通过 injectSafeAreaBridge() 注入网页（仅在 env() 返回 0 时生效）。
+            // 物理全屏 Edge-to-Edge（保持私聊/视频/个人封面背景无缝通顶），不在外层硬推 paddingTop；
+            // 底部仅响应软键盘高度，全站安全区由 LiteSafeAreaBridge 在 document-start + 样式表级统一接管。
             val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            val topInset = maxOf(status.top, cutout.top)
+            val caption = insets.getInsets(WindowInsetsCompat.Type.captionBar())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val topInset = maxOf(status.top, cutout.top, caption.top)
+            val bottomInset = maxOf(nav.bottom, cutout.bottom)
+            val leftInset = maxOf(status.left, nav.left, cutout.left)
+            val rightInset = maxOf(status.right, nav.right, cutout.right)
             val imeBottom = (ime.bottom - nav.bottom).coerceAtLeast(0)
-            val changed = (topInset != lastTopInsetPx || nav.bottom != lastNavBottomPx)
+            val changed = !hasReceivedWindowInsets ||
+                topInset != lastTopInsetPx ||
+                bottomInset != lastNavBottomPx ||
+                leftInset != lastLeftInsetPx ||
+                rightInset != lastRightInsetPx
+            hasReceivedWindowInsets = true
             lastTopInsetPx = topInset
-            lastNavBottomPx = nav.bottom
+            lastNavBottomPx = bottomInset
+            lastLeftInsetPx = leftInset
+            lastRightInsetPx = rightInset
             webHost.setPadding(0, 0, 0, imeBottom)
             splashOverlay?.applyTopInset(topInset)
             if (changed) {
-                webView?.let { injectSafeAreaBridge(it) }
+                webView?.let { LiteSafeAreaBridge.pushInsets(it, currentInsetsSnapshot()) }
             }
             insets
         }
         ViewCompat.requestApplyInsets(outer)
-    }
-
-    private fun injectSafeAreaBridge(view: WebView) {
-        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
-        val topDp = (lastTopInsetPx / density).toInt().coerceAtLeast(0)
-        val bottomDp = (lastNavBottomPx / density).toInt().coerceAtLeast(0)
-        val js = """
-            (function(){
-              try {
-                var root = document.documentElement;
-                if (!root) return;
-                root.style.setProperty('--heika-lite-safe-top', '${topDp}px');
-                root.style.setProperty('--heika-lite-safe-bottom', '${bottomDp}px');
-                var safeTop = 'max(env(safe-area-inset-top, 0px), var(--heika-lite-safe-top, 0px))';
-                var styleId = '__heika_lite_safe_area__';
-                var existing = document.getElementById(styleId);
-                if (${topDp} <= 0) {
-                  if (existing) existing.remove();
-                  return;
-                }
-                // 无论 WebView 是否返回 env(safe-area-inset-top)，均使用 max() 防双倍叠加：
-                // - .app .topline（首页/发现/消息/我的/二级页）与 .detail-header 网页端未写 safe-area，此处无条件补齐；
-                // - .page.mine-page 封面同步上提至屏幕顶端，避免留出黑带，操作按钮同步下移；
-                // - .chat-screen / .composer-topbar / .official-inbox-page 与 env() 取最大值，保持通顶不双倍。
-                var css = [
-                  '.app .topline, .app .topline.mine-topline, .app .topline.is-discover-topline, .app .topline.secondary-topline { height: calc(var(--topbar-h, 58px) + ' + safeTop + ') !important; min-height: calc(var(--topbar-h, 58px) + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
-                  '@media (max-width: 1023px) { .page.mine-page { margin-top: calc(-1 * (var(--topbar-h, 58px) + ' + safeTop + ')) !important; padding-top: 0 !important; } .page.mine-page .profile-hero-cover-actions { top: calc(var(--topbar-h, 58px) + ' + safeTop + ' + 10px) !important; } }',
-                  '.chat-screen { padding-top: 0 !important; }',
-                  '.chat-screen .chat-topbar { min-height: calc(56px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
-                  '.detail-header { height: calc(54px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
-                  '.composer-topbar { min-height: calc(66px + ' + safeTop + ') !important; padding-top: ' + safeTop + ' !important; box-sizing: border-box !important; }',
-                  '.apps-detail-topbar { padding-top: calc(' + safeTop + ' + 8px) !important; }',
-                  '.official-inbox-page { padding-top: ' + safeTop + ' !important; }',
-                  '.toast { top: max(64px, calc(' + safeTop + ' + 64px)) !important; }'
-                ].join('\n');
-                if (!existing) {
-                  existing = document.createElement('style');
-                  existing.id = styleId;
-                  (document.head || root).appendChild(existing);
-                }
-                if (existing.textContent !== css) existing.textContent = css;
-              } catch (e) {}
-            })();
-        """.trimIndent()
-        view.post { runCatching { view.evaluateJavascript(js, null) } }
     }
 
     private fun maybeShowCustomSplash(savedInstanceState: Bundle?): Boolean {
@@ -1138,7 +1127,17 @@ class MainActivity : ComponentActivity(), LiteBridge.Callbacks {
         splashOverlay?.onHostResume()
         webView?.onResume()
         webView?.resumeTimers()
+        outerRoot?.let { ViewCompat.requestApplyInsets(it) }
+        webView?.let { LiteSafeAreaBridge.sync(it, currentInsetsSnapshot()) }
         bridge?.emit("lifecycle.change", JSONObject().put("state", "resumed"))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            outerRoot?.let { ViewCompat.requestApplyInsets(it) }
+            webView?.let { LiteSafeAreaBridge.sync(it, currentInsetsSnapshot()) }
+        }
     }
 
     override fun onPause() {

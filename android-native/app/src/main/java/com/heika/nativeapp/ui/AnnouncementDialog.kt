@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
@@ -92,11 +93,11 @@ fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
         else -> if (dark) Color(0xFFD0AC55) else Color(0xFFA67D26)
     }
     val label = when (item.category) {
-        "network" -> "网络通知"
-        "event" -> "活动消息"
-        "maintenance" -> "维护通知"
-        "warning" -> "重要提醒"
-        else -> "官方公告"
+        "network" -> HeikaLocale.t("网络通知")
+        "event" -> HeikaLocale.t("活动消息")
+        "maintenance" -> HeikaLocale.t("维护通知")
+        "warning" -> HeikaLocale.t("重要提醒")
+        else -> HeikaLocale.t("官方公告")
     }
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -118,7 +119,7 @@ fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
                     modifier = Modifier.background(accent.copy(alpha = if (dark) .14f else .10f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("公告", color = accent, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("公告"), color = accent, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium)
                     Text("·", color = accent.copy(alpha = .7f), fontSize = 10.sp)
                     Text(label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 }
@@ -134,7 +135,7 @@ fun AnnouncementDialog(item: AnnouncementUi, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(18.dp))
                 Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                    Text("我知道了", fontSize = 13.sp)
+                    Text(HeikaLocale.t("我知道了"), fontSize = 13.sp)
                 }
             }
         }

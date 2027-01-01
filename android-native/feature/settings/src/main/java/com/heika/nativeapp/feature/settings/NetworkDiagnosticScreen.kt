@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.settings
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -94,7 +95,7 @@ fun NetworkDiagnosticScreen(
     } else "检测中"
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("网络环境检测", onBack)
+        BackHeader(HeikaLocale.t("网络环境检测"), onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
@@ -115,7 +116,7 @@ fun NetworkDiagnosticScreen(
                     ) {
                         Icon(HeikaIcons.Retry, null, tint = warnColor, modifier = Modifier.size(16.dp))
                         Text(
-                            "检测到网络切换（${diag.networkTransport}），点击立即重测",
+                            HeikaLocale.t("检测到网络切换（${diag.networkTransport}），点击立即重测"),
                             color = MaterialTheme.colorScheme.onBackground,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -153,7 +154,7 @@ fun NetworkDiagnosticScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                "检测时间 $checkedTimeText · 应用层响应耗时，不代表纯网络 RTT",
+                                HeikaLocale.t("检测时间 $checkedTimeText · 应用层响应耗时，不代表纯网络 RTT"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                             )
@@ -184,20 +185,20 @@ fun NetworkDiagnosticScreen(
                         ) {
                             Icon(HeikaIcons.Retry, null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.size(6.dp))
-                            Text(if (diag.checkingAll) "全面检测中…" else "重新全面检测", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (diag.checkingAll) HeikaLocale.t("全面检测中…") else HeikaLocale.t("重新全面检测"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("HEIKA 网络诊断摘要", viewModel.buildDiagnosticSummary()))
-                                HeikaNoticeBus.show("已复制诊断摘要", HeikaNoticeKind.SUCCESS)
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("HEIKA 网络诊断摘要"), viewModel.buildDiagnosticSummary()))
+                                HeikaNoticeBus.show(HeikaLocale.t("已复制诊断摘要"), HeikaNoticeKind.SUCCESS)
                             },
                             modifier = Modifier.height(40.dp),
                             shape = RoundedCornerShape(12.dp),
                         ) {
                             Icon(HeikaIcons.Copy, null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.size(5.dp))
-                            Text("复制摘要", fontSize = 12.sp)
+                            Text(HeikaLocale.t("复制摘要"), fontSize = 12.sp)
                         }
                     }
                 }
@@ -205,7 +206,7 @@ fun NetworkDiagnosticScreen(
 
             item(key = "api-card") {
                 DiagnosticModuleCard(
-                    title = "黑卡本站接口",
+                    title = HeikaLocale.t("黑卡本站接口"),
                     icon = HeikaIcons.Globe,
                     statusText = diag.apiStatusText,
                     metric = diag.apiLatencyMs?.let { "$it ms" } ?: "—",
@@ -213,7 +214,7 @@ fun NetworkDiagnosticScreen(
                     accent = toneColor(diag.apiTone),
                     busy = diag.checkingAll || diag.busyKey == "api",
                     rows = listOf(
-                        "服务区域" to diag.region.ifBlank { "本站" },
+                        "服务区域" to diag.region.ifBlank { HeikaLocale.t("本站") },
                         "采样序列" to if (diag.apiSamples.isNotEmpty()) "${diag.apiSamples.joinToString(" / ")} ms" else "—",
                         "状态码" to (diag.apiHttpStatus?.toString() ?: "—"),
                         "慢响应阈值" to "${diag.latencyThresholdMs} ms",
@@ -224,7 +225,7 @@ fun NetworkDiagnosticScreen(
 
             item(key = "static-card") {
                 DiagnosticModuleCard(
-                    title = "静态资源连通性",
+                    title = HeikaLocale.t("静态资源连通性"),
                     icon = HeikaIcons.Storage,
                     statusText = diag.staticStatusText,
                     metric = diag.staticLatencyMs?.let { "$it ms" } ?: "—",
@@ -241,7 +242,7 @@ fun NetworkDiagnosticScreen(
 
             item(key = "env-card") {
                 DiagnosticModuleCard(
-                    title = "设备与运行环境",
+                    title = HeikaLocale.t("设备与运行环境"),
                     icon = HeikaIcons.Info,
                     statusText = diag.envStatusText,
                     metric = diag.networkTransport,
@@ -249,7 +250,7 @@ fun NetworkDiagnosticScreen(
                     accent = toneColor(diag.envTone),
                     busy = diag.checkingAll || diag.busyKey == "env",
                     rows = listOf(
-                        "网络状态" to if (diag.online) "在线" else "离线",
+                        "网络状态" to if (diag.online) HeikaLocale.t("在线") else HeikaLocale.t("离线"),
                         "接入类型" to diag.networkTransport,
                         "代理 / VPN" to if (diag.vpnActive) "已启用" else "未检测到",
                         "客户端版本" to "Android v${BuildConfig.VERSION_NAME}",
@@ -268,18 +269,18 @@ fun NetworkDiagnosticScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("根因排查建议", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("根因排查建议"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(diag.rootCauseAdvice, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                     if (diag.history.isNotEmpty()) {
                         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .24f))
-                        Text("最近 ${diag.history.size} 次测速对比", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("最近 ${diag.history.size} 次测速对比"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         diag.history.forEach { item ->
                             val t = SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(Date(item.timestamp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                                 Text(item.transport, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
                                 Text(
-                                    item.apiLatencyMs?.let { "$it ms" } ?: "超时/失败",
+                                    item.apiLatencyMs?.let { "$it ms" } ?: HeikaLocale.t("超时/失败"),
                                     color = toneColor(item.tone),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -296,14 +297,14 @@ fun NetworkDiagnosticScreen(
                                 .clickable {
                                     val report = viewModel.buildRedactedDiagnosticReport()
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("HEIKA 脱敏诊断报告", report))
-                                    HeikaNoticeBus.show("已复制脱敏诊断报告，可直接粘贴至意见反馈", HeikaNoticeKind.SUCCESS)
+                                    cm?.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("HEIKA 脱敏诊断报告"), report))
+                                    HeikaNoticeBus.show(HeikaLocale.t("已复制脱敏诊断报告，可直接粘贴至意见反馈"), HeikaNoticeKind.SUCCESS)
                                     onOpenFeedback()
                                 }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("附带脱敏诊断报告去反馈", color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("附带脱敏诊断报告去反馈"), color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -365,7 +366,7 @@ private fun DiagnosticModuleCard(
                     .clickable(enabled = !busy, onClick = onRecheck)
                     .padding(horizontal = 11.dp, vertical = 5.dp),
             ) {
-                Text(if (busy) "检测中…" else "单项重测", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(if (busy) HeikaLocale.t("检测中…") else HeikaLocale.t("单项重测"), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import { FOOTPRINT_LEVEL_ICONS, getCategory3dIcon, UI_3D_ICON } from "@/lib/explore-icons";
 import { CandySticker } from "./GrowthSealIcon";
@@ -68,7 +69,7 @@ export default function FootprintRoomClient() {
       title="贴纸日历本"
       accent="sky"
       right={
-        <Link href="/atlas" className="ex-sub-pill-btn">
+        <Link href={buildChildHref("/atlas", "/explore/footprint")} className="ex-sub-pill-btn">
           <Sparkles size={14} />
           <span>闪卡图鉴</span>
         </Link>
@@ -86,15 +87,15 @@ export default function FootprintRoomClient() {
 
       <SpringTile index={1}>
         <section className="fp-stats-row" aria-label="足迹统计">
-          <Link href="/explore/goals" className="is-interactive">
+          <Link href={buildChildHref("/explore/goals", "/explore/footprint")} className="is-interactive">
             <strong><NumberTicker value={data?.activeDayCount ?? 0} /></strong>
             <span>点亮天数</span>
           </Link>
-          <Link href="/explore/goals" className="is-interactive">
+          <Link href={buildChildHref("/explore/goals", "/explore/footprint")} className="is-interactive">
             <strong><NumberTicker value={data?.currentStreak ?? 0} /></strong>
             <span>当前连击</span>
           </Link>
-          <Link href="/atlas" className="is-interactive">
+          <Link href={buildChildHref("/atlas", "/explore/footprint")} className="is-interactive">
             <strong><NumberTicker value={data?.totalOpened ?? 0} /></strong>
             <span>近 28 天翻卡</span>
           </Link>

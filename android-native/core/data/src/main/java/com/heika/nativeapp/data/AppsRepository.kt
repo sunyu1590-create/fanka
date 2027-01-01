@@ -388,6 +388,143 @@ data class DevReviewNotification(
 
 data class DevAnalyticsPoint(val date: String, val views: Int, val acquisitions: Int)
 
+data class DevFunnelStats(
+    val discoverViews: Int = 0,
+    val detailVisits: Int = 0,
+    val acquireClicks: Int = 0,
+    val actualDownloads: Int = 0,
+    val conversionRatePct: Double = 0.0,
+)
+
+data class DevVersionSummaryItem(
+    val appId: String,
+    val slug: String = "",
+    val appName: String,
+    val iconUrl: String? = null,
+    val status: String = "",
+    val latestVersion: String = "1.0.0",
+    val versionCount: Int = 1,
+    val acquisitions: Int = 0,
+    val views: Int = 0,
+)
+
+data class DevPerAppVersion(
+    val versionName: String,
+    val isLatest: Boolean = false,
+    val status: String = "active",
+)
+
+data class DevPerAppAnalytics(
+    val series7d: List<DevAnalyticsPoint> = emptyList(),
+    val series30d: List<DevAnalyticsPoint> = emptyList(),
+    val funnel: DevFunnelStats = DevFunnelStats(),
+    val versions: List<DevPerAppVersion> = emptyList(),
+)
+
+data class DevTeamMember(
+    val userId: String,
+    val role: String = "maintainer",
+    val createdAt: String = "",
+)
+
+data class GithubConnectionPublic(
+    val connected: Boolean = false,
+    val tokenStatus: String = "none",
+    val githubLogin: String? = null,
+    val githubName: String? = null,
+    val githubAvatarUrl: String? = null,
+    val connectedAt: String? = null,
+    val oauthConfigured: Boolean = true,
+)
+
+data class GithubSearchQuotaInfo(
+    val tier: String = "guest",
+    val used: Int = 0,
+    val limit: Int? = null,
+    val remaining: Int? = null,
+    val guestSearchUsed: Int = 0,
+    val guestSearchLimit: Int = 3,
+    val canLiveSearch: Boolean = true,
+    val requireLogin: Boolean = false,
+    val requireGithubAuth: Boolean = false,
+)
+
+data class GithubLiveSearchItem(
+    val repoKey: String,
+    val fullName: String,
+    val owner: String,
+    val repoName: String,
+    val htmlUrl: String,
+    val homepage: String? = null,
+    val description: String = "",
+    val language: String? = null,
+    val license: String? = null,
+    val stars: Int = 0,
+    val forks: Int = 0,
+    val topics: List<String> = emptyList(),
+    val pushedAt: String? = null,
+    val aiTitle: String? = null,
+    val aiTagline: String? = null,
+    val aiCategory: String? = null,
+    val hydrated: Boolean = false,
+    val promotedSlug: String? = null,
+    val status: String = "remote",
+)
+
+data class GithubLiveSearchResult(
+    val items: List<GithubLiveSearchItem> = emptyList(),
+    val quota: GithubSearchQuotaInfo? = null,
+    val connection: GithubConnectionPublic? = null,
+    val error: String? = null,
+    val errorCode: String? = null,
+)
+
+data class GithubReleaseAsset(
+    val name: String,
+    val url: String,
+    val sizeBytes: Long = 0L,
+)
+
+data class GithubReleaseEntry(
+    val tagName: String,
+    val versionName: String,
+    val name: String,
+    val publishedAt: String? = null,
+    val body: String = "",
+    val htmlUrl: String = "",
+)
+
+data class GithubHydratedRepo(
+    val repoKey: String,
+    val fullName: String,
+    val owner: String,
+    val repoName: String,
+    val ownerAvatarUrl: String? = null,
+    val htmlUrl: String,
+    val homepage: String? = null,
+    val language: String? = null,
+    val license: String? = null,
+    val stars: Int = 0,
+    val forks: Int = 0,
+    val openIssues: Int = 0,
+    val topics: List<String> = emptyList(),
+    val versionName: String = "latest",
+    val releaseNotes: String = "",
+    val releaseAssets: List<GithubReleaseAsset> = emptyList(),
+    val recentReleases: List<GithubReleaseEntry> = emptyList(),
+    val readmeImages: List<String> = emptyList(),
+    val aiTitle: String = "",
+    val aiTagline: String = "",
+    val aiDescription: String = "",
+    val aiFeatures: List<String> = emptyList(),
+    val aiCategory: String = "",
+    val aiTranslated: Boolean = false,
+    val status: String = "cached",
+    val heatScore: Int = 0,
+    val uniqueViewers: Int = 0,
+    val promotedSlug: String? = null,
+)
+
 data class DevUserProfile(
     val id: String = "",
     val nickname: String = "",
@@ -398,22 +535,104 @@ data class DevUserProfile(
     val favoriteCount: Int = 0,
 )
 
+data class DevGrowthBriefing(
+    val dateLabel: String = "",
+    val yesterdayViews: Int = 0,
+    val yesterdayAcquisitions: Int = 0,
+    val viewsDeltaPct: Int = 0,
+    val pendingReviewCount: Int = 0,
+    val publishedCount: Int = 0,
+)
+
+data class DevTrafficPool(
+    val currentTier: String = "冷启动池",
+    val currentLevel: Int = 1,
+    val nextTier: String? = null,
+    val progressPct: Int = 0,
+    val nextRequirement: String = "",
+    val coldCount: Int = 0,
+    val discoverCount: Int = 0,
+    val featuredCount: Int = 0,
+    val heroCount: Int = 0,
+)
+
+data class DevIncentiveItem(
+    val id: String,
+    val title: String,
+    val desc: String,
+    val rewardCoins: Int,
+    val current: Int,
+    val target: Int,
+    val unlocked: Boolean,
+    val claimed: Boolean,
+)
+
+data class DevActiveBoost(
+    val id: String,
+    val appId: String,
+    val appName: String,
+    val slug: String,
+    val cardType: String,
+    val startedAt: String,
+    val expiresAt: String,
+    val estimatedExposure: Int,
+)
+
+data class DevCuratedTopic(
+    val id: String,
+    val title: String,
+    val tag: String,
+    val desc: String,
+    val rewardHint: String,
+)
+
+data class DevTopicSubmission(
+    val id: String,
+    val appId: String,
+    val appName: String,
+    val slug: String,
+    val topicId: String,
+    val topicTitle: String,
+    val note: String,
+    val status: String,
+    val submittedAt: String,
+)
+
+data class DevGrowthHubData(
+    val dailyBriefing: DevGrowthBriefing = DevGrowthBriefing(),
+    val trafficPool: DevTrafficPool = DevTrafficPool(),
+    val incentives: List<DevIncentiveItem> = emptyList(),
+    val totalEarnedCoins: Int = 0,
+    val claimableCount: Int = 0,
+    val availableBoostCards: Int = 0,
+    val checkedInToday: Boolean = false,
+    val streakDays: Int = 0,
+    val activeBoosts: List<DevActiveBoost> = emptyList(),
+    val availableTopics: List<DevCuratedTopic> = emptyList(),
+    val topicSubmissions: List<DevTopicSubmission> = emptyList(),
+)
+
 data class DeveloperWorkspaceData(
     val registered: Boolean,
     val developer: AppDeveloper? = null,
     val userProfile: DevUserProfile? = null,
     val role: String = "owner",
+    val members: List<DevTeamMember> = emptyList(),
     val categories: List<AppCategory> = emptyList(),
     val apps: List<DevAppItem> = emptyList(),
     val transfers: List<DevTransferItem> = emptyList(),
     val reviewNotifications: List<DevReviewNotification> = emptyList(),
     val series7d: List<DevAnalyticsPoint> = emptyList(),
     val series30d: List<DevAnalyticsPoint> = emptyList(),
+    val funnel: DevFunnelStats? = null,
+    val versionSummary: List<DevVersionSummaryItem> = emptyList(),
+    val perAppAnalytics: Map<String, DevPerAppAnalytics> = emptyMap(),
     val storageUsedBytes: Long = 0L,
     val storageQuotaBytes: Long = 2L * 1024L * 1024L * 1024L,
     val totalViews: Int = 0,
     val totalAcquisitions: Int = 0,
     val verificationStatus: String? = null,
+    val growthHub: DevGrowthHubData? = null,
 )
 
 data class DeveloperProfileData(
@@ -994,11 +1213,156 @@ class AppsRepository @Inject constructor(
             series30d = analytics?.optJSONArray("series30d").jsonObjects().map {
                 DevAnalyticsPoint(it.optString("label").ifBlank { it.optString("date") }, it.optInt("views"), it.optInt("acquisitions"))
             },
-            storageUsedBytes = devObj.optLong("storage_used_bytes"),
-            storageQuotaBytes = devObj.optLong("storage_quota_bytes", 2L * 1024L * 1024L * 1024L),
+            members = data.optJSONArray("members").jsonObjects().map { m ->
+                DevTeamMember(
+                    userId = m.optString("user_id"),
+                    role = m.optString("role", "maintainer"),
+                    createdAt = m.optString("created_at"),
+                )
+            },
+            funnel = analytics?.optJSONObject("funnel")?.let { f ->
+                DevFunnelStats(
+                    discoverViews = f.optInt("discoverViews"),
+                    detailVisits = f.optInt("detailVisits"),
+                    acquireClicks = f.optInt("acquireClicks"),
+                    actualDownloads = f.optInt("actualDownloads"),
+                    conversionRatePct = f.optDouble("conversionRatePct", 0.0),
+                )
+            },
+            versionSummary = analytics?.optJSONArray("versionSummary").jsonObjects().map { vs ->
+                DevVersionSummaryItem(
+                    appId = vs.optString("appId"),
+                    slug = vs.optString("slug"),
+                    appName = vs.optString("appName").ifBlank { vs.optString("slug") },
+                    iconUrl = resolveAppMediaUrl(vs.optString("iconUrl")),
+                    status = vs.optString("status"),
+                    latestVersion = vs.optString("latestVersion").ifBlank { "1.0.0" },
+                    versionCount = vs.optInt("versionCount", 1),
+                    acquisitions = vs.optInt("acquisitions"),
+                    views = vs.optInt("views"),
+                )
+            },
+            perAppAnalytics = buildMap {
+                val perAppObj = analytics?.optJSONObject("perApp")
+                if (perAppObj != null) {
+                    val keys = perAppObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val entry = perAppObj.optJSONObject(k) ?: continue
+                        val f = entry.optJSONObject("funnel")
+                        put(
+                            k,
+                            DevPerAppAnalytics(
+                                series7d = entry.optJSONArray("series7d").jsonObjects().map {
+                                    DevAnalyticsPoint(it.optString("label").ifBlank { it.optString("date") }, it.optInt("views"), it.optInt("acquisitions"))
+                                },
+                                series30d = entry.optJSONArray("series30d").jsonObjects().map {
+                                    DevAnalyticsPoint(it.optString("label").ifBlank { it.optString("date") }, it.optInt("views"), it.optInt("acquisitions"))
+                                },
+                                funnel = DevFunnelStats(
+                                    discoverViews = f?.optInt("discoverViews") ?: 0,
+                                    detailVisits = f?.optInt("detailVisits") ?: 0,
+                                    acquireClicks = f?.optInt("acquireClicks") ?: 0,
+                                    actualDownloads = f?.optInt("actualDownloads") ?: 0,
+                                    conversionRatePct = f?.optDouble("conversionRatePct", 0.0) ?: 0.0,
+                                ),
+                                versions = entry.optJSONArray("versions").jsonObjects().map { v ->
+                                    DevPerAppVersion(
+                                        versionName = v.optString("versionName").ifBlank { "1.0.0" },
+                                        isLatest = v.optBoolean("isLatest"),
+                                        status = v.optString("status", "active"),
+                                    )
+                                },
+                            ),
+                        )
+                    }
+                }
+            },
+            storageUsedBytes = stats?.optLong("storageUsedBytes")?.takeIf { it > 0L } ?: devObj.optLong("storage_used_bytes"),
+            storageQuotaBytes = stats?.optLong("storageQuotaBytes")?.takeIf { it > 0L } ?: devObj.optLong("storage_quota_bytes", 2L * 1024L * 1024L * 1024L),
             totalViews = stats?.optInt("totalViews") ?: 0,
             totalAcquisitions = stats?.optInt("totalAcquisitions") ?: 0,
             verificationStatus = data.optJSONObject("verificationRequest")?.optString("status"),
+            growthHub = data.optJSONObject("growthHub")?.let { gh ->
+                val br = gh.optJSONObject("dailyBriefing")
+                val tp = gh.optJSONObject("trafficPool")
+                val tc = tp?.optJSONObject("tierCounts")
+                val inc = gh.optJSONObject("incentives")
+                val bp = gh.optJSONObject("boostPack")
+                val ts = gh.optJSONObject("topicSubmissions")
+                DevGrowthHubData(
+                    dailyBriefing = DevGrowthBriefing(
+                        dateLabel = br?.optString("dateLabel").orEmpty(),
+                        yesterdayViews = br?.optInt("yesterdayViews") ?: 0,
+                        yesterdayAcquisitions = br?.optInt("yesterdayAcquisitions") ?: 0,
+                        viewsDeltaPct = br?.optInt("viewsDeltaPct") ?: 0,
+                        pendingReviewCount = br?.optInt("pendingReviewCount") ?: 0,
+                        publishedCount = br?.optInt("publishedCount") ?: 0,
+                    ),
+                    trafficPool = DevTrafficPool(
+                        currentTier = tp?.optString("currentTier").orEmpty().ifBlank { "冷启动池" },
+                        currentLevel = tp?.optInt("currentLevel", 1) ?: 1,
+                        nextTier = tp?.optString("nextTier")?.takeIf { it.isNotBlank() && it != "null" },
+                        progressPct = tp?.optInt("progressPct", 0) ?: 0,
+                        nextRequirement = tp?.optString("nextRequirement").orEmpty(),
+                        coldCount = tc?.optInt("cold") ?: 0,
+                        discoverCount = tc?.optInt("discover") ?: 0,
+                        featuredCount = tc?.optInt("featured") ?: 0,
+                        heroCount = tc?.optInt("hero") ?: 0,
+                    ),
+                    incentives = inc?.optJSONArray("items").jsonObjects().map { it ->
+                        DevIncentiveItem(
+                            id = it.optString("id"),
+                            title = it.optString("title"),
+                            desc = it.optString("desc"),
+                            rewardCoins = it.optInt("rewardCoins"),
+                            current = it.optInt("current"),
+                            target = it.optInt("target", 1),
+                            unlocked = it.optBoolean("unlocked"),
+                            claimed = it.optBoolean("claimed"),
+                        )
+                    },
+                    totalEarnedCoins = inc?.optInt("totalEarnedCoins") ?: 0,
+                    claimableCount = inc?.optInt("claimableCount") ?: 0,
+                    availableBoostCards = bp?.optInt("availableCards") ?: 0,
+                    checkedInToday = bp?.optBoolean("checkedInToday") ?: false,
+                    streakDays = bp?.optInt("streakDays") ?: 0,
+                    activeBoosts = bp?.optJSONArray("activeBoosts").jsonObjects().map { b ->
+                        DevActiveBoost(
+                            id = b.optString("id"),
+                            appId = b.optString("appId"),
+                            appName = b.optString("appName"),
+                            slug = b.optString("slug"),
+                            cardType = b.optString("cardType", "discovery"),
+                            startedAt = b.optString("startedAt"),
+                            expiresAt = b.optString("expiresAt"),
+                            estimatedExposure = b.optInt("estimatedExposure", 350),
+                        )
+                    },
+                    availableTopics = ts?.optJSONArray("availableTopics").jsonObjects().map { t ->
+                        DevCuratedTopic(
+                            id = t.optString("id"),
+                            title = t.optString("title"),
+                            tag = t.optString("tag"),
+                            desc = t.optString("desc"),
+                            rewardHint = t.optString("rewardHint"),
+                        )
+                    },
+                    topicSubmissions = ts?.optJSONArray("submissions").jsonObjects().map { s ->
+                        DevTopicSubmission(
+                            id = s.optString("id"),
+                            appId = s.optString("appId"),
+                            appName = s.optString("appName"),
+                            slug = s.optString("slug"),
+                            topicId = s.optString("topicId"),
+                            topicTitle = s.optString("topicTitle"),
+                            note = s.optString("note"),
+                            status = s.optString("status", "pending"),
+                            submittedAt = s.optString("submittedAt"),
+                        )
+                    },
+                )
+            },
         )
     }
 
@@ -1010,6 +1374,22 @@ class AppsRepository @Inject constructor(
     suspend fun developerAction(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         request("/api/v1/apps/developer", "POST", body) ?: JSONObject()
     }
+
+    suspend fun claimAppIncentive(incentiveId: String): JSONObject = developerAction(
+        JSONObject().put("action", "claim_app_incentive").put("incentiveId", incentiveId),
+    )
+
+    suspend fun checkinAppBoost(): JSONObject = developerAction(
+        JSONObject().put("action", "checkin_app_boost"),
+    )
+
+    suspend fun useAppBoostCard(appId: String, cardType: String = "discovery"): JSONObject = developerAction(
+        JSONObject().put("action", "use_app_boost_card").put("appId", appId).put("cardType", cardType),
+    )
+
+    suspend fun submitAppTopic(appId: String, topicId: String, note: String = ""): JSONObject = developerAction(
+        JSONObject().put("action", "submit_app_topic").put("appId", appId).put("topicId", topicId).put("note", note),
+    )
 
     suspend fun getCloudDraft(): JSONObject? {
         val res = developerAction(JSONObject().put("action", "get_cloud_draft"))
@@ -1125,7 +1505,7 @@ class AppsRepository @Inject constructor(
                 direct.isNotBlank() -> direct
                 objectPath.isNotBlank() -> "/api/v1/media?path=" +
                     java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
-                else -> throw IOException("未返回图片地址")
+                else -> throw IOException(HeikaLocale.t("未返回图片地址"))
             }
         }
 
@@ -1150,7 +1530,7 @@ class AppsRepository @Inject constructor(
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 rawFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: throw IOException("无法读取所选媒体文件")
+            } ?: throw IOException(HeikaLocale.t("无法读取所选媒体文件"))
             val rawSize = rawFile.length()
             val maxRaw = if (isGif) 20L * 1024 * 1024 else 50L * 1024 * 1024
             require(rawSize in 1..maxRaw) {
@@ -1198,7 +1578,7 @@ class AppsRepository @Inject constructor(
                 direct.isNotBlank() -> direct
                 objectPath.isNotBlank() -> "/api/v1/media?path=" +
                     java.net.URLEncoder.encode(objectPath, "UTF-8") + "&redirect=1"
-                else -> throw IOException("未返回转码后动图地址")
+                else -> throw IOException(HeikaLocale.t("未返回转码后动图地址"))
             }
             val finalBytes = data.optLong("byte_size", uploadFile.length())
             val note = "${"%.1f".format(rawSize / (1024f * 1024f))}MB → 动图 MP4 ${"%.2f".format(finalBytes / (1024f * 1024f))}MB"
@@ -1238,7 +1618,7 @@ class AppsRepository @Inject constructor(
                 counting.flush()
             }
         }
-        val token = auth.currentToken() ?: throw IOException("请先登录后继续")
+        val token = auth.currentToken() ?: throw IOException(HeikaLocale.t("请先登录后继续"))
         val response = api.post("${BuildConfig.API_BASE_URL}$path", "Bearer $token", progressBody)
         val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
         val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
@@ -1423,7 +1803,7 @@ class AppsRepository @Inject constructor(
             val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
             if (!response.isSuccessful) {
                 val message = sequenceOf("error", "message", "details").map { root.optString(it) }.firstOrNull { it.isNotBlank() }
-                throw IOException(message ?: "应用中心暂时不可用（HTTP ${response.code()}）")
+                throw IOException(message ?: HeikaLocale.t("应用中心暂时不可用（HTTP ${response.code()}）"))
             }
             if (upperMethod != "GET") {
                 NativeSwrCache.invalidatePrefix("/api/v1/apps")
@@ -1444,8 +1824,187 @@ class AppsRepository @Inject constructor(
         return when (method) {
             "POST" -> api.post(url, authorization, payload)
             "PUT" -> api.put(url, authorization, payload)
+            "DELETE" -> api.delete(url, authorization, payload)
             else -> api.get(url, authorization)
         }
+    }
+
+    // ---------- GitHub 实时探索 & OAuth ----------
+
+    private fun parseGithubConnection(obj: JSONObject?): GithubConnectionPublic? {
+        if (obj == null) return null
+        return GithubConnectionPublic(
+            connected = obj.optBoolean("connected", false),
+            tokenStatus = obj.optString("tokenStatus", "none"),
+            githubLogin = obj.optString("githubLogin").takeIf { it.isNotBlank() && it != "null" },
+            githubName = obj.optString("githubName").takeIf { it.isNotBlank() && it != "null" },
+            githubAvatarUrl = obj.optString("githubAvatarUrl").takeIf { it.isNotBlank() && it != "null" },
+            connectedAt = obj.optString("connectedAt").takeIf { it.isNotBlank() && it != "null" },
+            oauthConfigured = obj.optBoolean("oauthConfigured", true),
+        )
+    }
+
+    private fun parseGithubQuota(obj: JSONObject?): GithubSearchQuotaInfo? {
+        if (obj == null) return null
+        return GithubSearchQuotaInfo(
+            tier = obj.optString("tier", "guest"),
+            used = obj.optInt("used", 0),
+            limit = if (obj.has("limit") && !obj.isNull("limit")) obj.optInt("limit") else null,
+            remaining = if (obj.has("remaining") && !obj.isNull("remaining")) obj.optInt("remaining") else null,
+            guestSearchUsed = obj.optInt("guestSearchUsed", 0),
+            guestSearchLimit = obj.optInt("guestSearchLimit", 3),
+            canLiveSearch = obj.optBoolean("canLiveSearch", true),
+            requireLogin = obj.optBoolean("requireLogin", false),
+            requireGithubAuth = obj.optBoolean("requireGithubAuth", false),
+        )
+    }
+
+    suspend fun githubStatus(): Triple<GithubConnectionPublic?, GithubSearchQuotaInfo?, Boolean> = withContext(Dispatchers.IO) {
+        val data = request("/api/v1/auth/github/status") ?: JSONObject()
+        Triple(
+            parseGithubConnection(data.optJSONObject("connection")),
+            parseGithubQuota(data.optJSONObject("quota")),
+            data.optBoolean("oauthConfigured", true),
+        )
+    }
+
+    suspend fun githubStartAuth(returnTo: String = "/apps/discover"): String = withContext(Dispatchers.IO) {
+        val data = request(
+            "/api/v1/auth/github/start",
+            "POST",
+            JSONObject().put("returnTo", returnTo),
+        ) ?: JSONObject()
+        data.optString("authorizeUrl").takeIf { it.isNotBlank() }
+            ?: throw IOException(HeikaLocale.t("无法发起 GitHub 授权"))
+    }
+
+    suspend fun githubUnbind() = withContext(Dispatchers.IO) {
+        request("/api/v1/auth/github/status", "DELETE", JSONObject())
+    }
+
+    suspend fun searchGithubLive(query: String): GithubLiveSearchResult = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext GithubLiveSearchResult()
+        val url = BuildConfig.API_BASE_URL + "/api/v1/apps/github/search?q=${encode(clean)}"
+        var token = auth.currentToken()
+        var response = send(url, "GET", null, token)
+        if (response.code() == 401 && token != null) {
+            response.body()?.close(); response.errorBody()?.close()
+            val refreshed = auth.retryAfterUnauthorized()
+            if (refreshed != null) {
+                token = refreshed
+                response = send(url, "GET", null, token)
+            }
+        }
+        val content = (if (response.isSuccessful) response.body() else response.errorBody())?.use { it.string() }.orEmpty()
+        val root = if (content.isBlank()) JSONObject() else runCatching { JSONObject(content) }.getOrElse { JSONObject() }
+        if (!response.isSuccessful) {
+            val errMsg = root.optString("error").ifBlank { HeikaLocale.t("GitHub 实时搜索失败") }
+            val errCode = root.optString("code").takeIf { it.isNotBlank() }
+            val statusTriple = runCatching { githubStatus() }.getOrNull()
+            return@withContext GithubLiveSearchResult(
+                items = emptyList(),
+                quota = statusTriple?.second,
+                connection = statusTriple?.first,
+                error = errMsg,
+                errorCode = errCode,
+            )
+        }
+        val data = root.optJSONObject("data") ?: root
+        val items = data.optJSONArray("items").jsonObjects().map { row ->
+            GithubLiveSearchItem(
+                repoKey = row.optString("repoKey"),
+                fullName = row.optString("fullName"),
+                owner = row.optString("owner"),
+                repoName = row.optString("repoName"),
+                htmlUrl = row.optString("htmlUrl"),
+                homepage = row.optString("homepage").takeIf { it.isNotBlank() && it != "null" },
+                description = row.optString("description"),
+                language = row.optString("language").takeIf { it.isNotBlank() && it != "null" },
+                license = row.optString("license").takeIf { it.isNotBlank() && it != "null" },
+                stars = row.optInt("stars", 0),
+                forks = row.optInt("forks", 0),
+                topics = row.optJSONArray("topics")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+                }.orEmpty(),
+                pushedAt = row.optString("pushedAt").takeIf { it.isNotBlank() && it != "null" },
+                aiTitle = row.optString("aiTitle").takeIf { it.isNotBlank() && it != "null" },
+                aiTagline = row.optString("aiTagline").takeIf { it.isNotBlank() && it != "null" },
+                aiCategory = row.optString("aiCategory").takeIf { it.isNotBlank() && it != "null" },
+                hydrated = row.optBoolean("hydrated", false),
+                promotedSlug = row.optString("promotedSlug").takeIf { it.isNotBlank() && it != "null" },
+                status = row.optString("status", "remote"),
+            )
+        }
+        GithubLiveSearchResult(
+            items = items,
+            quota = parseGithubQuota(data.optJSONObject("quota")),
+            connection = parseGithubConnection(data.optJSONObject("connection")),
+        )
+    }
+
+    suspend fun hydrateGithubRepo(
+        owner: String,
+        repoName: String,
+        forceRefresh: Boolean = false,
+    ): GithubHydratedRepo = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("owner", owner.trim())
+            .put("repoName", repoName.trim())
+            .put("forceRefresh", forceRefresh)
+        val data = request("/api/v1/apps/github/hydrate", "POST", body)
+            ?: throw IOException(HeikaLocale.t("暂时无法解析该 GitHub 仓库"))
+        GithubHydratedRepo(
+            repoKey = data.optString("repoKey").ifBlank { "${owner.trim()}/${repoName.trim()}".lowercase() },
+            fullName = data.optString("fullName").ifBlank { "${owner.trim()}/${repoName.trim()}" },
+            owner = data.optString("owner").ifBlank { owner.trim() },
+            repoName = data.optString("repoName").ifBlank { repoName.trim() },
+            ownerAvatarUrl = data.optString("ownerAvatarUrl").takeIf { it.isNotBlank() && it != "null" },
+            htmlUrl = data.optString("htmlUrl").ifBlank { "https://github.com/${owner.trim()}/${repoName.trim()}" },
+            homepage = data.optString("homepage").takeIf { it.isNotBlank() && it != "null" },
+            language = data.optString("language").takeIf { it.isNotBlank() && it != "null" },
+            license = data.optString("license").takeIf { it.isNotBlank() && it != "null" },
+            stars = data.optInt("stars", 0),
+            forks = data.optInt("forks", 0),
+            openIssues = data.optInt("openIssues", 0),
+            topics = data.optJSONArray("topics")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            }.orEmpty(),
+            versionName = data.optString("versionName").ifBlank { "latest" },
+            releaseNotes = data.optString("releaseNotes"),
+            releaseAssets = data.optJSONArray("releaseAssets").jsonObjects().map { a ->
+                GithubReleaseAsset(
+                    name = a.optString("name"),
+                    url = a.optString("url"),
+                    sizeBytes = a.optLong("sizeBytes", 0L),
+                )
+            },
+            recentReleases = data.optJSONArray("recentReleases").jsonObjects().map { r ->
+                GithubReleaseEntry(
+                    tagName = r.optString("tagName").ifBlank { r.optString("tag") },
+                    versionName = r.optString("versionName").ifBlank { r.optString("tagName").ifBlank { r.optString("tag") } },
+                    name = r.optString("name"),
+                    publishedAt = r.optString("publishedAt").takeIf { it.isNotBlank() && it != "null" },
+                    body = r.optString("body"),
+                    htmlUrl = r.optString("htmlUrl"),
+                )
+            },
+            readmeImages = data.optJSONArray("readmeImages")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            }.orEmpty(),
+            aiTitle = data.optString("aiTitle").ifBlank { repoName.trim() },
+            aiTagline = data.optString("aiTagline").ifBlank { data.optString("description") },
+            aiDescription = data.optString("aiDescription").ifBlank { data.optString("description") },
+            aiFeatures = data.optJSONArray("aiFeatures")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            }.orEmpty(),
+            aiCategory = data.optString("aiCategory"),
+            aiTranslated = data.optBoolean("aiTranslated", false),
+            status = data.optString("status", "cached"),
+            heatScore = data.optInt("heatScore", 0),
+            uniqueViewers = data.optInt("uniqueViewers", 0),
+            promotedSlug = data.optString("promotedSlug").takeIf { it.isNotBlank() && it != "null" },
+        )
     }
 
     suspend fun storyDetail(key: String, category: String = ""): AppStoryDetail = withContext(Dispatchers.IO) {

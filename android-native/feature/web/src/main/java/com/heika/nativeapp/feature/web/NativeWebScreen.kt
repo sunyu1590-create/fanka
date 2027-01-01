@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.web
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -457,7 +458,7 @@ fun NativeWebScreen(
                     ) {
                         Icon(
                             imageVector = HeikaIcons.Retry,
-                            contentDescription = "刷新",
+                            contentDescription = HeikaLocale.t("刷新"),
                             tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(18.dp),
                         )
@@ -630,7 +631,7 @@ fun NativeWebScreen(
                                 pendingFileChooser = null
                                 filePathCallback?.onReceiveValue(null)
                                 runCatching {
-                                    Toast.makeText(context, "没有可用的文件选择器", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, HeikaLocale.t("没有可用的文件选择器"), Toast.LENGTH_SHORT).show()
                                 }
                                 return false
                             }
@@ -639,7 +640,7 @@ fun NativeWebScreen(
                                 val host = view?.context ?: return false
                                 AlertDialog.Builder(host)
                                     .setMessage(message.orEmpty())
-                                    .setPositiveButton("确定") { _, _ -> result?.confirm() }
+                                    .setPositiveButton(HeikaLocale.t("确定")) { _, _ -> result?.confirm() }
                                     .setOnCancelListener { result?.cancel() }
                                     .show()
                                 return true
@@ -649,8 +650,8 @@ fun NativeWebScreen(
                                 val host = view?.context ?: return false
                                 AlertDialog.Builder(host)
                                     .setMessage(message.orEmpty())
-                                    .setNegativeButton("取消") { _, _ -> result?.cancel() }
-                                    .setPositiveButton("确定") { _, _ -> result?.confirm() }
+                                    .setNegativeButton(HeikaLocale.t("取消")) { _, _ -> result?.cancel() }
+                                    .setPositiveButton(HeikaLocale.t("确定")) { _, _ -> result?.confirm() }
                                     .setOnCancelListener { result?.cancel() }
                                     .show()
                                 return true
@@ -671,8 +672,8 @@ fun NativeWebScreen(
                                 AlertDialog.Builder(host)
                                     .setMessage(message.orEmpty())
                                     .setView(input)
-                                    .setNegativeButton("取消") { _, _ -> result?.cancel() }
-                                    .setPositiveButton("确定") { _, _ -> result?.confirm(input.text.toString()) }
+                                    .setNegativeButton(HeikaLocale.t("取消")) { _, _ -> result?.cancel() }
+                                    .setPositiveButton(HeikaLocale.t("确定")) { _, _ -> result?.confirm(input.text.toString()) }
                                     .setOnCancelListener { result?.cancel() }
                                     .show()
                                 return true
@@ -846,7 +847,7 @@ fun NativeWebScreen(
                             )
                         }
                         HeikaLoadingIndicator(
-                            text = if (!sessionReady) stageText ?: "正在同步网页登录态…" else "正在打开「$title」 ${(smoothProgress * 100).toInt()}%",
+                            text = if (!sessionReady) stageText ?: HeikaLocale.t("正在同步网页登录态…") else "正在打开「$title」 ${(smoothProgress * 100).toInt()}%",
                             progress = smoothProgress,
                             color = goldAccent,
                             barWidth = 176.dp,
@@ -862,7 +863,7 @@ fun NativeWebScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(failed ?: "", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
-                        Text("可以重试，或返回上一页继续使用。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text(HeikaLocale.t("可以重试，或返回上一页继续使用。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             TextButton(onClick = {
                                 if (!syncConfirmed && latestRequestFreshTicket.value != null) {
@@ -870,8 +871,8 @@ fun NativeWebScreen(
                                 } else {
                                     reloadKey++
                                 }
-                            }) { Text("重试") }
-                            TextButton(onClick = onBack) { Text("返回") }
+                            }) { Text(HeikaLocale.t("重试")) }
+                            TextButton(onClick = onBack) { Text(HeikaLocale.t("返回")) }
                         }
                     }
                 }

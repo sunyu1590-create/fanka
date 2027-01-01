@@ -14,6 +14,7 @@ import {
   requestNativeNotificationPermission,
   subscribeNativeEvent,
 } from "@/lib/native-bridge";
+import { buildChildHref } from "@/lib/nav-token";
 import { registerExploreBackHandler } from "./explore-nav";
 import { SlidingSegmentTabs, SmoothPanel } from "./MotionArcade";
 import SafeStickerImg from "./SafeStickerImg";
@@ -286,7 +287,14 @@ export default function ExploreInboxBell({ unreadHint = 0 }: { unreadHint?: numb
                       {grp.rows.map((it) => (
                         <Link
                           key={it.id}
-                          href={it.href || "/?mine=explore"}
+                          href={
+                            it.href &&
+                            (it.href.startsWith("/explore") ||
+                              it.href.startsWith("/atlas") ||
+                              it.href.startsWith("/creator"))
+                              ? buildChildHref(it.href, "/?mine=explore")
+                              : it.href || "/?mine=explore"
+                          }
                           className={`ea-inbox-row${it.is_read ? "" : " is-unread"}`}
                           onClick={() => setOpen(false)}
                         >

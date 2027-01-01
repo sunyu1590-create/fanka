@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -177,15 +178,15 @@ import kotlin.math.roundToInt
 
 /** 滤镜预设：满足「原图 / 标准 / 复古」等完整套组。 */
 private enum class ImageFilterPreset(val label: String) {
-    Original("原图"),
-    Standard("标准"),
-    Fresh("清新"),
-    Vintage("复古"),
-    Mono("黑白"),
-    Cool("冷调"),
-    Warm("暖调"),
-    Film("胶片"),
-    Vivid("鲜艳"),
+    Original(HeikaLocale.t("原图")),
+    Standard(HeikaLocale.t("标准")),
+    Fresh(HeikaLocale.t("清新")),
+    Vintage(HeikaLocale.t("复古")),
+    Mono(HeikaLocale.t("黑白")),
+    Cool(HeikaLocale.t("冷调")),
+    Warm(HeikaLocale.t("暖调")),
+    Film(HeikaLocale.t("胶片")),
+    Vivid(HeikaLocale.t("鲜艳")),
 }
 
 private data class AdjustParams(
@@ -243,10 +244,10 @@ private fun buildColorMatrix(values: AdjustParams): FloatArray {
 }
 
 private enum class EditMode(val label: String) {
-    Crop("裁剪"),
-    Filter("滤镜"),
-    Adjust("调节"),
-    Mark("标注"),
+    Crop(HeikaLocale.t("裁剪")),
+    Filter(HeikaLocale.t("滤镜")),
+    Adjust(HeikaLocale.t("调节")),
+    Mark(HeikaLocale.t("标注")),
 }
 
 private enum class CropHandle { TopLeft, TopRight, BottomLeft, BottomRight, Inside }
@@ -515,6 +516,7 @@ fun MediaPreviewOverlay(
         val viewerEnter = remember { androidx.compose.animation.core.Animatable(if (viewerReduced) 1f else 0f) }
         val dismissDragY = remember { androidx.compose.animation.core.Animatable(0f) }
         val dismissThresholdPx = with(LocalDensity.current) { 128.dp.toPx() }
+        val dismissStartSlopPx = with(LocalDensity.current) { 10.dp.toPx() }
         LaunchedEffect(viewerReduced, viewerSpeedScale) {
             if (viewerReduced) viewerEnter.snapTo(1f)
             else viewerEnter.animateTo(
@@ -531,15 +533,36 @@ fun MediaPreviewOverlay(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = backdropAlpha * 0.98f))
-                .pointerInput(zoomed, actionsOpen, videoMenuOpen, infoOpen, dismissThresholdPx) {
+                .pointerInput(zoomed, actionsOpen, videoMenuOpen, infoOpen, dismissThresholdPx, dismissStartSlopPx) {
                     if (zoomed || actionsOpen || videoMenuOpen || infoOpen) return@pointerInput
+                    var dragDirection = 0 // 0=undecided, 1=downward dismiss, -1=upward ignored
+                    var rawDragY = 0f
                     detectVerticalDragGestures(
+                        onDragStart = {
+                            dragDirection = 0
+                            rawDragY = 0f
+                        },
                         onVerticalDrag = { _, dragAmount ->
-                            val next = (dismissDragY.value + dragAmount).coerceAtLeast(0f)
+                            if (dragDirection == -1) return@detectVerticalDragGestures
+                            rawDragY += dragAmount
+                            if (dragDirection == 0) {
+                                when {
+                                    rawDragY <= -dismissStartSlopPx -> {
+                                        dragDirection = -1
+                                        return@detectVerticalDragGestures
+                                    }
+                                    rawDragY >= dismissStartSlopPx -> dragDirection = 1
+                                    else -> return@detectVerticalDragGestures
+                                }
+                            }
+                            val next = (rawDragY - dismissStartSlopPx).coerceAtLeast(0f)
                             scope.launch { dismissDragY.snapTo(next) }
                         },
                         onDragEnd = {
-                            if (dismissDragY.value >= dismissThresholdPx) {
+                            val shouldClose = dragDirection == 1 && (rawDragY - dismissStartSlopPx) >= dismissThresholdPx
+                            dragDirection = 0
+                            rawDragY = 0f
+                            if (shouldClose) {
                                 onClose()
                             } else {
                                 scope.launch {
@@ -548,6 +571,8 @@ fun MediaPreviewOverlay(
                             }
                         },
                         onDragCancel = {
+                            dragDirection = 0
+                            rawDragY = 0f
                             scope.launch { dismissDragY.animateTo(0f, tween(180)) }
                         },
                     )
@@ -572,7 +597,7 @@ fun MediaPreviewOverlay(
                     coverUrl = item.url,
                     motionUrl = item.motionUrl,
                     modifier = Modifier.fillMaxSize(),
-                    contentDescription = item.title.ifBlank { "实况动图" },
+                    contentDescription = item.title.ifBlank { HeikaLocale.t("实况动图") },
                     isActive = page == pagerState.currentPage,
                     variant = LivePhotoViewerVariant.Fullscreen,
                     contentScale = ContentScale.Fit,
@@ -624,7 +649,7 @@ fun MediaPreviewOverlay(
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url)))
                         }.onFailure {
-                            Toast.makeText(context, "未找到可打开该视频的应用", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, HeikaLocale.t("未找到可打开该视频的应用"), Toast.LENGTH_SHORT).show()
                         }
                     },
                 )
@@ -706,7 +731,7 @@ fun MediaPreviewOverlay(
                     modifier = Modifier.align(Alignment.CenterStart),
                 ) {
                     Text(
-                        text = "关闭",
+                        text = HeikaLocale.t("关闭"),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -746,7 +771,7 @@ fun MediaPreviewOverlay(
                     ) {
                         Icon(
                             imageVector = HeikaIcons.Info,
-                            contentDescription = "媒体信息",
+                            contentDescription = HeikaLocale.t("媒体信息"),
                             tint = if (infoOpen) Color(0xFF64B5FF) else Color.White,
                             modifier = Modifier.size(16.dp),
                         )
@@ -768,6 +793,7 @@ fun MediaPreviewOverlay(
                         text = "${pagerState.currentPage + 1}/${visibleItems.size}",
                         color = Color.White.copy(alpha = 0.85f),
                         style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                             platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             fontSize = 11.5.sp,
                             lineHeight = 12.sp,
@@ -826,7 +852,7 @@ fun MediaPreviewOverlay(
                     else {
                         val clean = currentItem.url.substringBefore("?").lowercase()
                         when {
-                            clean.endsWith(".m3u8") -> "HLS 流媒体"
+                            clean.endsWith(".m3u8") -> HeikaLocale.t("HLS 流媒体")
                             clean.endsWith(".mp4") -> "MP4"
                             clean.endsWith(".webm") -> "WebM"
                             clean.endsWith(".webp") -> "WebP"
@@ -834,8 +860,8 @@ fun MediaPreviewOverlay(
                             clean.endsWith(".png") -> "PNG"
                             clean.endsWith(".jpg") || clean.endsWith(".jpeg") -> "JPEG"
                             clean.endsWith(".gif") -> "GIF"
-                            currentItem.isVideo -> "MP4 / 流媒体"
-                            else -> "高清图片"
+                            currentItem.isVideo -> HeikaLocale.t("MP4 / 流媒体")
+                            else -> HeikaLocale.t("高清图片")
                         }
                     }
                 }
@@ -848,9 +874,9 @@ fun MediaPreviewOverlay(
                         val rh = currentDim.second / g
                         val base = if (rw <= 21 && rh <= 21) "$rw:$rh" else String.format(Locale.US, "%.2f:1", currentDim.first.toFloat() / currentDim.second)
                         val orient = when {
-                            currentDim.first > currentDim.second -> "横屏"
-                            currentDim.second > currentDim.first -> "竖屏"
-                            else -> "方形"
+                            currentDim.first > currentDim.second -> HeikaLocale.t("横屏")
+                            currentDim.second > currentDim.first -> HeikaLocale.t("竖屏")
+                            else -> HeikaLocale.t("方形")
                         }
                         "$base（$orient）"
                     }
@@ -889,9 +915,9 @@ fun MediaPreviewOverlay(
                     ) {
                         Text(
                             text = when {
-                                isCurrentLive -> "实况动图详情"
-                                currentItem.isVideo -> "视频详情"
-                                else -> "图片详情"
+                                isCurrentLive -> HeikaLocale.t("实况动图详情")
+                                currentItem.isVideo -> HeikaLocale.t("视频详情")
+                                else -> HeikaLocale.t("图片详情")
                             },
                             color = Color.White,
                             fontSize = 13.sp,
@@ -901,6 +927,7 @@ fun MediaPreviewOverlay(
                             text = "${pagerState.currentPage + 1} / ${visibleItems.size}",
                             color = Color.White.copy(alpha = 0.56f),
                             style = androidx.compose.ui.text.TextStyle(
+                                fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                                 fontSize = 10.5.sp,
                                 lineHeight = 11.sp,
@@ -910,8 +937,8 @@ fun MediaPreviewOverlay(
                         )
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.14f))
-                    Text("画质与规格", color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
-                    MediaInfoRow("格式", buildString {
+                    Text(HeikaLocale.t("画质与规格"), color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp)
+                    MediaInfoRow(HeikaLocale.t("格式"), buildString {
                         append(formatLabel)
                         currentItem.codec?.takeIf { it.isNotBlank() }?.let { append(" · ${it.uppercase()}") }
                     })
@@ -920,20 +947,20 @@ fun MediaPreviewOverlay(
                         if (currentDim != null) "${currentDim.first} × ${currentDim.second}$qualityTag" else "识别中",
                     )
                     if (ratioText != null) {
-                        MediaInfoRow("画幅比例", ratioText)
+                        MediaInfoRow(HeikaLocale.t("画幅比例"), ratioText)
                     }
                     if (isCurrentLive) {
                         currentItem.motionDurationMs?.takeIf { it > 0 }?.let { ms ->
                             MediaInfoRow("实况时长", String.format(Locale.US, "%.1f 秒", ms / 1000f))
                         }
-                        MediaInfoRow("原声音轨", if (currentItem.motionHasAudio) "包含原声" else "无声实况")
+                        MediaInfoRow(HeikaLocale.t("原声音轨"), if (currentItem.motionHasAudio) "包含原声" else "无声实况")
                     } else if (currentItem.isVideo) {
-                        MediaInfoRow("时长", if (dur > 0L) formatMediaDuration(dur) else "未知")
+                        MediaInfoRow(HeikaLocale.t("时长"), if (dur > 0L) formatMediaDuration(dur) else "未知")
                         if (estBitrate != null) {
-                            MediaInfoRow("平均码率", estBitrate)
+                            MediaInfoRow(HeikaLocale.t("平均码率"), estBitrate)
                         }
                         currentItem.fps?.takeIf { it > 0f }?.let {
-                            MediaInfoRow("帧率", "${it.roundToInt()} FPS")
+                            MediaInfoRow(HeikaLocale.t("帧率"), "${it.roundToInt()} FPS")
                         }
                         MediaInfoRow(
                             "播放状态",
@@ -942,19 +969,19 @@ fun MediaPreviewOverlay(
                     }
                     if ((currentItem.fileSizeBytes ?: 0L) > 0L) {
                         val savedSuffix = if ((currentItem.savedPercent ?: 0) > 0) "（已省 ${currentItem.savedPercent}%）" else ""
-                        MediaInfoRow("文件体积", "${formatMediaSize(currentItem.fileSizeBytes ?: 0L)}$savedSuffix")
+                        MediaInfoRow(HeikaLocale.t("文件体积"), "${formatMediaSize(currentItem.fileSizeBytes ?: 0L)}$savedSuffix")
                     }
-                    Text("来源与上下文", color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text(HeikaLocale.t("来源与上下文"), color = Color.White.copy(alpha = 0.45f), fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                     if (currentItem.title.isNotBlank()) {
-                        MediaInfoRow("标题", currentItem.title.take(18))
+                        MediaInfoRow(HeikaLocale.t("标题"), currentItem.title.take(18))
                     }
                     currentItem.authorName?.takeIf { it.isNotBlank() }?.let {
-                        MediaInfoRow("作者", it)
+                        MediaInfoRow(HeikaLocale.t("作者"), it)
                     }
                     currentItem.publishedAt?.takeIf { it.isNotBlank() }?.let {
-                        MediaInfoRow("发布时间", it)
+                        MediaInfoRow(HeikaLocale.t("发布时间"), it)
                     }
-                    MediaInfoRow("存储节点", hostLabel)
+                    MediaInfoRow(HeikaLocale.t("存储节点"), hostLabel)
                     HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f), modifier = Modifier.padding(top = 2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -967,13 +994,13 @@ fun MediaPreviewOverlay(
                                 .background(Color.White.copy(alpha = 0.10f))
                                 .clickable {
                                     clipboard.setText(AnnotatedString(currentItem.url))
-                                    Toast.makeText(context, "已复制媒体链接", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, HeikaLocale.t("已复制媒体链接"), Toast.LENGTH_SHORT).show()
                                     infoOpen = false
                                 }
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("复制链接", color = Color.White, fontSize = 11.5.sp)
+                            Text(HeikaLocale.t("复制链接"), color = Color.White, fontSize = 11.5.sp)
                         }
                     }
                 }
@@ -1010,7 +1037,7 @@ fun MediaPreviewOverlay(
                         },
                 ) {
                     Text(
-                        text = "${(currentScale * 100f).roundToInt()}% · 复位",
+                        text = HeikaLocale.t("${(currentScale * 100f).roundToInt()}% · 复位"),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -1050,7 +1077,7 @@ fun MediaPreviewOverlay(
                 ) {
                     Icon(
                         HeikaIcons.More,
-                        contentDescription = "更多操作",
+                        contentDescription = HeikaLocale.t("更多操作"),
                         tint = Color.White,
                         modifier = Modifier.size(21.dp),
                     )
@@ -1088,11 +1115,11 @@ fun MediaPreviewOverlay(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ViewerGlassAction("编辑", HeikaIcons.Edit, enabled = !busy) {
+                        ViewerGlassAction(HeikaLocale.t("编辑"), HeikaIcons.Edit, enabled = !busy) {
                             actionsOpen = false
                             editingUrl = currentUrl
                         }
-                        ViewerGlassAction("保存", HeikaIcons.Download, enabled = !busy) {
+                        ViewerGlassAction(HeikaLocale.t("保存"), HeikaIcons.Download, enabled = !busy) {
                             actionsOpen = false
                             if (busy) return@ViewerGlassAction
                             busy = true
@@ -1106,7 +1133,7 @@ fun MediaPreviewOverlay(
                                 Toast.makeText(context, if (ok) "已保存到相册" else "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
                             }
                         }
-                        ViewerGlassAction("转发", HeikaIcons.Share, enabled = !busy) {
+                        ViewerGlassAction(HeikaLocale.t("转发"), HeikaIcons.Share, enabled = !busy) {
                             actionsOpen = false
                             if (busy) return@ViewerGlassAction
                             busy = true
@@ -1118,33 +1145,33 @@ fun MediaPreviewOverlay(
                                 }
                                 busy = false
                                 if (uri == null) {
-                                    Toast.makeText(context, "转发失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, HeikaLocale.t("转发失败，请稍后重试"), Toast.LENGTH_SHORT).show()
                                 } else {
                                     shareImageUri(context, uri)
                                 }
                             }
                         }
                         if (currentScale > 1.01f) {
-                            ViewerGlassAction("复位", HeikaIcons.Retry, enabled = true) {
+                            ViewerGlassAction(HeikaLocale.t("复位"), HeikaIcons.Retry, enabled = true) {
                                 actionsOpen = false
                                 resetZoomToken += 1
                                 currentScale = 1f
                                 zoomed = false
                             }
                         } else {
-                            ViewerGlassAction("删除", HeikaIcons.Delete, enabled = currentUrl.isNotBlank(), danger = true) {
+                            ViewerGlassAction(HeikaLocale.t("删除"), HeikaIcons.Delete, enabled = currentUrl.isNotBlank(), danger = true) {
                                 actionsOpen = false
                                 if (currentUrl.isNotBlank()) {
                                     ImageLocalHideStore.hide(context, currentUrl)
-                                    Toast.makeText(context, "已从本设备移除，对方和其他设备不受影响", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, HeikaLocale.t("已从本设备移除，对方和其他设备不受影响"), Toast.LENGTH_SHORT).show()
                                     if (visibleItems.size <= 1) onClose()
                                 }
                             }
                         }
-                        ViewerGlassAction("复制链接", HeikaIcons.Copy, enabled = currentUrl.isNotBlank()) {
+                        ViewerGlassAction(HeikaLocale.t("复制链接"), HeikaIcons.Copy, enabled = currentUrl.isNotBlank()) {
                             actionsOpen = false
                             clipboard.setText(AnnotatedString(currentUrl))
-                            Toast.makeText(context, "图片链接已复制", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, HeikaLocale.t("图片链接已复制"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -1174,7 +1201,7 @@ fun MediaPreviewOverlay(
                 ) {
                     Column {
                         VideoMenuActionRow(
-                            label = if (videoController.isLooping) "循环播放 · 开" else "循环播放 · 关",
+                            label = if (videoController.isLooping) HeikaLocale.t("循环播放 · 开") else HeikaLocale.t("循环播放 · 关"),
                             icon = HeikaIcons.Retry,
                             active = videoController.isLooping,
                         ) {
@@ -1183,7 +1210,7 @@ fun MediaPreviewOverlay(
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
                         VideoMenuActionRow(
-                            label = if (busy) "正在保存…" else "保存视频",
+                            label = if (busy) HeikaLocale.t("正在保存…") else HeikaLocale.t("保存视频"),
                             icon = HeikaIcons.Download,
                         ) {
                             videoMenuOpen = false
@@ -1199,12 +1226,12 @@ fun MediaPreviewOverlay(
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
                         VideoMenuActionRow(
-                            label = "复制链接",
+                            label = HeikaLocale.t("复制链接"),
                             icon = HeikaIcons.Copy,
                         ) {
                             videoMenuOpen = false
                             clipboard.setText(AnnotatedString(currentUrl))
-                            Toast.makeText(context, "视频链接已复制", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, HeikaLocale.t("视频链接已复制"), Toast.LENGTH_SHORT).show()
                             bumpControls()
                         }
                     }
@@ -1441,7 +1468,7 @@ private fun UnifiedVideoPage(
             AsyncImage(
                 model = item.posterUrl,
                 imageLoader = LocalHeikaImageLoader.current,
-                contentDescription = item.title.ifBlank { "视频封面" },
+                contentDescription = item.title.ifBlank { HeikaLocale.t("视频封面") },
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1487,7 +1514,7 @@ private fun UnifiedVideoPage(
                 Text(errMsg, color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "重试",
+                        text = HeikaLocale.t("重试"),
                         color = Color.Black,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1498,7 +1525,7 @@ private fun UnifiedVideoPage(
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                     )
                     Text(
-                        text = "外部打开",
+                        text = HeikaLocale.t("外部打开"),
                         color = Color.White,
                         fontSize = 12.sp,
                         modifier = Modifier
@@ -1580,7 +1607,7 @@ private fun ViewerNavArrow(
     ) {
         Icon(
             imageVector = if (isLeft) HeikaIcons.Back else HeikaIcons.Forward,
-            contentDescription = if (isLeft) "上一项" else "下一项",
+            contentDescription = if (isLeft) HeikaLocale.t("上一项") else HeikaLocale.t("下一项"),
             tint = Color.White,
             modifier = Modifier.size(16.dp),
         )
@@ -1834,7 +1861,7 @@ private fun ZoomableImagePage(
             val imageAlpha by animateFloatAsState(1f, tween(200), label = "preview-fade")
             Image(
                 bitmap = remember(imageBitmap) { imageBitmap.asImageBitmap() },
-                contentDescription = "图片预览",
+                contentDescription = HeikaLocale.t("图片预览"),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1856,9 +1883,9 @@ private fun ZoomableImagePage(
             ) {
                 Text(
                     text = when {
-                        loadIndeterminate -> "正在加载画面…"
-                        loadProgress >= 0.99f -> "正在解码呈现…"
-                        else -> "正在加载 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%"
+                        loadIndeterminate -> HeikaLocale.t("正在加载画面…")
+                        loadProgress >= 0.99f -> HeikaLocale.t("正在解码呈现…")
+                        else -> HeikaLocale.t("正在加载 ${(loadProgress * 100).toInt().coerceIn(0, 99)}%")
                     },
                     color = Color.White.copy(alpha = 0.88f),
                     fontSize = 11.5.sp,
@@ -1878,8 +1905,8 @@ private fun ZoomableImagePage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("这张图片加载失败了", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
-                Text("点击重新加载", color = Color(0xFF7CC4FF), fontSize = 12.sp)
+                Text(HeikaLocale.t("这张图片加载失败了"), color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                Text(HeikaLocale.t("点击重新加载"), color = Color(0xFF7CC4FF), fontSize = 12.sp)
             }
         }
     }
@@ -2092,8 +2119,8 @@ private fun ImageEditorOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            PillButton("取消") { onCancel() }
-            Text("编辑图片", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            PillButton(HeikaLocale.t("取消")) { onCancel() }
+            Text(HeikaLocale.t("编辑图片"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             PillButton(if (rendering) "导出中…" else "完成") {
                 val src = working
                 if (src != null && !rendering) {
@@ -2120,7 +2147,7 @@ private fun ImageEditorOverlay(
             val bmp = working
             if (bmp == null) {
                 if (loadFailed) {
-                    Text("图片加载失败，无法编辑", color = Color.White.copy(alpha = .7f), fontSize = 13.sp)
+                    Text(HeikaLocale.t("图片加载失败，无法编辑"), color = Color.White.copy(alpha = .7f), fontSize = 13.sp)
                 } else {
                     HeikaLoadingIndicator(
                         text = "正在准备图片…",
@@ -2137,7 +2164,7 @@ private fun ImageEditorOverlay(
 
                 Image(
                     bitmap = imageBitmap,
-                    contentDescription = "编辑预览",
+                    contentDescription = HeikaLocale.t("编辑预览"),
                     contentScale = ContentScale.Fit,
                     colorFilter = ColorFilter.colorMatrix(ComposeColorMatrix(matrixValues)),
                     modifier = Modifier.fillMaxSize(),
@@ -2310,7 +2337,7 @@ private fun ImageEditorOverlay(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "重置",
+                    HeikaLocale.t("重置"),
                     color = Color.White.copy(alpha = .75f),
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -2328,19 +2355,19 @@ private fun ImageEditorOverlay(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        EditorActionChip("向左旋转") {
+                        EditorActionChip(HeikaLocale.t("向左旋转")) {
                             working?.let { working = rotateBitmap(it, -90f) }
                             strokes.clear(); cropRect = RectF(0f, 0f, 1f, 1f)
                         }
-                        EditorActionChip("向右旋转") {
+                        EditorActionChip(HeikaLocale.t("向右旋转")) {
                             working?.let { working = rotateBitmap(it, 90f) }
                             strokes.clear(); cropRect = RectF(0f, 0f, 1f, 1f)
                         }
-                        EditorActionChip("水平翻转") {
+                        EditorActionChip(HeikaLocale.t("水平翻转")) {
                             working?.let { working = flipBitmap(it, horizontal = true) }
                             strokes.clear()
                         }
-                        EditorActionChip("垂直翻转") {
+                        EditorActionChip(HeikaLocale.t("垂直翻转")) {
                             working?.let { working = flipBitmap(it, horizontal = false) }
                             strokes.clear()
                         }
@@ -2354,7 +2381,7 @@ private fun ImageEditorOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val aspects = listOf(
-                            null to "自由",
+                            null to HeikaLocale.t("自由"),
                             1f to "1:1",
                             4f / 3f to "4:3",
                             3f / 4f to "3:4",
@@ -2380,7 +2407,7 @@ private fun ImageEditorOverlay(
                             )
                         }
                         Text(
-                            "重置裁剪",
+                            HeikaLocale.t("重置裁剪"),
                             color = Color.White.copy(alpha = .8f),
                             fontSize = 12.5.sp,
                             modifier = Modifier
@@ -2427,10 +2454,10 @@ private fun ImageEditorOverlay(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        AdjustSlider("亮度", brightness, -100f..100f) { brightness = it }
-                        AdjustSlider("对比度", contrast, 50f..200f) { contrast = it }
-                        AdjustSlider("饱和度", saturation, 0f..200f) { saturation = it }
-                        AdjustSlider("色温", warmth, -100f..100f) { warmth = it }
+                        AdjustSlider(HeikaLocale.t("亮度"), brightness, -100f..100f) { brightness = it }
+                        AdjustSlider(HeikaLocale.t("对比度"), contrast, 50f..200f) { contrast = it }
+                        AdjustSlider(HeikaLocale.t("饱和度"), saturation, 0f..200f) { saturation = it }
+                        AdjustSlider(HeikaLocale.t("色温"), warmth, -100f..100f) { warmth = it }
                     }
                 }
 
@@ -2456,7 +2483,7 @@ private fun ImageEditorOverlay(
                             )
                         }
                         Spacer(Modifier.width(4.dp))
-                        listOf(4f to "细", 8f to "中", 14f to "粗").forEach { (widthValue, label) ->
+                        listOf(4f to HeikaLocale.t("细"), 8f to HeikaLocale.t("中"), 14f to HeikaLocale.t("粗")).forEach { (widthValue, label) ->
                             val active = brushWidth == widthValue
                             Text(
                                 label,
@@ -2471,7 +2498,7 @@ private fun ImageEditorOverlay(
                         }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            "撤销",
+                            HeikaLocale.t("撤销"),
                             color = Color.White,
                             fontSize = 12.sp,
                             modifier = Modifier
@@ -2481,7 +2508,7 @@ private fun ImageEditorOverlay(
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                         Text(
-                            "清空",
+                            HeikaLocale.t("清空"),
                             color = Color.White,
                             fontSize = 12.sp,
                             modifier = Modifier

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.profile
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -108,9 +109,9 @@ fun EditProfileNativeScreen(
                 focusX = 50f
                 focusY = 50f
                 zoom = 1f
-                HeikaNoticeBus.showSelection("已载入封面预览，可双指缩放或拖动取景")
+                HeikaNoticeBus.showSelection(HeikaLocale.t("已载入封面预览，可双指缩放或拖动取景"))
             } else {
-                HeikaNoticeBus.showSelection("图片读取失败，请更换其他图片")
+                HeikaNoticeBus.showSelection(HeikaLocale.t("图片读取失败，请更换其他图片"))
             }
         }
     }
@@ -123,17 +124,17 @@ fun EditProfileNativeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(HeikaIcons.Back, "返回", tint = MaterialTheme.colorScheme.onBackground)
+                Icon(HeikaIcons.Back, HeikaLocale.t("返回"), tint = MaterialTheme.colorScheme.onBackground)
             }
             Text(
-                "编辑个人资料",
+                HeikaLocale.t("编辑个人资料"),
                 color = MaterialTheme.colorScheme.onBackground,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onOpenWebEditor) {
-                Text("网页高级编辑", fontSize = 12.sp)
+                Text(HeikaLocale.t("网页高级编辑"), fontSize = 12.sp)
             }
         }
 
@@ -160,10 +161,10 @@ fun EditProfileNativeScreen(
                         ) {
                             Icon(HeikaIcons.Info, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
                         }
-                        Text("头像与完整资料需在网页端编辑", color = amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("头像与完整资料需在网页端编辑"), color = amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text(
-                        "头像、云端封面、性别、MBTI、生日与兴趣标签只在网页端可修改；保存后返回 APP 会自动同步。",
+                        HeikaLocale.t("头像、云端封面、性别、MBTI、生日与兴趣标签只在网页端可修改；保存后返回 APP 会自动同步。"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -179,16 +180,16 @@ fun EditProfileNativeScreen(
                         contentAlignment = Alignment.Center,
                         shadowElevation = 3.dp,
                     ) {
-                        Text("前往网页高级编辑", color = Color(0xFF14151A), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("前往网页高级编辑"), color = Color(0xFF14151A), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
             // 封面实时取景裁切卡片
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("主页封面与取景", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(HeikaLocale.t("主页封面与取景"), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButton(onClick = { coverPicker.launch("image/*") }) {
-                        Text("选择本地图片", fontSize = 12.sp)
+                        Text(HeikaLocale.t("选择本地图片"), fontSize = 12.sp)
                     }
                 }
                 Box(
@@ -209,7 +210,7 @@ fun EditProfileNativeScreen(
                     if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "封面预览",
+                            contentDescription = HeikaLocale.t("封面预览"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 scaleX = zoom
@@ -220,7 +221,7 @@ fun EditProfileNativeScreen(
                     } else if (!initialCover.isNullOrBlank()) {
                         AsyncImage(
                             model = initialCover,
-                            contentDescription = "当前封面",
+                            contentDescription = HeikaLocale.t("当前封面"),
                             imageLoader = LocalHeikaImageLoader.current,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -247,11 +248,11 @@ fun EditProfileNativeScreen(
                             .background(Color.Black.copy(alpha = 0.56f))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text("双指缩放 ${String.format("%.1fx", zoom)} · 焦点 (${focusX.toInt()}%, ${focusY.toInt()}%)", color = Color.White, fontSize = 10.5.sp)
+                        Text(HeikaLocale.t("双指缩放 ${String.format("%.1fx", zoom)} · 焦点 (${focusX.toInt()}%, ${focusY.toInt()}%)"), color = Color.White, fontSize = 10.5.sp)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("缩放", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text(HeikaLocale.t("缩放"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     Slider(value = zoom, onValueChange = { zoom = it }, valueRange = 1f..3f, modifier = Modifier.weight(1f))
                 }
             }
@@ -260,15 +261,15 @@ fun EditProfileNativeScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HeikaAvatar(initialAvatar, nickname.ifBlank { "探索者" }, 52.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(nickname.ifBlank { "未命名探索者" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("头像与云端资料请在网页端修改", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
+                    Text(nickname.ifBlank { HeikaLocale.t("未命名探索者") }, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("头像与云端资料请在网页端修改"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                 }
             }
 
             OutlinedTextField(
                 value = nickname,
                 onValueChange = { nickname = it.take(24) },
-                label = { Text("昵称") },
+                label = { Text(HeikaLocale.t("昵称")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -277,7 +278,7 @@ fun EditProfileNativeScreen(
             OutlinedTextField(
                 value = bio,
                 onValueChange = { bio = it.take(120) },
-                label = { Text("个人签名") },
+                label = { Text(HeikaLocale.t("个人签名")) },
                 minLines = 3,
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -290,7 +291,7 @@ fun EditProfileNativeScreen(
                     modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text("同步到云端网页")
+                    Text(HeikaLocale.t("同步到云端网页"))
                 }
                 Button(
                     enabled = !saving && nickname.trim().isNotEmpty(),
@@ -306,7 +307,7 @@ fun EditProfileNativeScreen(
                                 }
                             }
                             saving = false
-                            HeikaNoticeBus.showSelection("资料与封面取景已保存")
+                            HeikaNoticeBus.showSelection(HeikaLocale.t("资料与封面取景已保存"))
                             onSaved()
                             onBack()
                         }
@@ -315,7 +316,7 @@ fun EditProfileNativeScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 ) {
-                    Text(if (saving) "保存中…" else "保存修改")
+                    Text(if (saving) HeikaLocale.t("保存中…") else HeikaLocale.t("保存修改"))
                 }
             }
             Spacer(Modifier.height(24.dp))

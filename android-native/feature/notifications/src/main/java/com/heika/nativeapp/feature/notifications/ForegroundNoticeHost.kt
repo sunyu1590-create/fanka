@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.notifications
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaLiquidGlassBox
 import com.heika.nativeapp.ui.HeikaNotice
@@ -308,7 +309,7 @@ fun ForegroundNoticeHost(
                             },
                             modifier = Modifier.size(24.dp),
                         ) {
-                            Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                            Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭通知"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
                         }
                     }
                 }
@@ -331,7 +332,7 @@ fun ForegroundNoticeHost(
                         Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.size(24.dp)) {
-                        Icon(HeikaIcons.Close, contentDescription = "关闭通知", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                        Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭通知"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
                     }
                 }
             }
@@ -340,23 +341,23 @@ fun ForegroundNoticeHost(
 }
 
 private fun noticeTitle(type: String): String = when (type) {
-    "comment" -> "收到一条评论"
-    "reply" -> "收到一条回复"
-    "like" -> "收到一个赞"
-    "bookmark" -> "收到一次收藏"
-    "follow" -> "新增关注"
-    "message" -> "收到一条私信"
-    "creator_post", "topic_post", "series_post" -> "关注内容有更新"
-    "topic_event" -> "话题共创活动提醒"
-    "app_linked" -> "应用已关联"
-    "app_approved" -> "应用审核已通过"
-    "app_rejected" -> "应用审核有反馈"
-    "app_flip" -> "应用已进入翻卡推荐"
-    "bgm_takedown" -> "文章配乐已下架"
-    "bgm_restored" -> "文章配乐已恢复"
-    "audio_copyright" -> "音频版权提醒"
-    "moderation", "post_rejected", "appeal_result" -> "审核状态更新"
-    else -> "HEIKA 有新动态"
+    "comment" -> HeikaLocale.t("收到一条评论")
+    "reply" -> HeikaLocale.t("收到一条回复")
+    "like" -> HeikaLocale.t("收到一个赞")
+    "bookmark" -> HeikaLocale.t("收到一次收藏")
+    "follow" -> HeikaLocale.t("新增关注")
+    "message" -> HeikaLocale.t("收到一条私信")
+    "creator_post", "topic_post", "series_post" -> HeikaLocale.t("关注内容有更新")
+    "topic_event" -> HeikaLocale.t("话题共创活动提醒")
+    "app_linked" -> HeikaLocale.t("应用已关联")
+    "app_approved" -> HeikaLocale.t("应用审核已通过")
+    "app_rejected" -> HeikaLocale.t("应用审核有反馈")
+    "app_flip" -> HeikaLocale.t("应用已进入翻卡推荐")
+    "bgm_takedown" -> HeikaLocale.t("文章配乐已下架")
+    "bgm_restored" -> HeikaLocale.t("文章配乐已恢复")
+    "audio_copyright" -> HeikaLocale.t("音频版权提醒")
+    "moderation", "post_rejected", "appeal_result" -> HeikaLocale.t("审核状态更新")
+    else -> HeikaLocale.t("HEIKA 有新动态")
 }
 
 private const val POLL_INTERVAL_MS = 30_000L

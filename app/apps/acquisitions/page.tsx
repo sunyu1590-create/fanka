@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 import AppsAcquisitionsClient from "@/components/apps/AppsAcquisitionsClient";
 
 export const metadata = {
@@ -7,7 +8,7 @@ export const metadata = {
 
 export default function AppsAcquisitionsPage() {
   return (
-    <Suspense fallback={<div className="moderation-empty">正在加载获取记录…</div>}>
+    <Suspense fallback={<SceneLoadingShell scene="apps_acquisitions" delayMs={120} />}>
       <AppsAcquisitionsClient />
     </Suspense>
   );

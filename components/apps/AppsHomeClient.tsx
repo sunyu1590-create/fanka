@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { resolveCuratedCover, useCuratedPrefs } from "@/lib/apps-curated-prefs";
 import { cloudFetch } from "@/lib/cloud";
+import { navigatePush } from "@/lib/nav-history";
 import AppsShell from "./AppsShell";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 import AppEditorialStoryCard, { type AppEditorialStory } from "./AppEditorialStoryCard";
@@ -291,7 +292,7 @@ export default function AppsHomeClient() {
     if (activeCategory !== "all") qs.set("category", activeCategory);
     if (suffix) qs.set("app", "1");
     const qsStr = qs.toString();
-    router.push(`/apps/discover${qsStr ? `?${qsStr}` : ""}`);
+    navigatePush(router, `/apps/discover${qsStr ? `?${qsStr}` : ""}`);
   };
 
   const handleSearchSubmit = (e: FormEvent) => {
@@ -434,7 +435,7 @@ export default function AppsHomeClient() {
               const rankApps = (trendingSection?.items || pool).slice(0, 3);
               const showCollectionCard = !resolvedHeader.isCategoryView || pool.length >= 2;
               const showRankingCard = !resolvedHeader.isCategoryView || rankApps.length >= 2;
-              const openDetail = (slug: string) => router.push(`/apps/${encodeURIComponent(slug)}${suffix}`);
+              const openDetail = (slug: string) => navigatePush(router, `/apps/${encodeURIComponent(slug)}${suffix}`, { dir: "push" });
               return (
                 <section className="apc-spotlight-section" data-tour="apps-showcase" aria-label={resolvedHeader.title}>
                   <div className="apc-section-head">
@@ -482,11 +483,11 @@ export default function AppsHomeClient() {
                       className="apc-feature-card collection"
                       role="link"
                       tabIndex={0}
-                      onClick={() => router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
+                      onClick={() => navigatePush(router, `/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
+                          navigatePush(router, `/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
                         }
                       }}
                     >
@@ -520,7 +521,7 @@ export default function AppsHomeClient() {
                         <div className="apc-feature-app">
                           <div style={{ minWidth: 0 }}><strong>查看专题</strong><span>点击图标直达 · 共 {collectionApps.length} 款</span></div>
                         </div>
-                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); navigatePush(router, `/apps/discover?sort=featured${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
                           浏览专题
                         </button>
                       </div>
@@ -533,11 +534,11 @@ export default function AppsHomeClient() {
                       className="apc-feature-card ranking"
                       role="link"
                       tabIndex={0}
-                      onClick={() => router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
+                      onClick={() => navigatePush(router, `/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
+                          navigatePush(router, `/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`);
                         }
                       }}
                     >
@@ -584,7 +585,7 @@ export default function AppsHomeClient() {
                       </div>
                       <div className="apc-feature-foot">
                         <div className="apc-feature-app"><div style={{ minWidth: 0 }}><strong>完整榜单</strong><span>按获取量与评分实时更新</span></div></div>
-                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); router.push(`/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
+                        <button type="button" className="apc-cta-btn" onClick={(e) => { e.stopPropagation(); navigatePush(router, `/apps/discover?sort=popular${activeCategory !== "all" ? `&category=${encodeURIComponent(activeCategory)}` : ""}${suffix ? "&app=1" : ""}`); }}>
                           查看榜单
                         </button>
                       </div>
@@ -814,13 +815,13 @@ export default function AppsHomeClient() {
       {searchParams?.get("welcome_tour") === "apps" && (
         <WelcomeAppsTourOverlay
           onBackToExplore={() => {
-            window.location.assign("/?welcome_step=4");
+            navigatePush(router, "/?welcome_step=4", { dir: "pop" });
           }}
           onFinish={(destination) => {
             if (destination === "benefits") {
-              window.location.assign("/benefits");
+              navigatePush(router, "/benefits", { dir: "push" });
             } else if (destination === "home") {
-              window.location.assign("/");
+              navigatePush(router, "/", { dir: "pop" });
             } else {
               router.replace(`/apps${suffix}`);
             }

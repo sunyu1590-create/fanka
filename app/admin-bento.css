@@ -27,13 +27,14 @@
   --ab-radius-sm: 14px;
   --ab-glass: rgba(255, 255, 255, 0.72);
   --ab-glass-brd: rgba(255, 255, 255, 0.6);
+  --ab-bottomnav-offset: calc(86px + env(safe-area-inset-bottom, 0px));
 
   position: relative;
   min-height: 100vh;
   /* 负边距是为了抵掉外层页面的内边距；移动端外层没有内边距，
      继续外扩会把内容推出视口左侧并被 overflow 裁掉首字，所以只在桌面生效。 */
   margin: 0;
-  padding: 0 0 calc(92px + env(safe-area-inset-bottom));
+  padding: 0 0 calc(var(--ab-bottomnav-offset) + 28px);
   background: var(--ab-bg);
   color: var(--ab-ink);
   -webkit-font-smoothing: antialiased;
@@ -714,20 +715,6 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   .ab-actionbar { position: static; max-width: 520px; background: var(--ab-surface-2); box-shadow: none; }
 }
 
-/* APP 内登录引导页的独立返回键（网页顶栏已隐藏）。 */
-.admin-gate-back {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  margin: 0 0 6px -8px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--ink);
-}
-.admin-gate-back:active { background: var(--ab-fill-strong); }
-
 /* 详情页给固定操作条留出滚动余量，最后一段内容不会被遮住。 */
 .ab-detail { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
 
@@ -1242,8 +1229,8 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* 底栏常驻后，主内容底部要让出 60px 底栏 + 10px 悬浮间距，否则最后一张卡片被遮。 */
-  .ab-main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  /* 底栏常驻后，主内容底部要让出统一底栏偏移 + 缓冲间距，否则最后一张卡片与按钮会被遮。 */
+  .ab-main { padding-bottom: calc(var(--ab-bottomnav-offset) + 28px); }
 }
 .ab-bottomnav::-webkit-scrollbar { display: none; }
 
@@ -2905,7 +2892,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
     --ab-gap: 10px;
   }
   .admin-shell .ab-main {
-    padding: 8px 10px 92px !important;
+    padding: 8px 10px calc(var(--ab-bottomnav-offset) + 28px) !important;
   }
   .admin-shell .ab-topbar {
     padding: 6px 8px !important;
@@ -3365,7 +3352,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--ab-bottomnav-offset) + 28px);
 }
 .admin-shell .admin-ai-metrics {
   display: grid !important;
@@ -3591,8 +3578,9 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
 }
 
 /* 2. 网络提示配置：双圆角 Bento 卡 + 预览 + 对齐双按钮 + 底部安全留白 */
-.admin-shell .cc-stack {
-  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+.admin-shell .cc-stack,
+.admin-shell .ab-net-notice-wrap {
+  padding-bottom: calc(var(--ab-bottomnav-offset) + 28px);
 }
 .admin-shell .ab-net-preview-btn {
   height: 30px;
@@ -3673,7 +3661,7 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--ab-bottomnav-offset) + 28px);
 }
 .admin-shell .store-admin-tabs {
   display: flex !important;
@@ -3856,9 +3844,15 @@ button.ab-item:active { transform: scale(0.99); background: var(--ab-surface-2);
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-items: start;
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--ab-bottomnav-offset) + 28px);
 }
 @media (min-width: 1024px) {
+  .admin-shell .cc-stack,
+  .admin-shell .ab-net-notice-wrap,
+  .admin-shell .ab-store,
+  .admin-shell .admin-ai-center {
+    padding-bottom: 24px;
+  }
   .admin-shell .ab-splash-grid {
     grid-template-columns: minmax(0, 1.45fr) minmax(276px, 320px);
     gap: 18px;

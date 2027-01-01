@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.exploration
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaGlassDialog
@@ -129,9 +130,9 @@ fun ExplorationCenterScreen(
         state.history.groupBy { it.date }.toList().sortedByDescending { it.first }
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("探索中心", onBack) {
+        BackHeader(HeikaLocale.t("探索中心"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新探索数据", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新探索数据"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(
@@ -140,12 +141,12 @@ fun ExplorationCenterScreen(
         ) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Text("探索档案", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp)
+                    Text(HeikaLocale.t("探索档案"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp)
                     Row(Modifier.padding(top = 7.dp)) {
-                        Text("每一次发现，都值得留下痕迹", color = MaterialTheme.colorScheme.onBackground, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("每一次发现，都值得留下痕迹"), color = MaterialTheme.colorScheme.onBackground, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                         Text(".", color = MaterialTheme.colorScheme.error, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Text("从今日的卡片开始，记录属于你的探索轨迹。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text(HeikaLocale.t("从今日的卡片开始，记录属于你的探索轨迹。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             item {
@@ -154,11 +155,11 @@ fun ExplorationCenterScreen(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ExploreMetric(state.lifetimeTotal.toString(), "累计翻卡", Modifier.weight(1f))
+                        ExploreMetric(state.lifetimeTotal.toString(), HeikaLocale.t("累计翻卡"), Modifier.weight(1f))
                         ExploreMetricDivider()
-                        ExploreMetric(state.streak.toString(), "连续探索", Modifier.weight(1f))
+                        ExploreMetric(state.streak.toString(), HeikaLocale.t("连续探索"), Modifier.weight(1f))
                         ExploreMetricDivider()
-                        ExploreMetric(recentWeekCount.toString(), "最近发现", Modifier.weight(1f))
+                        ExploreMetric(recentWeekCount.toString(), HeikaLocale.t("最近发现"), Modifier.weight(1f))
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -197,9 +198,9 @@ fun ExplorationCenterScreen(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("福利中心", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("福利中心"), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "签到 · 新用户 Pro",
+                                HeikaLocale.t("签到 · 新用户 Pro"),
                                 color = champagne,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
@@ -210,21 +211,21 @@ fun ExplorationCenterScreen(
                             )
                         }
                         Text(
-                            "每周签到领应用黑卡币、新用户福利与会员礼遇",
+                            HeikaLocale.t("每周签到领应用黑卡币、新用户福利与会员礼遇"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text("进入 →", color = champagne, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("进入 →"), color = champagne, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("28 天探索轨迹", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(if (ready) "$activeDayCount 天有记录" else "同步中", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("28 天探索轨迹"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (ready) HeikaLocale.t("$activeDayCount 天有记录") else HeikaLocale.t("同步中"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     if (ready) {
                         val emptyHeat = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -257,14 +258,14 @@ fun ExplorationCenterScreen(
                             }
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("少", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                            Text(HeikaLocale.t("少"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             repeat(6) { level ->
                                 Box(
                                     Modifier.padding(horizontal = 2.dp).size(11.dp).clip(RoundedCornerShape(3.dp))
                                         .background(if (level == 0) emptyHeat else filledHeat.copy(alpha = 0.18f + level * 0.14f)),
                                 )
                             }
-                            Text("多", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                            Text(HeikaLocale.t("多"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                         }
                         val dayRecords = activeDay?.let { recordsByDate[it] }.orEmpty()
                         val dayCount = days.firstOrNull { it.date == activeDay }?.count ?: 0
@@ -273,9 +274,9 @@ fun ExplorationCenterScreen(
                                 Text(formatExploreDate(activeDay), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     when {
-                                        dayRecords.isNotEmpty() -> "${dayRecords.size} 张"
-                                        dayCount > 0 -> "$dayCount 张"
-                                        else -> "还没有记录"
+                                        dayRecords.isNotEmpty() -> HeikaLocale.t("${dayRecords.size} 张")
+                                        dayCount > 0 -> HeikaLocale.t("$dayCount 张")
+                                        else -> HeikaLocale.t("还没有记录")
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
                                 )
@@ -284,16 +285,16 @@ fun ExplorationCenterScreen(
                                 dayRecords.take(3).forEach { record -> ExploreRecordRow(record) { onRecord(record) } }
                                 if (dayRecords.size > 3) {
                                     Text(
-                                        "查看全部 ${dayRecords.size} 条记录",
+                                        HeikaLocale.t("查看全部 ${dayRecords.size} 条记录"),
                                         Modifier.padding(top = 4.dp).clickable(onClick = onCalendar),
                                         color = MaterialTheme.colorScheme.primary, fontSize = 10.sp,
                                     )
                                 }
                             } else if (dayCount > 0) {
-                                Text("当天记录已归档，可在探索日历回看。", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                                Text("打开探索日历", Modifier.padding(top = 5.dp).clickable(onClick = onCalendar), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                                Text(HeikaLocale.t("当天记录已归档，可在探索日历回看。"), Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                Text(HeikaLocale.t("打开探索日历"), Modifier.padding(top = 5.dp).clickable(onClick = onCalendar), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                             } else {
-                                Text("这一天还没有翻开新卡片。翻一张，轨迹就会多一个点。", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                Text(HeikaLocale.t("这一天还没有翻开新卡片。翻一张，轨迹就会多一个点。"), Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                             }
                         }
                     } else {
@@ -304,15 +305,15 @@ fun ExplorationCenterScreen(
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("最近发现", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("最近发现"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (state.discoveries.isEmpty()) "暂无" else "最近 ${minOf(state.discoveries.size, 6)} 条",
+                            if (state.discoveries.isEmpty()) HeikaLocale.t("暂无") else HeikaLocale.t("最近 ${minOf(state.discoveries.size, 6)} 条"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
                         )
                     }
                     if (state.discoveries.isEmpty()) {
                         Text(
-                            if (state.loading) "正在同步" else "翻开第一张卡片后，这里会留下你的近期发现。",
+                            if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("翻开第一张卡片后，这里会留下你的近期发现。"),
                             Modifier.padding(top = 8.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
                         )
@@ -323,8 +324,8 @@ fun ExplorationCenterScreen(
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ExplorePairCard("与好友一起探索", "共同翻卡，分享发现", HeikaIcons.CoExplore, Modifier.weight(1f), onCoExplore)
-                    ExplorePairCard("卡片接龙", "从一张卡片续写故事", HeikaIcons.StoryChain, Modifier.weight(1f), onStoryChains)
+                    ExplorePairCard(HeikaLocale.t("与好友一起探索"), HeikaLocale.t("共同翻卡，分享发现"), HeikaIcons.CoExplore, Modifier.weight(1f), onCoExplore)
+                    ExplorePairCard(HeikaLocale.t("卡片接龙"), HeikaLocale.t("从一张卡片续写故事"), HeikaIcons.StoryChain, Modifier.weight(1f), onStoryChains)
                 }
             }
             item {
@@ -337,8 +338,8 @@ fun ExplorationCenterScreen(
                         androidx.compose.material3.Icon(HeikaIcons.Sparkles, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     }
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text("探索月报", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("本月探索次数、活跃天数与兴趣分布", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                        Text(HeikaLocale.t("探索月报"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(HeikaLocale.t("本月探索次数、活跃天数与兴趣分布"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                     }
                     androidx.compose.material3.Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
@@ -350,12 +351,12 @@ fun ExplorationCenterScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     androidx.compose.material3.Icon(HeikaIcons.Medal, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-                    Text("今日任务", Modifier.weight(1f).padding(start = 9.dp), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("今日任务"), Modifier.weight(1f).padding(start = 9.dp), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        if (state.loading && state.missions.isEmpty()) "同步中" else "${summary.completed}/${state.missions.size} · ${summary.totalPoints} EXP",
+                        if (state.loading && state.missions.isEmpty()) HeikaLocale.t("同步中") else "${summary.completed}/${state.missions.size} · ${summary.totalPoints} EXP",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp,
                     )
-                    androidx.compose.material3.Icon(HeikaIcons.Forward, "查看今日任务", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 5.dp).size(15.dp))
+                    androidx.compose.material3.Icon(HeikaIcons.Forward, HeikaLocale.t("查看今日任务"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 5.dp).size(15.dp))
                 }
             }
             state.error?.let { message -> item { InlineError(message, onRetry = { viewModel.load(force = true) }) } }
@@ -371,7 +372,7 @@ fun ExplorationCenterScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("LV.${progress.current.level}", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text(progress.current.reward, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 9.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${state.experience} / ${progress.next?.threshold?.toString() ?: "满级"} EXP", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                        Text(HeikaLocale.t("${state.experience} / ${progress.next?.threshold?.toString() ?: "满级"} EXP"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                     }
                     LinearProgressIndicator(
                         progress = { animatedProgress },
@@ -383,13 +384,13 @@ fun ExplorationCenterScreen(
                         val claimable = ExplorationLogic.levels.firstOrNull { it.level !in state.claimedLevels && state.experience >= it.threshold }
                         val next = claimable ?: ExplorationLogic.levels.firstOrNull { state.experience < it.threshold }
                         Text(
-                            next?.let { if (claimable != null) "可领取 LV.${it.level} 奖励" else "LV.${it.level} · ${it.threshold} EXP 解锁" } ?: "已达到当前最高等级",
+                            next?.let { if (claimable != null) HeikaLocale.t("可领取 LV.${it.level} 奖励") else "LV.${it.level} · ${it.threshold} EXP 解锁" } ?: HeikaLocale.t("已达到当前最高等级"),
                             Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        Text("等级奖励", Modifier.clickable(onClick = onRewards).padding(horizontal = 4.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                        Text(HeikaLocale.t("等级奖励"), Modifier.clickable(onClick = onRewards).padding(horizontal = 4.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                         if (claimable != null) {
                             TextButton(onClick = { viewModel.claimLevel(claimable.level) }, enabled = state.busyLevel == null) {
-                                Text(if (state.busyLevel == claimable.level) "领取中" else "领取", fontSize = 10.sp)
+                                Text(if (state.busyLevel == claimable.level) HeikaLocale.t("领取中") else HeikaLocale.t("领取"), fontSize = 10.sp)
                             }
                         }
                     }
@@ -398,11 +399,11 @@ fun ExplorationCenterScreen(
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("最近成长记录", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        if (state.events.isNotEmpty()) Text("查看全部", Modifier.clickable(onClick = onEvents).padding(4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                        Text(HeikaLocale.t("最近成长记录"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (state.events.isNotEmpty()) Text(HeikaLocale.t("查看全部"), Modifier.clickable(onClick = onEvents).padding(4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                     }
                     if (state.events.isEmpty()) {
-                        Text(if (state.loading) "正在同步" else "暂无记录", Modifier.padding(vertical = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("暂无记录"), Modifier.padding(vertical = 9.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     } else {
                         state.events.take(3).forEachIndexed { index, event ->
                             ExperienceEventRow(event)
@@ -417,18 +418,18 @@ fun ExplorationCenterScreen(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).clickable { historyOpen = !historyOpen }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("探索历史", Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${historyGroups.size} 天 · ${if (historyOpen) "收起" else "展开"}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("探索历史"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("${historyGroups.size} 天 · ${if (historyOpen) "收起" else "展开"}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     if (historyOpen) {
                         if (historyGroups.isEmpty()) {
-                            Text(if (state.loading) "正在同步" else "翻开第一张卡，开始记录。", Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Text(if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("翻开第一张卡，开始记录。"), Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                         } else {
                             historyGroups.take(historyLimit).forEach { (date, values) ->
                                 Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(date, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                        Text("${values.size} 张", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                        Text(HeikaLocale.t("${values.size} 张"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                                     }
                                     values.forEach { record -> ExploreHistoryRow(record) { onRecord(record) } }
                                 }
@@ -436,17 +437,17 @@ fun ExplorationCenterScreen(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 if (historyGroups.size > historyLimit) {
                                     TextButton(onClick = { historyLimit += 5 }) {
-                                        Text("加载更多（还有 ${historyGroups.size - historyLimit} 天）", fontSize = 10.sp)
+                                        Text(HeikaLocale.t("加载更多（还有 ${historyGroups.size - historyLimit} 天）"), fontSize = 10.sp)
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))
-                                TextButton(onClick = onCalendar) { Text("完整日历", fontSize = 10.sp) }
+                                TextButton(onClick = onCalendar) { Text(HeikaLocale.t("完整日历"), fontSize = 10.sp) }
                             }
                         }
                     } else {
                         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("按日期归档的全部探索记录，展开后可以回到任意一天。", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                            Text("完整日历", Modifier.clickable(onClick = onCalendar).padding(start = 8.dp, top = 4.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                            Text(HeikaLocale.t("按日期归档的全部探索记录，展开后可以回到任意一天。"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Text(HeikaLocale.t("完整日历"), Modifier.clickable(onClick = onCalendar).padding(start = 8.dp, top = 4.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                         }
                     }
                 }
@@ -480,7 +481,7 @@ private fun ExplorePairCard(title: String, detail: String, icon: androidx.compos
         Text(title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 9.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp, modifier = Modifier.padding(top = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("进入", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+            Text(HeikaLocale.t("进入"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
             androidx.compose.material3.Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
         }
     }
@@ -492,7 +493,7 @@ private fun ExploreRecordRow(record: CalendarRecord, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(record.title.ifBlank { "已移除内容" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(record.title.ifBlank { HeikaLocale.t("已移除内容") }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (record.rarityTier == "S" || record.rarityTier == "SS" || record.rarityTier == "SSS") {
             Text(record.rarityTier, Modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 4.dp, vertical = 1.dp), color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -505,18 +506,18 @@ private fun ExploreDiscoveryRow(record: CalendarRecord, onClick: () -> Unit) {
     val excerpt = remember(record.postId, record.post?.body) { exploreExcerpt(record) }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(record.tag.ifBlank { "未分类" }, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+            Text(record.tag.ifBlank { HeikaLocale.t("未分类") }, color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Medium)
             Text(" · ${record.date.takeLast(5).replace('-', '.')}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
             if (record.rarityTier == "S" || record.rarityTier == "SS" || record.rarityTier == "SSS") {
                 Text(record.rarityTier, Modifier.padding(start = 5.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 4.dp, vertical = 1.dp), color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Text(record.title.ifBlank { "已移除内容" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 3.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(record.title.ifBlank { HeikaLocale.t("已移除内容") }, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 3.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (excerpt.isNotBlank()) {
             Text(excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("查看详情", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+            Text(HeikaLocale.t("查看详情"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
             androidx.compose.material3.Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
         }
         HorizontalDivider(Modifier.padding(top = 9.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -532,7 +533,7 @@ private fun ExploreHistoryRow(record: CalendarRecord, onClick: () -> Unit) {
         if (record.rarityTier == "S" || record.rarityTier == "SS" || record.rarityTier == "SSS") {
             Text(record.rarityTier, Modifier.padding(end = 6.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 4.dp, vertical = 1.dp), color = MaterialTheme.colorScheme.primary, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
         }
-        Text(record.title.ifBlank { "已移除内容" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(record.title.ifBlank { HeikaLocale.t("已移除内容") }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         androidx.compose.material3.Icon(HeikaIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
     }
 }
@@ -563,9 +564,9 @@ fun ExplorationDailyTasksScreen(onBack: () -> Unit, onCompleteMission: (String) 
     RefreshExplorationOnResume(viewModel)
     val summary = ExplorationLogic.dailySummary(state.missions)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("今日探索任务", onBack) {
+        BackHeader(HeikaLocale.t("今日探索任务"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新今日任务", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新今日任务"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 4.dp, end = 18.dp, bottom = 132.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -573,9 +574,9 @@ fun ExplorationDailyTasksScreen(onBack: () -> Unit, onCompleteMission: (String) 
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(state.serverDate?.let { "今日 · $it" } ?: "今日任务", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(state.serverDate?.let { HeikaLocale.t("今日 · $it") } ?: HeikaLocale.t("今日任务"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                state.updatedAtMillis?.let { "同步于 ${formatSyncTime(it)}" } ?: "任务进度按服务端实时同步",
+                                state.updatedAtMillis?.let { HeikaLocale.t("同步于 ${formatSyncTime(it)}") } ?: HeikaLocale.t("任务进度按服务端实时同步"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp),
                             )
                         }
@@ -601,7 +602,7 @@ fun ExplorationDailyTasksScreen(onBack: () -> Unit, onCompleteMission: (String) 
             state.error?.let { message -> item { InlineError(message, onRetry = { viewModel.load(force = true) }) } }
             state.notice?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) } }
             if (!state.loading && state.missions.isEmpty() && state.error == null) item {
-                Text("今日暂无任务", Modifier.fillMaxWidth().padding(vertical = 25.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Text(HeikaLocale.t("今日暂无任务"), Modifier.fillMaxWidth().padding(vertical = 25.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
             items(state.missions, key = { it.key }) { mission ->
                 val canClaim = ExplorationLogic.canClaim(mission.progress, mission.target, mission.claimed, state.busyMission != null)
@@ -625,7 +626,7 @@ fun ExplorationDailyTasksScreen(onBack: () -> Unit, onCompleteMission: (String) 
                             },
                             enabled = !mission.claimed && (state.busyMission == null || state.busyMission == mission.key),
                         ) {
-                            Text(when { mission.claimed -> "已领取"; state.busyMission == mission.key -> "领取中"; canClaim -> "领取"; else -> "去完成" }, fontSize = 10.sp)
+                            Text(when { mission.claimed -> HeikaLocale.t("已领取"); state.busyMission == mission.key -> HeikaLocale.t("领取中"); canClaim -> HeikaLocale.t("领取"); else -> HeikaLocale.t("去完成") }, fontSize = 10.sp)
                         }
                     }
                     LinearProgressIndicator(
@@ -650,9 +651,9 @@ fun ExplorationRewardsScreen(onBack: () -> Unit, viewModel: ExplorationViewModel
     LaunchedEffect(viewModel) { viewModel.load() }
     RefreshExplorationOnResume(viewModel)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("等级奖励", onBack) {
+        BackHeader(HeikaLocale.t("等级奖励"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新等级奖励", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新等级奖励"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 4.dp, end = 18.dp, bottom = 132.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -670,9 +671,9 @@ fun ExplorationRewardsScreen(onBack: () -> Unit, viewModel: ExplorationViewModel
                         Text("${level.threshold} EXP · ${level.description}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     }
                     when {
-                        claimed -> Text("已领取", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                        unlocked -> TextButton(onClick = { viewModel.claimLevel(level.level) }, enabled = state.busyLevel == null) { Text(if (state.busyLevel == level.level) "领取中" else "领取", fontSize = 10.sp) }
-                        else -> Text("未解锁", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        claimed -> Text(HeikaLocale.t("已领取"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        unlocked -> TextButton(onClick = { viewModel.claimLevel(level.level) }, enabled = state.busyLevel == null) { Text(if (state.busyLevel == level.level) HeikaLocale.t("领取中") else HeikaLocale.t("领取"), fontSize = 10.sp) }
+                        else -> Text(HeikaLocale.t("未解锁"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                 }
             }
@@ -686,15 +687,15 @@ fun ExplorationEventsScreen(onBack: () -> Unit, viewModel: ExplorationViewModel 
     LaunchedEffect(viewModel) { viewModel.load() }
     RefreshExplorationOnResume(viewModel)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("成长记录", onBack) {
+        BackHeader(HeikaLocale.t("成长记录"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新成长记录", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新成长记录"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 4.dp, end = 18.dp, bottom = 132.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             state.error?.let { message -> item { InlineError(message, onRetry = { viewModel.load(force = true) }) } }
             if (state.events.isEmpty() && state.error == null) item {
-                Text(if (state.loading) "正在同步" else "暂无记录", Modifier.fillMaxWidth().padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("暂无记录"), Modifier.fillMaxWidth().padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
             items(state.events) { event ->
                 Box(
@@ -754,21 +755,21 @@ fun ExplorationCalendarScreen(
     val selectedDay = state.selectedDate
     val metricsUnavailable = state.records.isEmpty() && state.counts.isEmpty() && (state.loading || state.error != null)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("探索日历", onBack) {
+        BackHeader(HeikaLocale.t("探索日历"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(refresh = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, HeikaLocale.t("刷新"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.IconButton(onClick = { viewModel.shiftMonth(-1) }) { androidx.compose.material3.Icon(HeikaIcons.Back, "上个月") }
+                    androidx.compose.material3.IconButton(onClick = { viewModel.shiftMonth(-1) }) { androidx.compose.material3.Icon(HeikaIcons.Back, HeikaLocale.t("上个月")) }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${yearMonth.year}年${yearMonth.monthValue}月", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${if (metricsUnavailable) "—" else state.streak.toString()} 天连续探索 · ${state.timeZone}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("${yearMonth.year}年${yearMonth.monthValue}月"), color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("${if (metricsUnavailable) "—" else state.streak.toString()} 天连续探索 · ${state.timeZone}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     androidx.compose.material3.IconButton(onClick = { viewModel.shiftMonth(1) }, enabled = state.month?.let { it < (state.today?.take(7) ?: it) } ?: false) {
-                        androidx.compose.material3.Icon(HeikaIcons.Forward, "下个月")
+                        androidx.compose.material3.Icon(HeikaIcons.Forward, HeikaLocale.t("下个月"))
                     }
                 }
             }
@@ -778,18 +779,18 @@ fun ExplorationCalendarScreen(
                 val favoriteTag = unique.groupingBy { it.tag }.eachCount().maxByOrNull { it.value }?.key
                 val rareCount = unique.count { it.rarityTier == "S" || it.rarityTier == "SS" || it.rarityTier == "SSS" }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(13.dp)) {
-                    Text(if (state.month == state.today?.take(7)) "本月探索月报" else "${yearMonth.monthValue}月探索月报", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (state.month == state.today?.take(7)) HeikaLocale.t("本月探索月报") else HeikaLocale.t("${yearMonth.monthValue}月探索月报"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth().padding(top = 11.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MonthMetric(if (metricsUnavailable) "—" else "${unique.size}", "张卡片")
-                        MonthMetric(if (metricsUnavailable) "—" else "$activeDays", "探索日")
-                        MonthMetric(if (metricsUnavailable) "—" else "${state.totalRecords}", "次发现")
-                        MonthMetric(if (metricsUnavailable) "—" else "$rareCount", "稀有卡")
+                        MonthMetric(if (metricsUnavailable) "—" else "${unique.size}", HeikaLocale.t("张卡片"))
+                        MonthMetric(if (metricsUnavailable) "—" else "$activeDays", HeikaLocale.t("探索日"))
+                        MonthMetric(if (metricsUnavailable) "—" else "${state.totalRecords}", HeikaLocale.t("次发现"))
+                        MonthMetric(if (metricsUnavailable) "—" else "$rareCount", HeikaLocale.t("稀有卡"))
                     }
                     Text(
                         when {
-                            metricsUnavailable -> "月报数据暂不可用"
-                            favoriteTag != null -> "该月最常探索 · #$favoriteTag"
-                            else -> "该月暂无探索记录"
+                            metricsUnavailable -> HeikaLocale.t("月报数据暂不可用")
+                            favoriteTag != null -> HeikaLocale.t("该月最常探索 · #$favoriteTag")
+                            else -> HeikaLocale.t("该月暂无探索记录")
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp,
@@ -799,10 +800,10 @@ fun ExplorationCalendarScreen(
                         enabled = !metricsUnavailable,
                         onClick = {
                             val summary = "${yearMonth.year}年${yearMonth.monthValue}月，我在黑卡探索了 ${unique.size} 张内容，点亮 $activeDays 天，发现稀有卡 $rareCount 张${favoriteTag?.let { "，最常探索「$it」" }.orEmpty()}。"
-                            shareText(context, "我的黑卡月度探索", summary)
+                            shareText(context, HeikaLocale.t("我的黑卡月度探索"), summary)
                         },
                         modifier = Modifier.align(Alignment.End),
-                    ) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("分享月报") }
+                    ) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text(HeikaLocale.t("分享月报")) }
                 }
             }
             state.error?.let { message -> item { InlineError(message) { viewModel.load(refresh = true) } } }
@@ -817,7 +818,7 @@ fun ExplorationCalendarScreen(
                 ) { month ->
                     val monthCells = remember(month) { ExplorationLogic.calendarCellDates(month) }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { listOf("一", "二", "三", "四", "五", "六", "日").forEach { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { listOf(HeikaLocale.t("一"), HeikaLocale.t("二"), HeikaLocale.t("三"), HeikaLocale.t("四"), HeikaLocale.t("五"), HeikaLocale.t("六"), HeikaLocale.t("日")).forEach { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
                         monthCells.chunked(7).forEach { week ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 week.forEach { day ->
@@ -832,7 +833,7 @@ fun ExplorationCalendarScreen(
                                                 .clickable {
                                                     if (selectedDay != date) {
                                                         viewModel.selectDate(date)
-                                                        HeikaNoticeBus.showSelection("探索日期：$date")
+                                                        HeikaNoticeBus.showSelection(HeikaLocale.t("探索日期：$date"))
                                                     }
                                                 },
                                             contentAlignment = Alignment.Center,
@@ -850,10 +851,10 @@ fun ExplorationCalendarScreen(
                 }
             }
             item {
-                Text(selectedDay ?: "选择日期", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(selectedDay ?: HeikaLocale.t("选择日期"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 val dayRecords = state.records.filter { it.date == selectedDay }
                 if (dayRecords.isEmpty()) Text(
-                    if ((selectedDay?.let { state.counts[it] } ?: 0) > 0) "内容暂不可用" else "暂无记录",
+                    if ((selectedDay?.let { state.counts[it] } ?: 0) > 0) HeikaLocale.t("内容暂不可用") else "暂无记录",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 10.dp, bottom = 16.dp),
@@ -878,7 +879,7 @@ fun ExplorationCalendarScreen(
                         AsyncImage(record.image, null, imageLoader = LocalHeikaImageLoader.current, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                     else Box(Modifier.size(60.dp, 68.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).then(sharedImageModifier), contentAlignment = Alignment.Center) {
-                        Text("黑卡", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("黑卡"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Column(Modifier.weight(1f).padding(start = 11.dp)) {
                         Text(record.tag, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
@@ -909,37 +910,37 @@ fun CoExploreScreen(
     val context = LocalContext.current
     LaunchedEffect(viewModel, inviteCode) { viewModel.initialize(inviteCode) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("双人探索", onBack) {
-            if (state.inviteCode.isNotBlank()) androidx.compose.material3.IconButton(onClick = viewModel::refresh) { androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新房间") }
+        BackHeader(HeikaLocale.t("双人探索"), onBack) {
+            if (state.inviteCode.isNotBlank()) androidx.compose.material3.IconButton(onClick = viewModel::refresh) { androidx.compose.material3.Icon(HeikaIcons.Retry, HeikaLocale.t("刷新房间")) }
         }
         if (state.accountId == null) {
             Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("登录后使用双人探索", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                Button(onClick = onLogin, modifier = Modifier.padding(top = 12.dp)) { Text("登录") }
+                Text(HeikaLocale.t("登录后使用双人探索"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Button(onClick = onLogin, modifier = Modifier.padding(top = 12.dp)) { Text(HeikaLocale.t("登录")) }
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                item { Text("邀请伙伴加入，双方各选一篇内容后共同揭晓。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                item { Text(HeikaLocale.t("邀请伙伴加入，双方各选一篇内容后共同揭晓。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
                 state.error?.let { message -> item { InlineError(message) { viewModel.refresh() } } }
                 state.notice?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) } }
                 if (state.inviteCode.isBlank()) {
                     item {
-                        Button(onClick = viewModel::create, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(if (state.busy) "正在创建…" else "创建双人探索") }
+                        Button(onClick = viewModel::create, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text(if (state.busy) HeikaLocale.t("正在创建…") else HeikaLocale.t("创建双人探索")) }
                     }
                     item {
-                        OutlinedTextField(state.joiningCode, viewModel::setCode, Modifier.fillMaxWidth(), label = { Text("邀请码") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                        Button(onClick = { viewModel.join() }, enabled = !state.busy && state.joiningCode.length >= 6, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("加入朋友的房间") }
+                        OutlinedTextField(state.joiningCode, viewModel::setCode, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("邀请码")) }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
+                        Button(onClick = { viewModel.join() }, enabled = !state.busy && state.joiningCode.length >= 6, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(HeikaLocale.t("加入朋友的房间")) }
                     }
                 } else {
                     item {
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(15.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 val roomStatus = when {
-                                    state.expired -> "已过期"
-                                    state.revealed -> "已完成"
-                                    state.guestId == null -> "等待加入"
-                                    state.ownPick -> "等待对方选择"
-                                    else -> "双方已加入 · 正在选择"
+                                    state.expired -> HeikaLocale.t("已过期")
+                                    state.revealed -> HeikaLocale.t("已完成")
+                                    state.guestId == null -> HeikaLocale.t("等待加入")
+                                    state.ownPick -> HeikaLocale.t("等待对方选择")
+                                    else -> HeikaLocale.t("双方已加入 · 正在选择")
                                 }
                                 AnimatedContent(roomStatus, transitionSpec = {
                                     (fadeIn(tween(HeikaMotion.control)) + slideInHorizontally(tween(HeikaMotion.control)) { it / 10 }) togetherWith
@@ -947,21 +948,21 @@ fun CoExploreScreen(
                                 }, label = "co-explore-status") { status ->
                                     Text(status, color = if (state.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 }
-                                TextButton(onClick = { shareText(context, "和我一起探索黑卡", "https://heika.cloud/?room=${state.inviteCode}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("邀请") }
+                                TextButton(onClick = { shareText(context, HeikaLocale.t("和我一起探索黑卡"), "https://heika.cloud/?room=${state.inviteCode}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text(HeikaLocale.t("邀请")) }
                             }
-                            Text("邀请码  ${state.inviteCode}", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+                            Text(HeikaLocale.t("邀请码  ${state.inviteCode}"), color = MaterialTheme.colorScheme.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (state.expiresAt.isBlank()) "房间有效期由服务端管理" else "有效至 ${state.expiresAt.replace('T', ' ').take(16)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { copyText(context, "HEIKA 邀请码", state.inviteCode) }) { androidx.compose.material3.Icon(HeikaIcons.Copy, null); Text("复制") }
+                                Text(if (state.expiresAt.isBlank()) HeikaLocale.t("房间有效期由服务端管理") else HeikaLocale.t("有效至 ${state.expiresAt.replace('T', ' ').take(16)}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { copyText(context, HeikaLocale.t("HEIKA 邀请码"), state.inviteCode) }) { androidx.compose.material3.Icon(HeikaIcons.Copy, null); Text(HeikaLocale.t("复制")) }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                            Text("发起者  ·  ${if (state.hostId == state.accountId) "你" else "已加入"}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
-                            Text("伙伴  ·  ${if (state.guestId == null) "等待加入" else if (state.guestId == state.accountId) "你已加入" else "已加入"}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
-                            if (!state.expired && !state.revealed) TextButton(onClick = viewModel::refresh, modifier = Modifier.align(Alignment.End)) { androidx.compose.material3.Icon(HeikaIcons.Retry, null); Text("刷新") }
+                            Text(HeikaLocale.t("发起者  ·  ${if (state.hostId == state.accountId) "你" else "已加入"}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                            Text(HeikaLocale.t("伙伴  ·  ${if (state.guestId == null) "等待加入" else if (state.guestId == state.accountId) "你已加入" else "已加入"}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                            if (!state.expired && !state.revealed) TextButton(onClick = viewModel::refresh, modifier = Modifier.align(Alignment.End)) { androidx.compose.material3.Icon(HeikaIcons.Retry, null); Text(HeikaLocale.t("刷新")) }
                         }
                     }
                     if (state.revealed) {
-                        item { Text("彼此的灵感已揭晓", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                        item { Text(HeikaLocale.t("彼此的灵感已揭晓"), color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                         items(state.picks, key = { it.userId }) { pick ->
                             val sharedModifier = if (pick.post != null && sharedElementsEnabled && sharedTransitionScope != null && animatedVisibilityScope != null) {
                                 with(sharedTransitionScope) {
@@ -972,8 +973,8 @@ fun CoExploreScreen(
                                 if (pick.image != null) Box(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier)) {
                                     AsyncImage(pick.image, null, imageLoader = LocalHeikaImageLoader.current, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 }
-                                else if (pick.post != null) Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier), contentAlignment = Alignment.Center) { Text("黑卡", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
-                                Text("${pick.nickname} 分享了", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
+                                else if (pick.post != null) Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceVariant).then(sharedModifier), contentAlignment = Alignment.Center) { Text(HeikaLocale.t("黑卡"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                                Text(HeikaLocale.t("${pick.nickname} 分享了"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
                                 Text(pick.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                                 if (pick.note.isNotBlank()) Text(pick.note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
                             }
@@ -982,27 +983,27 @@ fun CoExploreScreen(
                         item {
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 androidx.compose.material3.Icon(HeikaIcons.Locked, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(25.dp))
-                                Text("你的选择已锁定", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                Text("朋友完成选择后，双方内容会一起揭晓。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                                Text(HeikaLocale.t("你的选择已锁定"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("朋友完成选择后，双方内容会一起揭晓。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                             }
                         }
                     } else {
                         item {
                             Text(state.prompt, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            if (state.guestId == null) Text("另一位探索者加入后即可选内容。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                            if (state.guestId == null) Text(HeikaLocale.t("另一位探索者加入后即可选内容。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                         items(state.candidates.take(12), key = { it.cloudId }) { post ->
                             CandidatePostRow(post, selected = state.selectedPostId == post.cloudId, enabled = state.guestId != null && !state.busy, onClick = {
                                 if (state.selectedPostId != post.cloudId) {
                                     viewModel.selectPost(post.cloudId)
-                                    HeikaNoticeBus.showSelection("已选择：${post.title}")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("已选择：${post.title}"))
                                 }
                             })
                         }
                         item {
-                            OutlinedTextField(state.note, viewModel::setNote, Modifier.fillMaxWidth(), label = { Text("分享的话（选填）") }, supportingText = { Text("最多 180 字") }, maxLines = 4)
+                            OutlinedTextField(state.note, viewModel::setNote, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("分享的话（选填）")) }, supportingText = { Text(HeikaLocale.t("最多 180 字")) }, maxLines = 4)
                             Button(onClick = viewModel::lockSelection, enabled = !state.busy && state.guestId != null && state.selectedPostId != null, modifier = Modifier.fillMaxWidth().padding(top = 9.dp)) {
-                                Text(if (state.busy) "正在锁定…" else "锁定我的选择")
+                                Text(if (state.busy) HeikaLocale.t("正在锁定…") else HeikaLocale.t("锁定我的选择"))
                             }
                         }
                     }
@@ -1023,23 +1024,23 @@ fun StoryChainListScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel
     LaunchedEffect(viewModel) { viewModel.load() }
     LaunchedEffect(state.createdChainId) { state.createdChainId?.let { viewModel.clearCreatedId(); onOpen(it) } }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("故事接龙", onBack) {
-            androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) { androidx.compose.material3.Icon(HeikaIcons.Retry, "刷新") }
+        BackHeader(HeikaLocale.t("故事接龙"), onBack) {
+            androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) { androidx.compose.material3.Icon(HeikaIcons.Retry, HeikaLocale.t("刷新")) }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             state.error?.let { message -> item { InlineError(message) { viewModel.load(force = true) } } }
             state.notice?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) } }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surface).padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("发起一个新故事", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("选择起始作品", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    Text(HeikaLocale.t("发起一个新故事"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("选择起始作品"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         items(state.candidates.take(15), key = { it.cloudId }) { post ->
                             val selected = state.selectedPostId == post.cloudId
                             Surface(onClick = {
                                 if (!selected) {
                                     viewModel.selectPost(post.cloudId)
-                                    HeikaNoticeBus.showSelection("接龙内容已选择：${post.title}")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("接龙内容已选择：${post.title}"))
                                 }
                             }, shape = RoundedCornerShape(9.dp), color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant) {
                                 Row(Modifier.width(190.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1052,29 +1053,29 @@ fun StoryChainListScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel
                             }
                         }
                     }
-                    OutlinedTextField(title, { title = it.take(100) }, Modifier.fillMaxWidth(), label = { Text("接龙标题（4–100 字）") }, singleLine = true)
-                    OutlinedTextField(prompt, { prompt = it.take(220) }, Modifier.fillMaxWidth(), label = { Text("故事引子（8–220 字）") }, minLines = 2, maxLines = 3)
-                    OutlinedTextField(firstEntry, { firstEntry = it.take(600) }, Modifier.fillMaxWidth(), label = { Text("第一段（8–600 字）") }, minLines = 3, maxLines = 5)
+                    OutlinedTextField(title, { title = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("接龙标题（4–100 字）")) }, singleLine = true)
+                    OutlinedTextField(prompt, { prompt = it.take(220) }, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("故事引子（8–220 字）")) }, minLines = 2, maxLines = 3)
+                    OutlinedTextField(firstEntry, { firstEntry = it.take(600) }, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("第一段（8–600 字）")) }, minLines = 3, maxLines = 5)
                     Button(
                         onClick = { viewModel.create(state.selectedPostId.orEmpty(), title.trim(), prompt.trim(), firstEntry.trim()) },
                         enabled = !state.busy && state.selectedPostId != null && title.trim().length in 4..100 && prompt.trim().length in 8..220 && firstEntry.trim().length in 8..600,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (state.busy) "正在发起…" else "发布并邀请续写") }
+                    ) { Text(if (state.busy) HeikaLocale.t("正在发起…") else HeikaLocale.t("发布并邀请续写")) }
                 }
             }
-            item { Text("接龙中的故事", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp)) }
+            item { Text(HeikaLocale.t("接龙中的故事"), color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp)) }
             if (state.loading && state.items.isEmpty()) item { HeikaPulseRow(Modifier.padding(vertical = 8.dp), height = 64.dp) }
-            if (!state.loading && state.items.isEmpty()) item { Text("暂无内容", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp)) }
+            if (!state.loading && state.items.isEmpty()) item { Text(HeikaLocale.t("暂无内容"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp)) }
             items(state.items, key = { it.id }) { chain ->
                 Column(Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).clickable { onOpen(chain.id) }.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${chain.seedTag.ifBlank { "探索" }} · ${chain.ownerName}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        Text(if (chain.status == "active") "进行中" else "已结束", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("${chain.seedTag.ifBlank { "探索" }} · ${chain.ownerName}"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        Text(if (chain.status == "active") HeikaLocale.t("进行中") else HeikaLocale.t("已结束"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     Text(chain.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 7.dp))
                     Text(chain.prompt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                    Text("${chain.entries.size} 段续写 · 打开故事", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                    TextButton(onClick = { shareText(context, chain.title, "https://heika.cloud/?chain=${chain.id}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text("分享接龙") }
+                    Text(HeikaLocale.t("${chain.entries.size} 段续写 · 打开故事"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    TextButton(onClick = { shareText(context, chain.title, "https://heika.cloud/?chain=${chain.id}") }) { androidx.compose.material3.Icon(HeikaIcons.Share, null); Text(HeikaLocale.t("分享接龙")) }
                 }
             }
         }
@@ -1090,10 +1091,10 @@ fun StoryChainDetailScreen(chainId: String, onBack: () -> Unit, onSeedPost: (Str
     val chain = state.items.firstOrNull { it.id == chainId }
     LaunchedEffect(viewModel, chainId, state.items.isEmpty()) { if (state.items.none { it.id == chainId }) viewModel.load() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("故事内容", onBack) { androidx.compose.material3.IconButton(onClick = { shareText(context, chain?.title ?: "黑卡故事接龙", "https://heika.cloud/?chain=$chainId") }) { androidx.compose.material3.Icon(HeikaIcons.Share, "分享接龙") } }
+        BackHeader(HeikaLocale.t("故事内容"), onBack) { androidx.compose.material3.IconButton(onClick = { shareText(context, chain?.title ?: HeikaLocale.t("黑卡故事接龙"), "https://heika.cloud/?chain=$chainId") }) { androidx.compose.material3.Icon(HeikaIcons.Share, HeikaLocale.t("分享接龙")) } }
         if (chain == null && state.loading) HeikaPulsePage(cards = 2, cardHeight = 110.dp)
         else if (chain == null) Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
-            InlineError(state.error ?: "接龙暂时不可用") { viewModel.load(force = true) }
+            InlineError(state.error ?: HeikaLocale.t("接龙暂时不可用")) { viewModel.load(force = true) }
         } else {
             val ownEntry = chain.entries.any { it.userId == state.accountId }
             LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -1101,17 +1102,17 @@ fun StoryChainDetailScreen(chainId: String, onBack: () -> Unit, onSeedPost: (Str
                 state.notice?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp) } }
                 item {
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(13.dp)).clickable { onSeedPost(chain.seedPostId) }.padding(14.dp)) {
-                        Text("${chain.seedTag.ifBlank { "探索" }} · ${chain.ownerName} 发起 · ${if (chain.status == "active") "进行中" else "已结束"}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                        Text(HeikaLocale.t("${chain.seedTag.ifBlank { "探索" }} · ${chain.ownerName} 发起 · ${if (chain.status == "active") "进行中" else "已结束"}"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                         if (!chain.seedImage.isNullOrBlank()) AsyncImage(chain.seedImage, null, imageLoader = LocalHeikaImageLoader.current, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(190.dp), contentScale = ContentScale.Crop)
                         Text(chain.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                         Text(chain.prompt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 7.dp))
                         Row(Modifier.padding(top = 9.dp).clickable { onSeedPost(chain.seedPostId) }, verticalAlignment = Alignment.CenterVertically) {
-                            Text("查看起始作品", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                            Text(HeikaLocale.t("查看起始作品"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                             androidx.compose.material3.Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
-                item { Text("故事进展 · ${chain.entries.size} 段", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                item { Text(HeikaLocale.t("故事进展 · ${chain.entries.size} 段"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 items(chain.entries, key = { it.id }) { entry ->
                     Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.Top) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1126,20 +1127,20 @@ fun StoryChainDetailScreen(chainId: String, onBack: () -> Unit, onSeedPost: (Str
                     }
                 }
                 if (chain.status == "active" && chain.ownerId == state.accountId) item {
-                    TextButton(onClick = { showCloseConfirm = true }, enabled = !state.busy) { Text("结束接龙") }
+                    TextButton(onClick = { showCloseConfirm = true }, enabled = !state.busy) { Text(HeikaLocale.t("结束接龙")) }
                 }
                 if (chain.status == "active" && !ownEntry && chain.ownerId != state.accountId) item {
-                    OutlinedTextField(draft, { draft = it.take(600) }, Modifier.fillMaxWidth(), label = { Text("写下下一段（至少 8 字）") }, minLines = 4, maxLines = 8)
-                    Button(onClick = { viewModel.contribute(chain.id, draft.trim()) }, enabled = !state.busy && draft.trim().length in 8..600, modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) { Text(if (state.busy) "正在续写…" else "接着写") }
-                } else if (ownEntry) item { Text("你已经为这个故事续写过。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
-                else if (chain.status != "active") item { Text("这个接龙已结束，历史内容仍可查看。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
+                    OutlinedTextField(draft, { draft = it.take(600) }, Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("写下下一段（至少 8 字）")) }, minLines = 4, maxLines = 8)
+                    Button(onClick = { viewModel.contribute(chain.id, draft.trim()) }, enabled = !state.busy && draft.trim().length in 8..600, modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) { Text(if (state.busy) HeikaLocale.t("正在续写…") else HeikaLocale.t("接着写")) }
+                } else if (ownEntry) item { Text(HeikaLocale.t("你已经为这个故事续写过。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
+                else if (chain.status != "active") item { Text(HeikaLocale.t("这个接龙已结束，历史内容仍可查看。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
             }
         }
     }
     if (showCloseConfirm && chain != null) HeikaGlassDialog(
-        title = "结束这个接龙？",
-        message = "结束后其他探索者将不能继续参与，已有记录会保留。",
-        confirmText = "结束接龙",
+        title = HeikaLocale.t("结束这个接龙？"),
+        message = HeikaLocale.t("结束后其他探索者将不能继续参与，已有记录会保留。"),
+        confirmText = HeikaLocale.t("结束接龙"),
         destructive = true,
         onConfirm = { showCloseConfirm = false; viewModel.close(chain.id) },
         onCancel = { showCloseConfirm = false },
@@ -1154,7 +1155,7 @@ private fun CandidatePostRow(post: HeikaPost, selected: Boolean, enabled: Boolea
             Text(post.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(post.tag, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
         }
-        if (selected) androidx.compose.material3.Icon(com.heika.nativeapp.ui.HeikaIcons.Check, contentDescription = "已选择", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 4.dp).size(18.dp))
+        if (selected) androidx.compose.material3.Icon(com.heika.nativeapp.ui.HeikaIcons.Check, contentDescription = HeikaLocale.t("已选择"), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 4.dp).size(18.dp))
     }
 }
 
@@ -1189,8 +1190,8 @@ private fun MonthMetric(value: String, label: String) {
 }
 
 private fun rarityLabel(tier: String): String = when (tier) {
-    "pending" -> "待评级"
-    "ordinary" -> "普通黑卡"
+    "pending" -> HeikaLocale.t("待评级")
+    "ordinary" -> HeikaLocale.t("普通黑卡")
     else -> tier
 }
 
@@ -1203,7 +1204,7 @@ private fun InlineError(message: String, onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(message, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = onRetry) { Text("重试") }
+        TextButton(onClick = onRetry) { Text(HeikaLocale.t("重试")) }
     }
 }
 
@@ -1220,17 +1221,17 @@ private fun ExplorationActionRow(title: String, subtitle: String, icon: androidx
 }
 
 private fun eventLabel(type: String): String = when (type) {
-    "flip" -> "翻开卡片"
-    "rating" -> "内容评分"
-    "mission" -> "创作者任务"
-    "daily_mission" -> "每日探索任务"
-    else -> "成长记录"
+    "flip" -> HeikaLocale.t("翻开卡片")
+    "rating" -> HeikaLocale.t("内容评分")
+    "mission" -> HeikaLocale.t("创作者任务")
+    "daily_mission" -> HeikaLocale.t("每日探索任务")
+    else -> HeikaLocale.t("成长记录")
 }
 
 private fun copyText(context: Context, label: String, value: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-    HeikaNoticeBus.show("已复制", HeikaNoticeKind.SUCCESS)
+    HeikaNoticeBus.show(HeikaLocale.t("已复制"), HeikaNoticeKind.SUCCESS)
 }
 
 private fun shareText(context: Context, title: String, text: String) {
@@ -1258,11 +1259,11 @@ fun ExplorationRecapScreen(
     val monthLabel = month?.let { value ->
         val parts = value.split("-")
         if (parts.size == 2) "${parts[0]}年${parts[1].trimStart('0')}月" else value
-    } ?: "本月"
+    } ?: HeikaLocale.t("本月")
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        BackHeader("探索月报", onBack) {
+        BackHeader(HeikaLocale.t("探索月报"), onBack) {
             androidx.compose.material3.IconButton(onClick = { viewModel.load(force = true) }, enabled = !state.refreshing) {
-                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = "刷新探索月报", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.Icon(HeikaIcons.Retry, contentDescription = HeikaLocale.t("刷新探索月报"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         LazyColumn(contentPadding = PaddingValues(start = 18.dp, top = 6.dp, end = 18.dp, bottom = 132.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1270,12 +1271,12 @@ fun ExplorationRecapScreen(
                 Column(Modifier.fillMaxWidth()) {
                     Text(monthLabel, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.4.sp)
                     Row(Modifier.padding(top = 7.dp)) {
-                        Text("这个月，你翻开了", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("这个月，你翻开了"), color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Text("$monthTotal", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text(" 张卡片", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t(" 张卡片"), color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text(
-                        if (activeDays > 0) "分布在 $activeDays 天里，最近连续探索 ${state.streak} 天。" else "本月还没有翻开记录，今天就可以开始。",
+                        if (activeDays > 0) HeikaLocale.t("分布在 $activeDays 天里，最近连续探索 ${state.streak} 天。") else "本月还没有翻开记录，今天就可以开始。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -1285,18 +1286,18 @@ fun ExplorationRecapScreen(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ExploreMetric(monthTotal.toString(), "本月翻卡", Modifier.weight(1f))
+                    ExploreMetric(monthTotal.toString(), HeikaLocale.t("本月翻卡"), Modifier.weight(1f))
                     ExploreMetricDivider()
-                    ExploreMetric(activeDays.toString(), "活跃天数", Modifier.weight(1f))
+                    ExploreMetric(activeDays.toString(), HeikaLocale.t("活跃天数"), Modifier.weight(1f))
                     ExploreMetricDivider()
-                    ExploreMetric(state.lifetimeTotal.toString(), "累计翻卡", Modifier.weight(1f))
+                    ExploreMetric(state.lifetimeTotal.toString(), HeikaLocale.t("累计翻卡"), Modifier.weight(1f))
                 }
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
-                    Text("每日节奏", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("每日节奏"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (monthDays.isEmpty()) {
-                        Text(if (state.loading) "正在同步" else "本月还没有记录", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("本月还没有记录"), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     } else {
                         Row(Modifier.fillMaxWidth().height(72.dp).padding(top = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             monthDays.forEach { day ->
@@ -1317,16 +1318,16 @@ fun ExplorationRecapScreen(
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
-                    Text("兴趣分布", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("兴趣分布"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (topTags.isEmpty()) {
-                        Text(if (state.loading) "正在同步" else "翻开卡片后，这里会显示你本月关注的主题。", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(if (state.loading) HeikaLocale.t("正在同步") else HeikaLocale.t("翻开卡片后，这里会显示你本月关注的主题。"), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     } else {
                         val total = topTags.sumOf { it.value }.coerceAtLeast(1)
                         topTags.forEach { entry ->
                             Column(Modifier.fillMaxWidth().padding(top = 9.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(entry.key, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp)
-                                    Text("${entry.value} 张", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                    Text(HeikaLocale.t("${entry.value} 张"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                                 }
                                 LinearProgressIndicator(
                                     progress = { entry.value.toFloat() / total },
@@ -1341,10 +1342,10 @@ fun ExplorationRecapScreen(
             }
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(HeikaRadii.surface)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 14.dp, vertical = 13.dp)) {
-                    Text("本月稀有发现", color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("本月稀有发现"), color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     val rare = monthRecords.filter { it.rarityTier == "S" || it.rarityTier == "SS" || it.rarityTier == "SSS" }.take(4)
                     if (rare.isEmpty()) {
-                        Text("本月还没有 S 级以上的卡片，继续翻开试试。", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("本月还没有 S 级以上的卡片，继续翻开试试。"), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     } else {
                         rare.forEach { record -> ExploreRecordRow(record) { onRecord(record) } }
                     }

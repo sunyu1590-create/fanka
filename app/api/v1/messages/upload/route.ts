@@ -7,6 +7,9 @@ import { requireAbility } from "@/lib/server/account-limits";
 import { resolveDmSenderPolicy } from "@/lib/server/dm-retention";
 import { dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes } from "@/lib/dm-files";
 
+const LEGACY_MAX_BYTES = 50 * 1024 * 1024;
+const LEGACY_MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
+const LEGACY_TOO_LARGE_MSG = "旧版上传接口仅支持 ≤ 50 MB 文件，请刷新页面或更新应用后使用最高 300 MB 直传上传";
 const KNOWN_SIGNATURE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx"]);
 const DANGEROUS_INLINE_EXTENSIONS = new Set(["html", "htm", "xhtml", "svg", "svgz", "xml", "js", "mjs", "cjs", "css", "php", "jsp", "asp", "aspx"]);
 
@@ -72,11 +75,21 @@ export async function POST(req: NextRequest) {
     const { user } = await context(req);
     if (!user) throw new ApiError(401, "请先登录");
     await requireAbility(user.id, "dm");
+    const contentLengthHeader = req.headers.get("content-length");
+    if (contentLengthHeader) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > LEGACY_MAX_BYTES + LEGACY_MULTIPART_OVERHEAD_BYTES) {
+        throw new ApiError(413, LEGACY_TOO_LARGE_MSG);
+      }
+    }
     const form = await req.formData();
     const conversationId = String(form.get("conversation") || "");
     const file = form.get("file");
     if (!/^[0-9a-f-]{36}$/i.test(conversationId)) throw new ApiError(400, "会话参数无效");
     if (!(file instanceof File) || !file.size) throw new ApiError(400, "请选择图片或文件");
+    if (file.size > LEGACY_MAX_BYTES) {
+      throw new ApiError(413, LEGACY_TOO_LARGE_MSG);
+    }
 
     const originalName = safeDisplayName(String(form.get("name") || file.name || "文件"));
     const ext = dmFileExtension(originalName);

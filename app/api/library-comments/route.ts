@@ -2,6 +2,16 @@ import { NextRequest } from "next/server";
 import { context, dbError, jsonBody, respond, textField, ApiError } from "@/lib/server/api";
 import { requireFeature } from "@/lib/server/feature-flags";
 import { requireAbility } from "@/lib/server/account-limits";
+import { adminClient } from "@/lib/server/admin-client";
+import { isStaffRole } from "@/lib/server/require-permission";
+import {
+  checkKeywordRulesAndCount,
+  enforcePostCommentMode,
+  isMissingColumnError,
+  loadCommentAiPolicy,
+  screenCommentAsyncOrSync,
+} from "@/lib/server/comment-ai-screen";
+import { sanitizeAndCanonicalizeCommentReferences } from "@/lib/server/comment-references";
 
 // Discussion 2.0：评论读写。新增字段全部可空，旧客户端请求格式继续可用。
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +35,7 @@ type CommentRow = {
   edit_count: number | null;
   pinned: boolean | null;
   deleted_at: string | null;
+  deletion_source?: string | null;
   attachments: unknown;
   mention_ids: string[] | null;
   comment_reactions?: { user_id: string }[];
@@ -104,6 +115,7 @@ function serialize(
     authorLiked: !!postAuthorId && reactions.some((reaction) => reaction.user_id === postAuthorId),
     pinned: !!row.pinned,
     deleted,
+    deletionSource: deleted ? (row.deletion_source || "self") : undefined,
     edited: !!row.edited_at,
     editedAt: row.edited_at ? new Date(row.edited_at).getTime() : undefined,
     attachments: deleted ? [] : attachmentsOf(row.attachments),
@@ -124,30 +136,39 @@ export async function GET(req: NextRequest) {
     dbError(postError);
     const postAuthorId = post?.author_id || null;
 
-    const fields = "id,client_id,post_id,author_id,parent_id,reply_to_id,body,created_at,edited_at,edit_count,pinned,deleted_at,attachments,mention_ids,comment_reactions(user_id)";
+    const fieldsWithSource = "id,client_id,post_id,author_id,parent_id,reply_to_id,body,created_at,edited_at,edit_count,pinned,deleted_at,deletion_source,attachments,mention_ids,comment_reactions(user_id)";
+    const fieldsLegacy = "id,client_id,post_id,author_id,parent_id,reply_to_id,body,created_at,edited_at,edit_count,pinned,deleted_at,attachments,mention_ids,comment_reactions(user_id)";
 
-    const { data: pinnedRow, error: pinnedError } = await db
-      .from("comments")
-      .select(fields)
-      .eq("post_id", post!.id)
-      .eq("status", "visible")
-      .eq("pinned", true)
-      .limit(1)
-      .maybeSingle();
-    dbError(pinnedError);
+    const loadPinned = async (fields: string) =>
+      db
+        .from("comments")
+        .select(fields)
+        .eq("post_id", post!.id)
+        .eq("status", "visible")
+        .eq("pinned", true)
+        .limit(1)
+        .maybeSingle();
 
-    let query = db
-      .from("comments")
-      .select(fields)
-      .eq("post_id", post!.id)
-      .eq("status", "visible")
-      .eq("pinned", false);
+    const loadList = async (fields: string) => {
+      let q = db
+        .from("comments")
+        .select(fields)
+        .eq("post_id", post!.id)
+        .eq("status", "visible")
+        .eq("pinned", false);
+      if (sort === "hot") q = q.order("created_at", { ascending: false }).limit(HOT_WINDOW);
+      else q = q.order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + limit - 1);
+      return q;
+    };
 
-    if (sort === "hot") query = query.order("created_at", { ascending: false }).limit(HOT_WINDOW);
-    else query = query.order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + limit - 1);
-
-    const { data, error: readError } = await query;
-    dbError(readError);
+    let [pinnedRes, listRes] = await Promise.all([loadPinned(fieldsWithSource), loadList(fieldsWithSource)]);
+    if (isMissingColumnError(pinnedRes.error) || isMissingColumnError(listRes.error)) {
+      [pinnedRes, listRes] = await Promise.all([loadPinned(fieldsLegacy), loadList(fieldsLegacy)]);
+    }
+    dbError(pinnedRes.error);
+    dbError(listRes.error);
+    const pinnedRow = pinnedRes.data;
+    const data = listRes.data;
 
     const rows = (data || []) as unknown as CommentRow[];
     let items = rows;
@@ -231,18 +252,42 @@ export async function POST(req: NextRequest) {
 
     if (b.action === "delete") {
       const target = await commentByClient(b.id);
-      if (target.author_id !== user!.id) throw new ApiError(403, "只能删除自己的评论");
+      const admin = adminClient();
+      const { data: targetPost, error: targetPostErr } = await admin
+        .from("posts")
+        .select("author_id")
+        .eq("id", target.post_id)
+        .maybeSingle();
+      dbError(targetPostErr);
+      const isCommentOwner = target.author_id === user!.id;
+      const isPostAuthor = Boolean(targetPost && targetPost.author_id === user!.id);
+      if (!isCommentOwner && !isPostAuthor) throw new ApiError(403, "只能删除自己的评论或自己作品下的评论");
       if (target.deleted_at) return { removed: true, already: true };
       const now = new Date().toISOString();
+      const deletionSource = isCommentOwner ? "self" : "author";
       // 软删除：保留 id、时间与回复关系，正文清空，不级联任何子回复；
       // 同时取消置顶，避免已删除的占位评论继续占用唯一的置顶位。
-      const { error: deleteError } = await db
+      const upd = await admin
         .from("comments")
-        .update({ body: "", deleted_at: now, pinned: false, pinned_at: null })
-        .eq("id", target.id)
-        .eq("author_id", user!.id);
-      dbError(deleteError);
-      return { removed: true };
+        .update({
+          body: "",
+          deleted_at: now,
+          pinned: false,
+          pinned_at: null,
+          deleted_by: user!.id,
+          deletion_source: deletionSource,
+        })
+        .eq("id", target.id);
+      if (upd.error && isMissingColumnError(upd.error)) {
+        const legacyUpd = await admin
+          .from("comments")
+          .update({ body: "", deleted_at: now, pinned: false, pinned_at: null })
+          .eq("id", target.id);
+        dbError(legacyUpd.error);
+      } else {
+        dbError(upd.error);
+      }
+      return { removed: true, deletionSource };
     }
 
     if (b.action === "like") {
@@ -266,7 +311,8 @@ export async function POST(req: NextRequest) {
       if (target.author_id !== user!.id) throw new ApiError(403, "只能编辑自己的评论");
       if (target.deleted_at) throw new ApiError(409, "评论已删除");
       if (Date.now() - new Date(target.created_at).getTime() > EDIT_WINDOW_MS) throw new ApiError(403, "超过可编辑时间");
-      const body = textField(b.body, "评论", 1, 1000);
+      const rawBody = textField(b.body, "评论", 1, 1000);
+      const body = await sanitizeAndCanonicalizeCommentReferences(adminClient(), rawBody);
       const { data, error } = await db
         .from("comments")
         .update({ body, edited_at: new Date().toISOString(), edit_count: Number(target.edit_count || 0) + 1 })
@@ -309,13 +355,31 @@ export async function POST(req: NextRequest) {
     }
 
     await requireAbility(user!.id, "comment");
-    const { data: post, error: postError } = await db.from("posts").select("id").eq("client_id", Number(b.post)).single();
+    const { data: post, error: postError } = await db.from("posts").select("id,author_id").eq("client_id", Number(b.post)).single();
     dbError(postError);
+
+    const admin = adminClient();
+    const [{ data: viewerProfile }, policy] = await Promise.all([
+      admin.from("profiles").select("role").eq("id", user!.id).maybeSingle(),
+      loadCommentAiPolicy(admin),
+    ]);
+    const isStaff = isStaffRole(viewerProfile?.role);
+    const modeCheck = await enforcePostCommentMode(admin, post!.id, user!.id, isStaff);
 
     const attachments = attachmentsField(b.attachments);
     const mentions = mentionsField(b.mention_ids);
-    const body = bodyField(b.body, attachments.length > 0);
+    const rawBody = bodyField(b.body, attachments.length > 0);
+    const body = rawBody ? await sanitizeAndCanonicalizeCommentReferences(admin, rawBody) : "";
     const nonce = typeof b.client_nonce === "string" && UUID_RE.test(b.client_nonce) ? b.client_nonce : null;
+
+    if (body) {
+      const matchedRule = await checkKeywordRulesAndCount(admin, body, "comment");
+      if (matchedRule && policy.keywords_block) {
+        throw new ApiError(400, "评论包含暂不允许发布的关键词，请修改后再提交", {
+          code: "comment_keyword_blocked",
+        });
+      }
+    }
 
     // 幂等：同一 (作者, 幂等键) 只接受一次发送，重试复用同一条结果。
     if (nonce) {
@@ -373,7 +437,8 @@ export async function POST(req: NextRequest) {
       rootClientId = cursor.client_id;
     }
 
-    const { data, error: writeError } = await db
+    const writer = modeCheck.holdHidden ? admin : db;
+    const { data, error: writeError } = await writer
       .from("comments")
       .insert({
         post_id: post!.id,
@@ -384,11 +449,33 @@ export async function POST(req: NextRequest) {
         attachments,
         mention_ids: mentions,
         client_nonce: nonce,
+        ...(modeCheck.holdHidden ? { status: "hidden" } : {}),
       })
       .select("id,client_id,body,created_at,attachments,mention_ids")
       .single();
     dbError(writeError);
     if (!data) throw new ApiError(500, "评论未保存");
+
+    if (body && !modeCheck.holdHidden && !isStaff) {
+      const screenResult = await screenCommentAsyncOrSync(admin, {
+        commentId: data.id,
+        postId: post!.id,
+        authorId: user!.id,
+        body,
+      });
+      if (screenResult.autoDeleted) {
+        throw new ApiError(400, "评论含辱骂或违规内容，已被 AI 自动删除", {
+          code: "comment_ai_deleted",
+          details: { reason: screenResult.verdict.reason, score: screenResult.verdict.score },
+        });
+      }
+      if (screenResult.autoHidden) {
+        throw new ApiError(400, "评论涉嫌违规，已进入人工复核", {
+          code: "comment_ai_hidden",
+          details: { reason: screenResult.verdict.reason },
+        });
+      }
+    }
 
     const profileIds = [...new Set([user!.id, ...(parentAuthorId ? [parentAuthorId] : [])])];
     const { data: profiles, error: profileError } = await db.from("profiles").select("id,nickname,avatar_url").in("id", profileIds);
@@ -415,6 +502,7 @@ export async function POST(req: NextRequest) {
       edited: false,
       attachments,
       mentions,
+      ...(modeCheck.holdHidden ? { held_for_review: true } : {}),
     };
   });
 }

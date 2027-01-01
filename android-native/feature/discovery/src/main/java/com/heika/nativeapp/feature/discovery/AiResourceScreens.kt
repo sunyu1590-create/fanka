@@ -5,6 +5,7 @@
 
 package com.heika.nativeapp.feature.discovery
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
@@ -83,18 +84,18 @@ fun AiResourceCenterScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        AiResourceHeader("AI 资源中心", onBack, onSearch)
+        AiResourceHeader(HeikaLocale.t("AI 资源中心"), onBack, onSearch)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp)) {
-            Text("按类型探索 AI 资源。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(HeikaLocale.t("按类型探索 AI 资源。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             when {
                 state.loading && state.items.isEmpty() -> HeikaPulsePage(Modifier.weight(1f).fillMaxWidth(), cards = 3, cardHeight = 92.dp)
                 state.error != null && state.items.isEmpty() -> Column(Modifier.weight(1f).fillMaxWidth().padding(vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text("资源分类暂时无法加载", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                    Text(HeikaLocale.t("资源分类暂时无法加载"), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                     Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                    TextButton(onClick = { viewModel.load() }) { Text("重试") }
+                    TextButton(onClick = { viewModel.load() }) { Text(HeikaLocale.t("重试")) }
                 }
                 state.items.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("当前没有已启用的 AI 资源类型", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text(HeikaLocale.t("当前没有已启用的 AI 资源类型"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
                 else -> androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
@@ -126,11 +127,11 @@ private fun AiResourceTypeTile(item: AiResourceType, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
             Spacer(Modifier.weight(1f))
-            Icon(HeikaIcons.Forward, contentDescription = "查看${item.label}资源", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+            Icon(HeikaIcons.Forward, contentDescription = HeikaLocale.t("查看${item.label}资源"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
         }
         Text(item.label.ifBlank { fallbackTitle }, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(item.description.ifBlank { fallbackDescription }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${item.publishedCount} 项资源", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
+        Text(HeikaLocale.t("${item.publishedCount} 项资源"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.5.sp)
     }
 }
 
@@ -158,7 +159,7 @@ fun AiResourceResultsScreen(
     var searchText by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(initialType) { viewModel.configure(initialType) }
     val currentType = typeState.items.firstOrNull { it.id == initialType }
-    val title = if (isSearch) "搜索 AI 资源" else currentType?.label ?: resourceTypePresentation(initialType.orEmpty()).second
+    val title = if (isSearch) HeikaLocale.t("搜索 AI 资源") else currentType?.label ?: resourceTypePresentation(initialType.orEmpty()).second
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
         AiResourceHeader(title, onBack, if (isSearch) null else onSearch)
@@ -167,11 +168,11 @@ fun AiResourceResultsScreen(
                 value = searchText,
                 onValueChange = { searchText = it.take(60) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
-                placeholder = { Text("搜索 AI 资源标题或正文") },
+                placeholder = { Text(HeikaLocale.t("搜索 AI 资源标题或正文")) },
                 leadingIcon = { Icon(HeikaIcons.Search, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { scope.launch(HeikaCoroutineGuard) { viewModel.search(searchText); feedState.scrollToItem(0) }; focusManager.clearFocus() }) {
-                        Icon(HeikaIcons.Search, contentDescription = "搜索")
+                        Icon(HeikaIcons.Search, contentDescription = HeikaLocale.t("搜索"))
                     }
                 },
                 singleLine = true,
@@ -180,7 +181,7 @@ fun AiResourceResultsScreen(
                 keyboardActions = KeyboardActions(onSearch = { scope.launch(HeikaCoroutineGuard) { viewModel.search(searchText); feedState.scrollToItem(0) }; focusManager.clearFocus() }),
             )
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                item { AiScenarioChip("全部类型", filter.contentType == null) { scope.launch(HeikaCoroutineGuard) { viewModel.setType(null); feedState.scrollToItem(0) } } }
+                item { AiScenarioChip(HeikaLocale.t("全部类型"), filter.contentType == null) { scope.launch(HeikaCoroutineGuard) { viewModel.setType(null); feedState.scrollToItem(0) } } }
                 items(typeState.items, key = AiResourceType::id) { type -> AiScenarioChip(type.label, filter.contentType == type.id) { scope.launch(HeikaCoroutineGuard) { viewModel.setType(type.id); feedState.scrollToItem(0) } } }
             }
         }
@@ -188,7 +189,7 @@ fun AiResourceResultsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            item { AiScenarioChip("全部场景", filter.usageScenario == null) { scope.launch(HeikaCoroutineGuard) { viewModel.setScenario(null); feedState.scrollToItem(0) } } }
+            item { AiScenarioChip(HeikaLocale.t("全部场景"), filter.usageScenario == null) { scope.launch(HeikaCoroutineGuard) { viewModel.setScenario(null); feedState.scrollToItem(0) } } }
             items(AI_SCENARIOS, key = { it.first }) { (key, label) ->
                 AiScenarioChip(label, filter.usageScenario == key) { scope.launch(HeikaCoroutineGuard) { viewModel.setScenario(if (filter.usageScenario == key) null else key); feedState.scrollToItem(0) } }
             }
@@ -247,7 +248,7 @@ private fun AiResourceHeader(title: String, onBack: () -> Unit, onSearch: (() ->
         trailing = if (onSearch != null) {
             {
                 com.heika.nativeapp.ui.HeikaLiquidGlassIconButton(onClick = onSearch, hazeState = null, size = 38.dp) {
-                    Icon(HeikaIcons.Search, contentDescription = "搜索 AI 资源", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                    Icon(HeikaIcons.Search, contentDescription = HeikaLocale.t("搜索 AI 资源"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                 }
             }
         } else null,
@@ -255,16 +256,16 @@ private fun AiResourceHeader(title: String, onBack: () -> Unit, onSearch: (() ->
 }
 
 private val AI_SCENARIOS = listOf(
-    "learning" to "学习", "programming" to "编程", "writing" to "写作",
-    "office" to "办公", "creation" to "创作", "life" to "生活",
+    "learning" to HeikaLocale.t("学习"), "programming" to HeikaLocale.t("编程"), "writing" to HeikaLocale.t("写作"),
+    "office" to HeikaLocale.t("办公"), "creation" to HeikaLocale.t("创作"), "life" to HeikaLocale.t("生活"),
 )
 
 @Composable
 private fun resourceTypePresentation(id: String): Triple<ImageVector, String, String> = when (id) {
-    "agent" -> Triple(HeikaIcons.Robot, "Agent", "智能体与自动化任务。")
-    "skill" -> Triple(HeikaIcons.Blocks, "Skills", "技能插件与能力扩展。")
-    "prompt" -> Triple(HeikaIcons.Terminal, "Prompt", "提示词与实用模板。")
-    "ai_tool" -> Triple(HeikaIcons.Wrench, "AI 工具", "应用与效率工具。")
-    "knowledge_article" -> Triple(HeikaIcons.BrainCircuit, "AI 知识", "模型知识与使用技巧。")
-    else -> Triple(HeikaIcons.Text, "案例实践", "真实场景与操作教程。")
+    "agent" -> Triple(HeikaIcons.Robot, "Agent", HeikaLocale.t("智能体与自动化任务。"))
+    "skill" -> Triple(HeikaIcons.Blocks, "Skills", HeikaLocale.t("技能插件与能力扩展。"))
+    "prompt" -> Triple(HeikaIcons.Terminal, "Prompt", HeikaLocale.t("提示词与实用模板。"))
+    "ai_tool" -> Triple(HeikaIcons.Wrench, HeikaLocale.t("AI 工具"), HeikaLocale.t("应用与效率工具。"))
+    "knowledge_article" -> Triple(HeikaIcons.BrainCircuit, HeikaLocale.t("AI 知识"), HeikaLocale.t("模型知识与使用技巧。"))
+    else -> Triple(HeikaIcons.Text, HeikaLocale.t("案例实践"), HeikaLocale.t("真实场景与操作教程。"))
 }

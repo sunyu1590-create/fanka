@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.series
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.data.HeikaRepository
@@ -75,7 +76,7 @@ class SeriesChannelViewModel @Inject constructor(private val repository: HeikaRe
             }.onFailure { error ->
                 if (id != requestId) return@onFailure
                 mutableState.update {
-                    it.copy(loading = false, appending = false, error = error.message ?: "合集加载失败")
+                    it.copy(loading = false, appending = false, error = error.message ?: HeikaLocale.t("合集加载失败"))
                 }
             }
         }

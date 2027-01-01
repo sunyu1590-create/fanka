@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.web
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.heika.nativeapp.auth.AuthRepository
@@ -31,7 +32,7 @@ class SignupWebViewModel @Inject constructor(
             runCatching { auth.signInWithWebTicket(ticket) }
                 .onSuccess { _state.value = SignupWebState(loading = false, error = null, done = true) }
                 .onFailure { error ->
-                    _state.value = SignupWebState(loading = false, error = error.message ?: "网页注册同步失败，请重试")
+                    _state.value = SignupWebState(loading = false, error = error.message ?: HeikaLocale.t("网页注册同步失败，请重试"))
                 }
         }
     }

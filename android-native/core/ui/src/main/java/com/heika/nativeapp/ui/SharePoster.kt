@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -47,9 +48,9 @@ data class SharePosterInput(
 )
 
 enum class SharePosterTemplate(val label: String) {
-    Showcase("产品展示型"),
-    Compact("紧凑交互型"),
-    Fusion("内容融合型"),
+    Showcase(HeikaLocale.t("产品展示型")),
+    Compact(HeikaLocale.t("紧凑交互型")),
+    Fusion(HeikaLocale.t("内容融合型")),
 }
 
 data class SharePosterProgress(val percent: Int, val label: String)
@@ -76,12 +77,12 @@ object SharePosterRenderer {
         template: SharePosterTemplate,
         onProgress: suspend (SharePosterProgress) -> Unit,
     ): File = withContext(Dispatchers.Default) {
-        onProgress(SharePosterProgress(8, "准备字体"))
+        onProgress(SharePosterProgress(8, HeikaLocale.t("准备字体")))
         yield()
         val bold = Typeface.create("sans-serif", Typeface.BOLD)
         val regular = Typeface.create("sans-serif", Typeface.NORMAL)
 
-        onProgress(SharePosterProgress(22, "读取封面"))
+        onProgress(SharePosterProgress(22, HeikaLocale.t("读取封面")))
         yield()
         val cover = coroutineScope {
             var tick = 22
@@ -89,7 +90,7 @@ object SharePosterRenderer {
                 while (isActive) {
                     delay(160)
                     tick = (tick + 1).coerceAtMost(36)
-                    onProgress(SharePosterProgress(tick, "读取封面"))
+                    onProgress(SharePosterProgress(tick, HeikaLocale.t("读取封面")))
                 }
             }
             val loaded = loadCover(input.coverUrl)
@@ -97,12 +98,12 @@ object SharePosterRenderer {
             loaded
         }
 
-        onProgress(SharePosterProgress(40, "排版文字"))
+        onProgress(SharePosterProgress(40, HeikaLocale.t("排版文字")))
         yield()
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        onProgress(SharePosterProgress(58, "绘制版式"))
+        onProgress(SharePosterProgress(58, HeikaLocale.t("绘制版式")))
         yield()
         when (template) {
             SharePosterTemplate.Showcase -> drawShowcase(canvas, input, cover, bold, regular, onProgress)
@@ -110,14 +111,14 @@ object SharePosterRenderer {
             SharePosterTemplate.Fusion -> drawFusion(canvas, input, cover, bold, regular, onProgress)
         }
 
-        onProgress(SharePosterProgress(96, "编码高清图片"))
+        onProgress(SharePosterProgress(96, HeikaLocale.t("编码高清图片")))
         yield()
         val dir = File(context.cacheDir, "share-poster").apply { mkdirs() }
         val file = File(dir, "heika-share-${template.name.lowercase()}.png")
         FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
         bitmap.recycle()
 
-        onProgress(SharePosterProgress(100, "导出完成"))
+        onProgress(SharePosterProgress(100, HeikaLocale.t("导出完成")))
         file
     }
 
@@ -185,7 +186,7 @@ object SharePosterRenderer {
             }
             val fm = glyph.fontMetrics
             val baseline = y + h / 2f - (fm.ascent + fm.descent) / 2f
-            canvas.drawText("黑", x + w / 2f, baseline, glyph)
+            canvas.drawText(HeikaLocale.t("黑"), x + w / 2f, baseline, glyph)
         }
         canvas.restore()
     }
@@ -270,7 +271,7 @@ object SharePosterRenderer {
     }
 
     private fun metaLine(input: SharePosterInput): String =
-        listOf(input.author, input.source.ifBlank { "黑卡 HEIKA" }).filter { it.isNotBlank() }.joinToString(" · ")
+        listOf(input.author, input.source.ifBlank { HeikaLocale.t("黑卡 HEIKA") }).filter { it.isNotBlank() }.joinToString(" · ")
 
     private fun resolveBodyExcerpt(input: SharePosterInput): String =
         input.excerpt.trim().ifBlank { input.blurb.trim() }.ifBlank { input.aiSummary.trim() }
@@ -312,7 +313,7 @@ object SharePosterRenderer {
         val coverH = 500f
         drawCover(canvas, cover, MARGIN, coverTop, contentW, coverH, 6f, false)
 
-        progress(SharePosterProgress(72, "合成封面与文字"))
+        progress(SharePosterProgress(72, HeikaLocale.t("合成封面与文字")))
         yield()
 
         var cursor = coverTop + coverH + 40f
@@ -337,7 +338,7 @@ object SharePosterRenderer {
             drawText(canvas, bodyText, MARGIN, cursor, contentW, bodyPaint, maxLines)
         }
 
-        progress(SharePosterProgress(86, "生成二维码"))
+        progress(SharePosterProgress(86, HeikaLocale.t("生成二维码")))
         yield()
         drawSwissFooter(
             canvas = canvas,
@@ -391,7 +392,7 @@ object SharePosterRenderer {
         val rowTop = 128f
         drawCover(canvas, cover, MARGIN, rowTop, thumbSize, thumbSize, 4f, true)
 
-        progress(SharePosterProgress(72, "合成封面与文字"))
+        progress(SharePosterProgress(72, HeikaLocale.t("合成封面与文字")))
         yield()
 
         val textX = MARGIN + thumbSize + 36f
@@ -419,7 +420,7 @@ object SharePosterRenderer {
         val attribution = "— ${input.author.ifBlank { "黑卡创作者" }}"
         drawText(canvas, attribution, MARGIN, FOOTER_TOP - 54f, contentW, textPaint(22f, 0xFF6B655B.toInt(), regular), 1)
 
-        progress(SharePosterProgress(86, "生成二维码"))
+        progress(SharePosterProgress(86, HeikaLocale.t("生成二维码")))
         yield()
         drawSwissFooter(
             canvas = canvas,
@@ -468,7 +469,7 @@ object SharePosterRenderer {
         }
         canvas.drawRect(0f, 300f, WIDTH.toFloat(), coverH, scrim)
 
-        progress(SharePosterProgress(72, "合成封面与文字"))
+        progress(SharePosterProgress(72, HeikaLocale.t("合成封面与文字")))
         yield()
 
         val contentW = WIDTH - MARGIN * 2
@@ -516,7 +517,7 @@ object SharePosterRenderer {
             drawText(canvas, bodyText, MARGIN, bodyTop, contentW, bodyPaint, maxLines)
         }
 
-        progress(SharePosterProgress(86, "生成二维码"))
+        progress(SharePosterProgress(86, HeikaLocale.t("生成二维码")))
         yield()
         drawSwissFooter(
             canvas = canvas,

@@ -1,5 +1,7 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -29,11 +31,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,6 +67,9 @@ import com.heika.nativeapp.ui.HeikaIcons
 import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaReadingPalette
 import com.heika.nativeapp.ui.LocalHeikaBodyTextScale
+import com.heika.nativeapp.ui.HeikaNoticeBus
+import com.heika.nativeapp.ui.HeikaNoticeKind
+import com.heika.nativeapp.ui.LocalHeikaDark
 import com.heika.nativeapp.ui.heikaLikePop
 import com.heika.nativeapp.ui.heikaReadingPalette
 import com.heika.nativeapp.ui.rememberMotionReduced
@@ -103,13 +110,18 @@ fun CommentSheet(
     onReply: (NativeComment) -> Unit,
     focusInput: Boolean,
     onFocusHandled: () -> Unit,
+    onOpenPost: (String) -> Unit = {},
+    onOpenApp: (String) -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = heikaReadingPalette()
+    val darkSurface = LocalHeikaDark.current
     val density = LocalDensity.current
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
+    var refPickerOpen by remember { mutableStateOf(false) }
     // 默认 70%，最多拉到 96%；松手吸附到最近的档位，避免停在半截。
     var fraction by remember { mutableFloatStateOf(0.7f) }
     var expanded by remember { mutableStateOf(false) }
@@ -170,7 +182,7 @@ fun CommentSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (total > 0) "全部评论" else "评论",
+                    if (total > 0) HeikaLocale.t("全部评论") else HeikaLocale.t("评论"),
                     color = palette.title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -186,7 +198,7 @@ fun CommentSheet(
                 ) {
                     Icon(
                         if (expanded) HeikaIcons.Close else HeikaIcons.ArrowUp,
-                        contentDescription = if (expanded) "收起面板" else "展开到全屏",
+                        contentDescription = if (expanded) HeikaLocale.t("收起面板") else HeikaLocale.t("展开到全屏"),
                         tint = palette.muted,
                         modifier = Modifier.size(16.dp),
                     )
@@ -196,14 +208,14 @@ fun CommentSheet(
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = requestDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Close, contentDescription = "关闭评论", tint = palette.muted, modifier = Modifier.size(17.dp))
+                    Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭评论"), tint = palette.muted, modifier = Modifier.size(17.dp))
                 }
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                listOf("hot" to "热门", "new" to "最新").forEach { (key, label) ->
+                listOf("hot" to HeikaLocale.t("热门"), "new" to HeikaLocale.t("最新")).forEach { (key, label) ->
                     val selected = sort == key
                     Text(
                         label,
@@ -224,13 +236,13 @@ fun CommentSheet(
                 if (loading && comments.isEmpty()) item(key = "loading") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = palette.accent)
-                        Text("正在加载评论…", Modifier.padding(top = 8.dp), color = palette.muted, fontSize = 11.sp)
+                        Text(HeikaLocale.t("正在加载评论…"), Modifier.padding(top = 8.dp), color = palette.muted, fontSize = 11.sp)
                     }
                 }
                 if (error != null) item(key = "error") {
                     Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(error, Modifier.weight(1f), color = palette.muted, fontSize = 12.sp)
-                        TextButton(onClick = onRetry) { Text("重试", fontSize = 12.sp) }
+                        TextButton(onClick = onRetry) { Text(HeikaLocale.t("重试"), fontSize = 12.sp) }
                     }
                 }
                 val roots = comments.filter { it.parentId == null || comments.none { parent -> parent.id == it.parentId } }
@@ -239,6 +251,7 @@ fun CommentSheet(
                     CommentEntry(
                         comment = root,
                         palette = palette,
+                        darkSurface = darkSurface,
                         isAuthor = authorId != null && root.authorId == authorId,
                         likeBusy = root.id in likeBusyIds,
                         likeBusyIds = likeBusyIds,
@@ -250,12 +263,15 @@ fun CommentSheet(
                         onLikeReply = { onLike(it.id) },
                         onMoreReply = { onMore(it) },
                         onReplyReply = { onReply(it) },
+                        onOpenPost = { id -> requestDismiss(); onOpenPost(id) },
+                        onOpenApp = { slug -> requestDismiss(); onOpenApp(slug) },
+                        onOpenUrl = onOpenUrl,
                         nested = false,
                     )
                 }
                 if (hasMore) item(key = "more") {
                     Text(
-                        if (loadingMore) "正在加载…" else "加载更多评论",
+                        if (loadingMore) HeikaLocale.t("正在加载…") else HeikaLocale.t("加载更多评论"),
                         Modifier.fillMaxWidth()
                             .clickable(enabled = !loadingMore, onClick = onLoadMore)
                             .padding(vertical = 14.dp),
@@ -265,7 +281,7 @@ fun CommentSheet(
                 }
                 if (!loading && error == null && comments.isEmpty()) item(key = "empty") {
                     Text(
-                        "还没有评论，来聊聊你的想法。",
+                        HeikaLocale.t("还没有评论，来聊聊你的想法。"),
                         Modifier.fillMaxWidth().padding(vertical = 26.dp),
                         color = palette.muted,
                         fontSize = 12.sp,
@@ -278,9 +294,9 @@ fun CommentSheet(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(palette.line))
                 if (replyToName != null) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("回复 $replyToName", Modifier.weight(1f), color = palette.accent, fontSize = 11.sp)
+                        Text(HeikaLocale.t("回复 $replyToName"), Modifier.weight(1f), color = palette.accent, fontSize = 11.sp)
                         Text(
-                            "取消",
+                            HeikaLocale.t("取消"),
                             Modifier.clickable(enabled = !sending) { onCancelReply() }.padding(horizontal = 8.dp, vertical = 4.dp),
                             color = palette.muted,
                             fontSize = 11.sp,
@@ -288,9 +304,21 @@ fun CommentSheet(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
+                    IconButton(
+                        enabled = !sending,
+                        onClick = { refPickerOpen = true },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            HeikaIcons.Add,
+                            contentDescription = HeikaLocale.t("引用文章或应用"),
+                            tint = palette.secondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     Box(
                         Modifier.weight(1f).heightIn(min = 40.dp, max = 96.dp)
                             .clip(RoundedCornerShape(12.dp))
@@ -303,38 +331,73 @@ fun CommentSheet(
                             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                             enabled = !sending,
                             maxLines = 4,
-                            textStyle = androidx.compose.ui.text.TextStyle(color = palette.body, fontSize = 14.sp, lineHeight = 20.sp),
+                            textStyle = androidx.compose.ui.text.TextStyle(color = palette.body, fontSize = 14.sp, lineHeight = 20.sp, fontFamily = LocalTextStyle.current.fontFamily),
                             decorationBox = { inner ->
                                 Box {
-                                    if (draft.isEmpty()) Text("说说你的想法…", color = palette.muted, fontSize = 14.sp)
+                                    if (draft.isEmpty()) Text(HeikaLocale.t("说说你的想法…"), color = palette.muted, fontSize = 14.sp)
                                     inner()
                                 }
                             },
                         )
                     }
-                    IconButton(
-                        enabled = !sending,
-                        onClick = {
-                            if (draft.isBlank()) {
-                                focusRequester.requestFocus()
-                                keyboard?.show()
-                            } else onSend()
-                        },
-                        modifier = Modifier.size(44.dp),
+                    val canSend = draft.isNotBlank() && !sending
+                    val sendBg = when {
+                        canSend || sending -> if (darkSurface) Color(0xFFFFFFFF) else Color(0xFF141414)
+                        else -> if (darkSurface) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                    }
+                    val sendTint = when {
+                        canSend || sending -> if (darkSurface) Color(0xFF111111) else Color(0xFFFFFFFF)
+                        else -> palette.muted
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 8.dp, end = 2.dp, bottom = 1.dp)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(sendBg)
+                            .clickable(enabled = !sending) {
+                                if (draft.isBlank()) {
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                } else onSend()
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
-                        else Icon(
-                            if (draft.isBlank()) HeikaIcons.Comment else HeikaIcons.Send,
-                            contentDescription = if (draft.isBlank()) "聚焦输入框" else "发送评论",
-                            tint = if (draft.isNotBlank()) palette.accent else palette.muted,
-                            modifier = Modifier.size(21.dp),
-                        )
+                        if (sending) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = sendTint)
+                        } else {
+                            Icon(
+                                HeikaIcons.ArrowUp,
+                                contentDescription = if (draft.isBlank()) HeikaLocale.t("聚焦输入框") else HeikaLocale.t("发送评论"),
+                                tint = sendTint,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
                 }
             }
         }
         }
     }
+
+    BackHandler(enabled = visible && refPickerOpen) { refPickerOpen = false }
+    CommentReferencePickerSheet(
+        visible = visible && refPickerOpen,
+        currentCount = countCommentReferences(draft),
+        darkSurface = darkSurface,
+        onSelectToken = { token ->
+            val (next, added) = appendCommentReference(draft, token)
+            if (added) {
+                onDraftChange(next)
+            } else {
+                HeikaNoticeBus.show(
+                    HeikaLocale.t("每条评论最多引用 $MAX_COMMENT_REFERENCES 个内容或已达字数上限"),
+                    HeikaNoticeKind.WARNING,
+                )
+            }
+        },
+        onDismiss = { refPickerOpen = false },
+    )
 
     // 从底栏输入框进入时，面板展开后再聚焦，避免键盘和动画抢帧。
     LaunchedEffect(visible, focusInput) {
@@ -351,6 +414,7 @@ fun CommentSheet(
 private fun CommentEntry(
     comment: NativeComment,
     palette: HeikaReadingPalette,
+    darkSurface: Boolean,
     isAuthor: Boolean,
     likeBusy: Boolean,
     likeBusyIds: Set<String>,
@@ -362,6 +426,9 @@ private fun CommentEntry(
     onLikeReply: (NativeComment) -> Unit,
     onMoreReply: (NativeComment) -> Unit,
     onReplyReply: (NativeComment) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenApp: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
     nested: Boolean,
     replyTargetName: String? = null,
 ) {
@@ -384,29 +451,41 @@ private fun CommentEntry(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (comment.pinned) Text(
+                    HeikaLocale.t("置顶"),
+                    Modifier.clip(RoundedCornerShape(4.dp)).background(palette.accent.copy(alpha = .16f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    color = palette.accent,
+                    fontSize = 9.sp,
+                )
                 if (isAuthor) Text(
-                    "作者",
+                    HeikaLocale.t("作者"),
                     Modifier.clip(RoundedCornerShape(4.dp)).background(palette.accent.copy(alpha = .16f)).padding(horizontal = 5.dp, vertical = 1.dp),
                     color = palette.accent,
                     fontSize = 9.sp,
                 )
             }
-            Text(
-                if (replyTargetName == null) comment.body else "回复 $replyTargetName：${comment.body}",
+            CommentInlineText(
+                text = comment.body,
+                prefix = if (replyTargetName == null) "" else HeikaLocale.t("回复 $replyTargetName："),
                 color = palette.body,
                 fontSize = 14.sp * bodyScale,
                 lineHeight = 21.sp * bodyScale,
+                accentColor = palette.accent,
+                darkSurface = darkSurface,
+                onOpenPost = onOpenPost,
+                onOpenApp = onOpenApp,
+                onOpenUrl = onOpenUrl,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(comment.createdAt.take(10), color = palette.muted, fontSize = 11.sp)
                 Text(
-                    "回复",
+                    HeikaLocale.t("回复"),
                     Modifier.clickable(onClick = onReply).padding(horizontal = 10.dp, vertical = 6.dp),
                     color = palette.muted,
                     fontSize = 11.sp,
                 )
                 if (replyCount > 0) Text(
-                    if (repliesOpen) "收起回复" else "展开 $replyCount 条回复",
+                    if (repliesOpen) HeikaLocale.t("收起回复") else HeikaLocale.t("展开 $replyCount 条回复"),
                     Modifier.clickable { repliesOpen = !repliesOpen }.padding(horizontal = 2.dp, vertical = 6.dp),
                     color = palette.accent,
                     fontSize = 11.sp,
@@ -415,14 +494,14 @@ private fun CommentEntry(
                 IconButton(onClick = onLike, enabled = !likeBusy, modifier = Modifier.size(30.dp)) {
                     Icon(
                         if (comment.liked) HeikaIcons.LikeFilled else HeikaIcons.LikeOutline,
-                        contentDescription = "评论点赞",
+                        contentDescription = HeikaLocale.t("评论点赞"),
                         tint = if (comment.liked) palette.accent else palette.muted,
                         modifier = Modifier.size(15.dp).heikaLikePop(comment.liked, triggerHaptic = true),
                     )
                 }
                 if (comment.likeCount > 0) Text(comment.likeCount.toString(), color = palette.muted, fontSize = 10.sp)
                 IconButton(onClick = onMore, modifier = Modifier.size(30.dp)) {
-                    Icon(HeikaIcons.More, contentDescription = "评论操作", tint = palette.muted, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.More, contentDescription = HeikaLocale.t("评论操作"), tint = palette.muted, modifier = Modifier.size(16.dp))
                 }
             }
             HeikaExpandable(visible = repliesOpen && replies.isNotEmpty()) {
@@ -431,6 +510,7 @@ private fun CommentEntry(
                         CommentEntry(
                             comment = reply,
                             palette = palette,
+                            darkSurface = darkSurface,
                             isAuthor = isAuthor && reply.authorId == comment.authorId,
                             likeBusy = reply.id in likeBusyIds,
                             likeBusyIds = likeBusyIds,
@@ -442,6 +522,9 @@ private fun CommentEntry(
                             onLikeReply = {},
                             onMoreReply = {},
                             onReplyReply = {},
+                            onOpenPost = onOpenPost,
+                            onOpenApp = onOpenApp,
+                            onOpenUrl = onOpenUrl,
                             nested = true,
                             replyTargetName = comment.author,
                         )

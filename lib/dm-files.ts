@@ -10,9 +10,9 @@ export const DM_RETENTION_DAYS: Record<DmMembershipTier, number> = {
 };
 
 export const DM_FILE_LIMIT_MB: Record<DmMembershipTier, number> = {
-  free: 20,
-  plus: 30,
-  pro: 50,
+  free: 100,
+  plus: 200,
+  pro: 300,
 };
 
 export const DM_ALLOWED_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx"] as const;

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.runtime.Immutable
 import java.time.DayOfWeek
 import java.time.Instant
@@ -17,39 +18,40 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class CreatorMainTab(val key: String, val label: String) {
-    HOME("home", "首页"),
-    ANALYTICS("analytics", "数据中心"),
-    INSPIRATION("inspiration", "创作灵感"),
-    CHECK("check", "账号检测"),
+    HOME("home", HeikaLocale.t("首页")),
+    ANALYTICS("analytics", HeikaLocale.t("数据中心")),
+    INSPIRATION("inspiration", HeikaLocale.t("创作灵感")),
+    CHECK("check", HeikaLocale.t("账号检测")),
 }
 
 enum class CreatorAnalyticsSub(val key: String, val label: String) {
-    OVERVIEW("overview", "总览"),
-    WORKS("works", "作品分析"),
-    FANS("fans", "粉丝分析"),
-    REWARDS("rewards", "激励分析"),
+    OVERVIEW("overview", HeikaLocale.t("总览")),
+    WORKS("works", HeikaLocale.t("作品")),
+    FANS("fans", HeikaLocale.t("粉丝")),
+    REWARDS("rewards", HeikaLocale.t("激励")),
+    BOOST("boost", HeikaLocale.t("卡包")),
 }
 
 enum class CreatorInspirationTab(val key: String, val label: String) {
-    EVENTS("events", "官方活动"),
-    TOPICS("topics", "热门话题"),
-    TRENDING("trending", "大家在搜"),
-    FANS("fans", "粉丝爱看"),
+    EVENTS("events", HeikaLocale.t("官方活动")),
+    TOPICS("topics", HeikaLocale.t("热门话题")),
+    TRENDING("trending", HeikaLocale.t("大家在搜")),
+    FANS("fans", HeikaLocale.t("粉丝爱看")),
 }
 
 enum class CreatorRangeDays(val days: Int, val label: String) {
-    D7(7, "7天"),
-    D30(30, "30天"),
-    D90(90, "90天"),
+    D7(7, HeikaLocale.t("7天")),
+    D30(30, HeikaLocale.t("30天")),
+    D90(90, HeikaLocale.t("90天")),
 }
 
 enum class CreatorTrendMetric(val key: String, val label: String, val isDelta: Boolean = false) {
-    VIEWS("views", "阅读量"),
-    INTERACTIONS("interactions", "互动量"),
-    NET_FOLLOWERS("netFollowers", "净增粉丝", isDelta = true),
-    GAINED("gained", "新增关注"),
-    UNFOLLOWS("unfollows", "取关人数"),
-    REVISITS("revisits", "回访读者"),
+    VIEWS("views", HeikaLocale.t("阅读量")),
+    INTERACTIONS("interactions", HeikaLocale.t("互动量")),
+    NET_FOLLOWERS("netFollowers", HeikaLocale.t("净增粉丝"), isDelta = true),
+    GAINED("gained", HeikaLocale.t("新增关注")),
+    UNFOLLOWS("unfollows", HeikaLocale.t("取关人数")),
+    REVISITS("revisits", HeikaLocale.t("回访读者")),
 }
 
 @Immutable
@@ -68,6 +70,7 @@ data class CreatorRedDots(
     val works: Boolean = false,
     val fans: Boolean = false,
     val rewards: Boolean = false,
+    val boost: Boolean = false,
     val inspiration: Boolean = false,
     val check: Boolean = false,
 )
@@ -178,6 +181,7 @@ data class CreatorWork(
     val durationSec: Int?,
     val status: String,
     val topic: String?,
+    val tagsCount: Int = 0,
     val publishedAt: String?,
     val createdAt: String?,
     val views: Int,
@@ -362,6 +366,149 @@ data class CreatorAnalyticsData(
     val diagnosticTips: List<String>,
     val weeklyCalendar: List<CreatorCalendarDay>,
     val incentives: CreatorIncentiveSummary?,
+    val boostSummary: CreatorBoostAnalyticsSummary? = null,
+)
+
+@Immutable
+data class CreatorBoostAnalyticsSummary(
+    val availableCount: Int = 0,
+    val activeCount: Int = 0,
+    val expiringSoonCount: Int = 0,
+    val checkinStreakDays: Int = 0,
+    val checkinCycleProgress: Int = 0,
+    val checkedInToday: Boolean = false,
+    val activeByPostId: Map<String, String> = emptyMap(),
+    val nextPostMilestone: Int? = null,
+    val exposureCardCount: Int = 0,
+    val speedCardCount: Int = 0,
+    val currentMultiplier: Double = 1.5,
+    val nextCheckinCardType: String? = null,
+    val nextCheckinTargetImpressions: Int? = null,
+    val dotVersion: String = "",
+)
+
+@Immutable
+data class CreatorContributionTier(
+    val level: Int = 1,
+    val label: String = "初芽创作者",
+    val multiplier: Double = 1.5,
+    val cumulativePoints: Int = 0,
+    val recentPosts7d: Int = 0,
+    val nextLevel: Int? = null,
+    val nextLabel: String? = null,
+    val nextMultiplier: Double? = null,
+    val nextPointsThreshold: Int? = null,
+    val pointsRemaining: Int = 0,
+    val progressPct: Double = 0.0,
+)
+
+fun normalizeBoostCardType(raw: String?): String =
+    if (raw.orEmpty().trim().lowercase(Locale.ROOT) == "exposure_pack") "exposure_pack" else "speed_7d"
+
+fun normalizeBoostCardTitle(raw: String?, cardType: String?): String {
+    val isExposure = normalizeBoostCardType(cardType) == "exposure_pack"
+    val cleaned = raw.orEmpty().trim()
+    if (cleaned.isEmpty()) return if (isExposure) "曝光卡" else "流量卡"
+    return cleaned.replace(Regex("^7\\s*流量卡"), "流量卡")
+}
+
+@Immutable
+data class CreatorBoostCard(
+    val id: String,
+    val cardType: String,
+    val title: String,
+    val durationDays: Int,
+    val boostWeight: Double,
+    val sourceType: String,
+    val sourceRef: String?,
+    val status: String,
+    val expiresAt: String?,
+    val postId: String?,
+    val postTitle: String?,
+    val postCoverUrl: String?,
+    val startedAt: String?,
+    val endsAt: String?,
+    val settledAt: String?,
+    val baselineViews: Int,
+    val baselineLikes: Int,
+    val baselineBookmarks: Int,
+    val currentViews: Int,
+    val currentLikes: Int,
+    val currentBookmarks: Int,
+    val resultViews: Int,
+    val resultLikes: Int,
+    val resultBookmarks: Int,
+    val createdAt: String?,
+    val targetImpressions: Int = 0,
+    val deliveredImpressions: Int = 0,
+    val lockedMultiplier: Double = 0.0,
+    val displayBadge: String? = null,
+) {
+    val isExposurePack: Boolean
+        get() = normalizeBoostCardType(cardType) == "exposure_pack"
+    val effectiveMultiplier: Double
+        get() = when {
+            lockedMultiplier > 0.0 -> lockedMultiplier
+            boostWeight > 0.0 -> boostWeight
+            else -> 1.5
+        }
+    val progressFraction: Float
+        get() = if (targetImpressions > 0) {
+            (deliveredImpressions.toFloat() / targetImpressions.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    val deltaViews: Int
+        get() = if (status == "used") resultViews else if (currentViews > baselineViews) currentViews - baselineViews else resultViews
+    val deltaLikes: Int
+        get() = if (status == "used") resultLikes else if (currentLikes > baselineLikes) currentLikes - baselineLikes else resultLikes
+    val deltaBookmarks: Int
+        get() = if (status == "used") resultBookmarks else if (currentBookmarks > baselineBookmarks) currentBookmarks - baselineBookmarks else resultBookmarks
+}
+
+@Immutable
+data class CreatorBoostSummary(
+    val availableCount: Int = 0,
+    val activeCount: Int = 0,
+    val usedCount: Int = 0,
+    val expiredCount: Int = 0,
+    val expiringSoonCount: Int = 0,
+    val checkinStreakDays: Int = 0,
+    val checkinCycleProgress: Int = 0,
+    val checkedInToday: Boolean = false,
+    val daysUntilNextCard: Int = 4,
+    val nextPostMilestone: Int? = null,
+    val publishedPostCount: Int = 0,
+    val exposureCardCount: Int = 0,
+    val speedCardCount: Int = 0,
+    val currentMultiplier: Double = 1.5,
+    val currentTierLevel: Int = 1,
+    val currentTierLabel: String = "初芽创作者",
+    val nextCheckinCardType: String? = null,
+    val nextCheckinTargetImpressions: Int? = null,
+    val dotVersion: String = "",
+)
+
+@Immutable
+data class CreatorBoostEligiblePost(
+    val id: String,
+    val title: String,
+    val coverUrl: String?,
+    val views: Int,
+    val likes: Int,
+    val bookmarks: Int,
+    val createdAt: String?,
+    val activeBoostCardId: String?,
+)
+
+@Immutable
+data class CreatorBoostBagData(
+    val cards: List<CreatorBoostCard> = emptyList(),
+    val summary: CreatorBoostSummary = CreatorBoostSummary(),
+    val eligiblePosts: List<CreatorBoostEligiblePost> = emptyList(),
+    val expiringCards: List<CreatorBoostCard> = emptyList(),
+    val breakoutPosts: List<CreatorBoostEligiblePost> = emptyList(),
+    val contributionTier: CreatorContributionTier? = null,
 )
 
 @Immutable
@@ -467,7 +614,7 @@ object CreatorParsers {
         val stageObj = profileObj.optJSONObject("stage") ?: JSONObject()
         val profile = CreatorProfile(
             id = profileObj.optCleanString("id").orEmpty(),
-            nickname = profileObj.optCleanString("nickname") ?: "创作者",
+            nickname = profileObj.optCleanString("nickname") ?: HeikaLocale.t("创作者"),
             avatarUrl = profileObj.optCleanString("avatarUrl") ?: profileObj.optCleanString("avatar_url"),
             bio = profileObj.optCleanString("bio").orEmpty(),
             accountStatus = profileObj.optCleanString("accountStatus") ?: "normal",
@@ -477,8 +624,8 @@ object CreatorParsers {
             mfaEnabled = profileObj.optBoolean("mfaEnabled", false),
             stage = CreatorStage(
                 key = stageObj.optCleanString("key") ?: "starter",
-                title = stageObj.optCleanString("title") ?: "萌新创作者",
-                description = stageObj.optCleanString("description") ?: "持续创作，解锁更多成长权益",
+                title = stageObj.optCleanString("title") ?: HeikaLocale.t("萌新创作者"),
+                description = stageObj.optCleanString("description") ?: HeikaLocale.t("持续创作，解锁更多成长权益"),
                 progress = stageObj.optInt("progress", 0).coerceAtLeast(0),
                 target = stageObj.optInt("target", 1).coerceAtLeast(1),
             ),
@@ -551,7 +698,7 @@ object CreatorParsers {
         val sources = fansObj.optJSONArray("sources").toObjects().map { obj ->
             CreatorSourceItem(
                 key = obj.optCleanString("key").orEmpty(),
-                label = obj.optCleanString("label") ?: "其他",
+                label = obj.optCleanString("label") ?: HeikaLocale.t("其他"),
                 count = obj.optInt("count", 0),
                 pct = obj.optNullableDouble("pct") ?: 0.0,
                 deltaPct = obj.optNullableDouble("deltaPct"),
@@ -585,7 +732,7 @@ object CreatorParsers {
         val missions = rewardsObj.optJSONArray("weeklyMissions").toObjects().map { obj ->
             CreatorWeeklyMission(
                 key = obj.optCleanString("key").orEmpty(),
-                title = obj.optCleanString("title") ?: "创作者任务",
+                title = obj.optCleanString("title") ?: HeikaLocale.t("创作者任务"),
                 description = obj.optCleanString("description").orEmpty(),
                 progress = obj.optInt("progress", 0).coerceAtLeast(0),
                 target = obj.optInt("target", 1).coerceAtLeast(1),
@@ -596,7 +743,7 @@ object CreatorParsers {
         val rewards = CreatorRewards(
             expTotal = rewardsObj.optInt("expTotal", 0),
             level = rewardsObj.optInt("level", 1).coerceAtLeast(1),
-            levelTitle = rewardsObj.optCleanString("levelTitle") ?: "初遇创作者",
+            levelTitle = rewardsObj.optCleanString("levelTitle") ?: HeikaLocale.t("初遇创作者"),
             seriesCount = rewardsObj.optInt("seriesCount", 0),
             totalUrges = rewardsObj.optInt("totalUrges", 0),
             periodUrges = rewardsObj.optInt("periodUrges", 0),
@@ -643,6 +790,7 @@ object CreatorParsers {
         }
 
         val incentives = root.optJSONObject("incentives")?.let(::parseIncentives)
+        val boostSummary = root.optJSONObject("boostSummary")?.let(::parseBoostAnalyticsSummary)
 
         return CreatorAnalyticsData(
             days = days,
@@ -660,6 +808,158 @@ object CreatorParsers {
             diagnosticTips = tips,
             weeklyCalendar = calendar,
             incentives = incentives,
+            boostSummary = boostSummary,
+        )
+    }
+
+    private fun parseBoostAnalyticsSummary(obj: JSONObject): CreatorBoostAnalyticsSummary {
+        val activeMap = mutableMapOf<String, String>()
+        obj.optJSONObject("activeByPostId")?.let { mapObj ->
+            val keys = mapObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val nestedId = mapObj.optJSONObject(k)?.optCleanString("id")
+                val v = nestedId ?: mapObj.optCleanString(k) ?: k
+                if (k.isNotBlank()) activeMap[k] = v
+            }
+        }
+        return CreatorBoostAnalyticsSummary(
+            availableCount = obj.optInt("availableCount", 0).coerceAtLeast(0),
+            activeCount = obj.optInt("activeCount", 0).coerceAtLeast(0),
+            expiringSoonCount = obj.optInt("expiringSoonCount", 0).coerceAtLeast(0),
+            checkinStreakDays = obj.optInt("checkinStreakDays", 0).coerceAtLeast(0),
+            checkinCycleProgress = obj.optInt("checkinCycleProgress", 0).coerceIn(0, 4),
+            checkedInToday = obj.optBoolean("checkedInToday", false),
+            activeByPostId = activeMap,
+            nextPostMilestone = obj.optNullableInt("nextPostMilestone"),
+            exposureCardCount = obj.optInt("exposureCardCount", 0).coerceAtLeast(0),
+            speedCardCount = obj.optInt("speedCardCount", 0).coerceAtLeast(0),
+            currentMultiplier = obj.optNullableDouble("currentMultiplier") ?: 1.5,
+            nextCheckinCardType = obj.optCleanString("nextCheckinCardType") ?: obj.optCleanString("next_checkin_card_type"),
+            nextCheckinTargetImpressions = obj.optNullableInt("nextCheckinTargetImpressions") ?: obj.optNullableInt("next_checkin_target_impressions"),
+            dotVersion = obj.optCleanString("dotVersion").orEmpty(),
+        )
+    }
+
+    private fun parseContributionTier(obj: JSONObject?): CreatorContributionTier? {
+        if (obj == null) return null
+        return CreatorContributionTier(
+            level = obj.optInt("level", 1).coerceAtLeast(1),
+            label = obj.optCleanString("label") ?: HeikaLocale.t("初芽创作者"),
+            multiplier = obj.optNullableDouble("multiplier") ?: 1.5,
+            cumulativePoints = obj.optInt("cumulativePoints", 0).coerceAtLeast(0),
+            recentPosts7d = obj.optInt("recentPosts7d", 0).coerceAtLeast(0),
+            nextLevel = obj.optNullableInt("nextLevel"),
+            nextLabel = obj.optCleanString("nextLabel"),
+            nextMultiplier = obj.optNullableDouble("nextMultiplier"),
+            nextPointsThreshold = obj.optNullableInt("nextPointsThreshold"),
+            pointsRemaining = obj.optInt("pointsRemaining", 0).coerceAtLeast(0),
+            progressPct = (obj.optNullableDouble("progressPct") ?: 0.0).coerceIn(0.0, 100.0),
+        )
+    }
+
+    fun parseBoostCard(obj: JSONObject): CreatorBoostCard {
+        val postObj = obj.optJSONObject("post")
+        val rawType = obj.optCleanString("cardType") ?: obj.optCleanString("card_type")
+        val normalizedType = normalizeBoostCardType(rawType)
+        val targetImpr = obj.optInt("targetImpressions", obj.optInt("target_impressions", 0)).coerceAtLeast(0)
+        val deliveredImpr = obj.optInt("deliveredImpressions", obj.optInt("delivered_impressions", 0)).coerceAtLeast(0)
+        val boostWeight = obj.optNullableDouble("boostWeight") ?: obj.optNullableDouble("boost_weight") ?: 1.5
+        val lockedMult = obj.optNullableDouble("appliedMultiplier")
+            ?: obj.optNullableDouble("applied_multiplier")
+            ?: obj.optNullableDouble("lockedMultiplier")
+            ?: obj.optNullableDouble("locked_multiplier")
+            ?: boostWeight
+        val defaultTitle = if (normalizedType == "exposure_pack") {
+            if (targetImpr > 0) "+${formatCompactNumber(targetImpr)} 曝光卡" else "曝光卡"
+        } else {
+            "流量卡"
+        }
+        return CreatorBoostCard(
+            id = obj.optCleanString("id").orEmpty(),
+            cardType = normalizedType,
+            title = normalizeBoostCardTitle(obj.optCleanString("title") ?: defaultTitle, normalizedType),
+            durationDays = obj.optInt("durationDays", obj.optInt("duration_days", 7)).coerceAtLeast(1),
+            boostWeight = boostWeight,
+            sourceType = obj.optCleanString("sourceType") ?: obj.optCleanString("source_type") ?: "system",
+            sourceRef = obj.optCleanString("sourceRef") ?: obj.optCleanString("source_ref"),
+            status = obj.optCleanString("status") ?: "available",
+            expiresAt = obj.optCleanString("expiresAt") ?: obj.optCleanString("expires_at"),
+            postId = obj.optCleanString("postId") ?: obj.optCleanString("post_id") ?: postObj?.optCleanString("id"),
+            postTitle = obj.optCleanString("postTitle") ?: obj.optCleanString("post_title") ?: postObj?.optCleanString("title"),
+            postCoverUrl = obj.optCleanString("postCoverUrl") ?: obj.optCleanString("post_cover_url") ?: postObj?.optCleanString("coverUrl"),
+            startedAt = obj.optCleanString("startedAt") ?: obj.optCleanString("started_at"),
+            endsAt = obj.optCleanString("endsAt") ?: obj.optCleanString("ends_at"),
+            settledAt = obj.optCleanString("settledAt") ?: obj.optCleanString("settled_at"),
+            baselineViews = obj.optInt("baselineViews", 0).coerceAtLeast(0),
+            baselineLikes = obj.optInt("baselineLikes", 0).coerceAtLeast(0),
+            baselineBookmarks = obj.optInt("baselineBookmarks", 0).coerceAtLeast(0),
+            currentViews = obj.optInt("currentViews", obj.optInt("baselineViews", 0)).coerceAtLeast(0),
+            currentLikes = obj.optInt("currentLikes", obj.optInt("baselineLikes", 0)).coerceAtLeast(0),
+            currentBookmarks = obj.optInt("currentBookmarks", obj.optInt("baselineBookmarks", 0)).coerceAtLeast(0),
+            resultViews = obj.optInt("resultViews", 0).coerceAtLeast(0),
+            resultLikes = obj.optInt("resultLikes", 0).coerceAtLeast(0),
+            resultBookmarks = obj.optInt("resultBookmarks", 0).coerceAtLeast(0),
+            createdAt = obj.optCleanString("createdAt") ?: obj.optCleanString("created_at"),
+            targetImpressions = targetImpr,
+            deliveredImpressions = deliveredImpr,
+            lockedMultiplier = lockedMult,
+            displayBadge = obj.optCleanString("displayBadge") ?: obj.optCleanString("display_badge"),
+        )
+    }
+
+    private fun parseEligiblePost(obj: JSONObject): CreatorBoostEligiblePost {
+        val explicitCardId = obj.optCleanString("activeBoostCardId") ?: obj.optCleanString("active_boost_card_id")
+        val hasActive = obj.optBoolean("hasActiveBoost", false)
+        return CreatorBoostEligiblePost(
+            id = obj.optCleanString("id").orEmpty(),
+            title = obj.optCleanString("title") ?: HeikaLocale.t("未命名作品"),
+            coverUrl = obj.optCleanString("coverUrl") ?: obj.optCleanString("cover_url"),
+            views = obj.optInt("views", 0).coerceAtLeast(0),
+            likes = obj.optInt("likes", 0).coerceAtLeast(0),
+            bookmarks = obj.optInt("bookmarks", obj.optInt("saves", 0)).coerceAtLeast(0),
+            createdAt = obj.optCleanString("createdAt") ?: obj.optCleanString("created_at"),
+            activeBoostCardId = explicitCardId ?: if (hasActive) "active" else null,
+        )
+    }
+
+    fun parseBoostCards(root: JSONObject): CreatorBoostBagData {
+        val cards = root.optJSONArray("cards").toObjects().map(::parseBoostCard).filter { it.id.isNotBlank() }
+        val availableCards = cards.filter { it.status == "available" }
+        val contributionTier = parseContributionTier(root.optJSONObject("contributionTier"))
+        val sObj = root.optJSONObject("summary") ?: JSONObject()
+        val summary = CreatorBoostSummary(
+            availableCount = sObj.optInt("availableCount", availableCards.size).coerceAtLeast(0),
+            activeCount = sObj.optInt("activeCount", cards.count { it.status == "active" }).coerceAtLeast(0),
+            usedCount = sObj.optInt("usedCount", cards.count { it.status == "used" }).coerceAtLeast(0),
+            expiredCount = sObj.optInt("expiredCount", cards.count { it.status == "expired" }).coerceAtLeast(0),
+            expiringSoonCount = sObj.optInt("expiringSoonCount", 0).coerceAtLeast(0),
+            checkinStreakDays = sObj.optInt("checkinStreakDays", 0).coerceAtLeast(0),
+            checkinCycleProgress = sObj.optInt("checkinCycleProgress", 0).coerceIn(0, 4),
+            checkedInToday = sObj.optBoolean("checkedInToday", false),
+            daysUntilNextCard = sObj.optInt("daysUntilNextCard", 4).coerceIn(0, 4),
+            nextPostMilestone = sObj.optNullableInt("nextPostMilestone"),
+            publishedPostCount = sObj.optInt("publishedPostCount", 0).coerceAtLeast(0),
+            exposureCardCount = sObj.optInt("exposureCardCount", availableCards.count { it.isExposurePack }).coerceAtLeast(0),
+            speedCardCount = sObj.optInt("speedCardCount", availableCards.count { !it.isExposurePack }).coerceAtLeast(0),
+            currentMultiplier = sObj.optNullableDouble("currentMultiplier") ?: contributionTier?.multiplier ?: 1.5,
+            currentTierLevel = sObj.optInt("currentTierLevel", contributionTier?.level ?: 1).coerceAtLeast(1),
+            currentTierLabel = sObj.optCleanString("currentTierLabel") ?: contributionTier?.label ?: HeikaLocale.t("初芽创作者"),
+            nextCheckinCardType = sObj.optCleanString("nextCheckinCardType") ?: sObj.optCleanString("next_checkin_card_type"),
+            nextCheckinTargetImpressions = sObj.optNullableInt("nextCheckinTargetImpressions") ?: sObj.optNullableInt("next_checkin_target_impressions"),
+            dotVersion = sObj.optCleanString("dotVersion").orEmpty(),
+        )
+        val eligible = root.optJSONArray("eligiblePosts").toObjects().map(::parseEligiblePost).filter { it.id.isNotBlank() }
+        val sugObj = root.optJSONObject("suggestions") ?: JSONObject()
+        val expiring = sugObj.optJSONArray("expiringCards").toObjects().map(::parseBoostCard).filter { it.id.isNotBlank() }
+        val breakout = sugObj.optJSONArray("breakoutPosts").toObjects().map(::parseEligiblePost).filter { it.id.isNotBlank() }
+        return CreatorBoostBagData(
+            cards = cards,
+            summary = summary,
+            eligiblePosts = eligible,
+            expiringCards = expiring,
+            breakoutPosts = breakout,
+            contributionTier = contributionTier,
         )
     }
 
@@ -689,7 +989,7 @@ object CreatorParsers {
         return CreatorWork(
             id = obj.optCleanString("id").orEmpty(),
             clientId = obj.optNullableInt("clientId"),
-            title = obj.optCleanString("title") ?: "未命名作品",
+            title = obj.optCleanString("title") ?: HeikaLocale.t("未命名作品"),
             summary = obj.optCleanString("summary").orEmpty(),
             coverUrl = obj.optCleanString("coverUrl"),
             isVideo = obj.optBoolean("isVideo", false),
@@ -699,6 +999,12 @@ object CreatorParsers {
             durationSec = obj.optNullableInt("durationSec") ?: obj.optNullableInt("videoDuration"),
             status = obj.optCleanString("status") ?: "published",
             topic = obj.optCleanString("topic"),
+            tagsCount = obj.optJSONArray("tags")?.length()
+                ?: obj.optNullableInt("tagsCount")
+                ?: obj.optCleanString("topic")
+                    ?.split(Regex("[,，、\\s#]+"))
+                    ?.count { it.isNotBlank() }
+                ?: 0,
             publishedAt = obj.optCleanString("publishedAt"),
             createdAt = obj.optCleanString("createdAt"),
             views = obj.optInt("views", 0),
@@ -730,9 +1036,9 @@ object CreatorParsers {
         val remaining = nextObj?.optNullableInt("remaining")
             ?: if (nextTarget != null) (nextTarget - count).coerceAtLeast(0) else 0
         val tierLabel = obj.optCleanString("tierLabel") ?: when {
-            activityMult >= 1.5 -> "高产创作者 ×1.5"
-            activityMult >= 1.2 -> "稳定更新 ×1.2"
-            else -> "基础激励 ×1.0"
+            activityMult >= 1.5 -> HeikaLocale.t("高产创作者 ×1.5")
+            activityMult >= 1.2 -> HeikaLocale.t("稳定更新 ×1.2")
+            else -> HeikaLocale.t("基础激励 ×1.0")
         }
         val rules = obj.optJSONArray("rules").toObjects().map { r ->
             CreatorIncentiveRule(
@@ -745,7 +1051,7 @@ object CreatorParsers {
             CreatorIncentiveLedgerItem(
                 postId = l.optCleanString("postId") ?: l.optCleanString("id").orEmpty(),
                 clientId = l.optNullableInt("clientId"),
-                title = l.optCleanString("title") ?: "未命名作品",
+                title = l.optCleanString("title") ?: HeikaLocale.t("未命名作品"),
                 coverUrl = l.optCleanString("coverUrl"),
                 basePoints = l.optInt("basePoints", 0),
                 qualityBonus = l.optNullableInt("qualityBonus") ?: l.optInt("engagementBonus", 0),
@@ -785,7 +1091,7 @@ object CreatorParsers {
         val perks = obj.optJSONArray("perks").toObjects().map { p ->
             CreatorPerk(
                 key = p.optCleanString("key").orEmpty(),
-                title = p.optCleanString("title") ?: "里程碑权益",
+                title = p.optCleanString("title") ?: HeikaLocale.t("里程碑权益"),
                 description = p.optCleanString("description").orEmpty(),
                 thresholdPoints = p.optInt("thresholdPoints", 0).coerceAtLeast(0),
                 rewardExp = p.optInt("rewardExp", 0).coerceAtLeast(0),
@@ -835,7 +1141,7 @@ object CreatorParsers {
             val rawTopic = obj.optCleanString("topicName") ?: obj.optCleanString("tagName") ?: rawName
             CreatorInspirationItem(
                 id = obj.optCleanString("id") ?: "insp-${tab.key}-$idx",
-                title = obj.optCleanString("title") ?: rawName ?: "热门选题",
+                title = obj.optCleanString("title") ?: rawName ?: HeikaLocale.t("热门选题"),
                 description = obj.optCleanString("description").orEmpty(),
                 badge = obj.optCleanString("badge"),
                 topicName = rawTopic?.takeIf { it != "未分类" },
@@ -982,28 +1288,28 @@ fun mapAccountStatus(raw: String?, explicitLabel: String? = null): StatusDisplay
         else -> "pass"
     }
     val label = explicitLabel?.takeIf { it.isNotBlank() } ?: when (tone) {
-        "warn" -> "状态待关注"
-        "fail" -> "账号受限"
-        else -> "账号正常"
+        "warn" -> HeikaLocale.t("状态待关注")
+        "fail" -> HeikaLocale.t("账号受限")
+        else -> HeikaLocale.t("账号正常")
     }
     return StatusDisplay(label, tone)
 }
 
 fun mapWorkStatus(raw: String?): StatusDisplay = when (raw.orEmpty().lowercase(Locale.ROOT)) {
-    "published", "" -> StatusDisplay("已发布", "green")
-    "pending_review", "pending" -> StatusDisplay("审核中", "amber")
-    "draft" -> StatusDisplay("草稿", "muted")
-    "hidden" -> StatusDisplay("仅自己", "muted")
-    "rejected" -> StatusDisplay("需修改", "rose")
-    else -> StatusDisplay(raw ?: "已发布", "muted")
+    "published", "" -> StatusDisplay(HeikaLocale.t("已发布"), "green")
+    "pending_review", "pending" -> StatusDisplay(HeikaLocale.t("审核中"), "amber")
+    "draft" -> StatusDisplay(HeikaLocale.t("草稿"), "muted")
+    "hidden" -> StatusDisplay(HeikaLocale.t("仅自己"), "muted")
+    "rejected" -> StatusDisplay(HeikaLocale.t("需修改"), "rose")
+    else -> StatusDisplay(raw ?: HeikaLocale.t("已发布"), "muted")
 }
 
 fun computeTierMultiplier(periodPublishedCount: Int): Triple<Double, String, Int?> {
     val count = max(0, periodPublishedCount)
     return when {
-        count >= 5 -> Triple(1.5, "高产创作者 ×1.5", null)
-        count >= 3 -> Triple(1.2, "稳定更新 ×1.2", 5)
-        else -> Triple(1.0, "基础激励 ×1.0", 3)
+        count >= 5 -> Triple(1.5, HeikaLocale.t("高产创作者 ×1.5"), null)
+        count >= 3 -> Triple(1.2, HeikaLocale.t("稳定更新 ×1.2"), 5)
+        else -> Triple(1.0, HeikaLocale.t("基础激励 ×1.0"), 3)
     }
 }
 
@@ -1042,10 +1348,10 @@ fun computeWorkIncentive(work: CreatorWork, defaultMultiplier: Double = 1.0): Cr
 }
 
 fun defaultCreatorPerks(totalPool: Int): List<CreatorPerk> = listOf(
-    CreatorPerk("perk_1k_badge", "创作者新星徽章", "解锁主页创作者新星挂件与专属身份标识", 1_000, 50, "badge", unlocked = totalPool >= 1_000),
-    CreatorPerk("perk_5k_poster", "限定黑金战报模板", "解锁探索中心黑金限定战报海报样式", 5_000, 120, "poster_template", unlocked = totalPool >= 5_000),
-    CreatorPerk("perk_10k_boost", "推荐加速券 ×1", "单篇作品获得社区推荐池加权曝光权益", 10_000, 250, "boost_ticket", unlocked = totalPool >= 10_000),
-    CreatorPerk("perk_50k_master", "常青大师套装", "常青大师徽章 + 推荐加速券 ×2 尊享权益", 50_000, 600, "bundle", unlocked = totalPool >= 50_000),
+    CreatorPerk("perk_1k_badge", HeikaLocale.t("创作者新星徽章"), HeikaLocale.t("解锁主页创作者新星挂件与专属身份标识"), 1_000, 50, "badge", unlocked = totalPool >= 1_000),
+    CreatorPerk("perk_5k_poster", HeikaLocale.t("限定黑金战报模板"), HeikaLocale.t("解锁探索中心黑金限定战报海报样式"), 5_000, 120, "poster_template", unlocked = totalPool >= 5_000),
+    CreatorPerk("perk_10k_boost", HeikaLocale.t("推荐加速券 ×1"), HeikaLocale.t("单篇作品获得社区推荐池加权曝光权益"), 10_000, 250, "boost_ticket", unlocked = totalPool >= 10_000),
+    CreatorPerk("perk_50k_master", HeikaLocale.t("常青大师套装"), HeikaLocale.t("常青大师徽章 + 推荐加速券 ×2 尊享权益"), 50_000, 600, "bundle", unlocked = totalPool >= 50_000),
 )
 
 fun resolveIncentiveSummary(data: CreatorAnalyticsData): CreatorIncentiveSummary {
@@ -1095,10 +1401,10 @@ fun resolveIncentiveSummary(data: CreatorAnalyticsData): CreatorIncentiveSummary
 }
 
 val DEFAULT_INCENTIVE_RULES = listOf(
-    CreatorIncentiveRule("base", "基础发布分", "视频或多图（≥2张）+150，普通图文 +100；单日最多前 5 篇计入基础分。"),
-    CreatorIncentiveRule("quality", "互动质量分", "点赞 ×4（上限200）+ 收藏 ×6（上限200）+ 评论 ×5（上限100）+ 完播 ×3（上限300）。"),
-    CreatorIncentiveRule("specialty", "专项内容加成", "实况首发 +60、关联应用每次获取 +20（上限200）、官方精选 +100；参与话题或活动单篇额外 +40。"),
-    CreatorIncentiveRule("multiplier", "活跃与连更倍率", "3篇×1.2 / 5篇×1.5，连更3/7/14天再叠+0.05/+0.10/+0.15，封顶×1.65"),
+    CreatorIncentiveRule("base", HeikaLocale.t("基础发布分"), HeikaLocale.t("视频或多图（≥2张）+150，普通图文 +100；单日最多前 5 篇计入基础分。")),
+    CreatorIncentiveRule("quality", HeikaLocale.t("互动质量分"), HeikaLocale.t("点赞 ×4（上限200）+ 收藏 ×6（上限200）+ 评论 ×5（上限100）+ 完播 ×3（上限300）。")),
+    CreatorIncentiveRule("specialty", HeikaLocale.t("专项内容加成"), HeikaLocale.t("实况首发 +60、关联应用每次获取 +20（上限200）、官方精选 +100；参与话题或活动单篇额外 +40。")),
+    CreatorIncentiveRule("multiplier", HeikaLocale.t("活跃与连更倍率"), HeikaLocale.t("3篇×1.2 / 5篇×1.5，连更3/7/14天再叠+0.05/+0.10/+0.15，封顶×1.65")),
 )
 
 fun resolveWeeklyCalendar(data: CreatorAnalyticsData): List<CreatorCalendarDay> {
@@ -1150,23 +1456,135 @@ fun resolveDiagnosticTips(data: CreatorAnalyticsData): List<String> {
     return tips
 }
 
-fun resolveRedDots(data: CreatorAnalyticsData?): CreatorRedDots {
+fun formatBoostMultiplier(mult: Double): String {
+    val safe = if (mult.isFinite() && mult > 0.0) mult else 1.5
+    return String.format(Locale.US, "%.2f", safe)
+        .trimEnd('0')
+        .let { if (it.endsWith(".")) "${it}0" else it } + "×"
+}
+
+fun computeCreatorDotSignatures(
+    data: CreatorAnalyticsData?,
+    boostSummary: CreatorBoostSummary? = null,
+): Map<String, String> {
+    val claimableMissions = data?.rewards?.weeklyMissions
+        ?.filter { !it.claimed && it.progress >= it.target }
+        ?.map { it.key }
+        ?.sorted()
+        ?.joinToString(",").orEmpty()
+    val claimablePerks = data?.incentives?.perks
+        ?.filter { it.unlocked && !it.claimed }
+        ?.map { it.key }
+        ?.sorted()
+        ?.joinToString(",").orEmpty()
+    val rewardsSig = listOf(
+        "m:$claimableMissions",
+        "p:$claimablePerks",
+        "api:${if (data?.redDots?.rewards == true) 1 else 0}",
+    ).joinToString("|")
+    val worksSig = "pend:${data?.kpis?.pendingCount ?: 0}|rej:${data?.kpis?.rejectedCount ?: 0}|api:${if (data?.redDots?.works == true) 1 else 0}"
+    val boostVersion = boostSummary?.dotVersion?.ifBlank { null } ?: data?.boostSummary?.dotVersion.orEmpty()
+    val boostAvail = boostSummary?.availableCount ?: data?.boostSummary?.availableCount ?: 0
+    val boostExpSoon = boostSummary?.expiringSoonCount ?: data?.boostSummary?.expiringSoonCount ?: 0
+    val boostChecked = boostSummary?.checkedInToday ?: data?.boostSummary?.checkedInToday ?: false
+    val today = shanghaiTodayKey()
+    val boostSig = if (boostVersion.isNotBlank()) {
+        "v:$boostVersion"
+    } else {
+        "d:$today|a:$boostAvail|e:$boostExpSoon|c:${if (boostChecked) 1 else 0}"
+    }
+    val overviewSig = "m:$claimableMissions|api:${if (data?.redDots?.overview == true) 1 else 0}"
+    val fansSig = "f:${data?.fans?.gained ?: 0}|api:${if (data?.redDots?.fans == true) 1 else 0}"
+    val inspSig = "api:${if (data?.redDots?.inspiration == true) 1 else 0}|d:$today"
+    val statusTone = mapAccountStatus(data?.profile?.accountStatus, data?.profile?.accountStatusLabel).tone
+    val checkSig = "st:$statusTone|api:${if (data?.redDots?.check == true) 1 else 0}"
+    val analyticsSig = listOf(overviewSig, worksSig, fansSig, rewardsSig, boostSig).joinToString(";")
+    return mapOf(
+        "analytics" to analyticsSig,
+        "overview" to overviewSig,
+        "works" to worksSig,
+        "fans" to fansSig,
+        "rewards" to rewardsSig,
+        "boost" to boostSig,
+        "inspiration" to inspSig,
+        "check" to checkSig,
+    )
+}
+
+fun resolveRedDots(
+    data: CreatorAnalyticsData?,
+    boostSummary: CreatorBoostSummary? = null,
+    seenSignatures: Map<String, String> = emptyMap(),
+): CreatorRedDots {
     val api = data?.redDots
     val hasClaimableMission = data?.rewards?.weeklyMissions?.any { !it.claimed && it.progress >= it.target } == true
     val hasClaimablePerk = data?.incentives?.perks?.any { it.unlocked && !it.claimed } == true
     val hasPendingOrRejected = (data?.kpis?.rejectedCount ?: 0) > 0 || (data?.kpis?.pendingCount ?: 0) > 0
     val statusTone = mapAccountStatus(data?.profile?.accountStatus, data?.profile?.accountStatusLabel).tone
     val hasCheckIssue = statusTone != "pass"
-    val rewardsDot = (api?.rewards == true) || hasClaimableMission || hasClaimablePerk
-    val worksDot = (api?.works == true) || hasPendingOrRejected
-    val checkDot = (api?.check == true) || hasCheckIssue
+    val sigs = computeCreatorDotSignatures(data, boostSummary)
+    fun visible(key: String, active: Boolean): Boolean = active && seenSignatures[key] != sigs[key]
+
+    val overviewRaw = (api?.overview == true) || hasClaimableMission
+    val worksRaw = (api?.works == true) || hasPendingOrRejected
+    val fansRaw = api?.fans == true
+    val rewardsRaw = (api?.rewards == true) || hasClaimableMission || hasClaimablePerk
+    val expiringCount = boostSummary?.expiringSoonCount ?: data?.boostSummary?.expiringSoonCount ?: 0
+    val boostChecked = boostSummary?.checkedInToday ?: data?.boostSummary?.checkedInToday
+    val boostRaw = expiringCount > 0 || (boostChecked == false)
+    val inspRaw = api?.inspiration == true
+    val checkRaw = (api?.check == true) || hasCheckIssue
+
+    val overview = visible("overview", overviewRaw)
+    val works = visible("works", worksRaw)
+    val fans = visible("fans", fansRaw)
+    val rewards = visible("rewards", rewardsRaw)
+    val boost = visible("boost", boostRaw)
+    val analyticsRaw = (api?.analytics == true) || rewardsRaw || worksRaw || boostRaw || overviewRaw || fansRaw
+    val analytics = visible("analytics", analyticsRaw) && (rewards || works || boost || overview || fans || (api?.analytics == true))
+
     return CreatorRedDots(
-        analytics = (api?.analytics == true) || rewardsDot || worksDot,
-        overview = (api?.overview == true) || hasClaimableMission,
-        works = worksDot,
-        fans = api?.fans == true,
-        rewards = rewardsDot,
-        inspiration = api?.inspiration == true,
-        check = checkDot,
+        analytics = analytics,
+        overview = overview,
+        works = works,
+        fans = fans,
+        rewards = rewards,
+        boost = boost,
+        inspiration = visible("inspiration", inspRaw),
+        check = visible("check", checkRaw),
     )
+}
+
+fun formatBoostRemaining(iso: String?, prefix: String = "剩 "): String {
+    val target = parseInstant(iso) ?: return ""
+    val diffMs = target.toEpochMilli() - System.currentTimeMillis()
+    if (diffMs <= 0L) return "已到期"
+    val totalHours = diffMs / 3_600_000L
+    val days = totalHours / 24L
+    val hours = totalHours % 24L
+    return when {
+        days >= 1L && hours > 0L && days < 10L -> HeikaLocale.t("${prefix}${days} 天 ${hours} 小时")
+        days >= 1L -> HeikaLocale.t("${prefix}${days} 天")
+        hours >= 1L -> HeikaLocale.t("${prefix}${hours} 小时")
+        else -> {
+            val mins = (diffMs / 60_000L).coerceAtLeast(1L)
+            "${prefix}${mins} 分钟"
+        }
+    }
+}
+
+fun isBoostExpiringSoon(iso: String?): Boolean {
+    val target = parseInstant(iso) ?: return false
+    val diffMs = target.toEpochMilli() - System.currentTimeMillis()
+    return diffMs in 1L..(3L * 24L * 3_600_000L)
+}
+
+fun formatBoostSource(sourceType: String?): String = when (sourceType.orEmpty().lowercase(Locale.ROOT)) {
+    "checkin_4d", "checkin", "daily_checkin" -> HeikaLocale.t("连签奖励")
+    "post_milestone", "milestone" -> HeikaLocale.t("发文里程碑")
+    "perk_10k", "perk_50k", "perk", "incentive_perk" -> HeikaLocale.t("激励兑换")
+    "incentive_bonus" -> HeikaLocale.t("激励加成")
+    "admin_grant" -> HeikaLocale.t("官方发放")
+    "campaign", "event", "official" -> HeikaLocale.t("活动奖励")
+    else -> HeikaLocale.t("系统发放")
 }

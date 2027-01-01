@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function SupportLoading() {
-  return <PageSkeleton variant="detail" />;
+  return <SceneLoadingShell scene="support" delayMs={120} />;
 }

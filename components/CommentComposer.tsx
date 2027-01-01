@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Maximize2, Minimize2, X } from "lucide-react";
+import CommentReferencePicker from "./CommentReferencePicker";
 
 /**
  * 统一评论编辑器
@@ -28,6 +29,8 @@ export type CommentComposerProps = {
   /** 外部触发展开（例如点击“回复”） */
   expandSignal?: number;
   placeholder?: string;
+  authenticated?: boolean;
+  showReferencePicker?: boolean;
 };
 
 const COMPACT_MAX = 96;
@@ -51,6 +54,8 @@ export default function CommentComposer({
   inputRef,
   expandSignal = 0,
   placeholder = "分享你的想法……",
+  authenticated = false,
+  showReferencePicker = true,
 }: CommentComposerProps) {
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
   const panelRef = useRef<HTMLTextAreaElement | null>(null);
@@ -146,6 +151,30 @@ export default function CommentComposer({
 
   const canSend = Boolean(value.trim()) && !sending && !disabled;
 
+  const insertTokenAtCursor = useCallback((token: string, target: HTMLTextAreaElement | null) => {
+    const start = target?.selectionStart ?? value.length;
+    const end = target?.selectionEnd ?? value.length;
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const leadSpace = before && !/\s$/.test(before) ? " " : "";
+    const trailSpace = after && !/^\s/.test(after) ? " " : " ";
+    const piece = `${leadSpace}${token}${trailSpace}`;
+    const next = `${before}${piece}${after}`;
+    if (next.length > maxLength) return;
+    onChange(next);
+    if (expanded) setPanelCount(next.length);
+    const caret = before.length + piece.length;
+    requestAnimationFrame(() => {
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      try {
+        target.setSelectionRange(caret, caret);
+      } catch {
+        /* ignore */
+      }
+    });
+  }, [value, maxLength, onChange, expanded]);
+
   return (
     <>
       <form
@@ -183,6 +212,15 @@ export default function CommentComposer({
               </button>
             )}
           </div>
+          {showReferencePicker && (
+            <CommentReferencePicker
+              value={value}
+              onInsert={(token) => insertTokenAtCursor(token, innerRef.current)}
+              authenticated={authenticated}
+              disabled={sending || disabled}
+              compact
+            />
+          )}
           {canSend && (
             <button type="submit" className="cmt-send" aria-label="发送评论" disabled={sending}>
               <ArrowUp size={16} strokeWidth={2.6} />
@@ -223,7 +261,17 @@ export default function CommentComposer({
               onKeyDown={onKeyDown}
             />
             <footer className="cmt-panel-foot">
-              <span>{sending ? "正在发布…" : "支持换行，Enter 发送"}</span>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                {showReferencePicker && (
+                  <CommentReferencePicker
+                    value={value}
+                    onInsert={(token) => insertTokenAtCursor(token, panelRef.current)}
+                    authenticated={authenticated}
+                    disabled={sending || disabled}
+                  />
+                )}
+                <span>{sending ? "正在发布…" : "支持换行，Enter 发送"}</span>
+              </div>
               <button type="button" className="cmt-panel-send" disabled={!canSend} onClick={submit}>
                 {sending ? "发布中" : "发布"}
               </button>

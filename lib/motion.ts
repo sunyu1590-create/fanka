@@ -85,10 +85,15 @@ export const EASE = {
   close: "cubic-bezier(.32,.72,.20,1)",
   expand: "cubic-bezier(.25,.80,.25,1)",
   spatial: "cubic-bezier(.22,.78,.18,1)",
+  iosStandard: "cubic-bezier(0.25, 0.10, 0.25, 1)",
+  iosSheet: "cubic-bezier(0.32, 0.72, 0, 1)",
+  iosDecel: "cubic-bezier(0.22, 1, 0.36, 1)",
+  closeEasing: "cubic-bezier(0.32, 0.72, 0.18, 1)",
 } as const;
 
-/** 用户是否请求减少动态效果：显式设置优先于系统设置。 */
+/** 用户是否请求减少动态效果：显式设置（含极速性能模式）优先于系统设置。 */
 export function prefersReducedMotion(settings: MotionSettings = readMotionSettings()): boolean {
+  if (settings.turboMode) return true;
   if (typeof window === "undefined") return false;
   if (settings.mode === "reduce") return true;
   if (settings.mode !== "standard" && settings.mode !== "enhanced") return false;
@@ -97,6 +102,7 @@ export function prefersReducedMotion(settings: MotionSettings = readMotionSettin
 }
 
 export function motionScale(settings: MotionSettings = readMotionSettings()): number {
+  if (settings.turboMode) return 0;
   const speed = MOTION_SPEEDS.find((item) => item.value === settings.speed)?.scale ?? 1;
   if (settings.mode === "reduce") return Math.min(speed, 0.35);
   if (settings.mode === "lite") return Math.min(speed, 0.85);
@@ -105,6 +111,7 @@ export function motionScale(settings: MotionSettings = readMotionSettings()): nu
 
 /** 取某个标准动作在用户设置下的实际时长。 */
 export function motionDuration(name: DurationName, settings: MotionSettings = readMotionSettings()): number {
+  if (settings.turboMode) return 0;
   return Math.max(60, Math.round(DURATION[name] * motionScale(settings)));
 }
 
@@ -156,8 +163,11 @@ export function applyMotionSettings(settings: MotionSettings): void {
   root.dataset.pressBloom = bloom <= 0.01 ? "off" : "on";
   root.dataset.turboMode = settings.turboMode ? "on" : "off";
   root.dataset.depthPushBlur = settings.depthPushBlur && !settings.turboMode ? "on" : "off";
-  root.style.setProperty("--motion-scale", String(settings.turboMode ? Math.min(motionScale(settings), 0.5) : motionScale(settings)));
+  root.style.setProperty("--motion-scale", String(motionScale(settings)));
   root.style.setProperty("--press-bloom", String(bloom));
+  if (settings.turboMode || settings.mode === "reduce") {
+    motionController.cancelAll();
+  }
   try {
     window.localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {
@@ -199,6 +209,9 @@ class MotionController {
   play(key: string, element: Element, frames: Keyframe[], options: KeyframeAnimationOptions): MotionHandle {
     this.cancel(key);
     const settings = readMotionSettings();
+    if (settings.turboMode || settings.mode === "reduce") {
+      return { id: `motion-noop-${++this.seq}`, cancel: () => {}, finished: Promise.resolve(true) };
+    }
     const scale = motionScale(settings);
     const baseDuration = typeof options.duration === "number" ? options.duration : DURATION.local;
     const duration = Math.max(60, Math.round(baseDuration * scale));
@@ -238,7 +251,7 @@ export const motionController = new MotionController();
 export function pulseBlur(element: HTMLElement | null, radius = 6): void {
   if (!element) return;
   const settings = readMotionSettings();
-  if (!settings.glass || settings.mode === "lite" || settings.mode === "reduce") return;
+  if (!settings.glass || settings.turboMode || settings.mode === "lite" || settings.mode === "reduce") return;
   motionController.play(
     `blur:${element.dataset.motionBlurKey ?? element.id ?? Math.random()}`,
     element,

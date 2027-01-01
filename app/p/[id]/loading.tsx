@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
-export default function PostLoading() {
-  return <PageSkeleton variant="detail" />;
+export default function PostDetailLoading() {
+  return <SceneLoadingShell scene="detail" delayMs={120} />;
 }

@@ -63,6 +63,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val dataStore = context.userPrefs
     private val blobStore = context.userBlobPrefs
     private val themeKey = stringPreferencesKey("theme")
+    private val appLanguageKey = stringPreferencesKey("app_language")
     private val imageCacheKey = intPreferencesKey("image_cache_mb")
     private val feedLayoutKey = stringPreferencesKey("feed_layout")
     private val readingModeKey = stringPreferencesKey("reading_mode")
@@ -80,6 +81,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val autoPerfCheckedKey = booleanPreferencesKey("auto_perf_checked")
     private val welcomeTourDoneKey = booleanPreferencesKey("welcome_tour_v1_done")
     private val fontChoiceKey = stringPreferencesKey("font_choice")
+    private val fontScopeKey = stringPreferencesKey("font_scope")
     private val bodyTextSizeKey = stringPreferencesKey("body_text_size")
     private val titleTextSizeKey = stringPreferencesKey("title_text_size")
     // 无级字号：0.85–1.35 的倍率，旧的三档字符串只作为迁移来源保留读取。
@@ -114,6 +116,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     private val offlineReadableKeysKey = stringPreferencesKey("offline_readable_post_keys")
 
     val theme: Flow<String> = dataStore.data.map { it[themeKey] ?: "system" }.distinctUntilChanged()
+    val appLanguage: Flow<String> = dataStore.data.map { com.heika.nativeapp.data.HeikaLocale.normalizeMode(it[appLanguageKey]) }.distinctUntilChanged()
     val imageCacheMb: Flow<Int> = dataStore.data.map { it[imageCacheKey] ?: 256 }.distinctUntilChanged()
     val feedLayout: Flow<String> = dataStore.data.map { it[feedLayoutKey] ?: "waterfall" }.distinctUntilChanged()
     val readingMode: Flow<String> = dataStore.data.map { it[readingModeKey] ?: "standard" }.distinctUntilChanged()
@@ -139,9 +142,12 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         }.getOrDefault(emptySet())
     }.distinctUntilChanged()
     val autoPerfChecked: Flow<Boolean> = dataStore.data.map { it[autoPerfCheckedKey] ?: false }.distinctUntilChanged()
-    /** Only fonts present in the APK may appear as choices. */
+    /** Built-in fonts plus on-demand SIL OFL 1.1 font choices. */
     val fontChoice: Flow<String> = dataStore.data.map { value ->
         HeikaFontCatalog.normalize(value[fontChoiceKey].orEmpty())
+    }.distinctUntilChanged()
+    val fontScope: Flow<String> = dataStore.data.map { value ->
+        HeikaFontCatalog.normalizeScope(value[fontScopeKey].orEmpty())
     }.distinctUntilChanged()
     val bodyTextScale: Flow<Float> = dataStore.data.map { value ->
         (value[bodyTextScaleKey] ?: legacyTextScale(value[bodyTextSizeKey], title = false)).coerceIn(0.85f, 1.35f)
@@ -257,8 +263,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     val rootUiPrefs: Flow<AppRootUiPrefs> = dataStore.data.map { value ->
         AppRootUiPrefs(
             theme = value[themeKey] ?: "system",
+            appLanguage = com.heika.nativeapp.data.HeikaLocale.normalizeMode(value[appLanguageKey]),
             pageTransition = HeikaPageTransitions.normalize(value[pageTransitionKey].orEmpty()),
             fontChoice = HeikaFontCatalog.normalize(value[fontChoiceKey].orEmpty()),
+            fontScope = HeikaFontCatalog.normalizeScope(value[fontScopeKey].orEmpty()),
             bodyTextScale = (value[bodyTextScaleKey] ?: legacyTextScale(value[bodyTextSizeKey], title = false)).coerceIn(0.85f, 1.35f),
             titleTextScale = (value[titleTextScaleKey] ?: legacyTextScale(value[titleTextSizeKey], title = true)).coerceIn(0.85f, 1.3f),
             motionSettings = HeikaMotionSettings(
@@ -286,6 +294,11 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
     }.distinctUntilChanged()
 
     suspend fun setTheme(theme: String) { dataStore.edit { it[themeKey] = theme } }
+    suspend fun setAppLanguage(mode: String) {
+        val normalized = com.heika.nativeapp.data.HeikaLocale.normalizeMode(mode)
+        dataStore.edit { it[appLanguageKey] = normalized }
+        com.heika.nativeapp.ui.HeikaI18n.sync(normalized)
+    }
     suspend fun setImageCacheMb(value: Int) { dataStore.edit { it[imageCacheKey] = value.coerceIn(256, 512) } }
 
     /** 上次成功同步到的装扮配置，冷启动时先读它，避免底栏闪回默认样式。 */
@@ -333,6 +346,7 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
         prefs.remove(motionModeKey); prefs.remove(motionSpeedKey); prefs.remove(motionGlassKey); prefs.remove(motionHapticsKey); prefs.remove(turboPerformanceKey); prefs.remove(depthTransitionBlurKey)
     } }
     suspend fun setFontChoice(value: String) { dataStore.edit { it[fontChoiceKey] = HeikaFontCatalog.normalize(value) } }
+    suspend fun setFontScope(value: String) { dataStore.edit { it[fontScopeKey] = HeikaFontCatalog.normalizeScope(value) } }
     suspend fun setBodyTextScale(value: Float) { dataStore.edit { it[bodyTextScaleKey] = value.coerceIn(0.85f, 1.35f) } }
     suspend fun setTitleTextScale(value: Float) { dataStore.edit { it[titleTextScaleKey] = value.coerceIn(0.85f, 1.3f) } }
     suspend fun setReadingProgressVisible(value: Boolean) { dataStore.edit { it[readingProgressVisibleKey] = value } }
@@ -565,8 +579,10 @@ class NativePreferences @Inject constructor(@ApplicationContext context: Context
 
 data class AppRootUiPrefs(
     val theme: String = "system",
+    val appLanguage: String = com.heika.nativeapp.data.HeikaLocale.MODE_SYSTEM,
     val pageTransition: String = "shared",
     val fontChoice: String = "oppo_sans",
+    val fontScope: String = "all",
     val bodyTextScale: Float = 1f,
     val titleTextScale: Float = 1f,
     val motionSettings: HeikaMotionSettings = HeikaMotionSettings(),

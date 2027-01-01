@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, jsonBody, respond } from "@/lib/server/api";
 import { requirePermission } from "@/lib/server/require-permission";
 import { adminClient } from "@/lib/server/admin-client";
+import { recordModerationAudit } from "@/lib/server/moderation-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,18 @@ export async function POST(req: NextRequest) {
       updated_at: new Date().toISOString(), updated_by: user.id,
     }, { onConflict: "id" }).select(selectFields).single();
     if (error) throw new ApiError(500, "保存网络提示配置失败");
+    await recordModerationAudit(db, {
+      actorId: user.id,
+      action: "network_notice_updated",
+      targetType: "network_notice",
+      targetId: "global",
+      reason: noticeChanged ? "更新网络提示文案或开关" : "调整弱网探测参数",
+      details: {
+        before: previous || null,
+        after: data,
+        rollback_available: Boolean(previous),
+      },
+    });
     return data;
   });
 }

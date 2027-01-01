@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -25,8 +25,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import CreatorBoostSection from "./CreatorBoostSection";
 import CreatorRadarChart from "./CreatorRadarChart";
 import CreatorTrendChart, { type TrendMetricKey } from "./CreatorTrendChart";
+import type { BoostCardModalPostRef } from "./BoostCardModal";
 import {
   computeWorkIncentive,
   formatCompactNumber,
@@ -41,6 +43,8 @@ import {
   resolveDiagnosticTips,
   resolveIncentiveSummary,
   resolveRedDots,
+  type ActiveBoostSummaryItem,
+  type BoostCardsPayload,
   type CreatorAnalyticsData,
   type CreatorAnalyticsSub,
   type CreatorRangeDays,
@@ -67,13 +71,22 @@ interface CreatorAnalyticsViewProps {
   onClaimPerk?: (perkKey: string) => void;
   protectingStreak?: boolean;
   onProtectStreak?: () => void;
+  boostData?: BoostCardsPayload | null;
+  boostLoading?: boolean;
+  boostError?: string | null;
+  checkingInBoost?: boolean;
+  onRefreshBoost?: () => void;
+  onCheckinBoost?: () => Promise<void>;
+  onOpenBoostModal?: (preselectedPost?: BoostCardModalPostRef | null) => void;
+  visibleDots?: Partial<Record<CreatorAnalyticsSub, boolean>>;
 }
 
 const SUB_TABS: { key: CreatorAnalyticsSub; label: string }[] = [
   { key: "overview", label: "总览" },
-  { key: "works", label: "作品分析" },
-  { key: "fans", label: "粉丝分析" },
-  { key: "rewards", label: "激励分析" },
+  { key: "works", label: "作品" },
+  { key: "fans", label: "粉丝" },
+  { key: "rewards", label: "激励" },
+  { key: "cards", label: "卡包" },
 ];
 
 const RANGE_OPTIONS: { value: CreatorRangeDays; label: string }[] = [
@@ -131,14 +144,20 @@ function WorkCoverBadge({ work }: { work: CreatorWork }) {
 function DouyinWorkCard({
   work,
   multiplier,
+  activeBoost,
   onSelect,
+  onBoost,
 }: {
   work: CreatorWork;
   multiplier: number;
+  activeBoost?: ActiveBoostSummaryItem | null;
   onSelect: (w: CreatorWork) => void;
+  onBoost?: (w: CreatorWork) => void;
 }) {
   const status = mapWorkStatus(work.status);
   const incentive = computeWorkIncentive(work, multiplier);
+  const isPublishedPublic =
+    String(work.status || "published") === "published" && !work.isPrivate;
   const showIncentiveBar =
     String(work.status || "published") === "published" || incentive.totalPoints > 0;
 
@@ -166,6 +185,12 @@ function DouyinWorkCard({
           <h4 className="cc-dwork-title">{work.title || "未命名作品"}</h4>
           <div className="cc-dwork-meta">
             <span className={`cc-pill is-${status.tone}`}>{status.label}</span>
+            {activeBoost ? (
+              <span className="cc-pill is-green cc-boost-inline-tag">
+                <Zap size={9} strokeWidth={2.4} />
+                加速中
+              </span>
+            ) : null}
             {work.publishedAt || work.createdAt ? (
               <span>{formatDateTime(work.publishedAt || work.createdAt)}</span>
             ) : null}
@@ -193,17 +218,32 @@ function DouyinWorkCard({
       </button>
 
       {showIncentiveBar ? (
-        <button
-          type="button"
-          className="cc-dwork-incentive"
-          onClick={() => onSelect(work)}
-        >
-          <span className="cc-dwork-incentive-left">
-            <TrendingUp size={13} strokeWidth={2.2} />
-            作品共获得 <strong>{formatCompactNumber(incentive.totalPoints)}</strong> 流量激励
-          </span>
-          <ArrowUpRight size={14} strokeWidth={2.1} />
-        </button>
+        <div className="cc-dwork-footer">
+          <button
+            type="button"
+            className="cc-dwork-incentive"
+            onClick={() => onSelect(work)}
+          >
+            <span className="cc-dwork-incentive-left">
+              <TrendingUp size={13} strokeWidth={2.2} />
+              作品共获得 <strong>{formatCompactNumber(incentive.totalPoints)}</strong> 流量激励
+              {activeBoost && activeBoost.deltaViews > 0 ? (
+                <small className="cc-dwork-boost-delta">· +{formatCompactNumber(activeBoost.deltaViews)} 曝光</small>
+              ) : null}
+            </span>
+            <ArrowUpRight size={14} strokeWidth={2.1} />
+          </button>
+          {isPublishedPublic && !activeBoost && onBoost ? (
+            <button
+              type="button"
+              className="cc-dwork-boost-btn"
+              onClick={() => onBoost(work)}
+            >
+              <Zap size={12} strokeWidth={2.3} />
+              投流
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </article>
   );
@@ -378,13 +418,42 @@ export default function CreatorAnalyticsView({
   onClaimPerk,
   protectingStreak,
   onProtectStreak,
+  boostData = null,
+  boostLoading = false,
+  boostError = null,
+  checkingInBoost = false,
+  onRefreshBoost,
+  onCheckinBoost,
+  onOpenBoostModal,
+  visibleDots,
 }: CreatorAnalyticsViewProps) {
   const [localSearch, setLocalSearch] = useState(workQuery);
   const [selectedWork, setSelectedWork] = useState<CreatorWork | null>(null);
   const [fanMetric, setFanMetric] = useState<TrendMetricKey>("netFollowers");
   const [tipDismissed, setTipDismissed] = useState(false);
+  const prevSubIndexRef = useRef<number>(
+    Math.max(0, SUB_TABS.findIndex((t) => t.key === subTab)),
+  );
+  const [subDir, setSubDir] = useState<1 | -1>(1);
 
-  const redDots = useMemo(() => resolveRedDots(data), [data]);
+  useEffect(() => {
+    const nextIdx = Math.max(0, SUB_TABS.findIndex((t) => t.key === subTab));
+    if (nextIdx !== prevSubIndexRef.current) {
+      setSubDir(nextIdx >= prevSubIndexRef.current ? 1 : -1);
+      prevSubIndexRef.current = nextIdx;
+    }
+  }, [subTab]);
+
+  const computedRedDots = useMemo(() => resolveRedDots(data), [data]);
+  const redDots = visibleDots
+    ? {
+        overview: Boolean(visibleDots.overview),
+        works: Boolean(visibleDots.works),
+        fans: Boolean(visibleDots.fans),
+        rewards: Boolean(visibleDots.rewards),
+        cards: Boolean(visibleDots.cards),
+      }
+    : computedRedDots;
   const incentiveSummary = useMemo(
     () => (data ? resolveIncentiveSummary(data) : null),
     [data],
@@ -393,6 +462,56 @@ export default function CreatorAnalyticsView({
     () => (data ? resolveDiagnosticTips(data) : []),
     [data],
   );
+
+  const boostSummaryView = useMemo(() => {
+    const api = data?.boostSummary;
+    const bag = boostData?.summary;
+    const streak = api?.checkinStreakDays ?? 0;
+    const fallbackDaysLeft = Math.max(1, 4 - (streak % 4));
+    return {
+      availableCount: bag?.availableCount ?? api?.availableCount ?? 0,
+      activeCount: bag?.activeCount ?? api?.activeCount ?? 0,
+      expiringSoonCount: bag?.expiringSoonCount ?? api?.expiringSoonCount ?? 0,
+      checkedInToday: bag?.checkedInToday ?? api?.checkedInToday ?? false,
+      daysUntilNextCard: bag?.daysUntilNextCard ?? api?.daysUntilNextCard ?? fallbackDaysLeft,
+    };
+  }, [data?.boostSummary, boostData?.summary]);
+
+  const activeBoostByPostId = useMemo<Record<string, ActiveBoostSummaryItem>>(() => {
+    const map: Record<string, ActiveBoostSummaryItem> = {};
+    const liveViews = new Map<string, number>();
+    for (const p of boostData?.eligiblePosts ?? []) {
+      liveViews.set(p.id, Number(p.views ?? 0));
+    }
+    for (const w of data?.works ?? []) {
+      if (!liveViews.has(w.id)) liveViews.set(w.id, Number(w.views ?? 0));
+    }
+    for (const [postId, entry] of Object.entries(data?.boostSummary?.activeByPostId ?? {})) {
+      if ("cardId" in entry) {
+        map[postId] = entry;
+      } else {
+        const current = typeof entry.currentViews === "number" ? entry.currentViews : (liveViews.get(postId) ?? entry.baselineViews);
+        map[postId] = {
+          cardId: entry.id,
+          title: entry.title,
+          endsAt: entry.endsAt || "",
+          deltaViews: Math.max(0, current - (entry.baselineViews ?? 0)),
+        };
+      }
+    }
+    for (const card of boostData?.cards ?? []) {
+      if (card.status === "active" && card.postId && !map[card.postId]) {
+        const current = typeof card.currentViews === "number" ? card.currentViews : (liveViews.get(card.postId) ?? card.baselineViews);
+        map[card.postId] = {
+          cardId: card.id,
+          title: card.title,
+          endsAt: card.endsAt || "",
+          deltaViews: Math.max(0, current - (card.baselineViews ?? 0)),
+        };
+      }
+    }
+    return map;
+  }, [data?.boostSummary?.activeByPostId, data?.works, boostData?.cards, boostData?.eligiblePosts]);
 
   const maxActiveHour = useMemo(() => {
     const hours = data?.fans?.activeHours ?? [];
@@ -616,7 +735,46 @@ export default function CreatorAnalyticsView({
 
       {/* ===================== 总览 ===================== */}
       {data && subTab === "overview" ? (
-        <div className="cc-stack">
+        <div key="overview" className={`cc-stack cc-subtab-panel ${subDir >= 0 ? "is-from-right" : "is-from-left"}`}>
+          <section className="cc-cardbag-strip" aria-label="我的流量卡包">
+            <div className="cc-cardbag-strip-left">
+              <span className="cc-cardbag-strip-icon">
+                <Zap size={16} strokeWidth={2.2} />
+              </span>
+              <div className="cc-cardbag-strip-copy">
+                <div className="cc-cardbag-strip-title">
+                  <strong>我的卡包</strong>
+                  <span className="cc-boost-count-pill">
+                    {boostSummaryView.availableCount} 张可用
+                  </span>
+                </div>
+                <small>
+                  {boostSummaryView.expiringSoonCount > 0
+                    ? `有 ${boostSummaryView.expiringSoonCount} 张 3 天内到期，请尽快使用`
+                    : boostSummaryView.checkedInToday
+                      ? `还差 ${Math.max(1, boostSummaryView.daysUntilNextCard)} 天领卡`
+                      : "今日未签到 · 满 4 天领流量卡"}
+                </small>
+              </div>
+            </div>
+            <div className="cc-cardbag-strip-actions">
+              <button
+                type="button"
+                className="cc-btn cc-btn-ghost cc-btn-sm"
+                onClick={() => onSubTabChange("cards")}
+              >
+                卡包与对比
+              </button>
+              <button
+                type="button"
+                className="cc-btn cc-btn-primary cc-btn-sm"
+                onClick={() => onOpenBoostModal?.(null)}
+              >
+                投流
+              </button>
+            </div>
+          </section>
+
           <section className="cc-card">
             <div className="cc-card-head">
               <div>
@@ -669,7 +827,7 @@ export default function CreatorAnalyticsView({
 
       {/* ===================== 作品分析 ===================== */}
       {data && subTab === "works" ? (
-        <div className="cc-stack">
+        <div key="works" className={`cc-stack cc-subtab-panel ${subDir >= 0 ? "is-from-right" : "is-from-left"}`}>
           <section className="cc-works-summary-strip">
             <div className="cc-mini-tile">
               <span>已发布</span>
@@ -759,7 +917,18 @@ export default function CreatorAnalyticsView({
                     key={w.id}
                     work={w}
                     multiplier={multiplier}
+                    activeBoost={activeBoostByPostId[w.id] ?? null}
                     onSelect={setSelectedWork}
+                    onBoost={
+                      onOpenBoostModal
+                        ? (target) =>
+                            onOpenBoostModal({
+                              id: target.id,
+                              title: target.title || "未命名作品",
+                              coverUrl: target.coverUrl ?? null,
+                            })
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -770,7 +939,7 @@ export default function CreatorAnalyticsView({
 
       {/* ===================== 粉丝分析 ===================== */}
       {data && subTab === "fans" ? (
-        <div className="cc-stack">
+        <div key="fans" className={`cc-stack cc-subtab-panel ${subDir >= 0 ? "is-from-right" : "is-from-left"}`}>
           <section className="cc-fan-select-grid" role="tablist" aria-label="粉丝指标切换">
             {fanTiles.map((tile) => {
               const isActive = activeFanTileKey === tile.key;
@@ -925,7 +1094,44 @@ export default function CreatorAnalyticsView({
 
       {/* ===================== 激励分析 ===================== */}
       {data && subTab === "rewards" && incentiveSummary ? (
-        <div className="cc-stack">
+        <div key="rewards" className={`cc-stack cc-subtab-panel ${subDir >= 0 ? "is-from-right" : "is-from-left"}`}>
+          <section className="cc-cardbag-strip" aria-label="我的流量卡包">
+            <div className="cc-cardbag-strip-left">
+              <span className="cc-cardbag-strip-icon">
+                <Zap size={16} strokeWidth={2.2} />
+              </span>
+              <div className="cc-cardbag-strip-copy">
+                <div className="cc-cardbag-strip-title">
+                  <strong>我的卡包</strong>
+                  <span className="cc-boost-count-pill">
+                    {boostSummaryView.availableCount} 张可用
+                  </span>
+                </div>
+                <small>
+                  {boostSummaryView.expiringSoonCount > 0
+                    ? `有 ${boostSummaryView.expiringSoonCount} 张 3 天内到期，尽快选择作品投放`
+                    : "签到满 4 天领流量卡，搭配曝光卡放大作品分发"}
+                </small>
+              </div>
+            </div>
+            <div className="cc-cardbag-strip-actions">
+              <button
+                type="button"
+                className="cc-btn cc-btn-ghost cc-btn-sm"
+                onClick={() => onSubTabChange("cards")}
+              >
+                管理卡包
+              </button>
+              <button
+                type="button"
+                className="cc-btn cc-btn-primary cc-btn-sm"
+                onClick={() => onOpenBoostModal?.(null)}
+              >
+                使用流量卡
+              </button>
+            </div>
+          </section>
+
           {/* Hero Total Incentive Pool Card */}
           <section className="cc-incentive-hero">
             <div className="cc-incentive-hero-top">
@@ -1342,6 +1548,23 @@ export default function CreatorAnalyticsView({
               </div>
             )}
           </section>
+        </div>
+      ) : null}
+
+      {data && subTab === "cards" ? (
+        <div key="cards" className={`cc-subtab-panel ${subDir >= 0 ? "is-from-right" : "is-from-left"}`}>
+          <CreatorBoostSection
+            boostData={boostData}
+            boostLoading={boostLoading}
+            boostError={boostError}
+            works={data.works ?? []}
+            onRefreshBoost={() => onRefreshBoost?.()}
+            onCheckin={async () => {
+              await onCheckinBoost?.();
+            }}
+            checkingIn={checkingInBoost}
+            onOpenBoostModal={(pre) => onOpenBoostModal?.(pre)}
+          />
         </div>
       ) : null}
 

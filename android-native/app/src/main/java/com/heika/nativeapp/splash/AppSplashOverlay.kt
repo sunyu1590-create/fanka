@@ -1,5 +1,6 @@
 package com.heika.nativeapp.splash
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.ViewGroup
@@ -244,7 +245,7 @@ fun AppSplashOverlay(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = if (muted) "静音" else "有声",
+                    text = if (muted) HeikaLocale.t("静音") else HeikaLocale.t("有声"),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -273,7 +274,7 @@ fun AppSplashOverlay(
                     .padding(horizontal = 13.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "跳过 ${sec}s",
+                    text = HeikaLocale.t("跳过 ${sec}s"),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,

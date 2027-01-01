@@ -59,13 +59,16 @@ import {
   ListTree,
   Video,
   Play,
+  Pause,
   Pin,
   Eye,
   Music,
+  Volume1,
   Volume2,
   VolumeX,
   Link2,
   BarChart3,
+  Zap,
 } from "lucide-react";
 import {
   LIST_VISIBILITY_OPTIONS,
@@ -89,6 +92,7 @@ import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { announcementCategory, ANNOUNCEMENT_CATEGORY_LABELS, type AnnouncementCategory } from "@/lib/announcement";
 import { ensureReauth } from "@/lib/reauth-client";
 import {
+  APP_HISTORY_ENTRY_KEY,
   ensureHistoryEntryId,
   getAppPageHistorySnapshot,
   isStalePopState,
@@ -100,6 +104,16 @@ import {
   withHistoryEntryId,
   type AppPageHistorySnapshot,
 } from "@/lib/app-page-history";
+import {
+  recordParentEdge,
+  setNavDirection,
+  setOneShotNavDirection,
+  type NavDirection,
+} from "@/lib/nav-token";
+import { clearVideoFeedCache, seedVideoPreview, warmVideoFeedFetch } from "@/lib/client/video-feed-cache";
+import { navigatePush, saveCurrentScroll } from "@/lib/nav-history";
+import { clearVisitedRoutes, triggerCachedRouteSlide } from "@/lib/nav-transition";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 /** 已发布作品的版本状态：AI 自动审核，不再出现「等待管理员审核」。 */
 function revisionStateText(post: Post) {
   const revision = post.pendingRevision;
@@ -148,6 +162,7 @@ const EditorialArticle = dynamic(() => import("./EditorialArticle"));
 import { MarkdownContent, markdownToText } from "./MarkdownContent";
 import { LinkedAppsStrip, PostAppLinker, type LinkedAppSelection } from "./apps/LinkedAppsStrip";
 const PostLinkedAppsModal = dynamic(() => import("./PostLinkedAppsModal"), { ssr: false });
+const BoostCardModal = dynamic(() => import("./creator/BoostCardModal"), { ssr: false });
 import { ReaderTypeControls, useReaderTypePrefs } from "./ReaderTypeSettings";
 import { AuthorFollowButton, CommentPanel, ReaderProgress, ReaderTocAside, ReaderTocSheet, useReaderShell } from "./ReaderPanels";
 const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { loading: () => <div className="empty">正在加载…</div> });
@@ -199,7 +214,7 @@ const FullscreenPublishView = dynamic(() => import("./FullscreenPublishView"), {
 import { PlatformBrandDropdown, usePlatformSwipe } from "./PlatformSwitcher";
 import NoticeBanner, { type NoticeBannerItem, type NoticeKind, type NoticeOptions } from "./NoticeBanner";
 const SettingsHome = dynamic(() => import("./SettingsHome"), { loading: () => <div className="empty">正在加载设置…</div> });
-import type { SettingsDetail } from "./SettingsHome";
+import type { SettingsCenterId, SettingsDetail } from "./SettingsHome";
 const CuratedPlaybackSettings = dynamic(() => import("./CuratedPlaybackSettings"), { loading: () => <div className="empty">正在加载…</div> });
 const PostChangelogErrata = dynamic(() => import("./PostChangelogErrata"), { loading: () => null });
 const ComposerHelpSheet = dynamic(() => import("./ComposerHelpSheet"), { ssr: false });
@@ -225,10 +240,25 @@ import { rememberSession } from "@/lib/saved-accounts";
 const MembershipCenter = dynamic(() => import("./MembershipCenter"), { loading: () => <div className="empty">正在加载会员中心…</div> });
 const CertificationSettings = dynamic(() => import("./CertificationSettings"), { loading: () => <div className="empty">正在加载…</div> });
 import { baseDailyFlipAllowance } from "@/lib/membership-plans";
-const AboutHeika = dynamic(() => import("./AboutHeika"));
-const CacheManager = dynamic(() => import("./CacheManager"));
+const AboutHeika = dynamic(() => import("./AboutHeika"), {
+  loading: () => <p className="settings-note" style={{ padding: "28px 18px", textAlign: "center" }}>正在加载关于黑卡…</p>,
+});
+const CacheManager = dynamic(() => import("./CacheManager"), {
+  loading: () => (
+    <div className="cache-loading-state" role="status" aria-live="polite">
+      <span className="cache-spinner" aria-hidden="true" />
+      <span>正在读取本地缓存信息…</span>
+    </div>
+  ),
+});
 const FeedbackForm = dynamic(() => import("./FeedbackForm"));
-const FeedbackAdmin = dynamic(() => import("./FeedbackAdmin"));
+const FeedbackAdmin = dynamic(() => import("./FeedbackAdmin"), {
+  loading: () => (
+    <div className="empty" role="status" aria-live="polite">
+      正在加载反馈管理…
+    </div>
+  ),
+});
 const NotificationSettings = dynamic(() => import("./NotificationSettings"));
 const SearchPage = dynamic(() => import("./SearchPage"), { loading: () => <div className="empty">正在加载搜索…</div> });
 const AISpace = dynamic(() => import("./AISpace"), { loading: () => <div className="empty">正在加载 AI 空间…</div> });
@@ -294,6 +324,7 @@ type Comment = {
   pinned?: boolean;
   /** 已删除占位：保留位置，正文不再展示 */
   deleted?: boolean;
+  deletionSource?: "self" | "author" | "admin" | "ai_auto";
   edited?: boolean;
   editedAt?: number;
   attachments?: CommentAttachment[];
@@ -326,7 +357,11 @@ type ComposerImage = {
   existing?: boolean;
   error?: string;
 };
-type PageTransitionHandle = { finished: Promise<unknown> };
+type PageTransitionHandle = {
+  ready?: Promise<unknown>;
+  updateCallbackDone?: Promise<unknown>;
+  finished: Promise<unknown>;
+};
 type TopicPageResponse = { topic: TopicSummary; items: Post[]; total: number; page: number; limit: number };
 type ExperienceSummary = { total: number; membershipTier: "free" | "plus" | "pro"; events: { type: "flip" | "rating" | "mission" | "daily_mission"; points: number; createdAt: string }[]; claimedLevels: number[] };
 type BookmarkCollection = { id: string; name: string; created_at?: string; role?: "owner" | "collaborator"; is_public?: boolean; allow_collaboration?: boolean; share_code?: string | null; user_id?: string };
@@ -548,6 +583,41 @@ const blackCardFacets = blackCardFacetRows.slice(0, -1).flatMap((top, row) =>
     return pieces.map((piece) => piece.map(([x, y]) => `${x},${y}`).join(" "));
   }),
 );
+type CommunitySessionSnapshot = {
+  accountKey: string;
+  publicFeed: Post[];
+  feedPostIds: number[];
+  feedTotal: number;
+  feedPage: number;
+  feedHasMore: boolean;
+  feedLoadedTag: string | null;
+  feedLoadedSort: string | null;
+  feedCursor: { createdAt: string; postId: string } | null;
+  category: string;
+  sort: string;
+  page: number;
+  communityCategories: string[];
+  communityCategoryMeta: { name: string; is_featured?: boolean }[];
+  aiCategories: { id: number; name: string; description?: string; kind?: string; moderation_status?: string }[];
+  topicEvents: TopicEvent[];
+  bookmarkedPosts: Post[];
+  bookmarkCollectionContents: Record<string, Post[]>;
+  communityRatings: Record<number, CommunityRating>;
+  savedAt: number;
+};
+
+const COMMUNITY_CACHE_TTL_MS = 5 * 60 * 1000;
+let communitySessionSnapshot: CommunitySessionSnapshot | null = null;
+
+function readCommunitySnapshot(): CommunitySessionSnapshot | null {
+  if (typeof window === "undefined" || !communitySessionSnapshot) return null;
+  if (Date.now() - communitySessionSnapshot.savedAt > COMMUNITY_CACHE_TTL_MS) {
+    communitySessionSnapshot = null;
+    return null;
+  }
+  return communitySessionSnapshot;
+}
+
 export default function Community({
   initialPostId,
   initialSeriesId,
@@ -659,10 +729,11 @@ export default function Community({
   const flipBusy = useRef(false),
     transitionBusy = useRef(false),
     pageTransition = useRef<PageTransitionHandle | null>(null),
-    pageTransitionQueue = useRef<Array<() => void>>([]),
+    pageTransitionQueue = useRef<Array<{ updatePage: () => void; dir: NavDirection }>>([]),
     historyBackPending = useRef(false),
     historyBackActions = useRef<Array<() => void>>([]),
     historyBackTimer = useRef<number | null>(null),
+    pushedHistoryParents = useRef<Map<string, AppPageHistorySnapshot>>(new Map()),
     fallbackPageTimer = useRef<number | null>(null),
     viewerStageRef = useRef<HTMLDivElement | null>(null),
     loadMoreRef = useRef<HTMLDivElement | null>(null),
@@ -683,6 +754,8 @@ export default function Community({
   const [chatConversationOpen, setChatConversationOpen] = useState(false);
   const [storageKey, setStorageKey] = useState("heika-demo-v1");
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [creatorEntryDot, setCreatorEntryDot] = useState(false);
   // 记录上一次已生效的账号：账号切换 / 退出时清理轮播位置与本地媒体，避免串号。
   const bannerAccountRef = useRef<string | null | undefined>(undefined);
   const [ownBadges, setOwnBadges] = useState<ProfileBadge[]>([]);
@@ -756,11 +829,11 @@ export default function Community({
   const coverRemoteRef = useRef<string | undefined>(undefined);
   const pullStart = useRef<number | null>(null);
   const [facetIndex, setFacetIndex] = useState(0);
-  const [communityRatings, setCommunityRatings] = useState<Record<number, CommunityRating>>({});
+  const [communityRatings, setCommunityRatings] = useState<Record<number, CommunityRating>>(() => readCommunitySnapshot()?.communityRatings ?? {});
   const [experienceSummary, setExperienceSummary] = useState<ExperienceSummary>({ total: 0, membershipTier: "free", events: [], claimedLevels: [] });
   const [bookmarkCollections, setBookmarkCollections] = useState<BookmarkCollection[]>([]);
-  const [bookmarkedPosts, setBookmarkedPosts] = useState<Post[]>([]);
-  const [bookmarkCollectionContents, setBookmarkCollectionContents] = useState<Record<string, Post[]>>({});
+  const [bookmarkedPosts, setBookmarkedPosts] = useState<Post[]>(() => readCommunitySnapshot()?.bookmarkedPosts ?? []);
+  const [bookmarkCollectionContents, setBookmarkCollectionContents] = useState<Record<string, Post[]>>(() => readCommunitySnapshot()?.bookmarkCollectionContents ?? {});
   const [bookmarkMembership, setBookmarkMembership] = useState<Record<string, string | null>>({});
   const [favoriteCollection, setFavoriteCollection] = useState("all");
   const [favoriteSearch, setFavoriteSearch] = useState("");
@@ -789,14 +862,22 @@ export default function Community({
   const [mineSavedCollections, setMineSavedCollections] = useState<SavedCollectionCard[]>([]);
   const [visTarget, setVisTarget] = useState<{ itemType: "post" | "series"; itemId: string; title: string; visibility: VisibilityLevel; visibleToUserIds: string[] } | null>(null);
   const [linkAppsTarget, setLinkAppsTarget] = useState<{ postId: string; title: string } | null>(null);
+  const [boostTarget, setBoostTarget] = useState<{ id: string; title: string; coverUrl?: string | null } | null>(null);
   const [postVisOverrides, setPostVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
   const [seriesVisOverrides, setSeriesVisOverrides] = useState<Record<string, { visibility: VisibilityLevel; visibleToUserIds: string[] }>>({});
   // 文章背景音乐（发帖编辑 + 详情播放）
-  const [composerBgm, setComposerBgm] = useState<{ path: string; url: string; title: string; durationSec: number; originalBytes: number; finalBytes: number } | null>(null);
+  const [composerBgm, setComposerBgm] = useState<{ path: string; url: string; title: string; durationSec: number; originalBytes: number; finalBytes: number; reused?: boolean } | null>(null);
   const [composerBgmBusy, setComposerBgmBusy] = useState(false);
   const [composerBgmPct, setComposerBgmPct] = useState(0);
+  const [composerBgmStage, setComposerBgmStage] = useState("");
   const [audioCopyrightOpen, setAudioCopyrightOpen] = useState(false);
+  const [audioConsentReadOnly, setAudioConsentReadOnly] = useState(false);
+  const [audioConsentAccepted, setAudioConsentAccepted] = useState(false);
+  const [audioConsentAcceptedAt, setAudioConsentAcceptedAt] = useState<string | null>(null);
+  const [audioConsentChecking, setAudioConsentChecking] = useState(false);
   const [audioConsentInfo, setAudioConsentInfo] = useState<{ text: string; version: string } | null>(null);
+  const audioConsentCacheRef = useRef<{ accountId: string; accepted: boolean; acceptedAt: string | null } | null>(null);
+  const pendingBgmFileRef = useRef<File | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const composerBgmRef = useRef<HTMLDivElement | null>(null);
   const skipBgmReminderRef = useRef(false);
@@ -804,7 +885,138 @@ export default function Community({
   const [bgmHighlight, setBgmHighlight] = useState(false);
   const bgmHighlightTimerRef = useRef<number | null>(null);
   const detailBgmRef = useRef<HTMLAudioElement | null>(null);
+  const detailBgmToggleRef = useRef<HTMLButtonElement | null>(null);
+  const detailBgmBarRef = useRef<HTMLDivElement | null>(null);
+  const detailBgmSawLoadingRef = useRef(false);
+  const detailBgmReadyTimerRef = useRef<number | null>(null);
+  const detailBgmSeekingRef = useRef(false);
+  const [detailBgmOpen, setDetailBgmOpen] = useState(false);
+  const [detailBgmVolOpen, setDetailBgmVolOpen] = useState(false);
+  const [detailBgmVolume, setDetailBgmVolume] = useState(0.85);
+  const [detailBgmMuted, setDetailBgmMuted] = useState(false);
   const [detailBgmPlaying, setDetailBgmPlaying] = useState(false);
+  const [detailBgmLoadedPct, setDetailBgmLoadedPct] = useState(0);
+  const [detailBgmWaiting, setDetailBgmWaiting] = useState(false);
+  const [detailBgmLoading, setDetailBgmLoading] = useState(false);
+  const [detailBgmReadyFlash, setDetailBgmReadyFlash] = useState(0);
+  const [detailBgmFailed, setDetailBgmFailed] = useState(false);
+  const [detailBgmCurrentTime, setDetailBgmCurrentTime] = useState(0);
+  const [detailBgmDuration, setDetailBgmDuration] = useState(0);
+  const [detailBgmScrub, setDetailBgmScrub] = useState<{ pct: number; time: number } | null>(null);
+  const formatReaderBgmTime = (sec: number) => {
+    if (!Number.isFinite(sec) || sec <= 0) return "00:00";
+    const total = Math.floor(sec);
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
+  const readAudioBufferedPct = (el: HTMLAudioElement): number => {
+    if (!Number.isFinite(el.duration) || el.duration <= 0 || !el.buffered.length) return 0;
+    try {
+      const end = el.buffered.end(el.buffered.length - 1);
+      return Math.max(0, Math.min(100, Math.round((end / el.duration) * 100)));
+    } catch {
+      return 0;
+    }
+  };
+  const triggerDetailBgmReadyFlash = () => {
+    if (!detailBgmSawLoadingRef.current) return;
+    detailBgmSawLoadingRef.current = false;
+    setDetailBgmReadyFlash((seq) => seq + 1);
+    if (detailBgmReadyTimerRef.current !== null) window.clearTimeout(detailBgmReadyTimerRef.current);
+    detailBgmReadyTimerRef.current = window.setTimeout(() => {
+      detailBgmReadyTimerRef.current = null;
+      setDetailBgmReadyFlash(0);
+    }, 720);
+  };
+  const runBgmUpload = async (file: File, consentOverride?: { text: string; version: string } | null) => {
+    if (!accountId) { toast("请先登录后再上传背景音乐"); return; }
+    const activeConsent = consentOverride ?? audioConsentInfo;
+    setComposerBgmBusy(true);
+    setComposerBgmPct(2);
+    setComposerBgmStage("校验指纹");
+    try {
+      const db = await browserDb();
+      const { data: sessionData } = await db.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("登录状态已失效，请重新登录");
+      const { AudioConsentRequiredError, uploadOrReuseBgm } = await import("@/lib/client/audio-upload");
+      try {
+        const result = await uploadOrReuseBgm(file, {
+          token,
+          consentText: activeConsent?.text,
+          termsVersion: activeConsent?.version,
+          onProgress: (pct, stage) => {
+            setComposerBgmPct(pct);
+            if (stage) setComposerBgmStage(stage);
+          },
+        });
+        setComposerBgm({
+          path: result.path,
+          url: result.url,
+          title: result.title,
+          durationSec: result.durationSec,
+          originalBytes: result.originalBytes,
+          finalBytes: result.finalBytes,
+          reused: result.reused,
+        });
+        setComposerBgmPct(100);
+        setComposerBgmStage("");
+        pendingBgmFileRef.current = null;
+        if (result.reused) {
+          toast("已复用相同音频，秒传成功（未重复占用空间）");
+        } else {
+          toast(`背景音乐已就绪（${(result.originalBytes / 1048576).toFixed(1)}MB → ${(result.finalBytes / 1048576).toFixed(1)}MB，已转码）`);
+        }
+      } catch (err) {
+        if (err instanceof AudioConsentRequiredError) {
+          audioConsentCacheRef.current = null;
+          setAudioConsentAccepted(false);
+          setAudioConsentAcceptedAt(null);
+          pendingBgmFileRef.current = file;
+          setAudioConsentReadOnly(false);
+          setAudioCopyrightOpen(true);
+          toast("请先完成一次音频版权声明确认");
+          return;
+        }
+        throw err;
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "背景音乐上传失败");
+    } finally {
+      setComposerBgmBusy(false);
+      setComposerBgmStage("");
+    }
+  };
+  useEffect(() => {
+    audioConsentCacheRef.current = null;
+    setAudioConsentAccepted(false);
+    setAudioConsentAcceptedAt(null);
+    setAudioConsentInfo(null);
+    pendingBgmFileRef.current = null;
+  }, [accountId]);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("heika-bgm-volume");
+      if (saved !== null) {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
+          setDetailBgmVolume(parsed);
+          setDetailBgmMuted(parsed === 0);
+        }
+      }
+    } catch { /* ignore */ }
+  }, []);
+  useEffect(() => {
+    const el = detailBgmRef.current;
+    if (!el) return;
+    el.muted = detailBgmMuted;
+    el.volume = detailBgmMuted ? 0 : Math.max(0, Math.min(1, detailBgmVolume));
+  }, [detailBgmVolume, detailBgmMuted]);
+  useEffect(() => () => {
+    if (detailBgmReadyTimerRef.current !== null) {
+      window.clearTimeout(detailBgmReadyTimerRef.current);
+      detailBgmReadyTimerRef.current = null;
+    }
+  }, []);
   useEffect(() => {
     if (!bgmReminderOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -831,7 +1043,7 @@ export default function Community({
   const [seriesStatus, setSeriesStatus] = useState("ongoing");
   const [seriesCover, setSeriesCover] = useState("");
   const [selectedSeriesId, setSelectedSeriesId] = useState("");
-  const [topicEvents, setTopicEvents] = useState<TopicEvent[]>([]);
+  const [topicEvents, setTopicEvents] = useState<TopicEvent[]>(() => readCommunitySnapshot()?.topicEvents ?? []);
   const [appDownloadUrl, setAppDownloadUrl] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ title: string; body: string; version: number; category: AnnouncementCategory } | null>(null);
   const [quietModeActive, setQuietModeActive] = useState<boolean>(() => readExploreFeatureState().quietMode);
@@ -871,6 +1083,7 @@ export default function Community({
     setAnnouncement(null);
   };
   const [settingsPersonalOpen, setSettingsPersonalOpen] = useState(false);
+  const [settingsCenter, setSettingsCenter] = useState<SettingsCenterId | null>(null);
   const [recentPreview, setRecentPreview] = useState<{ post: Post; source: "today" | "discover" } | null>(null);
   const [rewardClaimBusyLevel, setRewardClaimBusyLevel] = useState<number | null>(null);
   const [detailImageTransition, setDetailImageTransition] = useState<{
@@ -901,21 +1114,21 @@ export default function Community({
     [viewerRevealPhase, setViewerRevealPhase] = useState<"rarity" | "content" | null>(null),
     [flippingId, setFlippingId] = useState<number | null>(null),
     [flipError, setFlipError] = useState<string | null>(null),
-    [publicFeed, setPublicFeed] = useState<Post[]>([]),
-    [feedPostIds, setFeedPostIds] = useState<number[]>([]),
+    [publicFeed, setPublicFeed] = useState<Post[]>(() => readCommunitySnapshot()?.publicFeed ?? []),
+    [feedPostIds, setFeedPostIds] = useState<number[]>(() => readCommunitySnapshot()?.feedPostIds ?? []),
     [feedError, setFeedError] = useState(""),
-    [feedPage, setFeedPage] = useState(0),
-    [feedTotal, setFeedTotal] = useState(0),
-    [feedHasMore, setFeedHasMore] = useState(false),
+    [feedPage, setFeedPage] = useState<number>(() => readCommunitySnapshot()?.feedPage ?? 0),
+    [feedTotal, setFeedTotal] = useState<number>(() => readCommunitySnapshot()?.feedTotal ?? 0),
+    [feedHasMore, setFeedHasMore] = useState<boolean>(() => readCommunitySnapshot()?.feedHasMore ?? false),
     [feedLoading, setFeedLoading] = useState(false),
-    [feedLoadedTag, setFeedLoadedTag] = useState<string | null>(null),
+    [feedLoadedTag, setFeedLoadedTag] = useState<string | null>(() => readCommunitySnapshot()?.feedLoadedTag ?? null),
     publicFeedLoading = useRef(false),
     feedController = useRef<AbortController | null>(null),
-    feedCursor = useRef<{ createdAt: string; postId: string } | null>(null),
+    feedCursor = useRef<{ createdAt: string; postId: string } | null>(readCommunitySnapshot()?.feedCursor ?? null),
     loadedRatingIds = useRef(new Set<number>()),
     detailPostCache = useRef(new Map<number, { post: Post; at: number }>()),
     detailSource = useRef<"today" | "discover">("today");
-  const [feedLoadedSort, setFeedLoadedSort] = useState<string | null>(null);
+  const [feedLoadedSort, setFeedLoadedSort] = useState<string | null>(() => readCommunitySnapshot()?.feedLoadedSort ?? null);
   const [favoriteSource, setFavoriteSource] = useState("全部"),
     [mineSection, setMineSection] = useState<"works" | "favorites" | "liked" | "collections" | "drafts">("works"),
     [settingsDetail, setSettingsDetailState] = useState<SettingsDetail | "feedbackAdmin" | null>(null),
@@ -953,13 +1166,6 @@ export default function Community({
     const value = new URLSearchParams(window.location.search).get("auth");
     return value === "signup" ? ("signup" as const) : undefined;
   }, []);
-  useEffect(() => {
-    if (typeof window === "undefined" || initialPostId || initialSeriesId || initialProfileId || initialStoreRoute) return;
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (t === "discover" || t === "mine" || t === "messages" || t === "today" || t === "settings" || t === "my-content") {
-      setTabState(t);
-    }
-  }, [initialPostId, initialSeriesId, initialProfileId, initialStoreRoute]);
   const [state, setState] = useState<State>(initial),
     [ready, setReady] = useState(false),
     [tab, setTabState] = useState(initialSeriesId ? "collection" : initialStoreRoute ? "discover" : initialAuthView === "signup" ? "messages" : "today"),
@@ -977,7 +1183,7 @@ export default function Community({
       "opening" | "closing" | null
     >(null),
     [justFlippedId, setJustFlippedId] = useState<number | null>(null),
-    [category, setCategory] = useState("全部"),
+    [category, setCategory] = useState<string>(() => readCommunitySnapshot()?.category ?? "全部"),
     [discoverChannel, setDiscoverChannel] = useState<"community" | "ai" | "series" | "mall">(initialStoreRoute ? "mall" : "community"),
     // 商城路由是唯一来源：/store 首页与所有二级页都由它推导，不另存一份商品 ID。
     [storeRoute, setStoreRoute] = useState<StoreRoute>(initialStoreRoute ?? { view: "home" }),
@@ -997,8 +1203,8 @@ export default function Community({
     [searchScope, setSearchScope] = useState("all"),
     [desktopSearch, setDesktopSearch] = useState(""),
     [desktopMenuOpen, setDesktopMenuOpen] = useState(false),
-    [page, setPage] = useState(12),
-    [sort, setSort] = useState("精选"),
+    [page, setPage] = useState<number>(() => readCommunitySnapshot()?.page ?? 12),
+    [sort, setSort] = useState<string>(() => readCommunitySnapshot()?.sort ?? "精选"),
     [draft, setDraft] = useState(""),
     [reply, setReply] = useState<number | undefined>(),
     [modal, setModalState] = useState<
@@ -1052,10 +1258,10 @@ export default function Community({
     [markdownOptimizeError, setMarkdownOptimizeError] = useState(""),
     [markdownPreviousBody, setMarkdownPreviousBody] = useState<string | null>(null),
     [writeTag, setWriteTag] = useState<string>(tags[0]),
-    [communityCategories, setCommunityCategories] = useState<string[]>([...tags]),
-    [communityCategoryMeta, setCommunityCategoryMeta] = useState<{ name: string; is_featured?: boolean }[]>([]),
+    [communityCategories, setCommunityCategories] = useState<string[]>(() => readCommunitySnapshot()?.communityCategories ?? [...tags]),
+    [communityCategoryMeta, setCommunityCategoryMeta] = useState<{ name: string; is_featured?: boolean }[]>(() => readCommunitySnapshot()?.communityCategoryMeta ?? []),
     [categoryOverflowOpen, setCategoryOverflowOpen] = useState(false),
-    [aiCategories, setAiCategories] = useState<{id:number;name:string;description?:string;kind?:string;moderation_status?:string}[]>([]),
+    [aiCategories, setAiCategories] = useState<{id:number;name:string;description?:string;kind?:string;moderation_status?:string}[]>(() => readCommunitySnapshot()?.aiCategories ?? []),
     [writeChannel, setWriteChannel] = useState<"community" | "ai">("community"),
     [writeContentType, setWriteContentType] = useState<AiContentType>("knowledge_article"),
     [, setComposerRoute] = useState<ComposerRoute | null>(null),
@@ -1229,19 +1435,43 @@ export default function Community({
 
   useEffect(() => () => {
     if (modalCloseTimer.current !== null) window.clearTimeout(modalCloseTimer.current);
-    if (fallbackPageTimer.current !== null) window.clearTimeout(fallbackPageTimer.current);
     if (historyBackTimer.current !== null) window.clearTimeout(historyBackTimer.current);
-    document.documentElement.classList.remove("heika-page-fallback");
   }, []);
   const [messagesTabVisited, setMessagesTabVisited] = useState(false);
   const [secondaryReturnTab, setSecondaryReturnTab] = useState("discover");
   const [sharedCollectionCode, setSharedCollectionCode] = useState("");
+  useLayoutEffect(() => {
+    if (typeof window === "undefined" || initialPostId || initialSeriesId || initialProfileId || initialStoreRoute) return;
+    const params = new URLSearchParams(window.location.search);
+    const mineParam = params.get("mine");
+    const t = params.get("tab");
+    if (mineParam === "explore") {
+      setSecondaryReturnTab("mine");
+      setTabState("exploration-center");
+    } else if (t === "today" || t === "discover" || t === "messages" || t === "mine" || t === "settings" || t === "my-content" || t === "notifications") {
+      setTabState(t);
+      if (t === "messages") setMessagesTabVisited(true);
+    } else if (params.get("room")) {
+      setSecondaryReturnTab("mine");
+      setTabState("co-explore");
+    } else if (params.get("collection")) {
+      setSharedCollectionCode(params.get("collection") || "");
+      setSecondaryReturnTab("discover");
+      setTabState("shared-collection");
+    } else if (params.get("series")) {
+      setCollectionReturnTab("discover");
+      setCollectionId(String(params.get("series")).replace(/^series:/, ""));
+      setTabState("collection");
+    } else if (params.get("chain")) {
+      setSecondaryReturnTab("mine");
+      setTabState("card-chain");
+    } else if (params.get("admin")) {
+      setTabState("moderation");
+    }
+  }, [initialPostId, initialSeriesId, initialProfileId, initialStoreRoute]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("room")) { setSecondaryReturnTab("mine"); setTabState("co-explore"); }
-    else if (params.get("collection")) { setSharedCollectionCode(params.get("collection") || ""); setSecondaryReturnTab("discover"); setTabState("shared-collection"); }
-    else if (params.get("series")) { setCollectionReturnTab("discover"); setCollectionId(String(params.get("series")).replace(/^series:/, "")); setTabState("collection"); }
-    else if (params.get("profile") || params.get("u")) { setAuthorProfile(params.get("profile") || params.get("u")); }
+    if (params.get("profile") || params.get("u")) { setAuthorProfile(params.get("profile") || params.get("u")); }
     else if (params.get("store")) {
       const id = String(params.get("store")).trim();
       const base = window.location.pathname === "/" ? "/store" : window.location.pathname.replace(/\/$/, "");
@@ -1252,7 +1482,6 @@ export default function Community({
       const numeric = Number(params.get("post") || params.get("aiPost"));
       if (Number.isSafeInteger(numeric) && numeric > 0) { setDeepPostId(numeric); setDetailRouteState("loading"); }
     }
-    else if (params.get("chain")) { setSecondaryReturnTab("mine"); setTabState("card-chain"); }
     else if (params.get("settings")) {
       const requested = params.get("settings") || "";
       const allowed = new Set(["theme","font","discoverLayout","profileLayout","homeMode","reading","readingBg","chatBg","detailTransition","motion","notifications","profile","interests","security","membership","progression","creator","cache","feedback","announcement","certification","curatedPlayback","networkCheck"]);
@@ -1262,40 +1491,22 @@ export default function Community({
         setTabState("settings");
       }
     }
-    // APP 的「管理后台」入口用这个深链直接在应用内网页打开管理界面；
-    // 未登录或无管理员权限时由管理页自身的登录引导完成手动授权。
-    else if (params.get("admin")) { setTabState("moderation"); }
   }, []);
-  const startPageTransition = (updatePage: () => void) => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const startPageTransition = (updatePage: () => void, dir: NavDirection = "tab") => {
+    const docEl = document.documentElement;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      docEl.dataset.motionMode === "reduce" ||
+      docEl.dataset.turboMode === "on"
+    ) {
       updatePage();
       return;
     }
-    const transitionDocument = document as Document & {
-      startViewTransition?: (callback: () => void) => PageTransitionHandle;
-    };
-    if (!transitionDocument.startViewTransition) {
-      document.documentElement.classList.add("heika-page-fallback");
-      updatePage();
-      if (fallbackPageTimer.current !== null) window.clearTimeout(fallbackPageTimer.current);
-      fallbackPageTimer.current = window.setTimeout(() => {
-        fallbackPageTimer.current = null;
-        document.documentElement.classList.remove("heika-page-fallback");
-      }, 260);
-      return;
-    }
-    if (pageTransition.current) {
-      pageTransitionQueue.current.push(updatePage);
-      return;
-    }
-    const transition = transitionDocument.startViewTransition(() => flushSync(updatePage));
-    pageTransition.current = transition;
-    void transition.finished.catch(() => {}).then(() => {
-      if (pageTransition.current !== transition) return;
-      pageTransition.current = null;
-      const next = pageTransitionQueue.current.shift();
-      if (next) startPageTransition(next);
-    });
+    // Unified engine (3.02.0): NO `document.startViewTransition` inside Community.
+    // Peer tabs settle softly in place (`tab`), while secondary panels use pure-GPU `translate3d`.
+    pageTransition.current = null;
+    updatePage();
+    triggerCachedRouteSlide(dir, dir === "tab" ? 110 : 230);
   };
   const startPageTransitionRef = useRef(startPageTransition);
   startPageTransitionRef.current = startPageTransition;
@@ -1308,16 +1519,31 @@ export default function Community({
     }
     const queuedTransition = pageTransitionQueue.current.shift();
     if (queuedTransition) {
-      startPageTransition(queuedTransition);
+      startPageTransition(queuedTransition.updatePage, queuedTransition.dir);
       runPendingHistoryActions();
       return;
     }
     historyBackActions.current.splice(0).forEach((action) => action());
   };
   runPendingHistoryActionsRef.current = runPendingHistoryActions;
+  const currentHistoryEntryId = () => {
+    if (typeof window === "undefined") return null;
+    const raw = (window.history.state as Record<string, unknown> | null)?.[APP_HISTORY_ENTRY_KEY];
+    return typeof raw === "string" && raw ? raw : null;
+  };
+  const recordPushedEntry = (parent: AppPageHistorySnapshot) => {
+    const childId = currentHistoryEntryId();
+    if (!childId) return;
+    if (pushedHistoryParents.current.size > 80) {
+      const oldest = pushedHistoryParents.current.keys().next().value;
+      if (typeof oldest === "string") pushedHistoryParents.current.delete(oldest);
+    }
+    pushedHistoryParents.current.set(childId, parent);
+  };
   const captureAppPageHistorySnapshot = (overrides: Partial<AppPageHistorySnapshot> = {}): AppPageHistorySnapshot => ({
     tab,
     settingsDetail: settingsDetail ?? null,
+    settingsCenter: settingsCenter ?? null,
     settingsReturnTab,
     settingsPersonalOpen,
     secondaryReturnTab,
@@ -1333,41 +1559,54 @@ export default function Community({
     scrollY: window.scrollY,
     ...overrides,
   });
-  const setTabRef = useRef<(next: string, historyOverrides?: Partial<AppPageHistorySnapshot>) => void>(() => {});
-  const setTab = (next: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}) => {
+  const setTabRef = useRef<(next: string, historyOverrides?: Partial<AppPageHistorySnapshot>, dirOverride?: NavDirection) => void>(() => {});
+  const setTab = (next: string, historyOverrides: Partial<AppPageHistorySnapshot> = {}, dirOverride?: NavDirection) => {
     if (historyBackPending.current) {
-      historyBackActions.current.push(() => setTabRef.current(next, historyOverrides));
+      historyBackActions.current.push(() => setTabRef.current(next, historyOverrides, dirOverride));
       return;
     }
     if (next === tab) return;
     scrollPositions.current[tab] = window.scrollY;
     if (next === "messages") setMessagesTabVisited(true);
     const enteringSecondary = isSecondaryAppTab(next);
+    const isPrimaryTab = next === "today" || next === "discover" || next === "messages" || next === "mine";
+    let nextUrl = window.location.href;
+    if (!enteringSecondary && isPrimaryTab && window.location.pathname === "/") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", next);
+      if (url.searchParams.get("mine") === "explore") {
+        url.searchParams.delete("mine");
+      }
+      nextUrl = url.toString();
+    }
     const nextSnapshot = captureAppPageHistorySnapshot({
       tab: next,
       scrollY: scrollPositions.current[next] || 0,
-      ...(!enteringSecondary ? { settingsPersonalOpen: false } : {}),
+      ...(!enteringSecondary ? { settingsPersonalOpen: false, settingsCenter: null, settingsDetail: null } : {}),
       ...historyOverrides,
     });
     if (!enteringSecondary) {
       setSettingsPersonalOpen(false);
+      setSettingsCenter(null);
       const state = { ...(window.history.state || {}) } as Record<string, unknown>;
       delete state.heikaSettingsCenter;
       delete state.heikaSettingsCenterScroll;
-      replaceHistoryEntry(window.history, state, window.location.href);
+      replaceHistoryEntry(window.history, state, nextUrl);
     }
     if (enteringSecondary) {
+      const parentSnapshot = captureAppPageHistorySnapshot();
       pushAppPageHistorySnapshot(
         window.history,
-        captureAppPageHistorySnapshot(),
+        parentSnapshot,
         nextSnapshot,
         window.location.href,
       );
-    } else if (getAppPageHistorySnapshot(window.history.state)) {
+      recordPushedEntry(parentSnapshot);
+    } else if (getAppPageHistorySnapshot(window.history.state) || (isPrimaryTab && window.location.pathname === "/")) {
       // 主导航切换会更新当前条目，避免浏览器前进/后退恢复到已经离开的子页面。
-      replaceAppPageHistorySnapshot(window.history, nextSnapshot, window.location.href);
+      replaceAppPageHistorySnapshot(window.history, nextSnapshot, nextUrl);
     }
-    startPageTransition(() => setTabState(next));
+    startPageTransition(() => setTabState(next), dirOverride ?? (enteringSecondary ? "push" : "tab"));
   };
   setTabRef.current = setTab;
 
@@ -1384,10 +1623,16 @@ export default function Community({
         return;
       }
       startPageTransitionRef.current(() => {
+        const rawCenter = snapshot.settingsCenter;
+        const nextCenter: SettingsCenterId | null =
+          rawCenter === "appearance" || rawCenter === "notify" || rawCenter === "account" || rawCenter === "support" || rawCenter === "admin"
+            ? rawCenter
+            : null;
         setTabState(snapshot.tab);
         setSettingsDetailState(snapshot.settingsDetail as SettingsDetail | "feedbackAdmin" | null);
+        setSettingsCenter(snapshot.tab === "settings" ? nextCenter : null);
         setSettingsReturnTab(snapshot.settingsReturnTab as "settings" | "mine");
-        setSettingsPersonalOpen(snapshot.settingsPersonalOpen);
+        setSettingsPersonalOpen(snapshot.tab === "settings" && (nextCenter !== null || Boolean(snapshot.settingsPersonalOpen)));
         setSecondaryReturnTab(snapshot.secondaryReturnTab as "mine" | "exploration-center" | "discover" | "today" | "messages");
         setMyContentReturnTab(snapshot.myContentReturnTab as "mine" | "settings");
         setCollectionReturnTab(snapshot.collectionReturnTab);
@@ -1399,7 +1644,7 @@ export default function Community({
         setTopicReturnPostId(snapshot.topicReturnPostId);
         setDetail(snapshot.detail);
         setDetailReady(snapshot.detail !== null);
-      });
+      }, "pop");
       scrollPositions.current[snapshot.tab] = snapshot.scrollY;
       requestAnimationFrame(() => window.scrollTo({ top: snapshot.scrollY, behavior: "instant" }));
       requestAnimationFrame(() => runPendingHistoryActionsRef.current());
@@ -1492,24 +1737,144 @@ export default function Community({
     window.scrollTo({ top: scrollPositions.current[tab] || 0, behavior: "instant" });
   }, [tab]);
   const openNotifications = (returnTab: string = "messages") => { const target = returnTab === "today" || returnTab === "discover" ? returnTab : "messages"; setSecondaryReturnTab(target); setTab("notifications", { secondaryReturnTab: target }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  useEffect(() => {
+    if (!accountId) {
+      setUnreadNotificationsCount(0);
+      setCreatorEntryDot(false);
+      return;
+    }
+    let cancelled = false;
+    const readCreatorHint = () => {
+      try {
+        const raw = window.localStorage.getItem(`heika:creator_dot_hint:${accountId}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { hasDot?: boolean; signature?: string };
+        return typeof parsed?.hasDot === "boolean" ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+    const syncCreatorDotFromHint = (serverCreatorUnread?: number) => {
+      const hint = readCreatorHint();
+      if (hint && hint.hasDot === false && (serverCreatorUnread ?? 0) === 0) {
+        setCreatorEntryDot(false);
+      } else if (hint?.hasDot) {
+        setCreatorEntryDot(true);
+      } else if ((serverCreatorUnread ?? 0) > 0) {
+        setCreatorEntryDot(true);
+      } else {
+        setCreatorEntryDot(false);
+      }
+    };
+    const refreshUnread = async () => {
+      try {
+        const res = await cloudFetch("/api/v1/notifications?limit=1", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        const json = (await res.json()) as {
+          data?: {
+            unread?: number;
+            creatorUnread?: number;
+            unreadCounts?: { all?: number; creator?: number };
+          };
+        };
+        if (cancelled) return;
+        const total =
+          typeof json?.data?.unreadCounts?.all === "number"
+            ? json.data.unreadCounts.all
+            : Number(json?.data?.unread) || 0;
+        const creator =
+          typeof json?.data?.unreadCounts?.creator === "number"
+            ? json.data.unreadCounts.creator
+            : Number(json?.data?.creatorUnread) || 0;
+        setUnreadNotificationsCount(Math.max(0, total));
+        syncCreatorDotFromHint(Math.max(0, creator));
+      } catch {
+        syncCreatorDotFromHint(0);
+      }
+    };
+    void refreshUnread();
+    const onNotifUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ all?: number; creator?: number }>).detail;
+      if (detail && typeof detail.all === "number") {
+        setUnreadNotificationsCount(Math.max(0, detail.all));
+        if (typeof detail.creator === "number") {
+          syncCreatorDotFromHint(Math.max(0, detail.creator));
+        }
+      } else {
+        void refreshUnread();
+      }
+    };
+    const onCreatorDotsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ hasDot?: boolean }>).detail;
+      if (detail && typeof detail.hasDot === "boolean") {
+        setCreatorEntryDot(detail.hasDot);
+      } else {
+        syncCreatorDotFromHint(0);
+      }
+    };
+    const onFocus = () => void refreshUnread();
+    const onVis = () => { if (document.visibilityState === "visible") void refreshUnread(); };
+    window.addEventListener("heika:notifications-updated", onNotifUpdated);
+    window.addEventListener("heika:creator-dots-updated", onCreatorDotsUpdated);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("heika:notifications-updated", onNotifUpdated);
+      window.removeEventListener("heika:creator-dots-updated", onCreatorDotsUpdated);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [accountId]);
   const goBackInAppHistory = () => {
-    if (!getAppPageHistorySnapshot(window.history.state)) return false;
+    const entryId = currentHistoryEntryId();
+    if (!entryId || !getAppPageHistorySnapshot(window.history.state) || !pushedHistoryParents.current.has(entryId)) {
+      return false;
+    }
     if (historyBackPending.current) return true;
+    setNavDirection("pop");
     historyBackPending.current = true;
     historyBackTimer.current = window.setTimeout(() => {
       historyBackTimer.current = null;
       historyBackPending.current = false;
       runPendingHistoryActionsRef.current();
-    }, 2500);
+    }, 450);
     window.history.back();
     return true;
   };
-  const openMineSettings = () => { scrollPositions.current.mine = window.scrollY; setSettingsPersonalOpen(false); setTab("settings", { settingsPersonalOpen: false }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
+  const openMineSettings = () => {
+    scrollPositions.current.mine = window.scrollY;
+    setSecuritySubView("hub");
+    setSettingsDetailState(null);
+    setSettingsCenter(null);
+    setSettingsPersonalOpen(false);
+    setSettingsReturnTab("mine");
+    if (tab === "settings") {
+      const cleanSnapshot = captureAppPageHistorySnapshot({
+        tab: "settings",
+        settingsDetail: null,
+        settingsCenter: null,
+        settingsPersonalOpen: false,
+        settingsReturnTab: "mine",
+        scrollY: 0,
+      });
+      replaceAppPageHistorySnapshot(window.history, cleanSnapshot, window.location.href);
+      requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      return;
+    }
+    setTab("settings", {
+      settingsDetail: null,
+      settingsCenter: null,
+      settingsPersonalOpen: false,
+      settingsReturnTab: "mine",
+    });
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  };
   const openExplorationCenter = () => { scrollPositions.current.mine = window.scrollY; setTab("exploration-center"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
   const openCoExplore = (returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab("co-explore", { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
   const openMineFeature = (feature: "monthly-recap" | "card-chain", returnTab: "mine" | "exploration-center" = "mine") => { scrollPositions.current[returnTab] = window.scrollY; setSecondaryReturnTab(returnTab); setTab(feature, { secondaryReturnTab: returnTab }); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); };
-  const returnToSecondaryTab = () => { if (goBackInAppHistory()) return; const destination = secondaryReturnTab; setTab(destination); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[destination] || 0, behavior: "instant" })); };
-  const closeSearch = () => { if (!goBackInAppHistory()) setTab(searchReturnTab || "discover"); };
+  const returnToSecondaryTab = () => { if (goBackInAppHistory()) return; const destination = secondaryReturnTab; setTab(destination, {}, "pop"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[destination] || 0, behavior: "instant" })); };
+  const closeSearch = () => { if (!goBackInAppHistory()) setTab(searchReturnTab || "discover", {}, "pop"); };
   const closeAuthorProfile = () => {
     setAuthorProfile(null);
     const url = new URL(window.location.href);
@@ -1524,7 +1889,13 @@ export default function Community({
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const openCreatorCenter = (_returnTab: "mine" | "settings" = "settings") => {
-    window.location.href = "/creator";
+    const fromAlias = tab === "exploration-center" ? "explore" : tab === "settings" ? "settings" : "mine";
+    const fromHref = fromAlias === "explore" ? "/?mine=explore" : `/?tab=${fromAlias}`;
+    navigatePush(router, `/creator?from=${fromAlias}`, {
+      from: fromHref,
+      dir: "push",
+      scrollY: window.scrollY,
+    });
   };
   const submitSearch = (value = searchDraft) => {
     const normalized = value.trim().slice(0, 60);
@@ -1585,7 +1956,9 @@ export default function Community({
   const livePhotoHoldingRef = useRef(false);
   const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>({});
   const [replyTargetName, setReplyTargetName] = useState<string | undefined>();
-  const [detailMoreOpen, setDetailMoreOpen] = useState(false);
+  const [detailMoreSource, setDetailMoreSource] = useState<"header" | "rail" | null>(null);
+  const detailMoreOpen = detailMoreSource !== null;
+  const setDetailMoreOpen = (next: boolean) => { if (!next) setDetailMoreSource(null); };
   // 阅读字号是设备级偏好：标题与正文独立无极调节，进度条默认关闭。
   const readingBg = useReadingBackground();
   const chatBg = useChatBackground();
@@ -1648,6 +2021,19 @@ export default function Community({
   const publishInFlight = useRef(false);
   /** 图片 id → 预上传 Promise（staging，先落对象存储，发布时只做挂接）。 */
   const preuploadRef = useRef(new Map<string, Promise<string | null>>());
+  const composerPreuploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const COMPOSER_UPLOAD_TIMEOUT_MS = 35_000;
+  const enqueueComposerPreupload = (item: ComposerImage) => {
+    composerPreuploadQueueRef.current = composerPreuploadQueueRef.current
+      .catch(() => {})
+      .then(async () => {
+        if (!composerImagesRef.current.some((cur) => cur.id === item.id)) return;
+        const latest = composerImagesRef.current.find((cur) => cur.id === item.id) || item;
+        if (latest.path) return;
+        if (latest.mediaKind === "live_photo") await preuploadComposerLivePhoto(latest);
+        else await preuploadComposerImage(latest);
+      });
+  };
   const draftMediaBusy = useRef(new Set<string>());
   const zone = accountTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = dayKey(new Date(), zone);
@@ -2171,33 +2557,109 @@ export default function Community({
     });
     return candidates.length;
   }, [all, state.opened]);
-  const openSettingsDetail = (detail: SettingsDetail | "feedbackAdmin", returnTab: "settings" | "mine" = "settings") => {
-    scrollPositions.current[returnTab] = window.scrollY;
-    pushAppPageHistorySnapshot(
+  const selectSettingsCenter = (next: SettingsCenterId | null) => {
+    if (next === null) {
+      closeSettingsCenter();
+      return;
+    }
+    scrollPositions.current.settings = window.scrollY;
+    const parentSnapshot = captureAppPageHistorySnapshot({
+      tab: "settings",
+      settingsDetail: null,
+      settingsCenter: null,
+      settingsPersonalOpen: false,
+      scrollY: window.scrollY,
+    });
+    const childSnapshot = captureAppPageHistorySnapshot({
+      tab: "settings",
+      settingsDetail: null,
+      settingsCenter: next,
+      settingsPersonalOpen: true,
+      scrollY: 0,
+    });
+    pushAppPageHistorySnapshot(window.history, parentSnapshot, childSnapshot, window.location.href);
+    recordPushedEntry(parentSnapshot);
+    setSettingsCenter(next);
+    setSettingsPersonalOpen(true);
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  };
+  const closeSettingsCenter = () => {
+    const entryId = currentHistoryEntryId();
+    const parentSnap = entryId ? pushedHistoryParents.current.get(entryId) : undefined;
+    const hasValidParent = Boolean(
+      parentSnap &&
+      parentSnap.tab === "settings" &&
+      parentSnap.settingsDetail === null &&
+      !parentSnap.settingsCenter,
+    );
+    if (hasValidParent && goBackInAppHistory()) return;
+    setSettingsCenter(null);
+    setSettingsPersonalOpen(false);
+    replaceAppPageHistorySnapshot(
       window.history,
-      captureAppPageHistorySnapshot(),
       captureAppPageHistorySnapshot({
         tab: "settings",
-        settingsDetail: detail,
-        settingsReturnTab: returnTab,
-        scrollY: 0,
+        settingsDetail: null,
+        settingsCenter: null,
+        settingsPersonalOpen: false,
+        scrollY: scrollPositions.current.settings || 0,
       }),
       window.location.href,
     );
+    requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
+  };
+  const openSettingsDetail = (detail: SettingsDetail | "feedbackAdmin", returnTab: "settings" | "mine" = "settings") => {
+    scrollPositions.current[returnTab] = window.scrollY;
+    const parentSnapshot = captureAppPageHistorySnapshot();
+    const childSnapshot = captureAppPageHistorySnapshot({
+      tab: "settings",
+      settingsDetail: detail,
+      settingsReturnTab: returnTab,
+      ...(returnTab === "mine" ? { settingsCenter: null, settingsPersonalOpen: false } : {}),
+      scrollY: 0,
+    });
+    pushAppPageHistorySnapshot(window.history, parentSnapshot, childSnapshot, window.location.href);
+    recordPushedEntry(parentSnapshot);
     startPageTransition(() => {
       setSettingsReturnTab(returnTab);
-      if (returnTab === "mine") setTabState("settings");
+      if (returnTab === "mine") {
+        setSettingsCenter(null);
+        setSettingsPersonalOpen(false);
+        setTabState("settings");
+      }
       setSettingsDetailState(detail);
-    });
+    }, "push");
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const closeSettingsDetail = () => {
     setSecuritySubView("hub");
-    if (goBackInAppHistory()) return;
+    setNavDirection("pop");
+    const entryId = currentHistoryEntryId();
+    const parentSnap = entryId ? pushedHistoryParents.current.get(entryId) : undefined;
+    const hasValidParent = Boolean(
+      parentSnap &&
+      parentSnap.tab === settingsReturnTab &&
+      parentSnap.settingsDetail === null,
+    );
+    if (hasValidParent && goBackInAppHistory()) return;
     startPageTransition(() => {
       setSettingsDetailState(null);
       setTabState(settingsReturnTab);
-    });
+      if (settingsReturnTab === "mine") {
+        setSettingsCenter(null);
+        setSettingsPersonalOpen(false);
+      }
+    }, "pop");
+    replaceAppPageHistorySnapshot(
+      window.history,
+      captureAppPageHistorySnapshot({
+        tab: settingsReturnTab,
+        settingsDetail: null,
+        ...(settingsReturnTab === "mine" ? { settingsCenter: null, settingsPersonalOpen: false } : {}),
+        scrollY: scrollPositions.current[settingsReturnTab] || 0,
+      }),
+      window.location.href,
+    );
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[settingsReturnTab] || 0, behavior: "instant" }));
   };
   const openAboutPage = () => {
@@ -2210,21 +2672,19 @@ export default function Community({
   };
   const closeAboutPage = () => {
     if (goBackInAppHistory()) return;
-    setTab("settings");
+    setTab("settings", {}, "pop");
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
   };
   const openFeedbackFromAbout = () => {
     setSettingsReturnTab("settings");
-    pushAppPageHistorySnapshot(
-      window.history,
-      captureAppPageHistorySnapshot(),
-      captureAppPageHistorySnapshot({ tab: "settings", settingsDetail: "feedback", settingsReturnTab: "settings", scrollY: 0 }),
-      window.location.href,
-    );
+    const parentSnapshot = captureAppPageHistorySnapshot();
+    const childSnapshot = captureAppPageHistorySnapshot({ tab: "settings", settingsDetail: "feedback", settingsReturnTab: "settings", scrollY: 0 });
+    pushAppPageHistorySnapshot(window.history, parentSnapshot, childSnapshot, window.location.href);
+    recordPushedEntry(parentSnapshot);
     startPageTransition(() => {
       setSettingsDetailState("feedback");
       setTabState("settings");
-    });
+    }, "push");
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
   };
   const updateBookmarkVisibility = async (value: boolean) => {
@@ -2360,10 +2820,67 @@ export default function Community({
     return () => window.removeEventListener("heika-collections-updated", sync);
   }, [accountId]);
   useEffect(() => {
+    if (tab !== "discover" || discoverChannel !== "community") return;
+    if (typeof window === "undefined") return;
+    const timer = window.setTimeout(() => {
+      try { router.prefetch("/videos?from=discover"); } catch { /* ignore */ }
+      void warmVideoFeedFetch();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [tab, discoverChannel, router]);
+  useEffect(() => {
+    if (!publicFeed.length && !bookmarkedPosts.length && !communityCategoryMeta.length) return;
+    communitySessionSnapshot = {
+      accountKey: accountId || "guest",
+      publicFeed,
+      feedPostIds,
+      feedTotal,
+      feedPage,
+      feedHasMore,
+      feedLoadedTag,
+      feedLoadedSort,
+      feedCursor: feedCursor.current,
+      category,
+      sort,
+      page,
+      communityCategories,
+      communityCategoryMeta,
+      aiCategories,
+      topicEvents,
+      bookmarkedPosts,
+      bookmarkCollectionContents,
+      communityRatings,
+      savedAt: Date.now(),
+    };
+  }, [
+    accountId,
+    publicFeed,
+    feedPostIds,
+    feedTotal,
+    feedPage,
+    feedHasMore,
+    feedLoadedTag,
+    feedLoadedSort,
+    category,
+    sort,
+    page,
+    communityCategories,
+    communityCategoryMeta,
+    aiCategories,
+    topicEvents,
+    bookmarkedPosts,
+    bookmarkCollectionContents,
+    communityRatings,
+  ]);
+  useEffect(() => {
     if (tab === "creator-center") {
-      window.location.href = "/creator";
+      navigatePush(router, "/creator?from=mine", {
+        from: `/?tab=${myContentReturnTab === "settings" ? "settings" : "mine"}`,
+        dir: "push",
+        scrollY: window.scrollY,
+      });
     }
-  }, [tab]);
+  }, [tab, myContentReturnTab, router]);
   const chooseHomeMode = (mode: "waterfall" | "blackcard") => {
     update((current) => ({ ...current, homeMode: mode }));
     void browserDb().then(async (db) => {
@@ -2565,7 +3082,10 @@ export default function Community({
     if (candidate.cardKind === "app" && candidate.appSlug) {
       if (viewerId !== null) closeViewer();
       if (typeof window !== "undefined") {
-        window.location.assign(`/apps/${encodeURIComponent(candidate.appSlug)}`);
+        navigatePush(router, `/apps/${encodeURIComponent(candidate.appSlug)}`, {
+          dir: "push",
+          scrollY: window.scrollY,
+        });
       }
       return;
     }
@@ -2577,8 +3097,32 @@ export default function Community({
     if (!forceArticle && candidateHasVideo && !candidateHasImages && candidate.status !== "draft" && candidate.status !== "pending_review") {
       const startKey = candidate.cloudId || String(candidate.id);
       if (typeof window !== "undefined") {
-        const fromParam = encodeURIComponent(tab === "mine" ? "mine" : tab === "discover" ? "discover" : tab === "topic" ? "topic" : "home");
-        router.push(`/videos?start=${encodeURIComponent(startKey)}&from=${fromParam}`);
+        scrollPositions.current[tab] = window.scrollY;
+        const fromTab =
+          tab === "mine" || tab === "discover" || tab === "today" || tab === "messages" || tab === "notifications"
+            ? tab
+            : "discover";
+        seedVideoPreview({
+          id: startKey,
+          clientId: candidate.id,
+          title: candidate.title || "",
+          body: candidate.body || "",
+          category: candidate.tag || "",
+          videoUrl: candidate.video || candidate.videos?.[0] || "",
+          posterUrl: candidate.image || candidate.images?.[0] || null,
+          authorId: candidate.authorId || "",
+          authorName: candidate.author || "",
+          authorAvatar: candidate.authorAvatar || null,
+          likeCount: candidate.likeCount || 0,
+          topics: candidate.topics || [],
+          createdAt: candidate.date || new Date().toISOString(),
+        });
+        void warmVideoFeedFetch({ startId: startKey });
+        navigatePush(router, `/videos?start=${encodeURIComponent(startKey)}&from=${fromTab}`, {
+          from: `/?tab=${fromTab}`,
+          dir: "zoom",
+          scrollY: window.scrollY,
+        });
       }
       return;
     }
@@ -2594,7 +3138,7 @@ export default function Community({
         }
         const queuedTransition = pageTransitionQueue.current.shift();
         if (queuedTransition) {
-          startPageTransition(queuedTransition);
+          startPageTransition(queuedTransition.updatePage, queuedTransition.dir);
           resumeAfterTransitions();
           return;
         }
@@ -2720,9 +3264,21 @@ export default function Community({
     if (!ready || !target || sharedMineHandled.current === target) return;
     sharedMineHandled.current = target;
     if (target === "explore") {
-      openExplorationCenter();
+      setSecondaryReturnTab("mine");
+      setTabState("exploration-center");
+      if (getAppPageHistorySnapshot(window.history.state)) {
+        replaceAppPageHistorySnapshot(
+          window.history,
+          captureAppPageHistorySnapshot({
+            tab: "exploration-center",
+            secondaryReturnTab: "mine",
+            scrollY: 0,
+          }),
+          window.location.href,
+        );
+      }
     } else if (target === "missions") {
-      window.location.href = "/benefits";
+      navigatePush(router, "/benefits", { from: `/?tab=${tab === "mine" ? "mine" : "today"}`, dir: "push" });
     } else if (target === "profile") {
       // APP 小铅笔进入应用内网页编辑个人资料，保存成功后由桥接返回并刷新原生主页。
       openSettingsDetail("profile", "mine");
@@ -2965,12 +3521,12 @@ export default function Community({
     const settle = () => {
       if (detailAnimationFinished && !imageAnimationPending) finish();
     };
-    const detailNode = document.querySelector<HTMLElement>(".overlay .detail");
-    if (!detailNode || reduced) {
+    const detailNode = document.querySelector<HTMLElement>(".overlay .detail, .detail-page-shell > .detail");
+    if (!detailNode || reduced || document.documentElement.dataset.turboMode === "on") {
       finish();
       return;
     }
-    const duration = usesImageZoom ? (opening ? 320 : 240) : (opening ? 220 : 180);
+    const duration = usesImageZoom ? (opening ? 300 : 230) : (opening ? 260 : 220);
     // 动画结束依赖 Web Animations 的 onfinish；图片解码慢、元素被替换、
     // 或浏览器丢帧都可能让它不触发。到点强制收尾，保证内容和滚动一定可用。
     const watchdog = window.setTimeout(finish, duration + 360);
@@ -2987,14 +3543,14 @@ export default function Community({
             ]
         : opening
           ? [
-              { opacity: .82, transform: "translate3d(0,9px,0)" },
+              { opacity: 1, transform: "translate3d(100%,0,0)" },
               { opacity: 1, transform: "translate3d(0,0,0)" },
             ]
           : [
               { opacity: 1, transform: "translate3d(0,0,0)" },
-              { opacity: .82, transform: "translate3d(0,7px,0)" },
+              { opacity: 1, transform: "translate3d(100%,0,0)" },
             ],
-      { duration, easing: "cubic-bezier(.2,.78,.18,1)", fill: "both" },
+      { duration, easing: opening ? "cubic-bezier(.32,.72,0,1)" : "cubic-bezier(.32,.72,.18,1)", fill: "both" },
     );
     animation.onfinish = () => {
       detailAnimationFinished = true;
@@ -3428,7 +3984,7 @@ export default function Community({
       toast(e instanceof Error ? e.message : "删除失败");
     }
   };
-  const deleteComment = async (c: Comment) => {
+  const deleteComment = async (c: Comment, postAuthorId?: string | null) => {
     if (!await confirmInApp("删除这条评论？", {title:"删除评论",confirmLabel:"删除",danger:true})) return;
     try {
       if (c.cloudId)
@@ -3438,9 +3994,12 @@ export default function Community({
           id: c.id,
         });
       // 软删除占位：保留位置、时间与回复关系，正文不再展示，子回复不级联删除。
+      const resolvedAuthorId = postAuthorId ?? all.find((p) => p.id === c.post)?.authorId;
+      const deletionSource: "self" | "author" =
+        resolvedAuthorId && accountId === resolvedAuthorId && c.authorId !== accountId ? "author" : "self";
       update((s) => ({
         ...s,
-        comments: s.comments.map((x) => x.id === c.id ? { ...x, deleted: true, body: "", pinned: false } : x),
+        comments: s.comments.map((x) => x.id === c.id ? { ...x, deleted: true, deletionSource, body: "", pinned: false } : x),
       }));
       setCommentTotal((count) => Math.max(0, count - 1));
     } catch (e) {
@@ -3516,17 +4075,27 @@ export default function Community({
     if (image.external || !image.file || !accountId) return Promise.resolve(null);
     const existing = preuploadRef.current.get(image.id);
     if (existing) return existing;
+    const abortCtrl = new AbortController();
+    composerVideoAbortsRef.current.set(image.id, () => abortCtrl.abort());
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      abortCtrl.abort();
+    }, COMPOSER_UPLOAD_TIMEOUT_MS);
     const promise = (async () => {
       try {
         const db = await browserDb(); const { data: session } = await db.auth.getSession();
         if (!session.session) throw new Error("登录状态已失效，请重新登录");
-        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "uploading", progress: 0, uploadPhase: "uploading" } : item));
+        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "uploading", progress: 0, uploadPhase: "uploading", error: undefined } : item));
         const result = await uploadManager.enqueue({
           file: image.file!,
           token: session.session.access_token,
           uploadId: image.id,
           sortOrder: 0,
           target: { kind: "staging" },
+          timeoutMs: COMPOSER_UPLOAD_TIMEOUT_MS,
+          signal: abortCtrl.signal,
+          maxAttempts: 2,
           onProgress: (progress) => {
             setComposerImages((items) => items.map((item) => item.id === image.id
               ? { ...item, progress: progress.percent, uploadPhase: progress.phase === "processing" ? "processing" : "uploading" }
@@ -3534,14 +4103,19 @@ export default function Community({
           },
         });
         setComposerImages((items) => items.map((item) => item.id === image.id
-          ? { ...item, path: result.path, status: "ready", progress: 100, uploadPhase: undefined }
+          ? { ...item, path: result.path, status: "ready", progress: 100, uploadPhase: undefined, error: undefined }
           : item));
         return result.path;
       } catch (error) {
-        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "failed", uploadPhase: undefined } : item));
+        if (abortCtrl.signal.aborted && !timedOut) return null;
+        const msg = timedOut ? "上传超时，已自动跳过，可点击重试" : (error instanceof Error && error.message ? error.message : "图片上传失败");
+        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "failed", uploadPhase: undefined, error: msg } : item));
         preuploadRef.current.delete(image.id);
-        if (error instanceof Error && error.message) setComposerError(`有图片上传失败：${error.message}，可在图片上单张重试`);
+        setComposerError(timedOut ? `有图片上传超时，已跳过并继续上传其余文件，可点击重试` : `有图片上传失败：${msg}，可在图片上单张重试`);
         return null;
+      } finally {
+        window.clearTimeout(timeoutId);
+        composerVideoAbortsRef.current.delete(image.id);
       }
     })();
     preuploadRef.current.set(image.id, promise);
@@ -3553,6 +4127,11 @@ export default function Community({
     if (existing) return existing;
     const abortCtrl = new AbortController();
     composerVideoAbortsRef.current.set(item.id, () => abortCtrl.abort());
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      abortCtrl.abort();
+    }, COMPOSER_UPLOAD_TIMEOUT_MS);
     const promise = (async () => {
       try {
         const db = await browserDb(); const { data: session } = await db.auth.getSession();
@@ -3565,6 +4144,7 @@ export default function Community({
           uploadId: item.id,
           sortOrder: 0,
           target: { kind: "staging" },
+          timeoutMs: COMPOSER_UPLOAD_TIMEOUT_MS,
           signal: abortCtrl.signal,
           onProgress: (progress) => {
             setComposerImages((items) => items.map((cur) => cur.id === item.id
@@ -3595,14 +4175,15 @@ export default function Community({
           : cur));
         return result.path;
       } catch (error) {
-        if (abortCtrl.signal.aborted) return null;
-        const msg = error instanceof Error ? error.message : "实况动图上传失败";
+        if (abortCtrl.signal.aborted && !timedOut) return null;
+        const msg = timedOut ? "上传超时，已自动跳过，可点击重试" : (error instanceof Error ? error.message : "实况动图上传失败");
         setComposerImages((items) => items.map((cur) => cur.id === item.id ? { ...cur, status: "failed", uploadPhase: undefined, error: msg } : cur));
         preuploadRef.current.delete(item.id);
-        setComposerError(`实况动图上传失败：${msg}，可在缩略图上重试`);
+        setComposerError(timedOut ? `实况动图上传超时，已跳过并继续上传其余文件，可点击重试` : `实况动图上传失败：${msg}，可在缩略图上重试`);
         toast(msg);
         return null;
       } finally {
+        window.clearTimeout(timeoutId);
         composerVideoAbortsRef.current.delete(item.id);
       }
     })();
@@ -3743,20 +4324,30 @@ export default function Community({
     emit("uploading");
     const off = uploadManager.subscribe(() => emit("uploading"));
     try {
-      const uploaded = await mapWithConcurrency(images, 3, async (image, index) => {
+      const uploaded: ComposerImage[] = [];
+      let failedCount = 0;
+      let firstError: unknown = null;
+      for (let index = 0; index < images.length; index += 1) {
+        const image = images[index];
         draftMediaBusy.current.add(image.id);
-        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "uploading", progress: item.progress ?? 0, uploadPhase: "uploading" } : item));
+        setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "uploading", progress: item.progress ?? 0, uploadPhase: "uploading", error: undefined } : item));
         try {
           const current = await uploadImageToPost(image, postId, index, () => emit("uploading"));
           setComposerImages((items) => items.map((item) => item.id === image.id ? current : item));
-          return current;
+          uploaded.push(current);
         } catch (error) {
-          setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "failed", progress: undefined, uploadPhase: undefined } : item));
-          throw error;
+          failedCount += 1;
+          firstError ??= error;
+          const msg = error instanceof Error && error.message ? error.message : "上传失败，请重试";
+          setComposerImages((items) => items.map((item) => item.id === image.id ? { ...item, status: "failed", progress: undefined, uploadPhase: undefined, error: msg } : item));
+          uploaded.push({ ...image, status: "failed", progress: undefined, uploadPhase: undefined, error: msg });
         } finally {
           draftMediaBusy.current.delete(image.id);
         }
-      });
+      }
+      if (failedCount > 0) {
+        throw firstError instanceof Error ? firstError : new Error(`有 ${failedCount} 个媒体上传失败，请点击缩略图重试`);
+      }
       setImageUploadProgress({ percent: 100, done: images.length, total: images.length, phase: "done" });
       return uploaded;
     } finally {
@@ -4041,7 +4632,9 @@ export default function Community({
     setLivePairBusy(false);
     setComposerBgm(null);
     setComposerBgmPct(0);
+    setComposerBgmStage("");
     setComposerBgmBusy(false);
+    pendingBgmFileRef.current = null;
     setVideoGateOpen(false);
     preuploadRef.current.clear();
     setComposerImages([]);
@@ -5138,8 +5731,7 @@ export default function Community({
       if (acceptedNext.length) {
         setComposerError("");
         for (const image of acceptedNext) {
-          if (image.mediaKind === "live_photo") void preuploadComposerLivePhoto(image);
-          else void preuploadComposerImage(image);
+          enqueueComposerPreupload(image);
         }
       }
     } finally { setUploadingImages(false); }
@@ -5163,8 +5755,8 @@ export default function Community({
               return null;
             }
             const durationMs = await probeVideoDurationMs(file);
-            if (durationMs && durationMs > 6500) {
-              toast(`「${file.name}」超过 6 秒，实况动图请选择短片（更长请使用视频入口）`);
+            if (durationMs && durationMs > 10_000) {
+              toast(`「${file.name}」超过 10 秒，实况动图请选择短片（更长请使用视频入口）`);
               return null;
             }
             return {
@@ -5234,8 +5826,7 @@ export default function Community({
       if (acceptedNext.length) {
         setComposerError("");
         for (const item of acceptedNext) {
-          if (item.mediaKind === "live_photo") void preuploadComposerLivePhoto(item);
-          else void preuploadComposerImage(item);
+          enqueueComposerPreupload(item);
         }
       }
     } finally { setUploadingImages(false); }
@@ -5256,7 +5847,7 @@ export default function Community({
     if (!livePairImage || !livePairVideo) { toast("请同时选择静图封面和短片"); return; }
     if (composerImagesRef.current.length >= COMPOSER_MAX_SLOTS) { toast(`一篇内容最多添加 ${COMPOSER_MAX_SLOTS} 个媒体`); return; }
     if (livePairVideo.file.size > 30 * 1024 * 1024) { toast("短片大小需在 30 MB 以内"); return; }
-    if (livePairVideo.durationMs && livePairVideo.durationMs > 6500) { toast("实况短片需在 6 秒以内"); return; }
+    if (livePairVideo.durationMs && livePairVideo.durationMs > 10_000) { toast("实况短片需在 10 秒以内"); return; }
     setLivePairBusy(true);
     try {
       const coverFile = await compressUploadImage(livePairImage.file);
@@ -5289,7 +5880,7 @@ export default function Community({
       setLivePairImage(null);
       setLivePairVideo(null);
       setLiveComposerOpen(false);
-      void preuploadComposerLivePhoto(entry);
+      enqueueComposerPreupload(entry);
       toast("已合成实况动图，正在上传");
     } catch (err) {
       toast(err instanceof Error ? err.message : "合成实况动图失败");
@@ -5380,7 +5971,7 @@ export default function Community({
     const clean = name.trim().replace(/^#+/, "");
     if (!clean) return;
     if (typeof window !== "undefined") {
-      window.location.assign(topicHref(clean));
+      navigatePush(router, topicHref(clean), { dir: "push", scrollY: window.scrollY });
     }
   };
   useEffect(() => {
@@ -5405,7 +5996,7 @@ export default function Community({
   const closeTopicPage = () => {
     if (goBackInAppHistory()) return;
     const backTab = topicReturnTab;
-    setTab(backTab); setTopicSummary(null); setTopicPosts([]); setTopicTotal(0); setTopicPage(1);
+    setTab(backTab, {}, "pop"); setTopicSummary(null); setTopicPosts([]); setTopicTotal(0); setTopicPage(1);
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[backTab] || 0, behavior: "instant" }));
     if (topicReturnPostId !== null) {
       const postId = topicReturnPostId;
@@ -5626,7 +6217,7 @@ export default function Community({
         try {
           const parsed = new URL(url, window.location.origin);
           if (parsed.pathname.startsWith("/videos")) {
-            window.location.assign(parsed.pathname + parsed.search);
+            navigatePush(router, parsed.pathname + parsed.search, { dir: "zoom", scrollY: window.scrollY });
             return;
           }
         } catch { /* fallback */ }
@@ -5637,12 +6228,14 @@ export default function Community({
         try {
           const parsed = new URL(url, window.location.origin);
           if (parsed.pathname.startsWith("/apps/")) {
-            window.location.assign(parsed.pathname + parsed.search);
+            navigatePush(router, parsed.pathname + parsed.search, { dir: "push", scrollY: window.scrollY });
             return;
           }
         } catch { /* fallback */ }
       }
-      if (typeof window !== "undefined") window.location.assign("/apps");
+      if (typeof window !== "undefined") {
+        navigatePush(router, "/apps", { dir: "push", scrollY: window.scrollY });
+      }
       return;
     }
     if (!resourceId) return;
@@ -5738,7 +6331,7 @@ export default function Community({
     if (params.get("login") === "1") {
       params.delete("login");
       const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
-      window.history.replaceState({}, "", nextUrl);
+      replaceHistoryEntry(window.history, window.history.state, nextUrl);
       setTab("messages");
       return;
     }
@@ -5747,7 +6340,7 @@ export default function Community({
       params.delete("compose");
       params.delete("topic");
       const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
-      window.history.replaceState({}, "", nextUrl);
+      replaceHistoryEntry(window.history, window.history.state, nextUrl);
       void openComposer().then(() => {
         if (topicParam) {
           setWriteTopics((items) => [...new Set([topicParam, ...items])].slice(0, 5));
@@ -5761,7 +6354,7 @@ export default function Community({
     params.delete("openWorkbench");
     params.delete("multiModel");
     const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
-    window.history.replaceState({}, "", nextUrl);
+    replaceHistoryEntry(window.history, window.history.state, nextUrl);
     void openComposer().then(() => {
       setAiWorkbenchOpen(true);
       if (wantsMulti) {
@@ -5893,30 +6486,51 @@ export default function Community({
             : null;
   const handleSecondaryBack = () => {
     if (modal === "write") { void closeComposer(); return; }
+    const exitExplorationCenterToMine = () => {
+      const url = new URL(window.location.href);
+      if (url.pathname === "/") {
+        url.searchParams.delete("mine");
+        url.searchParams.set("tab", "mine");
+      }
+      const nextSnapshot = captureAppPageHistorySnapshot({
+        tab: "mine",
+        secondaryReturnTab: "mine",
+        settingsPersonalOpen: false,
+        scrollY: scrollPositions.current.mine || 0,
+      });
+      replaceAppPageHistorySnapshot(window.history, nextSnapshot, url.toString());
+      startPageTransition(() => setTabState("mine"), "pop");
+      requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" }));
+    };
+    if (tab === "exploration-center" && new URLSearchParams(window.location.search).get("mine") === "explore") {
+      exitExplorationCenterToMine();
+      return;
+    }
+    if (tab === "settings" && settingsDetail) {
+      if (isAppEmbed() && new URLSearchParams(window.location.search).get("settings") && closeNativeWebView()) return;
+      closeSettingsDetail();
+      return;
+    }
+    if (tab === "settings" && settingsCenter !== null) { closeSettingsCenter(); return; }
     if (goBackInAppHistory()) return;
     if (isAppEmbed() && (tab === "settings" || tab === "moderation" || tab === "about")) {
-      if (tab === "settings" && settingsDetail && !new URLSearchParams(window.location.search).get("settings")) {
-        closeSettingsDetail();
-        return;
-      }
       if (closeNativeWebView()) return;
     }
-    if (tab === "settings" && settingsDetail) { closeSettingsDetail(); return; }
     if (tab === "settings" && settingsPersonalOpen) { setSettingsPersonalOpen(false); return; }
-    if (tab === "settings") { setSettingsPersonalOpen(false); setTab("mine"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" })); return; }
+    if (tab === "settings") { setSettingsPersonalOpen(false); setTab("mine", {}, "pop"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" })); return; }
     if (tab === "topic") { closeTopicPage(); return; }
     if (tab === "search") { closeSearch(); return; }
-    if (tab === "exploration-center") { setTab("mine"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" })); return; }
+    if (tab === "exploration-center") { exitExplorationCenterToMine(); return; }
     if (tab === "notifications" || tab === "co-explore" || tab === "shared-collection" || tab === "monthly-recap" || tab === "card-chain") { returnToSecondaryTab(); return; }
-    if (tab === "collection") { setTab(collectionReturnTab); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[collectionReturnTab] || 0, behavior: "instant" })); return; }
-    if (tab === "about" || tab === "moderation") { setTab("settings"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" })); return; }
+    if (tab === "collection") { setTab(collectionReturnTab, {}, "pop"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[collectionReturnTab] || 0, behavior: "instant" })); return; }
+    if (tab === "about" || tab === "moderation") { setTab("settings", {}, "pop"); requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" })); return; }
     if (tab === "debug") {
-      setTab(debugReturnTab);
+      setTab(debugReturnTab, {}, "pop");
       requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[debugReturnTab] || 0, behavior: "instant" }));
       return;
     }
     if (tab === "creator-center" || tab === "my-content") {
-      setTab(myContentReturnTab);
+      setTab(myContentReturnTab, {}, "pop");
       requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current[myContentReturnTab] || 0, behavior: "instant" }));
       return;
     }
@@ -6108,6 +6722,36 @@ export default function Community({
   const isImmersive = (tab === "messages" && (chatConversationOpen || messagePeer !== null)) || detail !== null || transitionPhase !== null;
   const candidatePost = detail === null ? null : all.find((p) => p.id === detail);
   const post = detail !== null && detailPostOverride?.id === detail ? detailPostOverride : candidatePost;
+  useEffect(() => {
+    const audioEl = detailBgmRef.current;
+    detailBgmSawLoadingRef.current = false;
+    detailBgmSeekingRef.current = false;
+    setDetailBgmOpen(false);
+    setDetailBgmVolOpen(false);
+    setDetailBgmPlaying(false);
+    setDetailBgmLoadedPct(0);
+    setDetailBgmWaiting(false);
+    setDetailBgmLoading(false);
+    setDetailBgmReadyFlash(0);
+    setDetailBgmFailed(false);
+    setDetailBgmCurrentTime(0);
+    setDetailBgmDuration(post?.bgmDurationSec || 0);
+    setDetailBgmScrub(null);
+    if (detailBgmReadyTimerRef.current !== null) {
+      window.clearTimeout(detailBgmReadyTimerRef.current);
+      detailBgmReadyTimerRef.current = null;
+    }
+    return () => {
+      if (audioEl) {
+        audioEl.pause();
+        try { audioEl.currentTime = 0; } catch { /* ignore */ }
+        if (audioEl.hasAttribute("src")) {
+          audioEl.removeAttribute("src");
+          try { audioEl.load(); } catch { /* ignore */ }
+        }
+      }
+    };
+  }, [post?.id, post?.bgmUrl, post?.bgmDurationSec]);
   // 阅读系统 2.0：详情页模式与阅读状态在组件顶层初始化。未完成兴趣引导时组件会提前 return，
   // 这些 Hooks 必须放在那之前，否则每次 render 的调用顺序不一致。
   const detailReaderMode: "page" | "overlay" = desktopLayout && post !== null && !appEmbed ? "page" : "overlay";
@@ -6122,6 +6766,34 @@ export default function Community({
     tocOpen: readerTocOpen,
     setTocOpen: setReaderTocOpen,
   } = useReaderShell(post?.body, detailReaderMode, { postId: post ? String(post.id) : null, accountId });
+  useEffect(() => {
+    if (!detailBgmOpen && !detailMoreOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (detailMoreOpen) {
+        setDetailMoreSource(null);
+        return;
+      }
+      if (commentPanelOpen || readerTocOpen || modal || sharePayloadState) return;
+      if (detailBgmVolOpen) {
+        setDetailBgmVolOpen(false);
+      } else {
+        setDetailBgmOpen(false);
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!detailMoreOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.(".detail-more-wrap, .detail-rail-item")) return;
+      setDetailMoreSource(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [detailBgmOpen, detailBgmVolOpen, detailMoreOpen, commentPanelOpen, readerTocOpen, modal, sharePayloadState]);
   const sharePayload = (target: Post, summary = "") => {
     const url = postShareUrl(target);
     const plain = markdownToText(target.body || "").replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
@@ -6170,19 +6842,20 @@ export default function Community({
       setRejectionDialog((current) => current && current.cloudId === target.cloudId ? { ...current, loading: false } : current);
     }
   };
-  const openSharePanel = async () => {
-    if (!post || post.status !== "published") { toast("仅公开发布的作品可以分享"); return; }
+  const openSharePanel = async (targetPost?: Post) => {
+    const target = targetPost ?? post;
+    if (!target || target.status !== "published") { toast("仅公开发布的作品可以分享"); return; }
     let summary = "";
-    if (post.cloudId) {
+    if (target.cloudId) {
       try {
-        const response = await fetch(`/api/v1/posts/${encodeURIComponent(post.cloudId)}/summary`, { cache: "no-store" });
+        const response = await fetch(`/api/v1/posts/${encodeURIComponent(target.cloudId)}/summary`, { cache: "no-store" });
         const result = response.ok ? await response.json() : null;
         if (typeof result?.data?.summary === "string") summary = result.data.summary;
       } catch { /* 没有摘要也能分享，退回正文首句 */ }
     }
-    setShareClientId(post.cloudId ?? null);
-    setShareTarget(post.cloudId ? { type: post.channel === "ai" ? "ai_resource" : "post", id: post.cloudId } : null);
-    setSharePayloadState(sharePayload(post, summary));
+    setShareClientId(target.cloudId ?? null);
+    setShareTarget(target.cloudId ? { type: target.channel === "ai" ? "ai_resource" : "post", id: target.cloudId } : null);
+    setSharePayloadState(sharePayload(target, summary));
     setDetailMoreOpen(false);
   };
   const closeSharePanel = useCallback(() => { setSharePayloadState(null); setShareTarget(null); }, []);
@@ -6550,6 +7223,9 @@ export default function Community({
           const nextAccount = user?.id || "";
           if (bannerAccountRef.current !== undefined && bannerAccountRef.current !== nextAccount) {
             try { window.dispatchEvent(new Event("heika-clear-home-banners")); } catch { /* 清理失败不影响登录 */ }
+            communitySessionSnapshot = null;
+            clearVideoFeedCache();
+            clearVisitedRoutes();
           }
           bannerAccountRef.current = nextAccount;
           setAccountId(user?.id || null);
@@ -7058,7 +7734,7 @@ export default function Community({
       return;
     }
     if (goBackInAppHistory()) return;
-    setTab("settings");
+    setTab("settings", {}, "pop");
     requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.settings || 0, behavior: "instant" }));
   };
   // 超级管理员快捷处置：复用同一个管理接口与原因表单。
@@ -7126,7 +7802,7 @@ export default function Community({
         void navigator.clipboard?.writeText(url).then(() => toast("链接已复制")).catch(() => toast("复制失败"));
         setDetailMoreOpen(false);
       }}><Share2 size={16} /> 复制链接</button>
-      <button onClick={() => void openSharePanel()}><Share2 size={16} /> 打开分享面板</button>
+      {!detailPageMode && <button onClick={() => void openSharePanel()}><Share2 size={16} /> 打开分享面板</button>}
     </>}
     {post.cloudId && post.status === "published" && <button onClick={() => {
       if (!accountId) { setDetailMoreOpen(false); toast("登录后可以举报内容"); return; }
@@ -7152,6 +7828,7 @@ export default function Community({
     name={state.name}
     maxLength={1000}
     inputRef={commentInputRef}
+    authenticated={Boolean(accountId)}
   /> : null;
   // 商城：首页保留全局底栏，二级页统一隐藏顶栏/底栏并交给商城自己的二级页头。
   const storeChannelActive = tab === "discover" && discoverChannel === "mall";
@@ -7178,7 +7855,7 @@ export default function Community({
             <button type="button" className={tab === "discover" && discoverChannel === "series" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "series" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "series"; } else if (discoverChannel !== "series") switchDiscoverChannel("series"); })}>合集</button>
             <button type="button" className={tab === "discover" && discoverChannel === "mall" ? "active" : ""} aria-current={tab === "discover" && discoverChannel === "mall" ? "page" : undefined} onClick={() => leaveDetailThen(() => { if (tab !== "discover") { setTab("discover"); queuedDiscoverChannel.current = "mall"; } else if (discoverChannel !== "mall") switchDiscoverChannel("mall"); })}>商城</button>
             <button type="button" className={tab === "messages" ? "active" : ""} aria-current={tab === "messages" ? "page" : undefined} onClick={() => leaveDetailThen(() => setTab("messages"))}>消息<InboxBadge enabled={state.notifications.messages} inAppEnabled={tab !== "messages"} onNotice={toast} onOpenConversationPeer={(peerId) => { setMessagePeer(peerId); setTab("messages"); }} /></button>
-            <button type="button" onClick={() => { window.location.assign("/apps"); }}>应用</button>
+            <button type="button" onClick={() => { navigatePush(router, "/apps", { from: `/?tab=${tab === "discover" ? "discover" : tab === "mine" ? "mine" : "today"}`, dir: "push" }); }}>应用</button>
           </nav>
           <form className="dtb-search" role="search" onSubmit={(event) => { event.preventDefault(); const value = desktopSearch.trim(); if (!value) return; const returnTab = tab === "discover" ? "discover" : "today"; const nextScope = tab === "discover" && discoverChannel === "ai" ? "ai" : "all"; setSearchReturnTab(returnTab); setSearchScope(nextScope); leaveDetailThen(() => { submitSearch(value); setTab("search", { searchReturnTab: returnTab }); }); }}>
             <Search size={16} aria-hidden="true" />
@@ -7187,7 +7864,7 @@ export default function Community({
           </form>
           <div className="dtb-actions">
             <button type="button" className="dtb-publish" onClick={() => void openComposer()}><Plus size={16} /> 发布</button>
-            <button type="button" className="dtb-icon" aria-label="打开通知" onClick={() => openNotifications(tab === "today" ? "today" : "discover")}><Bell size={19} strokeWidth={1.8} /></button>
+            <button type="button" className="dtb-icon" style={{ position: "relative" }} aria-label={unreadNotificationsCount > 0 ? `打开通知，${unreadNotificationsCount} 条未读` : "打开通知"} onClick={() => openNotifications(tab === "today" ? "today" : "discover")}><Bell size={19} strokeWidth={1.8} />{unreadNotificationsCount > 0 && <span aria-hidden="true" style={{ position: "absolute", top: 7, right: 7, width: 7, height: 7, borderRadius: "50%", background: "#FE2C55", pointerEvents: "none" }} />}</button>
             <div className="dtb-account">
               <button type="button" className="dtb-avatar" aria-haspopup="menu" aria-expanded={desktopMenuOpen} aria-label="账号菜单" onClick={() => setDesktopMenuOpen((open) => !open)}>
                 {state.avatar ? <img src={state.avatar} alt="" /> : <span>{(state.name || "探").slice(0, 1)}</span>}
@@ -7219,7 +7896,7 @@ export default function Community({
         <div className="topline-end-actions">
         {tab === "today" && !secondaryTitle ? <div className="discover-top-actions today-top-actions">
           <button type="button" className="topline-action" aria-label="搜索内容或用户" onClick={() => { setSearchReturnTab("today"); setSearchDraft(searchTerm); setTab("search", { searchReturnTab: "today" }); }}><Search size={19} strokeWidth={1.8}/></button>
-          <button type="button" className="topline-action" aria-label="打开通知" onClick={() => openNotifications("today")}><Bell size={19} strokeWidth={1.8}/></button>
+          <button type="button" className="topline-action" style={{ position: "relative" }} aria-label={unreadNotificationsCount > 0 ? `打开通知，${unreadNotificationsCount} 条未读` : "打开通知"} onClick={() => openNotifications("today")}><Bell size={19} strokeWidth={1.8}/>{unreadNotificationsCount > 0 && <span aria-hidden="true" style={{ position: "absolute", top: 7, right: 7, width: 7, height: 7, borderRadius: "50%", background: "#FE2C55", pointerEvents: "none" }} />}</button>
         </div> : tab === "mine" && !secondaryTitle ? <div className="mine-topline-actions"><button type="button" className="mine-membership-button" aria-label={`会员中心，当前${membershipTier === "pro" ? "Pro" : membershipTier === "plus" ? "Plus" : "免费版"}`} onClick={() => openSettingsDetail("membership", "mine")}><Crown size={16}/><span>会员中心</span></button><button type="button" className="mine-settings-button" aria-label="打开设置" onClick={openMineSettings}><Settings size={19}/></button></div> : null}
         {!secondaryTitle && tab === "today" && appDownloadUrl && !(typeof window !== "undefined" && "HeikaNative" in window) && <a className="app-download-link" href={appDownloadUrl} target="_blank" rel="noopener noreferrer" aria-label="下载黑卡 Android App"><Smartphone size={16}/><span>下载 App</span></a>}
         </div>
@@ -7359,7 +8036,16 @@ export default function Community({
               </button>
             ))}
             {hiddenCategoryCount > 0 && <button type="button" className="discover-category-more" aria-expanded={categoryOverflowOpen} onClick={() => setCategoryOverflowOpen((open) => !open)}>{categoryOverflowOpen ? "收起分类" : `更多分类${hiddenCategoryCount ? ` ${hiddenCategoryCount}` : ""}`}<ChevronDown size={13} aria-hidden="true"/></button>}
-            <Link href="/videos" className="discover-category-more discover-category-video" aria-label="进入视频模式"><Play size={12} strokeWidth={2} aria-hidden="true" /><span>视频</span></Link>
+            <Link
+              href="/videos?from=discover"
+              className="discover-category-more discover-category-video"
+              aria-label="进入视频模式"
+              onClick={() => {
+                scrollPositions.current.discover = window.scrollY;
+                recordParentEdge("/videos", "/?tab=discover", window.scrollY, true);
+                setOneShotNavDirection("zoom");
+              }}
+            ><Play size={12} strokeWidth={2} aria-hidden="true" /><span>视频</span></Link>
           </div>
           <div className="discover-bar-actions">
 <div className="discover-top-actions discover-bar-group" data-discover-settings="true">
@@ -7550,14 +8236,28 @@ export default function Community({
           onOpenAbout={openAboutPage}
           onOpenContent={() => openMyContent("settings")}
           onOpenCreator={() => openCreatorCenter("settings")}
-          onOpenFeedbackAdmin={() => openSettingsDetail("feedbackAdmin")}
+          onOpenFeedbackAdmin={() => {
+            if (isStaff) {
+              try {
+                window.sessionStorage.setItem("heika-admin-target-section", "feedback-admin");
+              } catch { /* ignore storage errors */ }
+              setTab("moderation");
+              requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
+            } else {
+              openSettingsDetail("feedbackAdmin");
+            }
+          }}
           onNetworkCheck={openNetworkNotice}
           onOpenModeration={() => { setTab("moderation"); requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" })); }}
+          activeCenter={settingsCenter}
+          onSelectCenter={selectSettingsCenter}
           onCenterChange={setSettingsPersonalOpen}
           onBack={() => {
-            if (goBackInAppHistory()) return;
+            setSettingsDetailState(null);
+            setSettingsCenter(null);
             setSettingsPersonalOpen(false);
-            setTab("mine");
+            if (goBackInAppHistory()) return;
+            setTab("mine", {}, "pop");
             requestAnimationFrame(() => window.scrollTo({ top: scrollPositions.current.mine || 0, behavior: "instant" }));
           }}
         />
@@ -7662,7 +8362,7 @@ export default function Community({
             onNotice={toast}
           />}
           {settingsDetail === "cache" && <CacheManager onNotice={toast} />}
-          {settingsDetail === "feedback" && <FeedbackForm accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} />}
+          {settingsDetail === "feedback" && <FeedbackForm accountId={accountId} onLogin={() => setTab("messages")} onNotice={toast} contextLabel="设置 / 意见反馈" />}
           {settingsDetail === "feedbackAdmin" && <FeedbackAdmin />}
 
         </section>
@@ -7680,13 +8380,40 @@ export default function Community({
       {tab === "moderation" && isStaff && <AdminModeration role={adminRole as "admin" | "content_manager" | "reviewer"} onBack={closeAdminConsole} />}
       {tab === "moderation" && !isStaff && (
         <section className="page admin-gate-page">
-          {/* APP 内没有网页顶栏，登录引导页必须自带返回，否则会被困在后台入口。 */}
-          {appEmbed ? <button type="button" className="admin-gate-back" aria-label="返回" onClick={closeAdminConsole}><ArrowLeft size={19} /></button> : null}
-          <h1>管理后台<span className="red-dot">.</span></h1>
-          <p className="lead">{accountId ? "当前账号没有管理员权限，请使用管理员账号登录后进入后台。" : "管理后台只对管理员开放，请先使用管理员账号登录。"}</p>
-          <button type="button" className="primary-button full" onClick={() => { adminEntryPending.current = true; setTab("messages"); }}>
-            <ShieldCheck size={17} /> 使用管理员账号登录
-          </button>
+          {/* APP 内没有网页顶栏，登录引导页自带圆形磨砂返回键，避免被困在后台入口。 */}
+          {appEmbed ? (
+            <button type="button" className="admin-gate-back" aria-label="返回上一页" onClick={closeAdminConsole}>
+              <ArrowLeft size={19} />
+            </button>
+          ) : null}
+          <div className="admin-gate-card">
+            <span className="admin-gate-badge" aria-hidden="true">
+              <ShieldCheck size={28} strokeWidth={1.8} />
+            </span>
+            <span className="admin-gate-eyebrow">HEIKA CONTROL</span>
+            <div className="admin-gate-copy">
+              <h1 className="admin-gate-title">需要管理员权限</h1>
+              <p className="admin-gate-desc">
+                {accountId
+                  ? "当前账号暂无管理后台访问权限。如需继续操作，请切换为已授权的管理员账号登录。"
+                  : "管理后台仅对已授权的社区管理人员开放，请先使用管理员账号登录验证身份。"}
+              </p>
+            </div>
+            <div className="admin-gate-actions">
+              <button
+                type="button"
+                className="admin-gate-primary"
+                onClick={() => { adminEntryPending.current = true; setTab("messages"); }}
+              >
+                <ShieldCheck size={17} />
+                <span>使用管理员账号登录</span>
+              </button>
+              <button type="button" className="admin-gate-secondary" onClick={closeAdminConsole}>
+                <ArrowLeft size={15} />
+                <span>返回上一页</span>
+              </button>
+            </div>
+          </div>
         </section>
       )}
       {tab === "about" && <AboutHeika onBack={closeAboutPage} onFeedback={openFeedbackFromAbout} />}
@@ -7733,11 +8460,29 @@ export default function Community({
               <h2>功能卡片</h2>
             </div>
             <div className="mine-apps-grid">
-              <Link href="/apps" className="mine-apps-entry">
+              <Link
+                href="/apps"
+                className="mine-apps-entry"
+                onClick={() => {
+                  scrollPositions.current.mine = window.scrollY;
+                  saveCurrentScroll();
+                  recordParentEdge("/apps", "/?tab=mine", window.scrollY, true);
+                  setOneShotNavDirection("push");
+                }}
+              >
                 <span className="mine-apps-entry-icon"><IpLayers size={18} strokeWidth={3.8} /></span>
                 <strong>应用中心</strong>
               </Link>
-              <Link href="/benefits" className="mine-apps-entry">
+              <Link
+                href="/benefits"
+                className="mine-apps-entry"
+                onClick={() => {
+                  scrollPositions.current.mine = window.scrollY;
+                  saveCurrentScroll();
+                  recordParentEdge("/benefits", "/?tab=mine", window.scrollY, true);
+                  setOneShotNavDirection("push");
+                }}
+              >
                 <span className="mine-apps-entry-icon"><Gift size={18} /></span>
                 <strong>福利中心</strong>
               </Link>
@@ -7745,9 +8490,29 @@ export default function Community({
                 <span className="mine-apps-entry-icon"><Compass size={18} /></span>
                 <strong>探索中心</strong>
               </button>
-              <Link href="/creator" className="mine-apps-entry">
+              <Link
+                href="/creator"
+                className="mine-apps-entry"
+                style={{ position: "relative" }}
+                onClick={() => {
+                  scrollPositions.current.mine = window.scrollY;
+                  saveCurrentScroll();
+                  recordParentEdge("/creator", "/?tab=mine", window.scrollY, true);
+                  setOneShotNavDirection("push");
+                  setCreatorEntryDot(false);
+                  if (accountId) {
+                    try {
+                      window.localStorage.setItem(
+                        `heika:creator_dot_hint:${accountId}`,
+                        JSON.stringify({ hasDot: false, signature: "", updatedAt: Date.now() }),
+                      );
+                    } catch { /* ignore */ }
+                  }
+                }}
+              >
                 <span className="mine-apps-entry-icon"><BarChart3 size={18} /></span>
                 <strong>创作中心</strong>
+                {creatorEntryDot && <span aria-hidden="true" style={{ position: "absolute", top: 8, right: 9, width: 7, height: 7, borderRadius: "50%", background: "#FE2C55", pointerEvents: "none" }} />}
               </Link>
             </div>
           </section>
@@ -8322,6 +9087,18 @@ export default function Community({
                       <span className="hk-action-row-main"><Link2 size={16} />关联应用</span>
                       <ChevronRight size={14} className="hk-action-row-val" />
                     </button>
+                    {mineWorkMenuPost.status === "published" && currentVis === "public" && (
+                      <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; const coverCandidate = target.thumbnailImages?.[0] || target.image || (/^(https?:|data:|blob:|\/)/.test(target.cover || "") ? target.cover : null); setMineWorkMenuPost(null); setBoostTarget({ id: cid, title: target.title || "未命名作品", coverUrl: coverCandidate }); }}>
+                        <span className="hk-action-row-main"><Zap size={16} />使用流量卡</span>
+                        <ChevronRight size={14} className="hk-action-row-val" />
+                      </button>
+                    )}
+                    {mineWorkMenuPost.status === "published" && (
+                      <button type="button" className="hk-action-row" onClick={() => { const target = mineWorkMenuPost; setMineWorkMenuPost(null); void openSharePanel(target); }}>
+                        <span className="hk-action-row-main"><Share2 size={16} />分享</span>
+                        <ChevronRight size={14} className="hk-action-row-val" />
+                      </button>
+                    )}
                   </>
                 );
               })()}
@@ -8352,6 +9129,15 @@ export default function Community({
           postTitle={linkAppsTarget.title}
           onClose={() => setLinkAppsTarget(null)}
           onNotice={toast}
+        />
+      )}
+      {boostTarget && (
+        <BoostCardModal
+          open
+          preselectedPost={boostTarget}
+          onClose={() => setBoostTarget(null)}
+          onNotice={toast}
+          onSuccess={(msg) => toast(msg)}
         />
       )}
       {tab === "today" && viewerId === null && (
@@ -8523,11 +9309,7 @@ export default function Community({
       {!post && detailRouteState !== null && (
         <section className="detail-page-state" aria-live="polite">
           {detailRouteState === "loading" ? (
-            <>
-              <span className="detail-page-state-spinner" aria-hidden="true" />
-              <strong>正在打开作品…</strong>
-              <p>正在读取正文与评论。</p>
-            </>
+            <SceneLoadingShell scene="detail" compact showHeader={false} delayMs={0} markLoading={false} />
           ) : (
             <>
               <strong>{detailRouteState === "missing" ? "内容不存在或暂不可见" : "内容加载失败"}</strong>
@@ -8559,6 +9341,240 @@ export default function Community({
       )}
       {post && (() => {
         // 浮层与独立页面共用同一份内容，只有外壳与滚动方式不同。
+        const hasDetailBgm = Boolean(post.bgmUrl && !post.bgmDisabled);
+        const detailBgmEffectiveDur = detailBgmDuration > 0 ? detailBgmDuration : (post.bgmDurationSec || 0);
+        const detailBgmCurrentVal = detailBgmScrub ? detailBgmScrub.time : detailBgmCurrentTime;
+        const detailBgmPlayedPct = detailBgmScrub
+          ? detailBgmScrub.pct
+          : (detailBgmEffectiveDur > 0 ? Math.max(0, Math.min(100, (detailBgmCurrentTime / detailBgmEffectiveDur) * 100)) : 0);
+        const detailBgmIsLoading = detailBgmLoading || detailBgmWaiting;
+        const detailBgmDisplayVol = detailBgmMuted ? 0 : detailBgmVolume;
+        const updateDetailBgmVolume = (nextVol: number) => {
+          const clamped = Math.max(0, Math.min(1, nextVol));
+          setDetailBgmVolume(clamped > 0 ? clamped : detailBgmVolume);
+          setDetailBgmMuted(clamped === 0);
+          const el = detailBgmRef.current;
+          if (el) {
+            el.muted = clamped === 0;
+            el.volume = clamped;
+          }
+          try { window.localStorage.setItem("heika-bgm-volume", String(clamped)); } catch { /* ignore */ }
+        };
+        const toggleDetailBgmMute = () => {
+          const nextMuted = !detailBgmMuted;
+          const restoreVol = detailBgmVolume > 0 ? detailBgmVolume : 0.85;
+          if (!nextMuted && detailBgmVolume <= 0) setDetailBgmVolume(restoreVol);
+          setDetailBgmMuted(nextMuted);
+          const el = detailBgmRef.current;
+          if (el) {
+            el.muted = nextMuted;
+            el.volume = nextMuted ? 0 : restoreVol;
+          }
+        };
+        const toggleDetailBgmPlayback = () => {
+          const el = detailBgmRef.current;
+          if (!el) return;
+          el.muted = detailBgmMuted;
+          el.volume = detailBgmMuted ? 0 : Math.max(0, Math.min(1, detailBgmVolume));
+          if (detailBgmFailed) {
+            setDetailBgmFailed(false);
+            detailBgmSawLoadingRef.current = true;
+            setDetailBgmLoading(true);
+            try { el.load(); } catch { /* ignore */ }
+            void el.play().catch(() => toast("请再次点击以重试播放音乐"));
+            return;
+          }
+          if (el.paused) void el.play().catch(() => toast("请再次点击以播放音乐"));
+          else el.pause();
+        };
+        const commitDetailBgmSeek = (targetTime: number) => {
+          const el = detailBgmRef.current;
+          const dur = el?.duration && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : detailBgmEffectiveDur;
+          const clamped = dur > 0 ? Math.max(0, Math.min(dur, targetTime)) : 0;
+          if (el && Number.isFinite(clamped)) {
+            try { el.currentTime = clamped; } catch { /* ignore */ }
+          }
+          setDetailBgmCurrentTime(clamped);
+          detailBgmSeekingRef.current = false;
+          setDetailBgmScrub(null);
+        };
+        const detailBgmToggleAria = detailBgmOpen
+          ? "收起音乐控制器"
+          : detailBgmFailed
+            ? "打开背景音乐（加载失败，可重试）"
+            : detailBgmIsLoading
+              ? `打开背景音乐（加载中 ${detailBgmLoadedPct}%）`
+              : detailBgmPlaying
+                ? "打开背景音乐控制器（正在播放）"
+                : "打开背景音乐控制器";
+        const renderDetailBgmToggle = (rail: boolean) => (
+          <button
+            ref={detailBgmToggleRef}
+            type="button"
+            className={`${rail ? "detail-rail-button detail-rail-bgm" : "bar-icon detail-bgm-toggle"}${detailBgmPlaying ? " is-playing" : ""}${detailBgmIsLoading ? " is-loading" : ""}${detailBgmFailed ? " is-failed" : ""}${detailBgmOpen ? " selected is-open" : ""}`}
+            aria-label={detailBgmToggleAria}
+            aria-expanded={detailBgmOpen}
+            aria-controls="detail-bgm-bar"
+            onClick={() => {
+              setDetailBgmOpen((open) => {
+                if (open) setDetailBgmVolOpen(false);
+                return !open;
+              });
+            }}
+          >
+            <span className="detail-bgm-toggle-icon" aria-hidden="true">
+              {detailBgmPlaying ? (
+                <span className="detail-bgm-eq"><i /><i /><i /></span>
+              ) : (
+                <Music size={rail ? 20 : 19} style={detailBgmIsLoading ? { opacity: 0.62 } : undefined} />
+              )}
+              {detailBgmFailed && <i className="detail-bgm-err-dot" />}
+            </span>
+          </button>
+        );
+        const detailBgmBarNode = hasDetailBgm ? (
+          <div
+            ref={detailBgmBarRef}
+            id="detail-bgm-bar"
+            role="region"
+            aria-label="背景音乐控制器"
+            aria-hidden={!detailBgmOpen}
+            inert={!detailBgmOpen}
+            className={`detail-bgm-bar heika-solid-glass${detailBgmOpen ? " is-open" : ""}${detailBgmPlaying ? " is-playing" : ""}${detailBgmFailed ? " is-failed" : ""}${detailPageMode ? " is-page-mode" : ""}`}
+          >
+            {detailBgmReadyFlash > 0 && (
+              <i className="detail-bgm-bar-clip" aria-hidden="true">
+                <b key={detailBgmReadyFlash} className="reader-bgm-shimmer" />
+              </i>
+            )}
+            <button
+              type="button"
+              className={`detail-bgm-play-btn${detailBgmIsLoading ? " is-loading" : ""}${detailBgmFailed ? " is-failed" : ""}`}
+              aria-label={detailBgmFailed ? "重试加载背景音乐" : detailBgmPlaying ? "暂停背景音乐" : "播放背景音乐"}
+              onClick={toggleDetailBgmPlayback}
+            >
+              {detailBgmFailed ? (
+                <RefreshCw size={14} aria-hidden="true" />
+              ) : detailBgmPlaying ? (
+                <Pause size={15} fill="currentColor" aria-hidden="true" />
+              ) : (
+                <Play size={15} fill="currentColor" style={{ marginLeft: 1 }} aria-hidden="true" />
+              )}
+            </button>
+            <div className="detail-bgm-main">
+              <div className="detail-bgm-meta">
+                <span
+                  key={detailBgmReadyFlash > 0 ? `shimmer-${detailBgmReadyFlash}` : "title"}
+                  className={`detail-bgm-title${detailBgmReadyFlash > 0 ? " is-shimmer" : ""}`}
+                  title={post.bgmTitle || "背景音乐"}
+                >
+                  {post.bgmTitle || "背景音乐"}
+                </span>
+                <span className={`detail-bgm-time${detailBgmFailed ? " is-error" : ""}`}>
+                  {detailBgmFailed
+                    ? "加载失败"
+                    : detailBgmIsLoading
+                      ? `缓冲 ${detailBgmLoadedPct}%`
+                      : `${formatReaderBgmTime(detailBgmCurrentVal)} / ${formatReaderBgmTime(detailBgmEffectiveDur)}`}
+                </span>
+              </div>
+              <div className="detail-bgm-scrub-wrap">
+                {detailBgmScrub && detailBgmEffectiveDur > 0 && (
+                  <em
+                    className="detail-bgm-scrub-tip"
+                    style={{ left: `${Math.max(12, Math.min(88, detailBgmScrub.pct))}%` }}
+                  >
+                    {formatReaderBgmTime(detailBgmScrub.time)} / {formatReaderBgmTime(detailBgmEffectiveDur)}
+                  </em>
+                )}
+                <div className="detail-bgm-track" aria-hidden="true">
+                  <b className="detail-bgm-buf" style={{ width: `${detailBgmLoadedPct}%` }} />
+                  <b className="detail-bgm-fill" style={{ width: `${detailBgmPlayedPct}%` }} />
+                </div>
+                <input
+                  type="range"
+                  className="detail-bgm-range"
+                  aria-label="音乐播放进度"
+                  min={0}
+                  max={detailBgmEffectiveDur > 0 ? detailBgmEffectiveDur : 1}
+                  step={0.1}
+                  value={detailBgmEffectiveDur > 0 ? Math.min(detailBgmEffectiveDur, Math.max(0, detailBgmCurrentVal)) : 0}
+                  disabled={detailBgmEffectiveDur <= 0 || detailBgmFailed}
+                  onPointerDown={() => {
+                    detailBgmSeekingRef.current = true;
+                  }}
+                  onChange={(e) => {
+                    const nextTime = Number(e.currentTarget.value);
+                    const dur = detailBgmEffectiveDur > 0 ? detailBgmEffectiveDur : 1;
+                    const pct = Math.max(0, Math.min(100, (nextTime / dur) * 100));
+                    if (detailBgmSeekingRef.current) {
+                      setDetailBgmScrub({ pct, time: nextTime });
+                    } else {
+                      commitDetailBgmSeek(nextTime);
+                    }
+                  }}
+                  onPointerUp={(e) => commitDetailBgmSeek(Number(e.currentTarget.value))}
+                  onTouchEnd={(e) => commitDetailBgmSeek(Number(e.currentTarget.value))}
+                  onPointerCancel={() => {
+                    detailBgmSeekingRef.current = false;
+                    setDetailBgmScrub(null);
+                  }}
+                />
+              </div>
+            </div>
+            <div className={`detail-bgm-vol-wrap${detailBgmVolOpen ? " is-open" : ""}`}>
+              <button
+                type="button"
+                className="detail-bgm-icon-btn"
+                aria-label={detailBgmVolOpen ? "收起音量调节" : "调节音乐音量"}
+                aria-expanded={detailBgmVolOpen}
+                onClick={() => setDetailBgmVolOpen((open) => !open)}
+              >
+                {detailBgmDisplayVol <= 0 ? (
+                  <VolumeX size={16} aria-hidden="true" />
+                ) : detailBgmDisplayVol < 0.5 ? (
+                  <Volume1 size={16} aria-hidden="true" />
+                ) : (
+                  <Volume2 size={16} aria-hidden="true" />
+                )}
+              </button>
+              <div className="detail-bgm-vol-panel" aria-hidden={!detailBgmVolOpen}>
+                <button
+                  type="button"
+                  className="detail-bgm-vol-mute"
+                  aria-label={detailBgmMuted ? "取消静音" : "静音"}
+                  tabIndex={detailBgmVolOpen ? 0 : -1}
+                  onClick={toggleDetailBgmMute}
+                >
+                  {detailBgmDisplayVol <= 0 ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                </button>
+                <input
+                  type="range"
+                  className="detail-bgm-vol-range"
+                  aria-label="背景音乐音量"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={detailBgmDisplayVol}
+                  tabIndex={detailBgmVolOpen ? 0 : -1}
+                  onChange={(e) => updateDetailBgmVolume(Number(e.currentTarget.value))}
+                />
+                <span className="detail-bgm-vol-pct">{Math.round(detailBgmDisplayVol * 100)}%</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="detail-bgm-icon-btn detail-bgm-close-btn"
+              aria-label="收起音乐控制器"
+              onClick={() => {
+                setDetailBgmVolOpen(false);
+                setDetailBgmOpen(false);
+              }}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null;
         const detailContent = (
           <>
           <div className={`detail${detailPageMode ? " detail-page" : ""}`}>
@@ -8577,10 +9593,10 @@ export default function Community({
                     </button>
                   )}
                   <div className="detail-more-wrap">
-                    <button className="detail-more-button" aria-label="更多操作" aria-expanded={detailMoreOpen} onClick={() => setDetailMoreOpen((open) => !open)}>
+                    <button className="detail-more-button" aria-label="更多操作" aria-expanded={detailMoreSource === "header"} onClick={() => setDetailMoreSource((src) => (src === "header" ? null : "header"))}>
                       <MoreHorizontal size={22} />
                     </button>
-                    {detailMoreOpen && <div className="detail-more-menu">{detailMoreMenu}</div>}
+                    {detailMoreSource === "header" && <div className="detail-more-menu">{detailMoreMenu}</div>}
                   </div>
                   {readerType.prefs.progress && <ReaderProgress progress={detailProgress} />}
                 </header>
@@ -8639,9 +9655,10 @@ export default function Community({
                         <Bookmark size={20} fill={state.saved.includes(post.id) ? "currentColor" : "none"} />
                       </button>
                       {post.status === "published" && <button type="button" className="detail-rail-button" aria-label="分享内容" onClick={() => void openSharePanel()}><Share2 size={20} /></button>}
+                      {hasDetailBgm && renderDetailBgmToggle(true)}
                       <div className="detail-rail-item">
-                        <button type="button" className="detail-rail-button" aria-label="更多操作" aria-expanded={detailMoreOpen} onClick={() => setDetailMoreOpen((open) => !open)}><MoreHorizontal size={20} /></button>
-                        {detailPageMode && detailMoreOpen && <div className="detail-more-menu detail-rail-more">{detailMoreMenu}</div>}
+                        <button type="button" className="detail-rail-button" aria-label="更多操作" aria-expanded={detailMoreSource === "rail"} onClick={() => setDetailMoreSource((src) => (src === "rail" ? null : "rail"))}><MoreHorizontal size={20} /></button>
+                        {detailPageMode && detailMoreSource === "rail" && <div className="detail-more-menu detail-rail-more">{detailMoreMenu}</div>}
                       </div>
                     </nav>
                     <div className="detail-main">
@@ -8846,33 +9863,6 @@ export default function Community({
                     <button className="detail-reading-setting" onClick={() => setModal("reading")}>
                       阅读模式 · {{ standard: "标准", focus: "专注", night: "夜间" }[state.readingMode]} <ChevronRight size={14} />
                     </button>
-                    {post.bgmUrl && (
-                      <div className="reader-bgm-wrap">
-                        <audio
-                          ref={detailBgmRef}
-                          src={post.bgmUrl}
-                          loop
-                          preload="none"
-                          onPlay={() => setDetailBgmPlaying(true)}
-                          onPause={() => setDetailBgmPlaying(false)}
-                        />
-                        <button
-                          type="button"
-                          className={`reader-bgm-pill${detailBgmPlaying ? " is-playing" : ""}`}
-                          aria-label={detailBgmPlaying ? "暂停背景音乐" : "播放背景音乐"}
-                          onClick={() => {
-                            const el = detailBgmRef.current;
-                            if (!el) return;
-                            if (el.paused) void el.play().catch(() => toast("请再次点击以播放音乐"));
-                            else el.pause();
-                          }}
-                        >
-                          <Music size={14} className="reader-bgm-disc" aria-hidden="true" />
-                          <span>{post.bgmTitle || "背景音乐"}</span>
-                          {detailBgmPlaying ? <Volume2 size={14} aria-hidden="true" /> : <VolumeX size={14} aria-hidden="true" />}
-                        </button>
-                      </div>
-                    )}
                     {post.seriesId && post.cloudId ? <SeriesChapterNav
                       slot="head"
                       seriesId={post.seriesId}
@@ -8951,8 +9941,9 @@ export default function Community({
                       />
                     </Suspense>
                   </div>
-                  {!detailPageMode && <div className="detail-dock" role="group" aria-label="作品操作">
-                  <button type="button" className="detail-dock-comment detail-dock-comment-entry" onClick={() => { setCommentPanelFocus((value) => value + 1); setCommentPanelOpen(true); }}>
+                  {!detailPageMode && <div className={`detail-dock${hasDetailBgm ? " has-bgm" : ""}`} role="group" aria-label="作品操作">
+                  {detailBgmBarNode}
+                  <button type="button" className="detail-dock-comment detail-dock-comment-entry" onClick={() => { setCommentPanelFocus(0); setCommentPanelOpen(true); }}>
                     <MessageSquare size={18} />
                     <span>说说你的想法…</span>
                     {commentTotal > 0 && <small>{commentTotal}</small>}
@@ -8971,10 +9962,77 @@ export default function Community({
                   }}><Heart size={19} fill={state.liked?.includes(post.id) ? "currentColor" : "none"} /><span className="detail-like-count">{detailLikeCounts[post.id] ?? post.likeCount ?? 0}</span></button>
                   <button type="button" className={`bar-icon${state.saved.includes(post.id) ? " selected" : ""}`} aria-label={state.saved.includes(post.id) ? "取消收藏" : "收藏"} aria-pressed={state.saved.includes(post.id)} onClick={() => void toggleSave(post.id)}><Bookmark size={20} fill={state.saved.includes(post.id) ? "currentColor" : "none"} /></button>
                   {post.status === "published" && <button type="button" className="bar-icon" aria-label="分享内容" onClick={() => void openSharePanel()}><Share2 size={20} /></button>}
+                  {hasDetailBgm && renderDetailBgmToggle(false)}
                   </div>
                   </div>}
                 </div>
               </div>
+              {hasDetailBgm && (
+                <audio
+                  key={`${post.id}:${post.bgmUrl}`}
+                  ref={detailBgmRef}
+                  src={post.bgmUrl || undefined}
+                  loop
+                  preload="none"
+                  onLoadStart={() => {
+                    detailBgmSawLoadingRef.current = true;
+                    setDetailBgmLoading(true);
+                    setDetailBgmFailed(false);
+                    setDetailBgmLoadedPct(0);
+                  }}
+                  onProgress={(e) => {
+                    const el = e.currentTarget;
+                    setDetailBgmLoadedPct(readAudioBufferedPct(el));
+                    if (Number.isFinite(el.duration) && el.duration > 0) setDetailBgmDuration(el.duration);
+                  }}
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    el.muted = detailBgmMuted;
+                    el.volume = detailBgmMuted ? 0 : Math.max(0, Math.min(1, detailBgmVolume));
+                    if (Number.isFinite(el.duration) && el.duration > 0) setDetailBgmDuration(el.duration);
+                    setDetailBgmLoadedPct(readAudioBufferedPct(el));
+                  }}
+                  onWaiting={() => {
+                    detailBgmSawLoadingRef.current = true;
+                    setDetailBgmWaiting(true);
+                  }}
+                  onCanPlay={(e) => {
+                    const el = e.currentTarget;
+                    setDetailBgmLoading(false);
+                    setDetailBgmWaiting(false);
+                    setDetailBgmFailed(false);
+                    setDetailBgmLoadedPct(readAudioBufferedPct(el));
+                    if (Number.isFinite(el.duration) && el.duration > 0) setDetailBgmDuration(el.duration);
+                    triggerDetailBgmReadyFlash();
+                  }}
+                  onPlaying={() => {
+                    setDetailBgmPlaying(true);
+                    setDetailBgmLoading(false);
+                    setDetailBgmWaiting(false);
+                    setDetailBgmFailed(false);
+                    triggerDetailBgmReadyFlash();
+                  }}
+                  onPause={() => {
+                    setDetailBgmPlaying(false);
+                    setDetailBgmWaiting(false);
+                  }}
+                  onTimeUpdate={(e) => {
+                    if (detailBgmSeekingRef.current) return;
+                    const el = e.currentTarget;
+                    setDetailBgmCurrentTime(el.currentTime || 0);
+                    setDetailBgmLoadedPct(readAudioBufferedPct(el));
+                    if (Number.isFinite(el.duration) && el.duration > 0) setDetailBgmDuration(el.duration);
+                  }}
+                  onError={(e) => {
+                    if (!e.currentTarget.getAttribute("src")) return;
+                    setDetailBgmPlaying(false);
+                    setDetailBgmLoading(false);
+                    setDetailBgmWaiting(false);
+                    setDetailBgmFailed(true);
+                  }}
+                />
+              )}
+              {detailPageMode && detailBgmBarNode}
               {readerTocOpen && (
                 <ReaderTocSheet
                   outline={detailOutline}
@@ -9008,12 +10066,15 @@ export default function Community({
                   onRetry={() => void reloadComments()}
                   onLike={(comment) => void toggleCommentLike(comment)}
                   onReply={(comment) => { focusReply(comment.id, comment.name); setCommentPanelFocus((value) => value + 1); }}
-                  onDelete={(comment) => void deleteComment(comment)}
+                  onDelete={(comment) => void deleteComment(comment, post.authorId)}
                   onReport={(comment) => { setReportCommentId(comment.cloudId ?? null); setReportPostId(null); setReportReason(""); setReportNote(""); setModal("report"); }}
                   onCopy={(comment) => void copyComment(comment)}
                   onEdit={(comment) => void editComment(comment)}
                   onPin={(comment) => void pinComment(comment)}
                   onNotice={toast}
+                  onNavigateLink={() => {
+                    setCommentPanelOpen(false);
+                  }}
                 />
               )}
               {previewImage && detailImages[displayedImageIndex] && <div className="detail-image-preview" role="dialog" aria-modal="true" aria-label="图片预览" onClick={() => setPreviewImage(false)}><button aria-label="关闭图片预览" onClick={() => setPreviewImage(false)}><X size={23} /></button><img src={detailImages[displayedImageIndex]} alt={post.title} onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }} /></div>}
@@ -9642,78 +10703,8 @@ export default function Community({
                         onChange={(e) => {
                           const f = e.target.files?.[0];
                           e.target.value = "";
-                          if (!f || !audioConsentInfo) return;
-                          void (async () => {
-                            if (!accountId) { toast("请先登录后再上传背景音乐"); return; }
-                            setComposerBgmBusy(true);
-                            setComposerBgmPct(2);
-                            try {
-                              const { precompressAudioInBrowser } = await import("@/lib/client/audio-precompress");
-                              const compressed = await precompressAudioInBrowser(f, {
-                                onProgress: (pct) => setComposerBgmPct(Math.max(2, Math.min(55, Math.round(pct * 0.55)))),
-                              });
-                              const db = await browserDb();
-                              const { data: sessionData } = await db.auth.getSession();
-                              const token = sessionData.session?.access_token;
-                              if (!token) throw new Error("登录状态已失效，请重新登录");
-                              const uploadId = crypto.randomUUID();
-                              const initRes = await fetch("/api/v1/media/audio-upload/init", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                                body: JSON.stringify({
-                                  upload_id: uploadId,
-                                  file_name: compressed.file.name,
-                                  file_size: compressed.file.size,
-                                  duration_sec: compressed.durationSec,
-                                  consent_text: audioConsentInfo.text,
-                                }),
-                              });
-                              const initJson = (await initRes.json().catch(() => ({}))) as { data?: { path?: string; upload_url?: string; mime_type?: string }; error?: { message?: string } | string };
-                              if (!initRes.ok || !initJson.data?.upload_url || !initJson.data?.path) {
-                                throw new Error(typeof initJson.error === "string" ? initJson.error : initJson.error?.message || "获取音频上传地址失败");
-                              }
-                              setComposerBgmPct(68);
-                              const putRes = await fetch(initJson.data.upload_url, {
-                                method: "PUT",
-                                headers: { "Content-Type": initJson.data.mime_type || "audio/mp4", "x-upsert": "true" },
-                                body: compressed.file,
-                              });
-                              if (!putRes.ok) throw new Error(`音频直传失败 (${putRes.status})`);
-                              setComposerBgmPct(90);
-                              const commitRes = await fetch("/api/v1/media/audio-upload/commit", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                                body: JSON.stringify({
-                                  upload_id: uploadId,
-                                  path: initJson.data.path,
-                                  file_name: f.name,
-                                  duration_sec: compressed.durationSec,
-                                  original_bytes: compressed.originalBytes,
-                                  consent_text: audioConsentInfo.text,
-                                  terms_version: audioConsentInfo.version,
-                                }),
-                              });
-                              const commitJson = (await commitRes.json().catch(() => ({}))) as { data?: { path?: string; url?: string; title?: string; duration_sec?: number; byte_size?: number }; error?: { message?: string } | string };
-                              if (!commitRes.ok || !commitJson.data?.path) {
-                                throw new Error(typeof commitJson.error === "string" ? commitJson.error : commitJson.error?.message || "音频登记失败");
-                              }
-                              setComposerBgm({
-                                path: commitJson.data.path,
-                                url: commitJson.data.url || "",
-                                title: commitJson.data.title || f.name.replace(/\.[^.]+$/, ""),
-                                durationSec: commitJson.data.duration_sec || compressed.durationSec,
-                                originalBytes: compressed.originalBytes,
-                                finalBytes: commitJson.data.byte_size || compressed.finalBytes,
-                              });
-                              setComposerBgmPct(100);
-                              toast(`背景音乐已就绪（${(compressed.originalBytes / 1048576).toFixed(1)}MB → ${((commitJson.data.byte_size || compressed.finalBytes) / 1048576).toFixed(1)}MB）`);
-                            } catch (err) {
-                              toast(err instanceof Error ? err.message : "背景音乐上传失败");
-                            } finally {
-                              setComposerBgmBusy(false);
-                              setAudioConsentInfo(null);
-                            }
-                          })();
+                          if (!f) return;
+                          void runBgmUpload(f);
                         }}
                       />
                       {composerBgm ? (
@@ -9721,7 +10712,10 @@ export default function Community({
                           <Music size={16} aria-hidden="true" />
                           <div className="bgm-composer-copy">
                             <strong>{composerBgm.title}</strong>
-                            <small>{composerBgm.durationSec ? `${Math.floor(composerBgm.durationSec / 60)}:${String(composerBgm.durationSec % 60).padStart(2, "0")} · ` : ""}{(composerBgm.originalBytes / 1048576).toFixed(1)}MB → {(composerBgm.finalBytes / 1048576).toFixed(1)}MB</small>
+                            <small>
+                              {composerBgm.durationSec ? `${Math.floor(composerBgm.durationSec / 60)}:${String(composerBgm.durationSec % 60).padStart(2, "0")} · ` : ""}
+                              {composerBgm.reused ? "已秒传复用" : `${(composerBgm.originalBytes / 1048576).toFixed(1)}MB → ${(composerBgm.finalBytes / 1048576).toFixed(1)}MB`}
+                            </small>
                           </div>
                           <button type="button" className="text-button" onClick={() => setComposerBgm(null)}>移除</button>
                         </div>
@@ -9729,18 +10723,64 @@ export default function Community({
                         <button
                           type="button"
                           className="composer-setting-row"
-                          disabled={composerBgmBusy}
+                          disabled={composerBgmBusy || audioConsentChecking}
                           onClick={() => {
                             if (!accountId) { toast("请先登录后再上传背景音乐"); return; }
-                            setAudioCopyrightOpen(true);
+                            const cached = audioConsentCacheRef.current;
+                            if (cached && cached.accountId === accountId && cached.accepted) {
+                              setAudioConsentAccepted(true);
+                              setAudioConsentAcceptedAt(cached.acceptedAt);
+                              audioInputRef.current?.click();
+                              return;
+                            }
+                            void (async () => {
+                              setAudioConsentChecking(true);
+                              try {
+                                const db = await browserDb();
+                                const { data: sessionData } = await db.auth.getSession();
+                                const token = sessionData.session?.access_token;
+                                if (!token) throw new Error("登录状态已失效，请重新登录");
+                                const { fetchAudioConsentStatus } = await import("@/lib/client/audio-upload");
+                                const status = await fetchAudioConsentStatus(token);
+                                audioConsentCacheRef.current = {
+                                  accountId,
+                                  accepted: status.accepted,
+                                  acceptedAt: status.accepted_at,
+                                };
+                                setAudioConsentAccepted(status.accepted);
+                                setAudioConsentAcceptedAt(status.accepted_at);
+                                if (status.accepted) {
+                                  audioInputRef.current?.click();
+                                } else {
+                                  setAudioConsentReadOnly(false);
+                                  setAudioCopyrightOpen(true);
+                                }
+                              } catch (err) {
+                                toast(err instanceof Error ? err.message : "检查版权声明状态失败");
+                              } finally {
+                                setAudioConsentChecking(false);
+                              }
+                            })();
                           }}
                         >
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                             <Music size={15} aria-hidden="true" />
                             背景音乐
                           </span>
-                          <small>{composerBgmBusy ? `压缩上传中 ${composerBgmPct}%` : "上传音频（≤200MB/10分钟）"}</small>
+                          <small>{composerBgmBusy ? `${composerBgmStage || "处理中"} ${composerBgmPct}%` : audioConsentChecking ? "正在校验…" : "上传音频（≤200MB/10分钟）"}</small>
                           <ChevronRight size={16} />
+                        </button>
+                      )}
+                      {audioConsentAccepted && (
+                        <button
+                          type="button"
+                          className="bgm-consent-signed-link"
+                          onClick={() => {
+                            setAudioConsentReadOnly(true);
+                            setAudioCopyrightOpen(true);
+                          }}
+                        >
+                          已签署音频版权声明 · 查看说明
                         </button>
                       )}
                     </div>
@@ -9749,11 +10789,33 @@ export default function Community({
                 {audioCopyrightOpen && (
                 <AudioCopyrightModal
                   open={audioCopyrightOpen}
-                  onClose={() => setAudioCopyrightOpen(false)}
-                  onConfirmed={(consent) => {
+                  readOnly={audioConsentReadOnly}
+                  acceptedAt={audioConsentAcceptedAt}
+                  onClose={() => {
                     setAudioCopyrightOpen(false);
+                    setAudioConsentReadOnly(false);
+                  }}
+                  onConfirmed={(consent) => {
+                    const nowIso = new Date().toISOString();
+                    setAudioCopyrightOpen(false);
+                    setAudioConsentReadOnly(false);
                     setAudioConsentInfo(consent);
-                    window.setTimeout(() => audioInputRef.current?.click(), 50);
+                    setAudioConsentAccepted(true);
+                    setAudioConsentAcceptedAt((prev) => prev || nowIso);
+                    if (accountId) {
+                      audioConsentCacheRef.current = {
+                        accountId,
+                        accepted: true,
+                        acceptedAt: audioConsentAcceptedAt || nowIso,
+                      };
+                    }
+                    const retryFile = pendingBgmFileRef.current;
+                    pendingBgmFileRef.current = null;
+                    if (retryFile) {
+                      void runBgmUpload(retryFile, consent);
+                    } else {
+                      window.setTimeout(() => audioInputRef.current?.click(), 50);
+                    }
                   }}
                 />
                 )}
@@ -9878,7 +10940,7 @@ export default function Community({
               <ComposerSheet title="静图 + 短片合成实况" onClose={closeLivePairSheet}>
                 <div className="composer-live-pair-body">
                   <p className="fineprint" style={{ margin: 0 }}>
-                    适合 iOS Safari 或微信内相册剥离了实况尾部的照片：分别选择 1 张静态封面图和 1 段 6 秒以内短片（≤30 MB），即可合成为可按住播放的实况动图。
+                    适合 iOS Safari 或微信内相册剥离了实况尾部的照片：分别选择 1 张静态封面图和 1 段 10 秒以内短片（≤30 MB），即可合成为可按住播放的实况动图。
                   </p>
                   <div className="composer-live-pair-grid">
                     <label className="composer-live-pair-slot">
@@ -9910,7 +10972,7 @@ export default function Community({
                       <span className="composer-live-pair-slot-label">
                         {livePairVideo
                           ? `更换短片${livePairVideo.durationMs ? ` (${(livePairVideo.durationMs / 1000).toFixed(1)}s)` : ""}`
-                          : "选择短片 (≤6s)"}
+                          : "选择短片 (≤10s)"}
                       </span>
                       <input
                         type="file"
@@ -9924,7 +10986,7 @@ export default function Community({
                           const seq = (livePairVideoSeqRef.current += 1);
                           void probeVideoDurationMs(file).then((durationMs) => {
                             if (seq !== livePairVideoSeqRef.current) return;
-                            if (durationMs && durationMs > 6500) { toast("实况短片需在 6 秒以内"); return; }
+                            if (durationMs && durationMs > 10_000) { toast("实况短片需在 10 秒以内"); return; }
                             const nextUrl = URL.createObjectURL(file);
                             if (livePairVideoUrlRef.current?.startsWith("blob:") && livePairVideoUrlRef.current !== nextUrl) {
                               URL.revokeObjectURL(livePairVideoUrlRef.current);
@@ -10089,7 +11151,7 @@ export default function Community({
           onGoToAppsTour={() => {
             update((s) => ({ ...s, onboardingDone: true }));
             setReplayWelcome(false);
-            window.location.assign("/apps?welcome_tour=apps");
+            navigatePush(router, "/apps?welcome_tour=apps", { dir: "push", scrollY: window.scrollY });
           }}
           onComplete={(destination = "home") => {
             update((s) => ({ ...s, onboardingDone: true }));
@@ -10110,9 +11172,9 @@ export default function Community({
               }
             }
             if (destination === "benefits") {
-              window.location.href = "/benefits";
+              navigatePush(router, "/benefits", { from: "/?tab=today", dir: "push" });
             } else if (destination === "apps") {
-              window.location.href = "/apps";
+              navigatePush(router, "/apps", { from: "/?tab=today", dir: "push" });
             } else {
               setTab("today");
             }

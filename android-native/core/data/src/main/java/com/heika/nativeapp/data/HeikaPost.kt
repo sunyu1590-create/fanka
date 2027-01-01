@@ -307,6 +307,7 @@ data class HeikaNotification(
     val actorAvatar: String?,
     val postTitle: String?,
     val postId: String?,
+    val postCoverUrl: String? = null,
     val body: String?,
     val imageUrl: String?,
     val actionLabel: String?,
@@ -361,6 +362,13 @@ data class HeikaNotification(
                 postTitle = post?.nullableString("title"),
                 // The existing website's share/detail route accepts the numeric client id.
                 postId = post?.optInt("id")?.takeIf { it > 0 }?.toString(),
+                postCoverUrl = (
+                    post?.nullableString("image")
+                        ?: post?.nullableString("cover_url")
+                        ?: post?.nullableString("coverUrl")
+                        ?: post?.nullableString("thumbnail")
+                        ?: post?.nullableString("image_url")
+                    )?.toWebUrl(),
                 body = json.nullableString("body"),
                 imageUrl = json.nullableString("image_url")?.toWebUrl(),
                 actionLabel = json.nullableString("action_label") ?: json.nullableString("actionLabel"),

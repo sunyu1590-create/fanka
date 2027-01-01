@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,7 +84,7 @@ class AppsStoryViewModel @Inject constructor(
                     _state.update { it.copy(loading = false, story = detail, error = null) }
                 }
                 .onFailure { err ->
-                    _state.update { it.copy(loading = false, error = err.message ?: "专题加载失败") }
+                    _state.update { it.copy(loading = false, error = err.message ?: HeikaLocale.t("专题加载失败")) }
                 }
         }
     }
@@ -145,10 +146,10 @@ fun AppsStoryScreen(
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(HeikaIcons.Back, contentDescription = "返回应用中心", tint = p.ink, modifier = Modifier.size(18.dp))
+                Icon(HeikaIcons.Back, contentDescription = HeikaLocale.t("返回应用中心"), tint = p.ink, modifier = Modifier.size(18.dp))
             }
             Text(
-                text = story?.kicker ?: "精选专题",
+                text = story?.kicker ?: HeikaLocale.t("精选专题"),
                 color = p.ink,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -163,7 +164,7 @@ fun AppsStoryScreen(
                 AppsHomeSkeleton(p)
             }
             state.error != null || story == null -> Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                AppsEmptyBlock(state.error ?: "未找到该专题", "点击重试重新加载", actionLabel = "重试") {
+                AppsEmptyBlock(state.error ?: HeikaLocale.t("未找到该专题"), HeikaLocale.t("点击重试重新加载"), actionLabel = HeikaLocale.t("重试")) {
                     viewModel.load(storyKey, category)
                 }
             }
@@ -229,7 +230,7 @@ fun AppsStoryScreen(
                                 )
                             }
                             Text(
-                                "共收录 ${story.items.size} 款应用",
+                                HeikaLocale.t("共收录 ${story.items.size} 款应用"),
                                 color = Color(0xFFF4F4F5).copy(alpha = 0.48f),
                                 fontSize = 11.5.sp,
                             )
@@ -274,17 +275,17 @@ fun AppsStoryScreen(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            if (app.openSource) AppTier3Badge("开源")
+                                            if (app.openSource) AppTier3Badge(HeikaLocale.t("开源"))
                                         }
                                         Text(
-                                            app.tagline.ifBlank { app.category?.name ?: "黑卡精选应用" },
+                                            app.tagline.ifBlank { app.category?.name ?: HeikaLocale.t("黑卡精选应用") },
                                             color = p.ink2,
                                             fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         val meta = buildString {
-                                            append(app.category?.name ?: app.developer?.name ?: "独立应用")
+                                            append(app.category?.name ?: app.developer?.name ?: HeikaLocale.t("独立应用"))
                                             if (app.ratingCount > 0) append(" · ★ ${String.format("%.1f", app.rating)}")
                                             append(if (app.acquisitions > 0) " · ${app.acquisitions} 获取" else " · 新作")
                                         }
@@ -304,7 +305,7 @@ fun AppsStoryScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = if (acquired) "打开" else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
+                                            text = if (acquired) HeikaLocale.t("打开") else if (app.priceCoins > 0) "${app.priceCoins} 币" else "获取",
                                             color = if (acquired) p.ink2 else Color(0xFFF4F4F5),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,

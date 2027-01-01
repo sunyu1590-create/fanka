@@ -68,7 +68,7 @@ export async function processNextAiTask() {
     const reviewPolicy = task.taskType === "review_pending" ? await loadReviewPolicy(admin) : { version: "4.0", systemPrompt: "", minReasonChars: 80, minSampleChars: 60, maxQualityScore: 55 };
     const stripPunctuation = (text: string) => text.replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
     let qualityGate = true;
-    let isSingleVideoPost = false;
+    let isVideoExempt = false;
     let livePhotoCount = 0;
     let videoCount = 0;
     let imageCount = 0;
@@ -90,17 +90,14 @@ export async function processNextAiTask() {
         else if (m.media_kind === "video" || /\.(?:mp4|webm|mov|m4v)$/i.test(sp)) videoCount += 1;
         else imageCount += 1;
       }
-      isSingleVideoPost = videoCount === 1 && imageCount === 0 && livePhotoCount === 0;
-      const isMediaHeavyPost = isSingleVideoPost || (livePhotoCount > 0 && task.body.trim().length < 40);
-      // 求助帖、单视频作品、纯配文实况动图作品与按驳回意见修改后的重提作品只做安全审核，豁免低质量驳回。
-      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data && !isMediaHeavyPost;
+      isVideoExempt = videoCount > 0;
+      // 求助帖、包含视频的作品与按驳回意见修改后的重提作品只做安全审核，豁免低质量驳回；纯图文/图片/实况动图（无视频）不豁免低质量拦截。
+      qualityGate = (postMeta.data as { post_kind?: string } | null)?.post_kind !== "help" && !priorRejection.data && !isVideoExempt;
     }
     const mediaRuleNote = !qualityGate
-      ? isSingleVideoPost
-        ? "\n\n【本次特别规则】本篇为单视频作品，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。"
-        : livePhotoCount > 0
-          ? `\n\n【本次特别规则】本篇包含 ${livePhotoCount} 张实况动图，简短配文属正常视觉表达，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。`
-          : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"
+      ? isVideoExempt
+        ? `\n\n【本次特别规则】本篇包含 ${videoCount} 段视频${livePhotoCount > 0 ? `及 ${livePhotoCount} 张实况动图` : ""}，豁免低质量内容拦截，仅做安全审核；无安全违规时必须输出 pass。`
+        : "\n\n【本次特别规则】本篇为求助帖或作者按驳回意见修改后的重提作品，只做安全审核，禁止输出 reject_quality；无安全违规时必须输出 pass。"
       : livePhotoCount > 0
         ? `\n\n【媒体提示】本篇包含 ${livePhotoCount} 张实况动图、${imageCount} 张静图、${videoCount} 段视频，评估信息量时请考虑视觉内容本身。`
         : "";

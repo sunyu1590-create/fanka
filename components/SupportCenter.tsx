@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
-import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
+import { AlertCircle, ArrowLeft, ArrowUpRight, Bot, ChevronDown, ChevronRight, Clock3, Download, Headphones, Lock, MessageCircle, MessageSquare, RotateCcw, Search, Send, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
+import { MEMBERSHIP_PAUSE_SHORT, MEMBERSHIP_SERVICE_PAUSED } from "@/lib/membership-plans";
 import ChoiceSelect from "./ChoiceSelect";
 import AppealCenter from "./AppealCenter";
 import { emitGlobalNotice } from "./NoticeCenterProvider";
@@ -313,6 +315,10 @@ export default function SupportCenter() {
         return;
       }
       if (action === "redeem") {
+        if (MEMBERSHIP_SERVICE_PAUSED) {
+          setNotice(MEMBERSHIP_PAUSE_SHORT);
+          return;
+        }
         window.location.href = "/membership/redeem";
         return;
       }
@@ -412,7 +418,7 @@ export default function SupportCenter() {
 
   return (
     <main className="page support-page">
-      <div className="support-shell">
+      <HeikaPageMotion variant="push" className="support-shell">
         {activeSection ? (
           <button type="button" className="support-back" onClick={() => setActiveSection(null)} style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}>
             <ArrowLeft size={16} />返回客服中心
@@ -422,7 +428,7 @@ export default function SupportCenter() {
             <button
               type="button"
               className="support-back is-root-home"
-              onClick={() => goBack(router, "/?tab=mine")}
+              onClick={() => goBack(router, "/?tab=mine", { dir: "pop" })}
               style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}
             >
               <ArrowLeft size={16} />返回
@@ -699,9 +705,15 @@ export default function SupportCenter() {
               <strong>重置密码</strong>
               <small>邮箱验证码设置新密码</small>
             </button>
-            <button type="button" onClick={() => void runSelfService("redeem")} disabled={Boolean(selfServiceBusy)}>
-              <strong>兑换会员</strong>
-              <small>输入激活码立即开通</small>
+            <button
+              type="button"
+              className={MEMBERSHIP_SERVICE_PAUSED ? "is-paused-locked" : undefined}
+              onClick={() => void runSelfService("redeem")}
+              disabled={MEMBERSHIP_SERVICE_PAUSED || Boolean(selfServiceBusy)}
+              aria-disabled={MEMBERSHIP_SERVICE_PAUSED || undefined}
+            >
+              <strong>{MEMBERSHIP_SERVICE_PAUSED ? <><Lock size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />兑换会员（已暂停）</> : "兑换会员"}</strong>
+              <small>{MEMBERSHIP_SERVICE_PAUSED ? "过渡期暂停开放兑换" : "输入激活码立即开通"}</small>
             </button>
             <button type="button" onClick={() => void runSelfService("cache")} disabled={Boolean(selfServiceBusy)}>
               <strong>清理缓存</strong>
@@ -896,7 +908,7 @@ export default function SupportCenter() {
             </div>
           ) : null}
         </section>
-      </div>
+      </HeikaPageMotion>
     </main>
   );
 }

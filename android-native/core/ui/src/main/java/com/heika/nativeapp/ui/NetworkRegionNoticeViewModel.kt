@@ -1,5 +1,6 @@
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.content.Context
@@ -85,7 +86,7 @@ data class NetworkDiagnosticState(
 ) {
     val rootCauseAdvice: String
         get() = when {
-            !online -> "当前设备处于离线状态，请检查系统飞行模式、Wi-Fi 或蜂窝数据开关。"
+            !online -> HeikaLocale.t("当前设备处于离线状态，请检查系统飞行模式、Wi-Fi 或蜂窝数据开关。")
             vpnActive && (apiTone == NetworkDiagnosticTone.BAD || apiTone == NetworkDiagnosticTone.WARN) ->
                 "检测到已启用代理/VPN 且链路耗时偏高或超时，建议切换更近节点或尝试直连后重测。"
             (region.contains("中国大陆") || region.contains("大陆")) && apiTone != NetworkDiagnosticTone.OK ->
@@ -94,7 +95,7 @@ data class NetworkDiagnosticState(
                 "多次采样延迟波动较大（Wi-Fi / 蜂窝网络抖动），建议切换至信号更稳定的网络后重测。"
             apiTone == NetworkDiagnosticTone.OK && staticTone == NetworkDiagnosticTone.OK ->
                 "本站接口与静态资源链路均保持低延迟稳定响应，当前网络环境良好。"
-            else -> "如持续异常，可点击下方「附带诊断反馈」一键提交脱敏报告。"
+            else -> HeikaLocale.t("如持续异常，可点击下方「附带诊断反馈」一键提交脱敏报告。")
         }
     val overallTone: NetworkDiagnosticTone
         get() {
@@ -109,10 +110,10 @@ data class NetworkDiagnosticState(
 
     val overallTitle: String
         get() = when (overallTone) {
-            NetworkDiagnosticTone.CHECKING -> "正在检测连接质量"
-            NetworkDiagnosticTone.BAD -> "检测到连接异常"
-            NetworkDiagnosticTone.WARN -> "连接可用但响应偏慢"
-            NetworkDiagnosticTone.OK -> "当前访问状态正常"
+            NetworkDiagnosticTone.CHECKING -> HeikaLocale.t("正在检测连接质量")
+            NetworkDiagnosticTone.BAD -> HeikaLocale.t("检测到连接异常")
+            NetworkDiagnosticTone.WARN -> HeikaLocale.t("连接可用但响应偏慢")
+            NetworkDiagnosticTone.OK -> HeikaLocale.t("当前访问状态正常")
         }
 }
 
@@ -199,7 +200,7 @@ class NetworkRegionNoticeViewModel @Inject constructor(
     private val manualConfig = NetworkNoticeConfig(
         enabled = false,
         region = "本站",
-        message = "此项检测只测量黑卡本站接口的应用层响应，不代表纯网络 RTT。",
+        message = HeikaLocale.t("此项检测只测量黑卡本站接口的应用层响应，不代表纯网络 RTT。"),
         version = 1,
         cooldownDays = 7,
         latencyThresholdMs = 1800,
@@ -383,12 +384,12 @@ class NetworkRegionNoticeViewModel @Inject constructor(
         val ts = if (d.lastCheckedAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(d.lastCheckedAt)) else "未完成"
         val sampleText = if (d.apiSamples.isNotEmpty()) "${d.apiSamples.joinToString(" / ")} ms" else "无有效采样"
         return buildString {
-            appendLine("HEIKA 环境访问诊断摘要")
-            appendLine("检测时间：$ts")
-            appendLine("综合结论：${d.overallTitle}")
-            appendLine("本站接口：${d.apiStatusText}（中位 ${d.apiLatencyMs?.let { "$it ms" } ?: "—"}，采样 $sampleText，HTTP ${d.apiHttpStatus ?: "—"}，区域 ${d.region}）")
-            appendLine("静态资源：${d.staticStatusText}（耗时 ${d.staticLatencyMs?.let { "$it ms" } ?: "—"}，HTTP ${d.staticHttpStatus ?: "—"}，路径 ${d.staticAssetPath}）")
-            append("运行环境：${d.envStatusText}（${if (d.online) "在线" else "离线"}，接入 ${d.networkTransport}，代理/VPN ${if (d.vpnActive) "已启用" else "未检测到"}，Android v${BuildConfig.VERSION_NAME}）")
+            appendLine(HeikaLocale.t("HEIKA 环境访问诊断摘要"))
+            appendLine(HeikaLocale.t("检测时间：$ts"))
+            appendLine(HeikaLocale.t("综合结论：${d.overallTitle}"))
+            appendLine(HeikaLocale.t("本站接口：${d.apiStatusText}（中位 ${d.apiLatencyMs?.let { "$it ms" } ?: "—"}，采样 $sampleText，HTTP ${d.apiHttpStatus ?: "—"}，区域 ${d.region}）"))
+            appendLine(HeikaLocale.t("静态资源：${d.staticStatusText}（耗时 ${d.staticLatencyMs?.let { "$it ms" } ?: "—"}，HTTP ${d.staticHttpStatus ?: "—"}，路径 ${d.staticAssetPath}）"))
+            append(HeikaLocale.t("运行环境：${d.envStatusText}（${if (d.online) "在线" else "离线"}，接入 ${d.networkTransport}，代理/VPN ${if (d.vpnActive) "已启用" else "未检测到"}，Android v${BuildConfig.VERSION_NAME}）"))
         }
     }
 
@@ -402,9 +403,9 @@ class NetworkRegionNoticeViewModel @Inject constructor(
         }
         return buildString {
             appendLine(summary)
-            appendLine("根因建议：${d.rootCauseAdvice}")
-            appendLine("设备型号：${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
-            appendLine("最近 ${d.history.size} 次测速趋势：")
+            appendLine(HeikaLocale.t("根因建议：${d.rootCauseAdvice}"))
+            appendLine(HeikaLocale.t("设备型号：${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})"))
+            appendLine(HeikaLocale.t("最近 ${d.history.size} 次测速趋势："))
             append(historyLines)
         }
     }
@@ -416,11 +417,11 @@ class NetworkRegionNoticeViewModel @Inject constructor(
         val online = active != null && capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val vpn = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         val transport = when {
-            !online -> "离线"
+            !online -> HeikaLocale.t("离线")
             capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "移动网络"
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "以太网"
-            else -> "在线"
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> HeikaLocale.t("移动网络")
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> HeikaLocale.t("以太网")
+            else -> HeikaLocale.t("在线")
         }
         val tone = if (online) NetworkDiagnosticTone.OK else NetworkDiagnosticTone.BAD
         val status = if (online) "环境正常" else "设备离线"
@@ -448,7 +449,7 @@ class NetworkRegionNoticeViewModel @Inject constructor(
     private suspend fun probeApiDetail(config: NetworkNoticeConfig): ApiProbeDetail {
         val env = inspectEnv()
         if (!env.third.first) {
-            return ApiProbeDetail(NetworkDiagnosticTone.BAD, "设备离线", null, emptyList(), null, "当前设备未连接网络")
+            return ApiProbeDetail(NetworkDiagnosticTone.BAD, HeikaLocale.t("设备离线"), null, emptyList(), null, HeikaLocale.t("当前设备未连接网络"))
         }
         val samples = mutableListOf<Long>()
         var timeoutCount = 0
@@ -488,16 +489,16 @@ class NetworkRegionNoticeViewModel @Inject constructor(
         }
         return when {
             latency != null && latency >= config.latencyThresholdMs -> ApiProbeDetail(
-                NetworkDiagnosticTone.WARN, "响应偏慢", latency, samples, lastStatus, "中位耗时高于 ${config.latencyThresholdMs} ms",
+                NetworkDiagnosticTone.WARN, HeikaLocale.t("响应偏慢"), latency, samples, lastStatus, HeikaLocale.t("中位耗时高于 ${config.latencyThresholdMs} ms"),
             )
             latency != null -> ApiProbeDetail(
-                NetworkDiagnosticTone.OK, "响应正常", latency, samples, lastStatus, "${samples.size}/${config.sampleCount} 次成功 · 阈值 ${config.latencyThresholdMs} ms",
+                NetworkDiagnosticTone.OK, HeikaLocale.t("响应正常"), latency, samples, lastStatus, HeikaLocale.t("${samples.size}/${config.sampleCount} 次成功 · 阈值 ${config.latencyThresholdMs} ms"),
             )
             timeoutCount > 0 && timeoutCount == failureCount -> ApiProbeDetail(
-                NetworkDiagnosticTone.BAD, "请求超时", null, samples, lastStatus, "超过 ${config.timeoutMs} ms 未收到应用层响应",
+                NetworkDiagnosticTone.BAD, HeikaLocale.t("请求超时"), null, samples, lastStatus, HeikaLocale.t("超过 ${config.timeoutMs} ms 未收到应用层响应"),
             )
             else -> ApiProbeDetail(
-                NetworkDiagnosticTone.BAD, "接口异常", null, samples, lastStatus, lastStatus?.let { "接口返回 HTTP $it" } ?: "本站探活接口暂不可达",
+                NetworkDiagnosticTone.BAD, HeikaLocale.t("接口异常"), null, samples, lastStatus, lastStatus?.let { "接口返回 HTTP $it" } ?: HeikaLocale.t("本站探活接口暂不可达"),
             )
         }
     }
@@ -506,7 +507,7 @@ class NetworkRegionNoticeViewModel @Inject constructor(
         val env = inspectEnv()
         val path = "/manifest.webmanifest"
         if (!env.third.first) {
-            return StaticProbeDetail(NetworkDiagnosticTone.BAD, "设备离线", null, null, path, "设备离线，无法探测静态资源")
+            return StaticProbeDetail(NetworkDiagnosticTone.BAD, HeikaLocale.t("设备离线"), null, null, path, HeikaLocale.t("设备离线，无法探测静态资源"))
         }
         val startedAt = System.nanoTime()
         return try {
@@ -518,20 +519,20 @@ class NetworkRegionNoticeViewModel @Inject constructor(
             if (response.isSuccessful) {
                 response.body()?.close()
                 if (elapsed >= 2000L) {
-                    StaticProbeDetail(NetworkDiagnosticTone.WARN, "加载偏慢", elapsed, status, path, "同源静态资源可访问但耗时较高")
+                    StaticProbeDetail(NetworkDiagnosticTone.WARN, HeikaLocale.t("加载偏慢"), elapsed, status, path, HeikaLocale.t("同源静态资源可访问但耗时较高"))
                 } else {
-                    StaticProbeDetail(NetworkDiagnosticTone.OK, "连通正常", elapsed, status, path, "同源静态资源响应正常")
+                    StaticProbeDetail(NetworkDiagnosticTone.OK, HeikaLocale.t("连通正常"), elapsed, status, path, HeikaLocale.t("同源静态资源响应正常"))
                 }
             } else {
                 response.errorBody()?.close()
-                StaticProbeDetail(NetworkDiagnosticTone.BAD, "资源异常", elapsed, status, path, "静态资源返回 HTTP $status")
+                StaticProbeDetail(NetworkDiagnosticTone.BAD, HeikaLocale.t("资源异常"), elapsed, status, path, HeikaLocale.t("静态资源返回 HTTP $status"))
             }
         } catch (error: CancellationException) {
             if (error is TimeoutCancellationException) {
-                StaticProbeDetail(NetworkDiagnosticTone.BAD, "请求超时", null, null, path, "超过 $timeoutMs ms 未完成静态资源加载")
+                StaticProbeDetail(NetworkDiagnosticTone.BAD, HeikaLocale.t("请求超时"), null, null, path, HeikaLocale.t("超过 $timeoutMs ms 未完成静态资源加载"))
             } else throw error
         } catch (_: Exception) {
-            StaticProbeDetail(NetworkDiagnosticTone.BAD, "无法访问", null, null, path, "同源静态资源暂不可达")
+            StaticProbeDetail(NetworkDiagnosticTone.BAD, HeikaLocale.t("无法访问"), null, null, path, HeikaLocale.t("同源静态资源暂不可达"))
         }
     }
 

@@ -3,8 +3,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { goBack } from "@/lib/nav-history";
+import { getRecordedParentEdge, runTopBackLayer } from "@/lib/nav-token";
 import { installNativeBridge, reportNativePageState, subscribeNativeEvent } from "@/lib/native-bridge";
-import { registerExploreBackHandler, runTopExploreBackHandler } from "./explore-nav";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 
 /**
  * Shared chrome for all dedicated Explore Center sub-spaces.
@@ -43,7 +45,17 @@ export default function SubPageShell({
     }
     const unsub = isNative
       ? subscribeNativeEvent("system.back", () => {
-          if (runTopExploreBackHandler()) return true;
+          if (runTopBackLayer()) return true;
+          if (typeof window !== "undefined" && window.location.pathname !== "/") {
+            const params = new URLSearchParams(window.location.search);
+            const launchedAsNativeRoot =
+              params.get("app") === "1" &&
+              !params.get("from") &&
+              !getRecordedParentEdge(window.location.pathname);
+            if (launchedAsNativeRoot) return false;
+            goBack(router, backHref, { dir: "pop", skipLayers: true });
+            return true;
+          }
           return false;
         })
       : () => {};
@@ -51,31 +63,11 @@ export default function SubPageShell({
       unsub();
       uninstall();
     };
-  }, [pathname]);
+  }, [pathname, router, backHref]);
 
   const handleBack = () => {
-    if (runTopExploreBackHandler()) return;
-    if (typeof window !== "undefined") {
-      try {
-        const sameOriginExploreRef =
-          document.referrer &&
-          document.referrer.startsWith(window.location.origin) &&
-          (document.referrer.includes("/explore") || document.referrer.includes("mine=explore"));
-        if (sameOriginExploreRef && window.history.length > 1) {
-          router.back();
-          return;
-        }
-      } catch {
-        /* fallback */
-      }
-    }
-    router.push(backHref);
+    goBack(router, backHref, { dir: "pop" });
   };
-
-  useEffect(() => {
-    // Ensure a fallback page-level handler only when no modal/landscape wants back first.
-    return registerExploreBackHandler(() => false);
-  }, []);
 
   return (
     <main
@@ -92,7 +84,7 @@ export default function SubPageShell({
             <div className="ex-sub-nav-right">{right}</div>
           </nav>
         )}
-        {children}
+        {landscapeActive ? children : <HeikaPageMotion variant="push">{children}</HeikaPageMotion>}
       </div>
     </main>
   );

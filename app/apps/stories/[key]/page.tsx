@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 import AppStoryDetailClient from "@/components/apps/AppStoryDetailClient";
 
 export const metadata = {
@@ -12,7 +13,7 @@ export default async function AppStoryPage({
 }) {
   const { key } = await params;
   return (
-    <Suspense fallback={<div className="moderation-empty">正在加载专题…</div>}>
+    <Suspense fallback={<SceneLoadingShell scene="apps" delayMs={120} />}>
       <AppStoryDetailClient storyKey={decodeURIComponent(key)} />
     </Suspense>
   );

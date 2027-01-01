@@ -55,7 +55,7 @@ export default function AppsDeveloperProfileClient({ slug }: { slug: string }) {
   }, [slug]);
 
   const handleBack = () => {
-    goBack(router, `/apps${suffix}`);
+    goBack(router, `/apps${suffix}`, { dir: "pop" });
   };
 
   return (

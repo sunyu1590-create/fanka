@@ -18,11 +18,12 @@ test("会员中心升级：限时减免价格、赞赏码、打赏墙", () => {
   // 赞赏码独立存储桶
   assert.match(migration, /'heika-sponsor','heika-sponsor',true/);
 
-  // 前端：划线原价 + 限时减免标签 + 赞赏码 + 打赏墙
+  // 前端：划线原价 + 限时减免标签 + 支持者名录（已移除爱发电与赞赏码入口）
   const center = read("components/MembershipCenter.tsx");
   assert.match(center, /heika-membership-plan-list-price/);
   assert.match(center, /heika-membership-plan-discount/);
-  assert.match(center, /heika-membership-sponsor-grid/);
+  assert.doesNotMatch(center, /heika-membership-sponsor-grid/);
+  assert.doesNotMatch(center, /afdianUrl/);
   assert.match(center, /heika-membership-wall-list/);
   assert.match(center, /\/membership\/student/);
   // 权益矩阵含免广告 / 要闻 / 优惠

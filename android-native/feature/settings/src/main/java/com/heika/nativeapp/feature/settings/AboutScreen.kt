@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -41,10 +43,52 @@ import com.heika.nativeapp.ui.BackHeader
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaGlassDialog
 import com.heika.nativeapp.ui.HeikaIcons
+import com.heika.nativeapp.ui.HeikaMotion
 import com.heika.nativeapp.ui.HeikaRadii
+import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.rememberMotionReduced
 
 private data class NativeRelease(val build: Long, val date: String, val notes: List<String>)
 private val nativeReleases = listOf(
+    NativeRelease(281, "2026.12.30", listOf(
+        "修复私信发送消息与弹出键盘时列表跳到顶部的问题，并精准对齐长按聚光灯气泡与头像位置（含回复引用高度校正）",
+        "重做详情页评论操作面板为底部抽屉（支持回复、复制、转发给好友、复制直达链接、作者置顶/取消置顶、删除与举报），评论输入发送键改为圆形向上箭头",
+        "优化端内浏览器「分享」衔接官方统一分享面板并加固错误页标题兜底；修复分享面板与视频流联系人无头像时显示空黑圆的问题，补齐昵称首字兜底",
+        "修复安全中心生成账号恢复码失败问题：不再吞掉服务端提示，并补齐二次核验弹窗（支持当前密码 / 认证器动态码 / 密保问题）",
+        "装扮中心列表卡片精简为纯摘要与标签（含紧凑色板），点击进入独立全屏二级预览页（支持深/浅/图文背景与卡背/内容面放大切换）；合集页隐藏四个快捷方块入口，保留下面全部真实合集列表",
+        "详情页与视频流背景音乐进度条、播放按钮与音量滑杆改为黑白色系，并移除播放时的图标旋转动画",
+    )),
+    NativeRelease(280, "2026.12.30", listOf(
+        "彻底修复文章详情页背景音乐下滑即停的问题（播放器提升至列表外），并将音乐入口移至右下角分享旁默认收起，点击后平滑展开长横条播放器（支持播放/暂停、加载百分比、精准拖动浮标与独立音量滑杆）",
+        "修复详情页打开评论区自动弹出输入法（仅在主动点输入框或回复时唤起），修复详情页头图上滑 1.22 倍速飞走问题并加固全屏看图器上滑防误关",
+        "私聊彻底根治弱网连发重复消息（点击即上原子锁、固定 nonce、先插乐观气泡再异步检测、失败同编号重试）并补齐底部安全留白；升级 Apple iMessage 风格发送飞入动效与长按聚焦高亮菜单（干净无噪点、杜绝错位，支持链接自动识别与复制/打开链接）",
+        "视频流与详情页评论支持行内「小胶囊」自动识别链接及插入全站公开文章/应用中心应用（默认优先展示我发布的，最多 3 个，点击直达不占空间）",
+    )),
+    NativeRelease(279, "2026.12.30", listOf(
+        "图文背景音乐全面升级：修复播放无声问题，接入低门槛流式缓冲与下一条图文提前预热，滑离即刻停止销毁杜绝视频流重音",
+        "移除歌名胶囊内重复喇叭图标，支持点击暂停/继续、横向拖动进度（含时间浮标）及 Live 同款加载百分比、底条与就绪微闪",
+        "上传背景音乐新增流式 SHA-256 指纹秒传复用（零重复占用空间），版权确认「我已知晓并同意」按账号仅需签署一次",
+        "重构装扮中心与创作工坊：修复「磨砂噪点」竖排挤爆，上线横滑纹理缩略条、吸顶实时预览、黑卡克制取色板（HSV/最近颜色/对比度提醒）、官方预设画廊、显示导航文字开关、发现页搜索筛选与撤销重做，并修复图片失败静默、收藏不刷新与英文标签不切换",
+    )),
+    NativeRelease(278, "2026.12.30", listOf(
+        "环境网络提示升级为居中悬浮毛玻璃弹窗，不再遮挡首页顶栏与轮播",
+        "优化网络状态胶囊与操作层级，动效适配极速/减弱模式",
+    )),
+    NativeRelease(277, "2026.12.30", listOf(
+        "发布页升级顺序逐张上传队列：图片与实况动图严格按序上传，新增实时单张百分比进度条、总体队列进度条、45s/60s 超时与 25s 停滞自动跳过下一张及失败一键重试",
+        "发布页新增全屏实况动图预览弹窗（零视频进度条仪式感体验，支持静音切换与重新播放），自组实况动图视频时长上限提升至 10 秒",
+        "字体管理新增「导入本地字体」（支持 .ttf / .otf / .ttc，单个最大 50 MB，仅保存在本机并支持魔数校验、试加载防崩溃与重命名/删除），彻底修复全局自定义字体在各页面裸 TextStyle 与输入框的漏网回退",
+        "重构「登录与设备」页面：新增顶部概览条与一键下线入口、高亮当前设备、自动折叠同设备同 IP 重复会话并标记不同 IP 异常提示；隐私控制页新增顶部状态摘要卡片",
+        "关于黑卡开发者署名更新为 MianBiao 与 Yude，介绍正文默认折叠仅展示前两段；彻底移除首页轮播「自动轮播中」文字胶囊；微增查看器与瀑布流 LIVE 胶囊可读性",
+    )),
+    NativeRelease(275, "2026.12.29", listOf(
+        "全新支持全站英文模式（English）：在「设置 → 外观与阅读 → 语言 / Language」支持跟随系统 / 简体中文 / English 无闪屏即时切换，同步适配 Android 系统「应用语言」",
+        "彻底修复全局自定义字体（如得意黑等）在加粗/半粗标题与输入框中回退至系统字体的问题，并为 OPPO Sans 4.0 启用完整可变字重轴（W300–W800）",
+        "重构「存储与缓存」页面：首屏展示存储容量百分比进度与四分区分布，合并重复的占用与清理行，收拢私聊本地保留上限切换器",
+        "优化发布页媒体入口标识（图片 · 稳定版 / 动图 · Beta 版 / 视频 · 内测版）并分组收拢发布设置；保留底部专属 Markdown 优化悬浮栏",
+        "重做分享抽屉为「横向好友 + 站外图标 + 按需展开海报 + 快捷动作」单屏结构（同步对齐网页端 3.03.0）",
+        "深度优化 OPPO（ColorOS OLive）与 vivo（OriginOS 动态照片）实况动图解析、HEIC 封面安全转码、双文件配对检测与 HEVC 播放容错",
+    )),
     NativeRelease(264, "2026.12.27", listOf(
         "修复视频流打开评论时进度条随视频上移的问题，进度条现固定锚于屏幕底部安全区上方",
         "修复弹出键盘后视频被压成小块与评论抽屉错位遮挡的问题，键盘弹出时抽屉严丝合缝贴合键盘上沿",
@@ -202,7 +246,7 @@ private val nativeReleases = listOf(
     NativeRelease(159, "2026.12.17", listOf("统一加载提示为纯文字+纯色细进度条；修复查看器底部液态玻璃消失；浅色模式描边与底色层次升级；发现页筛选控件统一；切换过渡缩放更克制")),
     NativeRelease(158, "2026.12.17", listOf("修复私聊图片/文件被误判为已过期；图片查看器改为后台加载并显示真实加载进度；发现页筛选条随内容滚动、回到顶部才显示")),
     NativeRelease(157, "2026.12.17", listOf(
-        "私聊支持发送图片、PDF、Word，识别文件类型并适配图标；按等级限制单文件 20 / 30 / 50 MB。",
+        "私聊支持发送图片、PDF、Word，识别文件类型并适配图标；按等级限制单文件 100 / 200 / 300 MB。",
         "私聊图片与文件按等级保留 7 / 16 / 30 天，到期自动清理服务端文件并显示过期占位；作品永久保留。",
         "设置 → 存储与缓存新增私聊内容本地自动保留（默认 1 GB，可调）；图片预览加入真实进度条，液态玻璃设为 Beta 2.3 Vision。",
     )),
@@ -798,7 +842,9 @@ private val nativeReleases = listOf(
 fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
     val context = LocalContext.current
     val version = installedVersion(context)
-    var storyExpanded by remember { mutableStateOf(true) }
+    var storyExpanded by remember { mutableStateOf(false) }
+    val motion = LocalHeikaMotion.current
+    val reduceMotion = rememberMotionReduced()
     var historyExpanded by remember { mutableStateOf(false) }
     var licensesOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -850,14 +896,14 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                 ) {
                     Text("关于开发者", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     DeveloperMiniCard(
-                        monogram = "S",
-                        name = "SunYu（孙宇）",
+                        monogram = "M",
+                        name = "MianBiao",
                         role = "个人开发者",
                         description = "负责产品整体架构、前后端研发与多端体验打磨，关注每一次打开与滑动的流畅度。",
                     )
                     DeveloperMiniCard(
-                        monogram = "W",
-                        name = "WangXiangYu（王祥余）",
+                        monogram = "Y",
+                        name = "Yude",
                         role = "创意开发者",
                         description = "负责创意策划、视觉方向与社区灵感，让黑卡在理性与克制之外保有一份好奇心与想象力。",
                     )
@@ -876,9 +922,19 @@ fun AboutScreen(onBack: () -> Unit, onFeedback: () -> Unit) {
                             lineHeight = 22.sp,
                         )
                         AnimatedVisibility(
-                            storyExpanded,
-                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180)),
+                            visible = storyExpanded,
+                            enter = if (reduceMotion) {
+                                EnterTransition.None
+                            } else {
+                                fadeIn(tween(HeikaMotion.scaled(220, motion.mode, motion.speed), easing = HeikaMotion.expandEasing)) +
+                                    expandVertically(tween(HeikaMotion.scaled(240, motion.mode, motion.speed), easing = HeikaMotion.expandEasing))
+                            },
+                            exit = if (reduceMotion) {
+                                ExitTransition.None
+                            } else {
+                                fadeOut(tween(HeikaMotion.scaled(160, motion.mode, motion.speed), easing = HeikaMotion.closeEasing)) +
+                                    shrinkVertically(tween(HeikaMotion.scaled(190, motion.mode, motion.speed), easing = HeikaMotion.closeEasing))
+                            },
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(

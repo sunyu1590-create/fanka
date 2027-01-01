@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.detail
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,8 +69,8 @@ fun RelatedBlocks(
     // 严格跨组去重，固定只渲染「作者其他」和「同主题」两个模块。
     val seenIds = HashSet<String>().apply { if (!currentPostId.isNullOrBlank()) add(currentPostId) }
     val rawGroups = listOf(
-        Triple("作者其他", related.authorPosts, "作者的其它作品"),
-        Triple("同主题", related.sameTag, "同主题作品"),
+        Triple(HeikaLocale.t("作者其他"), related.authorPosts, HeikaLocale.t("作者的其它作品")),
+        Triple(HeikaLocale.t("同主题"), related.sameTag, HeikaLocale.t("同主题作品")),
     )
     val groups = rawGroups.mapNotNull { (title, list, label) ->
         val unique = list.filter { post -> seenIds.add(post.id) }
@@ -79,22 +81,22 @@ fun RelatedBlocks(
     Column(modifier.fillMaxWidth().padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (series != null && (series.prevId != null || series.nextId != null)) {
             Column {
-                BlockTitle("继续读这个合集", null)
+                BlockTitle(HeikaLocale.t("继续读这个合集"), null)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     val prevId = series.prevId
                     if (prevId != null) {
-                        NavCard("上一篇", series.prevTitle ?: "上一章", Modifier.weight(1f)) { onOpenPost(prevId) }
+                        NavCard(HeikaLocale.t("上一篇"), series.prevTitle ?: HeikaLocale.t("上一章"), Modifier.weight(1f)) { onOpenPost(prevId) }
                     }
                     val nextId = series.nextId
                     if (nextId != null) {
-                        NavCard("下一篇", series.nextTitle ?: "下一章", Modifier.weight(1f)) { onOpenPost(nextId) }
+                        NavCard(HeikaLocale.t("下一篇"), series.nextTitle ?: HeikaLocale.t("下一章"), Modifier.weight(1f)) { onOpenPost(nextId) }
                     }
                 }
                 Text(
-                    "合集《${series.title}》第 ${series.position}/${series.chapters} 篇",
+                    HeikaLocale.t("合集《${series.title}》第 ${series.position}/${series.chapters} 篇"),
                     Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
                     fontSize = 9.sp,
@@ -133,7 +135,7 @@ fun RelatedBlocks(
                     )
                     if (posts.size > 2) {
                         Text(
-                            "换一批",
+                            HeikaLocale.t("换一批"),
                             Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable { page += 1 }
@@ -142,6 +144,7 @@ fun RelatedBlocks(
                             maxLines = 1,
                             softWrap = false,
                             style = TextStyle(
+                                fontFamily = LocalTextStyle.current.fontFamily,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 fontSize = 10.sp,
                                 lineHeight = 11.sp,
@@ -150,7 +153,7 @@ fun RelatedBlocks(
                         )
                     } else {
                         Text(
-                            "${posts.size} 篇",
+                            HeikaLocale.t("${posts.size} 篇"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
                             fontSize = 10.sp,
                         )
@@ -176,7 +179,7 @@ fun RelatedBlocks(
         }
         if (related.topics.isNotEmpty()) {
             Column {
-                BlockTitle("相关话题", null)
+                BlockTitle(HeikaLocale.t("相关话题"), null)
                 LazyRow(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -192,6 +195,7 @@ fun RelatedBlocks(
                             maxLines = 1,
                             softWrap = false,
                             style = TextStyle(
+                                fontFamily = LocalTextStyle.current.fontFamily,
                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
                                 fontSize = 10.sp,
                                 lineHeight = 11.sp,
@@ -283,6 +287,7 @@ private fun RelatedCard(post: HeikaRelatedPost, label: String, modifier: Modifie
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
+                    fontFamily = LocalTextStyle.current.fontFamily,
                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                     fontSize = 9.5.sp,
                     lineHeight = 11.sp,
@@ -384,7 +389,7 @@ private fun RelatedFallbackCover(isDark: Boolean) {
                     ),
             )
             Text(
-                text = "HEIKA · 文摘",
+                text = HeikaLocale.t("HEIKA · 文摘"),
                 color = if (isDark) Color(0xB3D6B77A) else Color(0xBB7A6230),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Medium,

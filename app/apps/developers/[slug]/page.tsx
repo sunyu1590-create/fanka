@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 import type { Metadata } from "next";
 import { adminClient } from "@/lib/server/admin-client";
 import AppsDeveloperProfileClient from "@/components/apps/AppsDeveloperProfileClient";
@@ -26,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function AppsDeveloperProfilePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   return (
-    <Suspense fallback={<div className="moderation-empty">正在加载开发者主页…</div>}>
+    <Suspense fallback={<SceneLoadingShell scene="apps_developer" delayMs={120} />}>
       <AppsDeveloperProfileClient slug={decodeURIComponent(slug)} />
     </Suspense>
   );

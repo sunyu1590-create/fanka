@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { navigatePush } from "@/lib/nav-history";
 import {
   IpApplication,
   IpArrowRight,
@@ -218,7 +219,19 @@ export default function CommandPalette({
       icon: "discover",
       onSelect: () => setQuery(unified.didYouMean || ""),
     }] : [];
-    return [...fixItems, ...appItems, ...suggestionItems, ...devItems, ...postItems, ...productItems, ...filteredBase, ...(q ? [] : [
+    const ghLiveItem: CommandItem[] = q
+      ? [
+          {
+            id: `gh-live-${q}`,
+            label: `在 GitHub 实时探索「${query.trim()}」`,
+            hint: "检索 GitHub 开源库并支持 AI 实时解析",
+            group: "GitHub 实时探索",
+            icon: "discover",
+            href: `/apps/discover?q=${encodeURIComponent(query.trim())}${suffix ? "&app=1" : ""}`,
+          },
+        ]
+      : [];
+    return [...fixItems, ...appItems, ...ghLiveItem, ...suggestionItems, ...devItems, ...postItems, ...productItems, ...filteredBase, ...(q ? [] : [
       ...recentApps,
       { id: "act-theme", label: "切换深浅色主题", hint: "在黑曜石与暖纸之间切换", group: "快捷动作", icon: "discover" as const, onSelect: () => { const next = document.documentElement.dataset.theme === "light" ? "dark" : "light"; document.documentElement.dataset.theme = next; try { localStorage.setItem("heika-theme", next); } catch { /* ignore */ } } },
       { id: "act-main", label: "返回黑卡主站", hint: "首页 / 发现 / AI 专区", group: "快捷动作", icon: "home" as const, href: "/" },
@@ -237,7 +250,7 @@ export default function CommandPalette({
       return;
     }
     if (item.href) {
-      router.push(item.href);
+      navigatePush(router, item.href);
     }
   };
 

@@ -17,6 +17,7 @@
  */
 package com.heika.nativeapp.ui
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -148,10 +149,10 @@ enum class LiquidGlassPressPreset(
     val label: String,
     val bloomStrength: Float,
 ) {
-    Off("off", "关闭膨大", 0f),
-    Soft("soft", "轻盈微弹", 0.55f),
-    Crisp("crisp", "Apple 标准", 1.0f),
-    Splash("splash", "强力果冻", 1.55f);
+    Off("off", HeikaLocale.t("关闭膨大"), 0f),
+    Soft("soft", HeikaLocale.t("轻盈微弹"), 0.55f),
+    Crisp("crisp", HeikaLocale.t("Apple 标准"), 1.0f),
+    Splash("splash", HeikaLocale.t("强力果冻"), 1.55f);
 
     companion object {
         fun matchingOrNull(strength: Float): LiquidGlassPressPreset? =
@@ -174,8 +175,8 @@ enum class LiquidGlassPreset(
     /** 官方默认：高通透水滴玻璃，极低底色浓度 + 轻模糊 + 明显边缘透镜折射。 */
     Clear(
         id = "clear",
-        label = "清透液态",
-        subtitle = "高通透强折射 · 默认推荐",
+        label = HeikaLocale.t("清透液态"),
+        subtitle = HeikaLocale.t("高通透强折射 · 默认推荐"),
         blurMul = 1.0f,
         alphaOffset = 0.0f,
         refractionMul = 1.35f,
@@ -196,8 +197,8 @@ enum class LiquidGlassPreset(
     /** 晶莹折射：更强边缘透镜弯曲与棱镜色散，极透冷白镜面。 */
     Vision(
         id = "vision",
-        label = "晶莹折射",
-        subtitle = "强光学折射 · 极透高光",
+        label = HeikaLocale.t("晶莹折射"),
+        subtitle = HeikaLocale.t("强光学折射 · 极透高光"),
         blurMul = 0.78f,
         alphaOffset = -0.02f,
         refractionMul = 1.65f,
@@ -218,8 +219,8 @@ enum class LiquidGlassPreset(
     /** 黑卡流金：暖金通透镜面，保留通透度同时带一丝典雅暖光。 */
     Amber(
         id = "amber",
-        label = "黑卡流金",
-        subtitle = "暖金通透 · 奢感镜面",
+        label = HeikaLocale.t("黑卡流金"),
+        subtitle = HeikaLocale.t("暖金通透 · 奢感镜面"),
         blurMul = 1.0f,
         alphaOffset = 0.02f,
         refractionMul = 1.32f,
@@ -240,8 +241,8 @@ enum class LiquidGlassPreset(
     /** 冰透柔光：柔和轻磨砂玻璃，适合偏爱更稳可读性的阅读场景。 */
     Frosted(
         id = "frosted",
-        label = "冰透柔光",
-        subtitle = "柔光微雾 · 均衡可读",
+        label = HeikaLocale.t("冰透柔光"),
+        subtitle = HeikaLocale.t("柔光微雾 · 均衡可读"),
         blurMul = 1.25f,
         alphaOffset = 0.06f,
         refractionMul = 1.0f,

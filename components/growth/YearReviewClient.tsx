@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import { BLIND_BOX_BY_ID, computeCollectorTier } from "@/lib/arcade-catalog";
 import { renderNineUpCollageDataUrl } from "@/lib/poster-themes";
@@ -80,7 +81,7 @@ export default function YearReviewClient() {
               <Download size={15} />
               <span>导出年度海报</span>
             </button>
-            <Link href="/explore/poster?mode=collage9&theme=ink" className="growth-btn-ghost">
+            <Link href={buildChildHref("/explore/poster?mode=collage9&theme=ink", "/explore/year")} className="growth-btn-ghost">
               <Sparkles size={15} />
               <span>去海报工坊精修</span>
             </Link>

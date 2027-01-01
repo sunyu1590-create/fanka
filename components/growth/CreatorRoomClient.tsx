@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Flame, Sparkles } from "lucide-react";
+import { buildChildHref } from "@/lib/nav-token";
 import { cloudFetch } from "@/lib/cloud";
 import type { CreatorMilestone } from "@/lib/growth";
 import { SUBPAGE_ARTWORK } from "@/lib/badge-assets";
@@ -78,7 +79,7 @@ export default function CreatorRoomClient() {
     };
   }, [days]);
 
-  const topHref = data?.topPost ? `/?post=${data.topPost.clientId}` : "/atlas";
+  const topHref = data?.topPost ? `/?post=${data.topPost.clientId}` : buildChildHref("/atlas", "/explore/creator");
 
   return (
     <SubPageShell
@@ -104,11 +105,11 @@ export default function CreatorRoomClient() {
             <h1>胶片战报馆<span className="ex-amber-dot">.</span></h1>
             <p>{data?.sentence || "每一次用心发出的卡片，都在悄悄接住路过的人。"}</p>
             <div className="cr-hero-actions">
-              <Link href="/explore/poster?mode=creator&theme=amber" className="growth-btn-primary">
+              <Link href={buildChildHref("/explore/poster?mode=creator&theme=amber", "/explore/creator")} className="growth-btn-primary">
                 <Sparkles size={15} />
                 <span>生成战报海报</span>
               </Link>
-              <Link href="/atlas" className="growth-btn-ghost">
+              <Link href={buildChildHref("/atlas", "/explore/creator")} className="growth-btn-ghost">
                 闪卡图鉴
               </Link>
             </div>
@@ -149,7 +150,7 @@ export default function CreatorRoomClient() {
                 <strong><NumberTicker value={data?.periodSaves ?? 0} /></strong>
                 <span>近 {days} 天 ›</span>
               </Link>
-              <Link href="/explore/poster?mode=creator&theme=amber" className="cr-kpi-tile is-coral is-interactive">
+              <Link href={buildChildHref("/explore/poster?mode=creator&theme=amber", "/explore/creator")} className="cr-kpi-tile is-coral is-interactive">
                 <img src={UI_3D_ICON.party} alt="" className="kpi-3d-icon" loading="lazy" decoding="async" />
                 <small>新关注</small>
                 <strong><NumberTicker prefix="+" value={data?.periodFollowers ?? 0} /></strong>

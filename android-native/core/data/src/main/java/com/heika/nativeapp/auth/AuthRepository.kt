@@ -1,5 +1,6 @@
 package com.heika.nativeapp.auth
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.core.data.BuildConfig
 import com.heika.nativeapp.data.HeikaApi
 import dagger.Lazy
@@ -144,13 +145,13 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun getSecurityCenter(): JSONObject = withContext(Dispatchers.IO) {
-        val token = currentToken() ?: throw IOException("请先登录")
+        val token = currentToken() ?: throw IOException(HeikaLocale.t("请先登录"))
         val payload = apiRequest("/api/v1/auth/security", token = token) as? JSONObject
         payload?.optJSONObject("data") ?: JSONObject()
     }
 
     suspend fun postSecurityAction(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        val token = currentToken() ?: throw IOException("请先登录")
+        val token = currentToken() ?: throw IOException(HeikaLocale.t("请先登录"))
         val payload = apiRequest("/api/v1/auth/security", token = token, body = body) as? JSONObject
         payload?.optJSONObject("data") ?: JSONObject()
     }
@@ -178,7 +179,7 @@ class AuthRepository @Inject constructor(
             body = JSONObject().put("id", id).put("x", x).put("trace", trace),
         ) as? JSONObject
         val ticket = payload?.optJSONObject("data")?.optString("ticket").orEmpty()
-        if (ticket.isBlank()) throw IOException("验证未通过，请重试")
+        if (ticket.isBlank()) throw IOException(HeikaLocale.t("验证未通过，请重试"))
         ticket
     }
 
@@ -190,7 +191,7 @@ class AuthRepository @Inject constructor(
             body = JSONObject().put("email", normalizeEmail(email)).put("code", code.trim()),
         ) as? JSONObject
         val ticket = payload?.optJSONObject("data")?.optString("ticket").orEmpty()
-        if (ticket.isBlank()) throw IOException("验证码校验失败，请重新输入")
+        if (ticket.isBlank()) throw IOException(HeikaLocale.t("验证码校验失败，请重新输入"))
         ticket
     }
 
@@ -319,7 +320,7 @@ class AuthRepository @Inject constructor(
     private suspend fun bootstrap(session: HeikaSession): HeikaSession {
         val response = apiRequest("/api/v1/auth/bootstrap", token = session.accessToken, body = JSONObject()) as? JSONObject
         val uid = response?.optJSONObject("data")?.optString("uid").orEmpty()
-        if (uid.isBlank()) throw IOException("账号身份同步失败，请稍后重试")
+        if (uid.isBlank()) throw IOException(HeikaLocale.t("账号身份同步失败，请稍后重试"))
         return session.copy(userId = uid)
     }
 
@@ -335,9 +336,9 @@ class AuthRepository @Inject constructor(
             .map { json.optString(it) }
             .firstOrNull { it.startsWith("https://") }
             ?.trimEnd('/')
-            ?: throw IOException("账号服务地址配置无效")
+            ?: throw IOException(HeikaLocale.t("账号服务地址配置无效"))
         val key = json.optString("key").trim()
-        if (key.isBlank()) throw IOException("账号服务密钥配置无效")
+        if (key.isBlank()) throw IOException(HeikaLocale.t("账号服务密钥配置无效"))
         return AuthConfig(url, key).also { authConfig = it }
     }
 

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BookOpen, ChevronRight, Clock3, Flame, Hash, Layers, LayoutGrid, List, Loader2, Play, RotateCcw, Search, Sparkles, TrendingUp, UserRound, X } from "lucide-react";
 import { cloudFetch, publicRequest } from "@/lib/cloud";
+import { currentRelativeUrl, navigatePush } from "@/lib/nav-history";
+import { seedVideoPreview, warmVideoFeedFetch } from "@/lib/client/video-feed-cache";
 import { splitHighlightSegments, type SearchIntent } from "@/lib/search-core";
 import { trackSearchClick } from "@/lib/track";
 import { TopicIcon } from "./TopicIcon";
@@ -368,10 +370,28 @@ export default function SearchPage({ query, scope = "all", accountId: _accountId
                 setSuggestOpen(false);
                 if (item.type === "app") {
                   void trackSearchClick(query || draft, "app", item.id);
-                  window.location.href = `/apps/${encodeURIComponent(item.slug || item.id)}`;
+                  const isDedicatedSearch = typeof window !== "undefined" && window.location.pathname === "/search";
+                  navigatePush(router, `/apps/${encodeURIComponent(item.slug || item.id)}`, {
+                    from: isDedicatedSearch ? currentRelativeUrl() : "/?tab=discover",
+                    dir: "push",
+                  });
                 } else if (item.type === "video") {
                   void trackSearchClick(query || draft, "post", item.id);
-                  router.push(`/videos?start=${encodeURIComponent(item.id)}`);
+                  seedVideoPreview({
+                    id: item.id,
+                    title: item.label,
+                    body: item.subtitle || "",
+                  });
+                  void warmVideoFeedFetch({ startId: item.id });
+                  const isDedicatedSearch = typeof window !== "undefined" && window.location.pathname === "/search";
+                  const fromHref = isDedicatedSearch ? currentRelativeUrl() : "/?tab=discover";
+                  const targetUrl = isDedicatedSearch
+                    ? `/videos?start=${encodeURIComponent(item.id)}&from=${encodeURIComponent(fromHref)}`
+                    : `/videos?start=${encodeURIComponent(item.id)}&from=discover`;
+                  navigatePush(router, targetUrl, {
+                    from: fromHref,
+                    dir: "zoom",
+                  });
                 } else if (item.type === "post") {
                   void trackSearchClick(query || draft, "post", item.id);
                   onOpenPost(item.id, null);

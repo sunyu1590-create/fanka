@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { BadgeCheck, CheckCircle2, RefreshCw, ShieldCheck, TicketCheck } from "lucide-react";
+import { BadgeCheck, CheckCircle2, Lock, RefreshCw, ShieldCheck, TicketCheck } from "lucide-react";
 import { cloudRequest } from "@/lib/cloud";
+import { MEMBERSHIP_PAUSE_SHORT, MEMBERSHIP_SERVICE_PAUSED } from "@/lib/membership-plans";
 import { emitGlobalNotice } from "./NoticeCenterProvider";
 
 type Badge = { id: string; label: string; description?: string; color?: string; awardedAt?: string };
@@ -41,6 +42,7 @@ export default function CertificationSettings() {
 
   const redeem = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (MEMBERSHIP_SERVICE_PAUSED) return;
     const trimmed = code.replace(/\s+/g, "").toUpperCase();
     if (!trimmed || busy) return;
     if (trimmed.length < 6) {
@@ -78,7 +80,13 @@ export default function CertificationSettings() {
 
   return <section className="certification-settings">
     <header><div><h2>兑换认证码</h2><p>输入管理员发放的认证码，兑换后认证标识会显示在你的公开主页和私信资料旁。</p></div><button type="button" className="soft-button" onClick={() => void load()} disabled={loading} aria-label="刷新认证信息"><RefreshCw size={15}/></button></header>
-    <form onSubmit={(event) => void redeem(event)}><label htmlFor="certification-code">认证码</label><div><input id="certification-code" value={code} maxLength={400} autoComplete="off" onChange={(event) => { setCode(event.target.value.replace(/\s+/g, "").toUpperCase()); }} placeholder="HEIKA-XXXX-XXXX-XXXX"/><button type="submit" disabled={busy || !code.trim()}><TicketCheck size={16}/>{busy ? "兑换中…" : "兑换认证"}</button></div></form>
+    {MEMBERSHIP_SERVICE_PAUSED && (
+      <div className="heika-membership-pause-banner" role="status">
+        <Lock size={15} aria-hidden="true" />
+        <span>{MEMBERSHIP_PAUSE_SHORT}</span>
+      </div>
+    )}
+    <form onSubmit={(event) => void redeem(event)}><label htmlFor="certification-code">认证码</label><div><input id="certification-code" value={code} maxLength={400} autoComplete="off" disabled={MEMBERSHIP_SERVICE_PAUSED} onChange={(event) => { if (!MEMBERSHIP_SERVICE_PAUSED) setCode(event.target.value.replace(/\s+/g, "").toUpperCase()); }} placeholder={MEMBERSHIP_SERVICE_PAUSED ? "过渡期暂已锁定" : "HEIKA-XXXX-XXXX-XXXX"}/><button type="submit" className={MEMBERSHIP_SERVICE_PAUSED ? "is-paused-locked" : undefined} disabled={MEMBERSHIP_SERVICE_PAUSED || busy || !code.trim()} aria-disabled={MEMBERSHIP_SERVICE_PAUSED || undefined}>{MEMBERSHIP_SERVICE_PAUSED ? <><Lock size={14}/>暂停兑换</> : <><TicketCheck size={16}/>{busy ? "兑换中…" : "兑换认证"}</>}</button></div></form>
     <section><h3>我的认证标识</h3>{loading ? <p>正在读取认证信息…</p> : badges.length ? <ul>{badges.map((badge) => <li key={badge.id}><BadgeCheck size={16} style={{ color: badge.color || "#C5A665" }}/><span><strong>{badge.label}</strong>{badge.description && <small>{badge.description}</small>}</span></li>)}</ul> : <p>暂时没有认证标识。获得认证码后可在这里兑换。</p>}</section>
   </section>;
 }

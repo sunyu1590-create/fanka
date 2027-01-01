@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function AtlasLoading() {
-  return <PageSkeleton variant="explore" />;
+  return <SceneLoadingShell scene="explore" delayMs={120} />;
 }

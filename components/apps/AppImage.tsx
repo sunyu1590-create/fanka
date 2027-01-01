@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
 import { cloudRequest } from "@/lib/cloud";
 
 const MONOGRAM_GRADIENTS = [
@@ -51,11 +51,18 @@ export function AppImage({
   const [broken, setBroken] = useState(false);
   const [resolved, setResolved] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setBroken(false);
     setResolved(null);
     setRetrying(false);
+    setLoaded(false);
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    }
   }, [src]);
 
   const retryWithSignature = (current: string) => {
@@ -130,14 +137,18 @@ export function AppImage({
 
   return (
     <img
+      ref={imgRef}
       src={renderSrc || effectiveSrc}
       alt={alt}
-      className={mergedClass}
+      className={[mergedClass || "", "apps-img-fade", loaded ? "is-loaded" : ""].filter(Boolean).join(" ")}
       style={style}
       loading="lazy"
       decoding="async"
       {...(viewerGroup ? { "data-heika-viewer": "", "data-heika-viewer-group": viewerGroup } : {})}
-      onLoad={onLoad}
+      onLoad={(e) => {
+        setLoaded(true);
+        onLoad?.(e);
+      }}
       onError={() => {
         // 缩略图失败时先退回原图地址，再走签名重试。
         if (renderSrc && renderSrc !== effectiveSrc && !resolved) {

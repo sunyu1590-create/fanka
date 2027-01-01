@@ -805,9 +805,10 @@ video.vf-video.is-ready {
 .vf-comment-content p {
   margin: 4px 0 0;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: rgba(255, 255, 255, 0.9);
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .vf-send-arrow {
   flex: none;
@@ -1235,10 +1236,13 @@ video.vf-video.is-ready {
   padding: 10px 12px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line, rgba(255, 255, 255, 0.1));
   display: flex;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .vf-drawer-input input {
   flex: 1;
+  min-width: 0;
   min-height: 38px;
   padding: 0 12px;
   border-radius: 999px;
@@ -1395,9 +1399,28 @@ video.vf-video.is-ready {
   overflow: hidden;
 }
 
-/* 极速模式关闭模糊 */
+@keyframes vf-zoom-enter {
+  from {
+    opacity: 0.28;
+    transform: translate3d(0, 18px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.vf-root.vf-enter {
+  animation: none;
+}
+
+/* 极速模式关闭模糊与入场动效 */
 html[data-turbo-mode="on"] .vf-ambient {
   display: none;
+}
+html[data-turbo-mode="on"] .vf-root.vf-enter,
+html[data-motion-mode="reduce"] .vf-root.vf-enter {
+  animation: none !important;
 }
 html[data-turbo-mode="on"] .vf-glass-circle,
 html[data-turbo-mode="on"] .vf-topbar-pill,
@@ -2205,22 +2228,133 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
 }
 .vf-article-bgm {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border: 0;
+  padding: 3px 10px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   font-size: 11px;
+  line-height: 1.25;
   background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: rgba(255, 255, 255, 0.94);
   cursor: pointer;
-  max-width: 170px;
+  max-width: 196px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 1;
+  min-width: 0;
 }
-.vf-article-bgm span {
+.vf-article-bgm.is-scrubbing {
+  border-color: rgba(232, 199, 123, 0.62);
+  background: rgba(255, 255, 255, 0.22);
+}
+.vf-article-bgm.is-failed {
+  border-color: rgba(255, 107, 107, 0.56);
+  background: rgba(90, 24, 28, 0.44);
+}
+.vf-article-bgm-note {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.vf-article-bgm.is-playing .vf-article-bgm-note {
+  animation: none;
+}
+.vf-article-bgm-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+.vf-article-bgm-pct {
+  flex: none;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.78);
+  line-height: 1;
+}
+.vf-article-bgm-pct.is-error {
+  color: #ff9c9c;
+}
+.vf-article-bgm-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.vf-article-bgm-shimmer {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 44%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.36) 50%, transparent 100%);
+  transform: translateX(-160%) skewX(-22deg);
+  animation: vf-bgm-shimmer-once 680ms ease-out 1;
+  pointer-events: none;
+}
+.vf-article-bgm-progress {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  pointer-events: none;
+}
+.vf-article-bgm-buf,
+.vf-article-bgm-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+}
+.vf-article-bgm-buf {
+  background: rgba(255, 255, 255, 0.34);
+  transition: width 0.2s linear;
+}
+.vf-article-bgm-fill {
+  background: #ffffff;
+}
+.vf-article-bgm-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(12, 14, 18, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 10;
+  text-shadow: none;
+}
+@keyframes vf-bgm-shimmer-once {
+  0% { opacity: 0; transform: translateX(-160%) skewX(-22deg); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(360%) skewX(-22deg); }
+}
+@keyframes vf-bgm-note-nudge {
+  0% { transform: rotate(0deg) scale(1); }
+  45% { transform: rotate(22deg) scale(1.12); }
+  100% { transform: rotate(0deg) scale(1); }
 }
 .vf-article-scroll-wrap {
   position: relative;
@@ -3032,12 +3166,13 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   gap: 6px;
 }
 .vf-reader-pill-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 32px;
   padding: 0 11px;
-  max-width: 140px;
+  max-width: 168px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.07);
@@ -3045,6 +3180,21 @@ html[data-turbo-mode="on"] .vf-attach-bar {
   font-size: 12px;
   font-weight: 560;
   cursor: pointer;
+}
+.vf-reader-pill-btn.is-bgm {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.vf-reader-pill-btn.is-failed {
+  border-color: rgba(255, 107, 107, 0.56);
+}
+.vf-reader-pill-btn.is-playing .vf-article-bgm-note {
+  animation: vf-bgm-note-nudge 480ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.vf-reader-pill-btn .vf-article-bgm-tooltip {
+  bottom: auto;
+  top: calc(100% + 7px);
 }
 .vf-reader-pill-btn span {
   overflow: hidden;
@@ -3054,6 +3204,21 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 :root[data-theme="light"] .vf-reader-pill-btn {
   border-color: rgba(24, 26, 31, 0.14);
   background: rgba(24, 26, 31, 0.05);
+}
+:root[data-theme="light"] .vf-reader-pill-btn .vf-article-bgm-progress {
+  background: rgba(24, 26, 31, 0.1);
+}
+:root[data-theme="light"] .vf-reader-pill-btn .vf-article-bgm-buf {
+  background: rgba(24, 26, 31, 0.24);
+}
+:root[data-theme="light"] .vf-reader-pill-btn .vf-article-bgm-fill {
+  background: #9c7a3c;
+}
+:root[data-theme="light"] .vf-reader-pill-btn .vf-article-bgm-pct {
+  color: rgba(24, 26, 31, 0.68);
+}
+:root[data-theme="light"] .vf-reader-pill-btn .vf-article-bgm-pct.is-error {
+  color: #c93b44;
 }
 .vf-reader-icon-btn {
   width: 32px;
@@ -3414,12 +3579,16 @@ html[data-turbo-mode="on"] .vf-attach-bar {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .vf-root.vf-enter,
   .vf-stage,
   .vf-article-stage,
   .vf-drawer-backdrop.vf-comment-backdrop .vf-drawer,
   .vf-reader-overlay,
   .vf-mini-article,
-  .vf-mini-bgm-dot {
+  .vf-mini-bgm-dot,
+  .vf-article-bgm-shimmer,
+  .vf-article-bgm.is-playing .vf-article-bgm-note,
+  .vf-reader-pill-btn.is-playing .vf-article-bgm-note {
     transition: none !important;
     animation: none !important;
   }

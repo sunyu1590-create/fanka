@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.navigation
 
+import com.heika.nativeapp.data.HeikaLocale
 import java.util.UUID
 
 sealed interface HeikaDestination {
@@ -40,20 +41,20 @@ object DestinationResolver {
         } else if (destination.id > 0) {
             val key = "client-${destination.id}"
             native("post/${key}", "community_post")
-        } else invalid("内容编号无效")
+        } else invalid(HeikaLocale.t("内容编号无效"))
         is HeikaDestination.AiResource -> if (destination.id > 0 && isUuid(destination.cloudId)) {
             native("post/${destination.cloudId.lowercase()}", "ai_resource")
-        } else invalid("AI 资源信息无效")
+        } else invalid(HeikaLocale.t("AI 资源信息无效"))
         is HeikaDestination.UserProfile -> if (isUuid(destination.id)) {
             native("user/${destination.id.lowercase()}", "user_profile")
-        } else invalid("用户主页地址无效")
+        } else invalid(HeikaLocale.t("用户主页地址无效"))
         is HeikaDestination.StartConversation -> if (isUuid(destination.userId)) {
             native("new-conversation/${destination.userId.lowercase()}", "new_conversation")
-        } else invalid("聊天对象无效")
+        } else invalid(HeikaLocale.t("聊天对象无效"))
         HeikaDestination.Messages -> native("messages", "messages")
         is HeikaDestination.Conversation -> if (isUuid(destination.id)) {
             native("conversation/${destination.id.lowercase()}", "conversation")
-        } else invalid("私信会话地址无效")
+        } else invalid(HeikaLocale.t("私信会话地址无效"))
         HeikaDestination.MyPage -> native("profile", "my_page")
         HeikaDestination.Search -> native("search", "search")
         HeikaDestination.Publish -> native("publish", "publish")
@@ -66,16 +67,16 @@ object DestinationResolver {
         HeikaDestination.Apps -> native(appsRoute("/apps"), "apps")
         is HeikaDestination.AppDetail -> {
             val slug = destination.slug.trim()
-            if (slug.isEmpty()) invalid("应用地址无效") else native(appsRoute("/apps/$slug"), "app_detail")
+            if (slug.isEmpty()) invalid(HeikaLocale.t("应用地址无效")) else native(appsRoute("/apps/$slug"), "app_detail")
         }
         is HeikaDestination.TopicDetail -> {
             val name = destination.name.trim()
-            if (name.isEmpty()) invalid("话题名称无效") else native("topic/${encodeRouteValue(name)}", "topic_detail")
+            if (name.isEmpty()) invalid(HeikaLocale.t("话题名称无效")) else native("topic/${encodeRouteValue(name)}", "topic_detail")
         }
         is HeikaDestination.TopicsHub -> native("topics?tab=${encodeRouteValue(destination.tab.ifBlank { "hot" })}", "topics_hub")
         is HeikaDestination.CollectionDetail -> if (isUuid(destination.id)) {
             native("collection/${destination.id.lowercase()}", "collection_detail")
-        } else invalid("合集地址无效")
+        } else invalid(HeikaLocale.t("合集地址无效"))
         is HeikaDestination.VideoFeed -> {
             val start = destination.startId.trim()
             native(if (start.isEmpty()) "videos" else "videos?start=${encodeRouteValue(start)}", "video_feed")

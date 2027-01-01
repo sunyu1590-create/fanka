@@ -10,6 +10,7 @@ import type { CompareAppItem } from "./AppCompareModal";
 import AppQuickAcquireDrawer, { readAcquiredSlugMap } from "./AppQuickAcquireDrawer";
 const AppCollectionsPanel = dynamic(() => import("./AppCollectionsDrawer"), { ssr: false });
 const AppCompareModal = dynamic(() => import("./AppCompareModal"), { ssr: false });
+const GithubLiveSearchSection = dynamic(() => import("./GithubLiveSearchSection"), { ssr: false });
 import { AppImage } from "./AppImage";
 import {
   IpApplication,
@@ -1289,17 +1290,19 @@ export default function AppsDiscoverClient() {
           />
         )}
 
-        {!loading && !error && viewMode === "list" && items.length > 0 && (
+        {!loading && !error && viewMode === "list" && items.length > 0 && (loadingMore || hasMore || items.length >= 24) && (
           <div ref={loadMoreRef} className="apc-infinite-sentinel">
             {loadingMore ? (
               <span>正在加载更多应用…</span>
             ) : hasMore ? (
               <span>继续下滑自动加载</span>
-            ) : items.length >= 24 ? (
+            ) : (
               <span>已展示全部 {items.length} 款应用</span>
-            ) : null}
+            )}
           </div>
         )}
+
+        {appliedQuery && <GithubLiveSearchSection query={appliedQuery} suffix={suffix} />}
       </div>
 
       {/* 全维分面筛选抽屉（带实时命中数） */}

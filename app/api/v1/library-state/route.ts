@@ -27,7 +27,9 @@ import { adminClient } from "@/lib/server/admin-client";
 import { maybeNotifyPostMilestones } from "@/lib/server/creator-notifications";
 import { isAppFlipCardId } from "@/lib/daily";
 import { presentFlipAppsByCardIds } from "@/lib/server/flip-apps";
-const VALID_BGM_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(m4a|mp3|aac|ogg|wav|webm)$/i;
+import { SHARED_AUDIO_PATH_RE } from "@/lib/server/audio-transcode";
+
+const VALID_BGM_PATH_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|shared\/[0-9a-f]{64})\.(?:m4a|mp3|aac|ogg|wav|webm)$/i;
 
 function parseBgmPath(raw: unknown, userId: string): string | null | undefined {
   if (raw === undefined) return undefined;
@@ -35,23 +37,41 @@ function parseBgmPath(raw: unknown, userId: string): string | null | undefined {
   if (typeof raw !== "string") throw new ApiError(400, "背景音乐路径无效");
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.includes("..") || !VALID_BGM_PATH_RE.test(trimmed) || !trimmed.toLowerCase().startsWith(`${userId.toLowerCase()}/`)) {
+  if (trimmed.includes("..") || !VALID_BGM_PATH_RE.test(trimmed)) {
     throw new ApiError(400, "背景音乐路径无效");
   }
-  return trimmed;
+  const isShared = SHARED_AUDIO_PATH_RE.test(trimmed);
+  if (!isShared && !trimmed.toLowerCase().startsWith(`${userId.toLowerCase()}/`)) {
+    throw new ApiError(400, "背景音乐路径无效");
+  }
+  return isShared ? trimmed.toLowerCase() : trimmed;
 }
 
 async function assertBgmNotTakenDown(storagePath: string) {
   const adm = adminClient();
-  const { data, error } = await adm
-    .from("audio_copyright_consents")
-    .select("id")
-    .eq("storage_path", storagePath)
-    .eq("status", "taken_down")
-    .limit(1)
-    .maybeSingle();
-  dbError(error);
-  if (data) throw new ApiError(403, "该背景音乐已因版权或合规原因下架，请移除或更换后再保存");
+  const [consentRes, blobRes] = await Promise.all([
+    adm
+      .from("audio_copyright_consents")
+      .select("id")
+      .eq("storage_path", storagePath)
+      .eq("status", "taken_down")
+      .limit(1)
+      .maybeSingle(),
+    adm
+      .from("audio_blobs")
+      .select("id,status")
+      .eq("storage_path", storagePath)
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  dbError(consentRes.error);
+  dbError(blobRes.error);
+  if (consentRes.data || blobRes.data?.status === "taken_down") {
+    throw new ApiError(403, "该背景音乐已因版权或合规原因下架，请移除或更换后再保存");
+  }
+  if (SHARED_AUDIO_PATH_RE.test(storagePath) && blobRes.data?.status !== "active") {
+    throw new ApiError(404, "指定的背景音乐不存在或已失效");
+  }
 }
 
 const mediaVariants = (path: string) => {

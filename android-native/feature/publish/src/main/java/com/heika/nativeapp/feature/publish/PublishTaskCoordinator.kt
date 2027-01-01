@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.publish
 
+import com.heika.nativeapp.data.HeikaLocale
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +47,7 @@ object PublishTaskCoordinator {
 
     fun start(title: String): String {
         val key = UUID.randomUUID().toString()
-        val task = PublishTaskUi(taskKey = key, title = title.ifBlank { "未命名作品" }, stage = "正在保存内容快照")
+        val task = PublishTaskUi(taskKey = key, title = title.ifBlank { HeikaLocale.t("未命名作品") }, stage = HeikaLocale.t("正在保存内容快照"))
         mutableTasks.update { list -> (list + task).takeLast(8) }
         mutableActiveKey.value = key
         return key

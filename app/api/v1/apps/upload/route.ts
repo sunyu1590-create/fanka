@@ -38,11 +38,19 @@ async function runRealScanner(bytes: Uint8Array, ext: string): Promise<{ status:
   }
 }
 
+const LEGACY_MULTIPART_MAX_BYTES = 100 * 1024 * 1024;
+
 export async function POST(req: NextRequest) {
   return respond(async () => {
     const { user } = await context(req);
     const settings = await getAppPlatformSettings();
     if (!settings.appsEnabled) throw new ApiError(503, "HEIKA APPS 上传服务暂未开启");
+
+    const contentLen = Number(req.headers.get("content-length") || 0);
+    if (contentLen > LEGACY_MULTIPART_MAX_BYTES + 2 * 1024 * 1024) {
+      const limitMb = Math.round(settings.maxFileBytes / (1024 * 1024));
+      throw new ApiError(413, `单文件超过 100 MB 请刷新网页或使用新版客户端直传上传（上限 ${limitMb} MB）`);
+    }
 
     const form = await req.formData();
     const file = form.get("file");
@@ -56,6 +64,10 @@ export async function POST(req: NextRequest) {
     if (file.size > settings.maxFileBytes) {
       const limitMb = Math.round(settings.maxFileBytes / (1024 * 1024));
       throw new ApiError(413, `单文件大小超出限制（上限 ${limitMb} MB）`);
+    }
+    if (file.size > LEGACY_MULTIPART_MAX_BYTES) {
+      const limitMb = Math.round(settings.maxFileBytes / (1024 * 1024));
+      throw new ApiError(413, `单文件超过 100 MB 请刷新网页或使用新版客户端直传上传（上限 ${limitMb} MB）`);
     }
 
     const safeName = sanitizeAppFileName(file.name);

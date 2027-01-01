@@ -1,5 +1,5 @@
-import PageSkeleton from "@/components/PageSkeleton";
+import SceneLoadingShell from "@/components/SceneLoadingShell";
 
 export default function TopicsLoading() {
-  return <PageSkeleton variant="search" />;
+  return <SceneLoadingShell scene="topics" delayMs={120} />;
 }

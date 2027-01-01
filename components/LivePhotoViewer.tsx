@@ -22,6 +22,63 @@ const LP_LOCK_THRESHOLD = 1.01;
 const LP_SNAP_THRESHOLD = 1.04;
 const LP_DBLCLICK_SCALE = 2.2;
 const LP_DEFAULT_DWELL_MS = 2000;
+const LP_CACHE_MAX = 8;
+const LP_AUTO_RETRY_DELAY_MS = 600;
+const LP_READY_FLASH_MS = 700;
+const LP_PCT_FADE_MS = 220;
+
+type MotionCacheEntry = { blobUrl: string; refs: number };
+const motionBlobCache = new Map<string, MotionCacheEntry>();
+
+function evictUnusedMotionBlobs(): void {
+  if (motionBlobCache.size <= LP_CACHE_MAX) return;
+  for (const [key, entry] of motionBlobCache) {
+    if (motionBlobCache.size <= LP_CACHE_MAX) break;
+    if (entry.refs === 0) {
+      motionBlobCache.delete(key);
+      try { URL.revokeObjectURL(entry.blobUrl); } catch { /* ignore */ }
+    }
+  }
+}
+
+function retainCachedMotionBlob(url: string): string | null {
+  const entry = motionBlobCache.get(url);
+  if (!entry) return null;
+  motionBlobCache.delete(url);
+  motionBlobCache.set(url, entry);
+  entry.refs += 1;
+  return entry.blobUrl;
+}
+
+function storeAndRetainMotionBlob(url: string, blob: Blob): string {
+  const existing = motionBlobCache.get(url);
+  if (existing) {
+    existing.refs += 1;
+    motionBlobCache.delete(url);
+    motionBlobCache.set(url, existing);
+    return existing.blobUrl;
+  }
+  const blobUrl = URL.createObjectURL(blob);
+  motionBlobCache.set(url, { blobUrl, refs: 1 });
+  evictUnusedMotionBlobs();
+  return blobUrl;
+}
+
+function releaseMotionBlob(url: string, blobUrl: string): void {
+  const entry = motionBlobCache.get(url);
+  if (!entry || entry.blobUrl !== blobUrl) return;
+  entry.refs = Math.max(0, entry.refs - 1);
+  evictUnusedMotionBlobs();
+}
+
+function dropMotionBlobIfCorrupt(url: string, blobUrl: string): void {
+  const entry = motionBlobCache.get(url);
+  if (!entry || entry.blobUrl !== blobUrl) return;
+  motionBlobCache.delete(url);
+  if (entry.refs <= 0) {
+    try { URL.revokeObjectURL(entry.blobUrl); } catch { /* ignore */ }
+  }
+}
 
 export type LivePhotoViewerProps = {
   posterUrl: string;
@@ -196,6 +253,11 @@ export default function LivePhotoViewer({
   const [motionReady, setMotionReady] = useState(false);
   const [motionError, setMotionError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [fallbackMode, setFallbackMode] = useState<"none" | "direct">("none");
+  const [resolvedMotionSrc, setResolvedMotionSrc] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadPct, setLoadPct] = useState<number | null>(null);
+  const [readyFlash, setReadyFlash] = useState(false);
   const [isHolding, setIsHolding] = useState(false);
   const [staticOnly, setStaticOnly] = useState(initialStaticOnly);
   const [muted, setMuted] = useState<boolean>(true);
@@ -204,7 +266,20 @@ export default function LivePhotoViewer({
   const [zoomScale, setZoomScale] = useState(1);
   const [zoomPan, setZoomPan] = useState({ x: 0, y: 0 });
   const [isPinching, setIsPinching] = useState(false);
+  const motionReadyRef = useRef(false);
+  const autoRetryDoneRef = useRef(false);
+  const autoRetryTimerRef = useRef<number | null>(null);
+  const readyFlashTimerRef = useRef<number | null>(null);
+  const fadePctTimerRef = useRef<number | null>(null);
+  const pendingPlayModeRef = useRef<"hold" | "once" | null>(null);
+  const wasCachedAtStartRef = useRef(false);
+  const sawLoadingRef = useRef(false);
+  const didFlashReadyRef = useRef(false);
+  const retainedBlobRef = useRef<{ key: string; url: string } | null>(null);
+  const fallbackModeRef = useRef<"none" | "direct">("none");
   motionErrorRef.current = motionError;
+  motionReadyRef.current = motionReady;
+  fallbackModeRef.current = fallbackMode;
 
   const clampPan = useCallback((nextPan: { x: number; y: number }, nextScale: number) => {
     const el = rootRef.current;
@@ -238,14 +313,82 @@ export default function LivePhotoViewer({
     onHoldChangeRef.current?.(next);
   }, []);
 
-  // Reset decoded/error/zoom state whenever the media URL changes.
+  const clearLoaderTimers = useCallback(() => {
+    if (autoRetryTimerRef.current !== null) {
+      window.clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
+    if (readyFlashTimerRef.current !== null) {
+      window.clearTimeout(readyFlashTimerRef.current);
+      readyFlashTimerRef.current = null;
+    }
+    if (fadePctTimerRef.current !== null) {
+      window.clearTimeout(fadePctTimerRef.current);
+      fadePctTimerRef.current = null;
+    }
+  }, []);
+
+  const releaseRetainedBlob = useCallback(() => {
+    const held = retainedBlobRef.current;
+    if (held) {
+      retainedBlobRef.current = null;
+      releaseMotionBlob(held.key, held.url);
+    }
+  }, []);
+
+  const markMotionReady = useCallback(() => {
+    setMotionReady(true);
+    motionReadyRef.current = true;
+    setIsLoading(false);
+    if (fadePctTimerRef.current !== null) window.clearTimeout(fadePctTimerRef.current);
+    fadePctTimerRef.current = window.setTimeout(() => {
+      fadePctTimerRef.current = null;
+      setLoadPct(null);
+    }, LP_PCT_FADE_MS);
+
+    if (
+      sawLoadingRef.current &&
+      !wasCachedAtStartRef.current &&
+      !didFlashReadyRef.current &&
+      !reducedMotionRef.current
+    ) {
+      didFlashReadyRef.current = true;
+      setReadyFlash(true);
+      if (readyFlashTimerRef.current !== null) window.clearTimeout(readyFlashTimerRef.current);
+      readyFlashTimerRef.current = window.setTimeout(() => {
+        readyFlashTimerRef.current = null;
+        setReadyFlash(false);
+      }, LP_READY_FLASH_MS);
+    }
+  }, []);
+
+  // Reset decoded/error/zoom/loader state whenever the media URL changes.
   useEffect(() => {
+    clearLoaderTimers();
+    releaseRetainedBlob();
     motionErrorRef.current = false;
+    motionReadyRef.current = false;
+    autoRetryDoneRef.current = false;
+    wasCachedAtStartRef.current = false;
+    sawLoadingRef.current = false;
+    didFlashReadyRef.current = false;
+    pendingPlayModeRef.current = null;
+    fallbackModeRef.current = "none";
     setMotionError(false);
     setMotionReady(false);
     setRetryNonce(0);
+    setFallbackMode("none");
+    setResolvedMotionSrc("");
+    setIsLoading(false);
+    setLoadPct(null);
+    setReadyFlash(false);
     resetZoom();
-  }, [safeMotion, safePoster, resetZoom]);
+  }, [safeMotion, safePoster, resetZoom, clearLoaderTimers, releaseRetainedBlob]);
+
+  useEffect(() => () => {
+    clearLoaderTimers();
+    releaseRetainedBlob();
+  }, [clearLoaderTimers, releaseRetainedBlob]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -352,6 +495,7 @@ export default function LivePhotoViewer({
 
   const stopImmediately = useCallback(() => {
     cancelTimers();
+    pendingPlayModeRef.current = null;
     playModeRef.current = "idle";
     setPlaying(false);
     setHoldingState(false);
@@ -460,6 +604,148 @@ export default function LivePhotoViewer({
       afterPlay();
     }
   }, [active, safeMotion, markHintSeen, rampVolume, stopImmediately]);
+
+  // Active-only streaming fetch with real byte progress + module-level LRU Blob cache.
+  useEffect(() => {
+    if (!active || staticOnly || motionError || !safeMotion) {
+      setIsLoading(false);
+      setLoadPct(null);
+      if (fallbackModeRef.current === "direct" && !active) {
+        setResolvedMotionSrc("");
+      }
+      return;
+    }
+
+    // Already a blob URL — use directly without re-fetching.
+    if (safeMotion.startsWith("blob:")) {
+      wasCachedAtStartRef.current = true;
+      setIsLoading(false);
+      setLoadPct(null);
+      setResolvedMotionSrc(safeMotion);
+      return;
+    }
+
+    // Direct fallback mode (CORS / no Content-Length / opaque / video retry).
+    if (fallbackMode === "direct") {
+      sawLoadingRef.current = true;
+      setIsLoading(!motionReadyRef.current);
+      setResolvedMotionSrc(safeMotion);
+      return;
+    }
+
+    // Cache hit — instant playback without percentage indicator or ready flash.
+    const cachedUrl = retainCachedMotionBlob(safeMotion);
+    if (cachedUrl) {
+      if (retainedBlobRef.current && retainedBlobRef.current.url !== cachedUrl) {
+        releaseRetainedBlob();
+      }
+      if (!retainedBlobRef.current) {
+        retainedBlobRef.current = { key: safeMotion, url: cachedUrl };
+      } else {
+        releaseMotionBlob(safeMotion, cachedUrl);
+      }
+      wasCachedAtStartRef.current = true;
+      sawLoadingRef.current = false;
+      setIsLoading(false);
+      setLoadPct(null);
+      setResolvedMotionSrc(cachedUrl);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    wasCachedAtStartRef.current = false;
+    sawLoadingRef.current = true;
+    setIsLoading(true);
+    setLoadPct(0);
+    setResolvedMotionSrc("");
+
+    const switchToDirectFallback = () => {
+      if (cancelled) return;
+      fallbackModeRef.current = "direct";
+      setFallbackMode("direct");
+      setLoadPct(null);
+      setIsLoading(true);
+      setResolvedMotionSrc(safeMotion);
+    };
+
+    const runFetch = async () => {
+      try {
+        const res = await fetch(safeMotion, { signal: controller.signal, credentials: "omit" });
+        if (cancelled) return;
+        if (res.type === "opaque" || !res.body) {
+          switchToDirectFallback();
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const rawLen = res.headers.get("content-length") || res.headers.get("x-content-length");
+        const totalBytes = rawLen ? Number(rawLen) : 0;
+        if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
+          void res.body.cancel().catch(() => { /* ignore */ });
+          switchToDirectFallback();
+          return;
+        }
+
+        const reader = res.body.getReader();
+        const chunks: BlobPart[] = [];
+        let received = 0;
+        let lastPct = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done || cancelled) break;
+          if (value && value.byteLength > 0) {
+            chunks.push(value);
+            received += value.byteLength;
+            const nextPct = Math.min(99, Math.max(0, Math.round((received / totalBytes) * 100)));
+            if (nextPct !== lastPct) {
+              lastPct = nextPct;
+              setLoadPct(nextPct);
+            }
+          }
+        }
+        if (cancelled) return;
+        const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "video/mp4";
+        const blobUrl = storeAndRetainMotionBlob(safeMotion, new Blob(chunks, { type: mimeType }));
+        if (cancelled) {
+          releaseMotionBlob(safeMotion, blobUrl);
+          return;
+        }
+        releaseRetainedBlob();
+        retainedBlobRef.current = { key: safeMotion, url: blobUrl };
+        setResolvedMotionSrc(blobUrl);
+      } catch (err) {
+        if (cancelled || controller.signal.aborted) return;
+        // TypeError typically signals CORS rejection or offline drop — fall back directly.
+        if (err instanceof TypeError) {
+          switchToDirectFallback();
+          return;
+        }
+        // Transient HTTP / stream read error: 1x silent auto-retry before falling back.
+        if (!autoRetryDoneRef.current) {
+          autoRetryDoneRef.current = true;
+          if (autoRetryTimerRef.current !== null) window.clearTimeout(autoRetryTimerRef.current);
+          autoRetryTimerRef.current = window.setTimeout(() => {
+            autoRetryTimerRef.current = null;
+            if (!cancelled) setRetryNonce((prev) => prev + 1);
+          }, LP_AUTO_RETRY_DELAY_MS);
+          return;
+        }
+        switchToDirectFallback();
+      }
+    };
+
+    void runFetch();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (autoRetryTimerRef.current !== null) {
+        window.clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
+    };
+  }, [active, staticOnly, motionError, safeMotion, fallbackMode, retryNonce, releaseRetainedBlob]);
 
   // Immediately stop & mute when slide becomes inactive, staticOnly turns on, or unmounts.
   useEffect(() => {
@@ -717,7 +1003,12 @@ export default function LivePhotoViewer({
         ) {
           pointerRef.current.holding = true;
           setHoldingState(true);
-          startPlayback("hold");
+          if (motionReadyRef.current || (videoRef.current && videoRef.current.readyState >= 2)) {
+            pendingPlayModeRef.current = null;
+            startPlayback("hold");
+          } else {
+            pendingPlayModeRef.current = "hold";
+          }
         }
       }, HOLD_DELAY_MS);
     }
@@ -793,6 +1084,7 @@ export default function LivePhotoViewer({
     }
     if (p.holding) {
       event.stopPropagation();
+      if (pendingPlayModeRef.current === "hold") pendingPlayModeRef.current = null;
       stopWithSettle();
       setHoldingState(false);
       return;
@@ -821,6 +1113,7 @@ export default function LivePhotoViewer({
     }
     if (p?.holding) {
       event.stopPropagation();
+      if (pendingPlayModeRef.current === "hold") pendingPlayModeRef.current = null;
       stopWithSettle();
       setHoldingState(false);
     }
@@ -858,13 +1151,22 @@ export default function LivePhotoViewer({
     clearAutoTimers();
     if (staticOnly) {
       setStaticOnly(false);
-      requestAnimationFrame(() => startPlayback("once"));
+      if (motionReadyRef.current || (videoRef.current && videoRef.current.readyState >= 2)) {
+        pendingPlayModeRef.current = null;
+        requestAnimationFrame(() => startPlayback("once"));
+      } else {
+        pendingPlayModeRef.current = "once";
+      }
       return;
     }
     if (playing) {
+      pendingPlayModeRef.current = null;
       stopWithSettle();
-    } else {
+    } else if (motionReadyRef.current || (videoRef.current && videoRef.current.readyState >= 2)) {
+      pendingPlayModeRef.current = null;
       startPlayback("once");
+    } else {
+      pendingPlayModeRef.current = "once";
     }
   };
 
@@ -897,10 +1199,47 @@ export default function LivePhotoViewer({
 
   const handleRetryMotion = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    clearLoaderTimers();
+    releaseRetainedBlob();
     motionErrorRef.current = false;
+    motionReadyRef.current = false;
+    autoRetryDoneRef.current = false;
+    wasCachedAtStartRef.current = false;
+    sawLoadingRef.current = true;
+    didFlashReadyRef.current = false;
+    pendingPlayModeRef.current = null;
+    fallbackModeRef.current = "none";
     setMotionError(false);
     setMotionReady(false);
+    setFallbackMode("none");
+    setResolvedMotionSrc("");
+    setLoadPct(null);
+    setReadyFlash(false);
     setRetryNonce((prev) => prev + 1);
+  };
+
+  const handleVideoProgress = () => {
+    if (fallbackModeRef.current !== "direct" || motionReadyRef.current || !active || staticOnly) return;
+    const v = videoRef.current;
+    if (!v || !Number.isFinite(v.duration) || v.duration <= 0 || v.buffered.length === 0) return;
+    try {
+      const end = v.buffered.end(v.buffered.length - 1);
+      const pct = Math.min(99, Math.max(0, Math.round((end / v.duration) * 100)));
+      if (pct > 0) setLoadPct(pct);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleVideoReady = () => {
+    markMotionReady();
+    const pendingMode = pendingPlayModeRef.current;
+    if (pendingMode && active && !staticOnly && !motionErrorRef.current) {
+      pendingPlayModeRef.current = null;
+      if (pendingMode === "once" || isHoldingRef.current) {
+        startPlayback(pendingMode);
+      }
+    }
   };
 
   const handleToggleMode = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -986,21 +1325,24 @@ export default function LivePhotoViewer({
               decoding="async"
             />
           ) : null}
-          {safeMotion && !motionError ? (
+          {safeMotion && !motionError && resolvedMotionSrc ? (
             <video
-              key={`${safeMotion}:${retryNonce}`}
+              key={`${safeMotion}:${fallbackMode}:${retryNonce}`}
               ref={videoRef}
               className={`heika-lp-video${motionReady ? " is-ready" : ""}`}
-              src={safeMotion}
+              src={resolvedMotionSrc}
               poster={safePoster || undefined}
               playsInline
               muted={muted || hasAudio === false}
-              preload={active ? "metadata" : "none"}
+              preload={active ? "auto" : "none"}
               controls={false}
               disablePictureInPicture
               controlsList="nodownload noplaybackrate noremoteplayback"
-              onLoadedData={() => setMotionReady(true)}
-              onPlaying={() => setMotionReady(true)}
+              onLoadedMetadata={handleVideoProgress}
+              onProgress={handleVideoProgress}
+              onLoadedData={handleVideoReady}
+              onCanPlay={handleVideoReady}
+              onPlaying={markMotionReady}
               onEnded={() => {
                 stopWithSettle();
                 if (autoLoopActiveRef.current && !reducedMotionRef.current) {
@@ -1019,8 +1361,31 @@ export default function LivePhotoViewer({
                 }
               }}
               onError={() => {
+                const held = retainedBlobRef.current;
+                if (held && resolvedMotionSrc === held.url) {
+                  retainedBlobRef.current = null;
+                  dropMotionBlobIfCorrupt(held.key, held.url);
+                }
+                if (!autoRetryDoneRef.current && active && !staticOnly) {
+                  autoRetryDoneRef.current = true;
+                  setMotionReady(false);
+                  motionReadyRef.current = false;
+                  setIsLoading(true);
+                  stopImmediately();
+                  if (autoRetryTimerRef.current !== null) window.clearTimeout(autoRetryTimerRef.current);
+                  autoRetryTimerRef.current = window.setTimeout(() => {
+                    autoRetryTimerRef.current = null;
+                    fallbackModeRef.current = "direct";
+                    setFallbackMode("direct");
+                    setRetryNonce((prev) => prev + 1);
+                  }, LP_AUTO_RETRY_DELAY_MS);
+                  return;
+                }
                 motionErrorRef.current = true;
+                motionReadyRef.current = false;
                 setMotionReady(false);
+                setIsLoading(false);
+                setLoadPct(null);
                 setMotionError(true);
                 stopImmediately();
               }}
@@ -1047,7 +1412,7 @@ export default function LivePhotoViewer({
       {/* Top-left matte frosted LIVE capsule */}
       <button
         type="button"
-        className={`heika-lp-badge${playing ? " is-playing" : ""}${staticOnly ? " is-static" : ""}`}
+        className={`heika-lp-badge${playing ? " is-playing" : ""}${staticOnly ? " is-static" : ""}${isLoading && active && !staticOnly && !motionError ? " is-loading" : ""}${readyFlash ? " is-ready-flash" : ""}`}
         aria-label={staticOnly ? "切换为实况动图并播放" : playing ? "停止播放实况" : "播放实况动图"}
         title={staticOnly ? "当前为静态图，点击播放实况" : "点击播放实况，或按住画面感受实况"}
         onPointerDown={(event) => event.stopPropagation()}
@@ -1057,6 +1422,14 @@ export default function LivePhotoViewer({
           <LivePhotoIcon dashed={staticOnly} />
         </span>
         <span>{staticOnly ? "静图" : variant === "lightbox" ? "LIVE · 实况动图" : "LIVE"}</span>
+        {active && !staticOnly && !motionError && safeMotion && loadPct !== null ? (
+          <span
+            className={`heika-lp-progress${!isLoading ? " is-fade-out" : ""}`}
+            aria-hidden={!isLoading}
+          >
+            {loadPct}%
+          </span>
+        ) : null}
       </button>
 
       {/* Top-right sound toggle synced with global preference */}
@@ -1072,8 +1445,15 @@ export default function LivePhotoViewer({
         {muted || hasAudio === false ? <VolumeX size={15} /> : <Volume2 size={15} />}
       </button>
 
+      {/* Hold-while-loading buffering pill */}
+      {isHolding && !motionReady && isLoading && !motionError && !staticOnly && active ? (
+        <span className="heika-lp-hint heika-lp-buffering-hint" role="status" aria-live="polite">
+          {loadPct !== null ? `实况缓冲中 ${loadPct}%` : "实况缓冲中…"}
+        </span>
+      ) : null}
+
       {/* First-time subtle hint capsule */}
-      {hintVisible && !staticOnly && !playing && !motionError && active ? (
+      {hintVisible && !staticOnly && !playing && !motionError && active && !(isHolding && !motionReady && isLoading) ? (
         <span className="heika-lp-hint" aria-hidden="true">按住画面感受实况</span>
       ) : null}
 

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { ApiError, context, dbError, jsonBody, respond, uuid } from "@/lib/server/api";
 import { adminClient } from "@/lib/server/admin-client";
 import { isStaffRole } from "@/lib/server/require-permission";
+import { isMissingColumnError } from "@/lib/server/comment-ai-screen";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -22,7 +23,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
     const { data: comment, error: cErr } = await admin
       .from("comments")
-      .select("id,post_id,author_id,status,deleted_at")
+      .select("id,post_id,author_id,body,status,deleted_at")
       .eq("id", commentId)
       .maybeSingle();
     dbError(cErr);
@@ -42,14 +43,35 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       throw new ApiError(403, "无权删除该评论");
     }
 
+    const deletionSource: "self" | "author" | "admin" = isCommentOwner
+      ? "self"
+      : isPostAuthor
+        ? "author"
+        : "admin";
     const nowIso = new Date().toISOString();
     // 软删除：comments_status_check 仅允许 visible/hidden，通过 deleted_at + 清空正文软删（与 library-comments 保持一致）
-    const { error: delErr } = await admin
-      .from("comments")
-      .update({ body: "", deleted_at: nowIso, pinned: false, pinned_at: null })
-      .eq("id", commentId);
-    dbError(delErr);
-    return { id: commentId, deleted: true };
+    const patch: Record<string, unknown> = {
+      body: "",
+      deleted_at: nowIso,
+      pinned: false,
+      pinned_at: null,
+      deleted_by: user!.id,
+      deletion_source: deletionSource,
+    };
+    if (deletionSource === "admin") {
+      patch.deleted_body_backup = comment.body || "";
+    }
+    const upd = await admin.from("comments").update(patch).eq("id", commentId);
+    if (upd.error && isMissingColumnError(upd.error)) {
+      const legacy = await admin
+        .from("comments")
+        .update({ body: "", deleted_at: nowIso, pinned: false, pinned_at: null })
+        .eq("id", commentId);
+      dbError(legacy.error);
+    } else {
+      dbError(upd.error);
+    }
+    return { id: commentId, deleted: true, deletionSource };
   });
 }
 

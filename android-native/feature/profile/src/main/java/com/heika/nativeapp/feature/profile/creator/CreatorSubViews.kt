@@ -2,6 +2,7 @@
 
 package com.heika.nativeapp.feature.profile.creator
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -124,7 +125,7 @@ fun CreatorInspirationSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(error, color = palette.red, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("重试", color = palette.red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onRetry))
+                    Text(HeikaLocale.t("重试"), color = palette.red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onRetry))
                 }
             }
         }
@@ -150,14 +151,14 @@ fun CreatorInspirationSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(HeikaIcons.Sparkles, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(26.dp))
-                    Text(message ?: "当前分类暂无灵感推荐", color = palette.textSecondary, fontSize = 13.sp)
+                    Text(message ?: HeikaLocale.t("当前分类暂无灵感推荐"), color = palette.textSecondary, fontSize = 13.sp)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = palette.ctaBg,
                         modifier = Modifier.clickable { onPublishTopic(null) },
                     ) {
                         Text(
-                            "自由创作",
+                            HeikaLocale.t("自由创作"),
                             color = palette.ctaText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -267,7 +268,7 @@ fun CreatorInspirationSection(
                             modifier = Modifier.clickable { onPublishTopic(item.topicName) },
                         ) {
                             Text(
-                                text = "去发布",
+                                text = HeikaLocale.t("去发布"),
                                 color = palette.ctaText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -335,7 +336,7 @@ fun CreatorCheckSection(
                 ) {
                     Text(checkError, color = palette.red, fontSize = 12.sp)
                     Text(
-                        "点击重试",
+                        HeikaLocale.t("点击重试"),
                         color = palette.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -375,9 +376,9 @@ fun CreatorCheckSection(
                 val warnCount = remember(checkData.checks) { checkData.checks.count { it.status == "warn" } }
                 val failCount = remember(checkData.checks) { checkData.checks.count { it.status == "fail" } }
                 val badgeLabel = when (checkData.status) {
-                    "pass" -> "账号健康"
-                    "warn" -> "待优化项"
-                    else -> "存在风险"
+                    "pass" -> HeikaLocale.t("账号健康")
+                    "warn" -> HeikaLocale.t("待优化项")
+                    else -> HeikaLocale.t("存在风险")
                 }
 
                 Row(
@@ -415,29 +416,30 @@ fun CreatorCheckSection(
                                 style = TextStyle(
                                     platformStyle = PlatformTextStyle(includeFontPadding = false),
                                     fontFeatureSettings = "tnum",
+                                    fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                                 ),
                             )
                             Text(
-                                "健康分",
+                                HeikaLocale.t("健康分"),
                                 color = palette.textMuted,
                                 fontSize = 9.sp,
                                 lineHeight = 10.sp,
-                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false), fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
                             )
                         }
                     }
 
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("账号状态检测", color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("账号状态检测"), color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
                             CreatorStatusPill(badgeLabel, checkData.status, palette)
                         }
                         Text(checkData.summary, color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp)
                         if (checkData.checks.isNotEmpty()) {
                             Text(
                                 text = buildString {
-                                    append("$passCount 项通过 · $warnCount 项待优化")
-                                    if (failCount > 0) append(" · $failCount 项异常")
+                                    append(HeikaLocale.t("$passCount 项通过 · $warnCount 项待优化"))
+                                    if (failCount > 0) append(HeikaLocale.t(" · $failCount 项异常"))
                                 },
                                 color = palette.textMuted,
                                 fontSize = 11.sp,
@@ -483,15 +485,15 @@ fun CreatorCheckSection(
         CreatorCard(palette = palette, cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("发布前预检", color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("在投稿前检查标题长度、正文深度、话题规范与外链风险", color = palette.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
+                    Text(HeikaLocale.t("发布前预检"), color = palette.textPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("在投稿前检查标题长度、正文深度、话题规范与外链风险"), color = palette.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("作品标题", color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("作品标题"), color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     CreatorInputField(
                         value = precheckTitle,
-                        placeholder = "建议 6–40 字，清晰表达核心看点",
+                        placeholder = HeikaLocale.t("建议 6–40 字，清晰表达核心看点"),
                         palette = palette,
                         singleLine = true,
                         onValueChange = onPrecheckTitleChange,
@@ -499,10 +501,10 @@ fun CreatorCheckSection(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("正文内容", color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("正文内容"), color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     CreatorInputField(
                         value = precheckBody,
-                        placeholder = "建议不少于 40 字，避免堆砌外链或导流词",
+                        placeholder = HeikaLocale.t("建议不少于 40 字，避免堆砌外链或导流词"),
                         palette = palette,
                         singleLine = false,
                         minHeightDp = 96,
@@ -511,10 +513,10 @@ fun CreatorCheckSection(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("话题标签（可选）", color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("话题标签（可选）"), color = palette.textSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     CreatorInputField(
                         value = precheckTopic,
-                        placeholder = "如：设计灵感、效率工具",
+                        placeholder = HeikaLocale.t("如：设计灵感、效率工具"),
                         palette = palette,
                         singleLine = true,
                         onValueChange = onPrecheckTopicChange,
@@ -542,9 +544,9 @@ fun CreatorCheckSection(
                         if (precheckLoading) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = precheckCtaFg)
                             Spacer(Modifier.width(8.dp))
-                            Text("预检中…", color = precheckCtaFg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("预检中…"), color = precheckCtaFg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text("开始预检", color = precheckCtaFg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("开始预检"), color = precheckCtaFg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -570,9 +572,9 @@ fun CreatorCheckSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("预检结果", color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(HeikaLocale.t("预检结果"), color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                                 CreatorStatusPill(
-                                    label = "得分 ${result.score}",
+                                    label = HeikaLocale.t("得分 ${result.score}"),
                                     tone = result.level,
                                     palette = palette,
                                 )
@@ -610,7 +612,7 @@ private fun CheckItemRow(
 ) {
     val hasAction = !item.actionHref.isNullOrBlank()
     val statusLabel = when (item.status) {
-        "pass" -> "通过"
+        "pass" -> HeikaLocale.t("通过")
         "warn" -> if (hasAction) "建议 ›" else "建议"
         "fail" -> if (hasAction) "异常 ›" else "异常"
         else -> if (hasAction) "提示 ›" else "提示"
@@ -680,7 +682,7 @@ private fun CreatorInputField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
-            textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp, lineHeight = 19.sp),
+            textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily),
             cursorBrush = SolidColor(palette.blue),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -715,40 +717,40 @@ fun CreatorToolsBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val groups = listOf(
         ToolGroupEntry(
-            title = "创作工具",
+            title = HeikaLocale.t("创作工具"),
             items = listOf(
-                ToolEntry("inspiration", "创作灵感", "选题与热度参考") { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.TOPICS) },
-                ToolEntry("events", "官方活动", "参与征集与专题") { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.EVENTS) },
-                ToolEntry("works", "作品与草稿", "发布与草稿管理") { onManageWorks() },
-                ToolEntry("series", "合集管理", "连载与合集编排") { onOpenWebPath("/series") },
-                ToolEntry("chain", "卡片接龙", "共创接龙内容") { onOpenWebPath("/explore/chain") },
-                ToolEntry("analytics", "数据中心", "阅读·粉丝·作品") { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.OVERVIEW, null) },
-                ToolEntry("precheck", "发布前检测", "规则自检防限流") { onNavigateTab(CreatorMainTab.CHECK, null, null) },
+                ToolEntry("inspiration", HeikaLocale.t("创作灵感"), HeikaLocale.t("选题与热度参考")) { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.TOPICS) },
+                ToolEntry("events", HeikaLocale.t("官方活动"), HeikaLocale.t("参与征集与专题")) { onNavigateTab(CreatorMainTab.INSPIRATION, null, CreatorInspirationTab.EVENTS) },
+                ToolEntry("works", HeikaLocale.t("作品与草稿"), HeikaLocale.t("发布与草稿管理")) { onManageWorks() },
+                ToolEntry("series", HeikaLocale.t("合集管理"), HeikaLocale.t("连载与合集编排")) { onOpenWebPath("/series") },
+                ToolEntry("chain", HeikaLocale.t("卡片接龙"), HeikaLocale.t("共创接龙内容")) { onOpenWebPath("/explore/chain") },
+                ToolEntry("analytics", HeikaLocale.t("数据中心"), HeikaLocale.t("阅读·粉丝·作品")) { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.OVERVIEW, null) },
+                ToolEntry("precheck", HeikaLocale.t("发布前检测"), HeikaLocale.t("规则自检防限流")) { onNavigateTab(CreatorMainTab.CHECK, null, null) },
             ),
         ),
         ToolGroupEntry(
-            title = "成长工具",
+            title = HeikaLocale.t("成长工具"),
             items = listOf(
-                ToolEntry("incentives", "流量激励", "激励池与倍率") { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.REWARDS, null) },
-                ToolEntry("goals", "成长中心", "目标与里程碑") { onOpenWebPath("/explore/goals") },
-                ToolEntry("poster", "战报海报", "生成创作战报") { onOpenWebPath("/explore/poster?mode=creator&theme=amber") },
-                ToolEntry("atlas", "闪卡图鉴", "徽章与收藏记录") { onOpenWebPath("/atlas") },
+                ToolEntry("incentives", HeikaLocale.t("流量激励"), HeikaLocale.t("激励池与倍率")) { onNavigateTab(CreatorMainTab.ANALYTICS, CreatorAnalyticsSub.REWARDS, null) },
+                ToolEntry("goals", HeikaLocale.t("成长中心"), HeikaLocale.t("目标与里程碑")) { onOpenWebPath("/explore/goals") },
+                ToolEntry("poster", HeikaLocale.t("战报海报"), HeikaLocale.t("生成创作战报")) { onOpenWebPath("/explore/poster?mode=creator&theme=amber") },
+                ToolEntry("atlas", HeikaLocale.t("闪卡图鉴"), HeikaLocale.t("徽章与收藏记录")) { onOpenWebPath("/atlas") },
             ),
         ),
         ToolGroupEntry(
-            title = "生态频道",
+            title = HeikaLocale.t("生态频道"),
             items = listOf(
-                ToolEntry("apps", "应用工作台", "发布与管理应用") { onOpenWebPath("/apps/developer") },
-                ToolEntry("decor", "装扮中心", "主页主题与挂件") { onOpenWebPath("/?tab=settings&detail=decor") },
-                ToolEntry("topics", "话题广场", "热门社区话题") { onOpenWebPath("/topics") },
+                ToolEntry("apps", HeikaLocale.t("应用工作台"), HeikaLocale.t("发布与管理应用")) { onOpenWebPath("/apps/developer") },
+                ToolEntry("decor", HeikaLocale.t("装扮中心"), HeikaLocale.t("主页主题与挂件")) { onOpenWebPath("/?tab=settings&detail=decor") },
+                ToolEntry("topics", HeikaLocale.t("话题广场"), HeikaLocale.t("热门社区话题")) { onOpenWebPath("/topics") },
             ),
         ),
         ToolGroupEntry(
-            title = "账号服务",
+            title = HeikaLocale.t("账号服务"),
             items = listOf(
-                ToolEntry("check", "账号检测", "健康分与规范") { onNavigateTab(CreatorMainTab.CHECK, null, null) },
-                ToolEntry("support", "安全与申诉", "反馈与申诉通道") { onSettings() },
-                ToolEntry("benefits", "会员与认证", "权益与认证说明") { onOpenWebPath("/benefits") },
+                ToolEntry("check", HeikaLocale.t("账号检测"), HeikaLocale.t("健康分与规范")) { onNavigateTab(CreatorMainTab.CHECK, null, null) },
+                ToolEntry("support", HeikaLocale.t("安全与申诉"), HeikaLocale.t("反馈与申诉通道")) { onSettings() },
+                ToolEntry("benefits", HeikaLocale.t("会员与认证"), HeikaLocale.t("权益与认证说明")) { onOpenWebPath("/benefits") },
             ),
         ),
     )
@@ -778,8 +780,8 @@ fun CreatorToolsBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
-                    Text("工具服务", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("HEIKA 创作者全部常用能力", color = palette.textMuted, fontSize = 11.sp)
+                    Text(HeikaLocale.t("工具服务"), color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(HeikaLocale.t("HEIKA 创作者全部常用能力"), color = palette.textMuted, fontSize = 11.sp)
                 }
                 Box(
                     modifier = Modifier
@@ -789,7 +791,7 @@ fun CreatorToolsBottomSheet(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(HeikaIcons.Close, contentDescription = "关闭", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    Icon(HeikaIcons.Close, contentDescription = HeikaLocale.t("关闭"), tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                 }
             }
             HorizontalDivider(color = palette.hairline, thickness = 0.6.dp)
@@ -824,7 +826,7 @@ fun CreatorToolsBottomSheet(
                         ) {
                             Icon(HeikaIcons.Add, null, tint = palette.ctaText, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("立即发布", color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(HeikaLocale.t("立即发布"), color = palette.ctaText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Surface(
@@ -844,7 +846,7 @@ fun CreatorToolsBottomSheet(
                         ) {
                             Icon(HeikaIcons.Content, null, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("草稿箱", color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(HeikaLocale.t("草稿箱"), color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

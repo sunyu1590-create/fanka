@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { goBack } from "@/lib/nav-history";
+import { HeikaPageMotion } from "@/components/motion/HeikaMotion";
 import { ArrowLeft, Check, Image as ImageIcon, LayoutTemplate, Loader2, Sparkles, Upload, Wand2 } from "lucide-react";
 import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
@@ -268,7 +269,7 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
       const bridge = (window as unknown as { HeikaNative?: { coverUpdated?: (id: string) => void; close?: () => void } }).HeikaNative;
       try { bridge?.coverUpdated?.(seriesId); } catch { /* 桥接失败不影响保存结果 */ }
       window.dispatchEvent(new CustomEvent("heika-series-cover-updated", { detail: seriesId }));
-      window.setTimeout(() => { window.history.back(); }, 420);
+      window.setTimeout(() => { goBack(router, "/series", { dir: "pop" }); }, 420);
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -310,7 +311,7 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
   return (
     <div className="sce-page">
       <header className="sce-head">
-        <button type="button" className="sce-back" onClick={() => goBack(router, "/series")} aria-label="返回">
+        <button type="button" className="sce-back" onClick={() => goBack(router, "/series", { dir: "pop" })} aria-label="返回">
           <ArrowLeft size={18} />
         </button>
         <div className="sce-title">
@@ -327,7 +328,7 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
       {notice ? <p className="sce-banner" role="status">{notice}</p> : null}
       {dirty && !notice ? <p className="sce-banner is-muted" role="status">有未保存的修改</p> : null}
 
-      <div className="sce-body">
+      <HeikaPageMotion variant="push" className="sce-body">
         <div className="sce-preview">
           <div className="sce-canvas">
             {previewUrl ? <img src={previewUrl} alt="封面预览" width={600} height={800} /> : <div className="sce-canvas-empty">{previewBusy ? "正在生成预览…" : "暂无预览"}</div>}
@@ -509,7 +510,7 @@ export default function SeriesCoverEditor({ seriesId }: { seriesId: string }) {
             </button>
           ) : null}
         </div>
-      </div>
+      </HeikaPageMotion>
     </div>
   );
 }

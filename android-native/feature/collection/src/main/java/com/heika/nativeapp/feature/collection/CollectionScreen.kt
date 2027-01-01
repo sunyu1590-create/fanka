@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.collection
 
+import com.heika.nativeapp.data.HeikaLocale
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -184,8 +185,8 @@ fun CollectionScreen(
                     HeikaPulseRow(Modifier.fillMaxWidth(), height = 96.dp)
                 }
                 collection == null -> Column(Modifier.fillMaxSize().padding(top = topInsetPadding, start = 24.dp, end = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(state.error ?: "合集暂时无法显示", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    TextButton(onClick = { seriesId?.let { viewModel.load(it, force = true) } }) { Text("重试") }
+                    Text(state.error ?: HeikaLocale.t("合集暂时无法显示"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    TextButton(onClick = { seriesId?.let { viewModel.load(it, force = true) } }) { Text(HeikaLocale.t("重试")) }
                 }
                 manageMode -> ManageBody(
                     collection = collection,
@@ -228,7 +229,7 @@ fun CollectionScreen(
                             viewModel.recordProgress(chapter.id)
                             onOpenChapter(chapter)
                         } else {
-                            HeikaNoticeBus.show("本章还在审核中，通过后才会公开", HeikaNoticeKind.WARNING)
+                            HeikaNoticeBus.show(HeikaLocale.t("本章还在审核中，通过后才会公开"), HeikaNoticeKind.WARNING)
                         }
                     },
                     onScrolledChange = { headerScrolled = it },
@@ -277,7 +278,7 @@ fun CollectionScreen(
                             tint = if (collection.following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(16.dp).heikaLikePop(collection.following, triggerHaptic = true),
                         )
-                        Text(if (collection.following) "已藏" else "收藏", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(if (collection.following) HeikaLocale.t("已藏") else HeikaLocale.t("收藏"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     val cacheInt = remember { MutableInteractionSource() }
                     val cachePressed by cacheInt.collectIsPressedAsState()
@@ -292,7 +293,7 @@ fun CollectionScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(HeikaIcons.Download, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(15.dp))
-                        Text(if (state.cachingOffline) "缓存中" else "离线", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text(if (state.cachingOffline) HeikaLocale.t("缓存中") else HeikaLocale.t("离线"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
                     val resumeInt = remember { MutableInteractionSource() }
                     val resumePressed by resumeInt.collectIsPressedAsState()
@@ -326,7 +327,7 @@ fun CollectionScreen(
         )
 
         BackHeader(
-            title = if (manageMode) "管理合集" else collection?.let { "${it.kindLabel}合集" } ?: "合集",
+            title = if (manageMode) HeikaLocale.t("管理合集") else collection?.let { HeikaLocale.t("${it.kindLabel}合集") } ?: HeikaLocale.t("合集"),
             onBack = { if (manageMode) manageMode = false else onBack() },
             hazeState = hazeState,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding(),
@@ -334,7 +335,7 @@ fun CollectionScreen(
                 {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeikaLiquidGlassIconButton(onClick = { onShare(value) }, hazeState = hazeState, size = 38.dp) {
-                            Icon(HeikaIcons.Share, contentDescription = "分享合集", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                            Icon(HeikaIcons.Share, contentDescription = HeikaLocale.t("分享合集"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                         }
                         if (value.isOwner) {
                             HeikaLiquidGlassIconButton(
@@ -342,7 +343,7 @@ fun CollectionScreen(
                                 hazeState = hazeState,
                                 size = 38.dp,
                             ) {
-                                Icon(HeikaIcons.More, contentDescription = "更多", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
+                                Icon(HeikaIcons.More, contentDescription = HeikaLocale.t("更多"), tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -370,12 +371,12 @@ fun CollectionScreen(
                         manageMode = !manageMode
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), thickness = 0.5.dp)
-                    CollectionGlassMenuRow("封面设置") {
+                    CollectionGlassMenuRow(HeikaLocale.t("封面设置")) {
                         moreOpen = false
                         onOpenCover()
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), thickness = 0.5.dp)
-                    CollectionGlassMenuRow("删除合集", color = MaterialTheme.colorScheme.error) {
+                    CollectionGlassMenuRow(HeikaLocale.t("删除合集"), color = MaterialTheme.colorScheme.error) {
                         moreOpen = false
                         deleteOpen = true
                     }
@@ -391,12 +392,12 @@ fun CollectionScreen(
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("加入已有作品", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("只显示你自己的作品；加入合集不会复制正文，移除也不会删除作品。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
+                Text(HeikaLocale.t("加入已有作品"), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(HeikaLocale.t("只显示你自己的作品；加入合集不会复制正文，移除也不会删除作品。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
                 if (state.pickerLoading) {
                     HeikaPulseRow(Modifier.fillMaxWidth(), height = 48.dp)
                 } else if (state.ownWorks.isEmpty()) {
-                    Text("暂无可加入的作品", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text(HeikaLocale.t("暂无可加入的作品"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 } else {
                     LazyColumn(Modifier.heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(state.ownWorks.size, key = { state.ownWorks[it].cloudId.ifBlank { state.ownWorks[it].id.toString() } }) { index ->
@@ -418,13 +419,13 @@ fun CollectionScreen(
                                 ) {
                                     if (checked) Icon(HeikaIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(12.dp))
                                 }
-                                Text(post.title.ifBlank { "未命名作品" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(post.title.ifBlank { HeikaLocale.t("未命名作品") }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(onClick = { pickerOpen = false }) { Text("取消") }
+                    TextButton(onClick = { pickerOpen = false }) { Text(HeikaLocale.t("取消")) }
                     Spacer(Modifier.weight(1f))
                     TextButton(
                         enabled = selectedWorks.isNotEmpty() && !state.busy,
@@ -432,7 +433,7 @@ fun CollectionScreen(
                             viewModel.addWorks(selectedWorks.toList())
                             pickerOpen = false
                         },
-                    ) { Text(if (selectedWorks.isEmpty()) "加入" else "加入 ${selectedWorks.size} 篇") }
+                    ) { Text(if (selectedWorks.isEmpty()) HeikaLocale.t("加入") else HeikaLocale.t("加入 ${selectedWorks.size} 篇")) }
                 }
             }
         }
@@ -450,9 +451,9 @@ fun CollectionScreen(
     }
     if (deleteOpen && collection != null) {
         HeikaGlassDialog(
-            title = "删除这个合集？",
-            message = "「${collection.title}」会被删除，其中的作品仍保留在作品列表里，不会被一起删除。",
-            confirmText = "删除",
+            title = HeikaLocale.t("删除这个合集？"),
+            message = HeikaLocale.t("「${collection.title}」会被删除，其中的作品仍保留在作品列表里，不会被一起删除。"),
+            confirmText = HeikaLocale.t("删除"),
             destructive = true,
             onConfirm = {
                 deleteOpen = false
@@ -543,10 +544,10 @@ private fun ReadBody(
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("目录", color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(HeikaLocale.t("目录"), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (collection.status == "completed") {
                             Text(
-                                "已完结",
+                                HeikaLocale.t("已完结"),
                                 Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
@@ -557,7 +558,7 @@ private fun ReadBody(
                             )
                         }
                     }
-                    Text("${collection.publishedCount} 章 · 已读 ${collection.readCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+                    Text(HeikaLocale.t("${collection.publishedCount} 章 · 已读 ${collection.readCount}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
                 }
                 Row(
                     Modifier
@@ -567,7 +568,7 @@ private fun ReadBody(
                         .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf(true to "信息流", false to "列表").forEach { (isFeed, label) ->
+                    listOf(true to HeikaLocale.t("信息流"), false to HeikaLocale.t("列表")).forEach { (isFeed, label) ->
                         val active = feedMode == isFeed
                         Text(
                             label,
@@ -587,7 +588,7 @@ private fun ReadBody(
                 }
                 if (collection.chapters.size > 1) {
                     Text(
-                        if (descending) "倒序 ↓" else "正序 ↑",
+                        if (descending) HeikaLocale.t("倒序 ↓") else HeikaLocale.t("正序 ↑"),
                         Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .border(0.6.dp, dividerColor, RoundedCornerShape(999.dp))
@@ -605,7 +606,7 @@ private fun ReadBody(
         if (collection.chapters.isEmpty()) {
             item {
                 Text(
-                    if (collection.isOwner) "还没有章节，可以在「管理」里加入已有作品。" else "作者还没有公开章节。",
+                    if (collection.isOwner) HeikaLocale.t("还没有章节，可以在「管理」里加入已有作品。") else HeikaLocale.t("作者还没有公开章节。"),
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
@@ -656,7 +657,7 @@ private fun ReadBody(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("展开剩余 ${ordered.size - tocLimit} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text(HeikaLocale.t("展开剩余 ${ordered.size - tocLimit} 章"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
             }
         }
@@ -673,7 +674,7 @@ private fun ReadingProgress(collection: HeikaCollection) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (percent == 0) "还没开始读" else "已读 ${collection.readCount}/${collection.publishedCount} 章",
+                if (percent == 0) HeikaLocale.t("还没开始读") else HeikaLocale.t("已读 ${collection.readCount}/${collection.publishedCount} 章"),
                 Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
@@ -702,13 +703,13 @@ private fun reviewNoteOrState(collection: HeikaCollection): ReviewNote? {
     if (!collection.isOwner) return null
     return when {
         collection.reviewRejected -> ReviewNote(
-            title = "退回修改",
-            text = collection.reviewNote?.let { "审核意见：$it" } ?: "合集资料未通过审核，请按平台规范修改后重新提交。",
+            title = HeikaLocale.t("退回修改"),
+            text = collection.reviewNote?.let { HeikaLocale.t("审核意见：$it") } ?: HeikaLocale.t("合集资料未通过审核，请按平台规范修改后重新提交。"),
             tone = "rejected",
         )
         collection.reviewPending -> ReviewNote(
-            title = "审核中",
-            text = if (collection.publishedCount > 0) "公开信息修改已提交，线上版本继续展示。" else "新合集待审核，仅自己可见。",
+            title = HeikaLocale.t("审核中"),
+            text = if (collection.publishedCount > 0) HeikaLocale.t("公开信息修改已提交，线上版本继续展示。") else "新合集待审核，仅自己可见。",
             tone = "pending",
         )
         else -> null
@@ -808,7 +809,7 @@ private fun CollectionSummary(
                         if (!coverFailed) {
                             AsyncImage(
                                 model = request,
-                                contentDescription = "${collection.title}封面",
+                                contentDescription = HeikaLocale.t("${collection.title}封面"),
                                 imageLoader = imageLoader,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -833,7 +834,7 @@ private fun CollectionSummary(
                         fontWeight = FontWeight.Medium,
                     )
                     Text(collection.statusLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
-                    Text("· ${collection.publishedCount} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                    Text(HeikaLocale.t("· ${collection.publishedCount} 章"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                 }
                 Text(
                     collection.title,
@@ -845,9 +846,9 @@ private fun CollectionSummary(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(Modifier.fillMaxWidth().clickable(onClick = onAuthor).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    HeikaAvatar(collection.creatorAvatar, collection.creatorName, 24.dp, contentDescription = "${collection.creatorName}头像")
+                    HeikaAvatar(collection.creatorAvatar, collection.creatorName, 24.dp, contentDescription = HeikaLocale.t("${collection.creatorName}头像"))
                     Text(collection.creatorName, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${collection.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
+                    Text(HeikaLocale.t("${collection.followCount} 人收藏"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
                 }
             }
         }
@@ -971,7 +972,7 @@ private fun CollectionPreviewBody(
                             if (!failed) {
                                 AsyncImage(
                                     model = req,
-                                    contentDescription = "${preview.title}封面",
+                                    contentDescription = HeikaLocale.t("${preview.title}封面"),
                                     imageLoader = imageLoader,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -996,7 +997,7 @@ private fun CollectionPreviewBody(
                                 fontWeight = FontWeight.Medium,
                             )
                             if (preview.chapters > 0) {
-                                Text("· ${preview.chapters} 章", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                Text(HeikaLocale.t("· ${preview.chapters} 章"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             }
                         }
                         Text(
@@ -1009,7 +1010,7 @@ private fun CollectionPreviewBody(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (preview.followCount > 0) {
-                            Text("${preview.followCount} 人收藏", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
+                            Text(HeikaLocale.t("${preview.followCount} 人收藏"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 9.sp)
                         }
                     }
                 }
@@ -1022,7 +1023,7 @@ private fun CollectionPreviewBody(
                 }
             } else if (error != null) {
                 Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                TextButton(onClick = onRetry) { Text("重试") }
+                TextButton(onClick = onRetry) { Text(HeikaLocale.t("重试")) }
             }
         }
     }
@@ -1055,12 +1056,12 @@ private fun CollectionActions(
             ) {
                 Icon(HeikaIcons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("管理合集与章节顺序", color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(HeikaLocale.t("管理合集与章节顺序"), color = MaterialTheme.colorScheme.onBackground, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
         if (collection.following) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("新章节过审后提醒我", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(HeikaLocale.t("新章节过审后提醒我"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 HeikaLiquidSwitch(
                     checked = collection.notify,
                     onCheckedChange = onToggleNotify,
@@ -1093,7 +1094,7 @@ private fun ManageBody(
         contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
     ) {
         item {
-            ManageGroup("合集资料") {
+            ManageGroup(HeikaLocale.t("合集资料")) {
                 Row(Modifier.fillMaxWidth().clickable(onClick = onEditMeta).padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     Box(Modifier.width(44.dp).aspectRatio(0.75f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                         CoverFallback(collection)
@@ -1101,21 +1102,21 @@ private fun ManageBody(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(collection.title, color = MaterialTheme.colorScheme.onBackground, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${collection.kindLabel} · ${collection.statusLabel} · ${collection.chapters.size} 章",
+                            HeikaLocale.t("${collection.kindLabel} · ${collection.statusLabel} · ${collection.chapters.size} 章"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                         )
                     }
-                    Text("编辑", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                    Text(HeikaLocale.t("编辑"), color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
                     Icon(HeikaIcons.Forward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f), modifier = Modifier.size(15.dp))
                 }
             }
         }
         item {
-            ManageGroup("章节管理") {
+            ManageGroup(HeikaLocale.t("章节管理")) {
                 if (collection.chapters.isEmpty()) {
                     Text(
-                        "还没有章节，先加入一篇已有作品。",
+                        HeikaLocale.t("还没有章节，先加入一篇已有作品。"),
                         Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
@@ -1144,15 +1145,15 @@ private fun ManageBody(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Icon(HeikaIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
-                    Text("添加已有作品", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(HeikaLocale.t("添加已有作品"), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
         item {
-            ManageGroup("发布与审核") {
+            ManageGroup(HeikaLocale.t("发布与审核")) {
                 val note = reviewNoteOrState(collection)
-                val title = note?.title ?: "已通过审核"
-                val text = note?.text ?: "合集公开可见，新章节发布后自动进入审核。"
+                val title = note?.title ?: HeikaLocale.t("已通过审核")
+                val text = note?.text ?: HeikaLocale.t("合集公开可见，新章节发布后自动进入审核。")
                 val accent = when (note?.tone) {
                     "rejected" -> MaterialTheme.colorScheme.error
                     "pending" -> MaterialTheme.colorScheme.primary
@@ -1169,13 +1170,13 @@ private fun ManageBody(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Icon(HeikaIcons.Upload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                    Text(if (busy) "提交中…" else "重新提交审核", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text(if (busy) HeikaLocale.t("提交中…") else HeikaLocale.t("重新提交审核"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
         }
         item {
             Text(
-                "删除合集在右上角「更多」里；删除后作品仍会保留。",
+                HeikaLocale.t("删除合集在右上角「更多」里；删除后作品仍会保留。"),
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f),
                 fontSize = 10.sp,
@@ -1266,7 +1267,7 @@ private fun ChapterFeedCard(
                 Spacer(Modifier.weight(1f))
                 when {
                     !chapter.published -> Text(
-                        chapter.statusLabel.ifBlank { "未发布" },
+                        chapter.statusLabel.ifBlank { HeikaLocale.t("未发布") },
                         Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -1275,7 +1276,7 @@ private fun ChapterFeedCard(
                         fontSize = 9.sp,
                     )
                     active -> Text(
-                        "读到这",
+                        HeikaLocale.t("读到这"),
                         Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
@@ -1285,7 +1286,7 @@ private fun ChapterFeedCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     chapter.read -> Text(
-                        "已读",
+                        HeikaLocale.t("已读"),
                         Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
@@ -1357,7 +1358,7 @@ private fun ChapterRow(
                     )
                     if (!chapter.published) {
                         Text(
-                            chapter.statusLabel.ifBlank { "未发布" },
+                            chapter.statusLabel.ifBlank { HeikaLocale.t("未发布") },
                             Modifier.clip(RoundedCornerShape(4.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -1365,9 +1366,9 @@ private fun ChapterRow(
                             fontSize = 8.sp,
                         )
                     } else if (active) {
-                        Text("读到这", color = MaterialTheme.colorScheme.primary, fontSize = 8.sp)
+                        Text(HeikaLocale.t("读到这"), color = MaterialTheme.colorScheme.primary, fontSize = 8.sp)
                     } else if (chapter.read) {
-                        Text("已读", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp)
+                        Text(HeikaLocale.t("已读"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .8f), fontSize = 8.sp)
                     }
                 }
                 if (chapter.excerpt.isNotBlank()) {
@@ -1378,7 +1379,7 @@ private fun ChapterRow(
             if (owner) {
                 Icon(
                     HeikaIcons.More,
-                    contentDescription = "章节操作",
+                    contentDescription = HeikaLocale.t("章节操作"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp).clickable(onClick = onToggleMenu),
                 )
@@ -1389,9 +1390,9 @@ private fun ChapterRow(
                 Modifier.fillMaxWidth().padding(start = 44.dp, end = 20.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TextButton(onClick = { onMove(-1) }, enabled = canMoveUp) { Text("上移", fontSize = 10.sp) }
-                TextButton(onClick = { onMove(1) }, enabled = canMoveDown) { Text("下移", fontSize = 10.sp) }
-                TextButton(onClick = onRemove) { Text("移出合集", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { onMove(-1) }, enabled = canMoveUp) { Text(HeikaLocale.t("上移"), fontSize = 10.sp) }
+                TextButton(onClick = { onMove(1) }, enabled = canMoveDown) { Text(HeikaLocale.t("下移"), fontSize = 10.sp) }
+                TextButton(onClick = onRemove) { Text(HeikaLocale.t("移出合集"), fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -1411,14 +1412,14 @@ internal fun CollectionMetaDialog(
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(if (initial == null) "新建合集" else "编辑合集资料", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+        title = { Text(if (initial == null) HeikaLocale.t("新建合集") else HeikaLocale.t("编辑合集资料"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("名称必填，简介与封面可选。公开信息修改后会进入审核。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
+                Text(HeikaLocale.t("名称必填，简介与封面可选。公开信息修改后会进入审核。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
                 OutlinedTextField(
                     value = title,
                     onValueChange = { if (it.length <= 48) title = it },
-                    label = { Text("合集名称", fontSize = 11.sp) },
+                    label = { Text(HeikaLocale.t("合集名称"), fontSize = 11.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
@@ -1426,20 +1427,20 @@ internal fun CollectionMetaDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { if (it.length <= 240) description = it },
-                    label = { Text("简介（可选）", fontSize = 11.sp) },
+                    label = { Text(HeikaLocale.t("简介（可选）"), fontSize = 11.sp) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("类型", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text(HeikaLocale.t("类型"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("serial" to "连载", "tutorial" to "教程", "resource" to "资源").forEach { (key, label) ->
+                    listOf("serial" to HeikaLocale.t("连载"), "tutorial" to HeikaLocale.t("教程"), "resource" to HeikaLocale.t("资源")).forEach { (key, label) ->
                         MetaChip(label, kind == key) { kind = key }
                     }
                 }
-                Text("状态", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                Text(HeikaLocale.t("状态"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("ongoing" to "连载中", "completed" to "已完结").forEach { (key, label) ->
+                    listOf("ongoing" to HeikaLocale.t("连载中"), "completed" to HeikaLocale.t("已完结")).forEach { (key, label) ->
                         MetaChip(label, status == key) { status = key }
                     }
                 }
@@ -1447,10 +1448,10 @@ internal fun CollectionMetaDialog(
         },
         confirmButton = {
             TextButton(enabled = !busy && title.trim().length >= 2, onClick = { onSave(title, description, kind, status) }) {
-                if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp) else Text("保存")
+                if (busy) CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp) else Text(HeikaLocale.t("保存"))
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(HeikaLocale.t("取消")) } },
     )
 }
 

@@ -1,12 +1,14 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Download, Eye, EyeOff, FileText, KeyRound, Loader2, Lock, Mail, MessageCircle, MoreHorizontal, Pin, Plus, Search, Shield, ShieldCheck, Smartphone, Smile, User as UserIcon, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, Bookmark, Check, Copy, CornerUpLeft, Download, ExternalLink, Eye, EyeOff, FileText, Flag, Forward, KeyRound, Link2, ListChecks, Loader2, Lock, Mail, MessageCircle, MoreHorizontal, Pencil, Pin, Plus, RefreshCw, RotateCcw, Search, Shield, ShieldCheck, Smartphone, Smile, Star, Trash2, User as UserIcon, Users, X } from "lucide-react";
+import "./messages-imessage.css";
 import { browserDb } from "@/lib/browser-db";
 import { cloudFetch } from "@/lib/cloud";
 import { authRedirectUrl } from "@/lib/auth-redirect";
-import { promptInApp } from "@/lib/in-app-dialog";
+import { confirmInApp, promptInApp } from "@/lib/in-app-dialog";
 import { clearInboxSummary, readInboxSummary } from "@/lib/inbox-summary";
 import AnimatedNotice from "./AnimatedNotice";
 const RecoveryCodesPage = dynamic(() => import("./RecoveryCodesPage"), { ssr: false });
@@ -14,10 +16,11 @@ const InvitationWelcomePage = dynamic(() => import("./InvitationWelcomePage"), {
 import type { InvitationWelcome } from "./InvitationWelcomePage";
 import type { NoticeOptions } from "./NoticeBanner";
 import { compressUploadImage } from "@/lib/image-compression";
-import { DM_EXPIRED_TEXT, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes, type DmFileKind } from "@/lib/dm-files";
+import { DM_EXPIRED_TEXT, DM_FILE_LIMIT_MB, DM_IMAGE_EXPIRED_TEXT, DM_RETENTION_NOTE, daysUntil, dmFileExtension, dmKindFromName, dmKindLabel, formatDmBytes, type DmFileKind } from "@/lib/dm-files";
+import { uploadDmFileDirect } from "@/lib/dm-upload";
 import { formatUploadBytes, formatUploadEta, formatUploadSpeed, UploadSpeedMeter, type UploadProgressSnapshot } from "@/lib/upload-progress";
 import { ProfileBadgeMarks, type ProfileBadge } from "./ProfileBadgeList";
-import { chatApi, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
+import { chatApi, QUICK_REACTIONS, SAFETY_NOTICE, type ChatSettings } from "@/lib/chat-api";
 import { guardedExternalHref, updateClientSafetyPrefs } from "@/lib/safety-prefs-client";
 import MessageRiskNotice from "./MessageRiskNotice";
 const ChatComposerTools = dynamic(() => import("./ChatComposerTools"), { ssr: false });
@@ -28,7 +31,6 @@ const ChatSearchPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatS
 const ChatMediaPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatMediaPanel), { ssr: false });
 const ChatRequestsPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatRequestsPanel), { ssr: false });
 const ChatPrivacyPanel = dynamic(() => import("./ChatPanels").then((m) => m.ChatPrivacyPanel), { ssr: false });
-const MessageActionSheet = dynamic(() => import("./ChatPanels").then((m) => m.MessageActionSheet), { ssr: false });
 const ConversationActionSheet = dynamic(() => import("./ChatPanels").then((m) => m.ConversationActionSheet), { ssr: false });
 import { useChatBackground, isLightHexColor } from "@/lib/readingBackground";
 const CaptchaSlider = dynamic(() => import("./CaptchaSlider"), { ssr: false });
@@ -36,6 +38,16 @@ type Profile = { id: string; nickname: string; bio: string; avatar_url?: string 
 type Room = { id: string; user_a: string; user_b: string; created_at?: string };
 /** 撤回窗口（秒），与服务端 180 秒保持一致。 */
 const RECALL_SECONDS = 180;
+/** 超过 50 MB 且处于移动数据/省流模式时，先弹出应用内确认。 */
+const LARGE_UPLOAD_CONFIRM_BYTES = 50 * 1024 * 1024;
+function isMeteredConnection(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as Navigator & {
+    connection?: { type?: string; saveData?: boolean };
+  }).connection;
+  if (!conn) return false;
+  return conn.type === "cellular" || conn.saveData === true;
+}
 const RISK_CATEGORY_LABELS: Record<string, string> = {
   offsite_contact: "站外联系方式引流",
   privacy_leak: "隐私信息",
@@ -148,6 +160,16 @@ type Message = {
   reactions?: Array<{ message_id: string; user_id: string; emoji: string }>;
   /** 乐观发送中的本地气泡，服务端确认后由真实消息替换。 */
   pending?: boolean;
+  /** 发送失败的本地气泡，保留并复用同一 id 作为幂等 nonce 重试。 */
+  failed?: boolean;
+  sendError?: string;
+};
+type SpotlightRect = { left: number; top: number; width: number; height: number };
+type SpotlightTarget = {
+  message: Message;
+  rect: SpotlightRect;
+  mine: boolean;
+  structured: boolean;
 };
 /** 私聊附件类型对应的徽标文字。 */
 function dmKindBadge(value: DmFileKind): string {
@@ -283,6 +305,7 @@ export default function Messages({
     title: string;
     body: string;
     requiresConfirm: boolean;
+    nonce?: string;
   } | null>(null);
   const [incomingRisk, setIncomingRisk] = useState<{ level: 1 | 2 | 3; title: string; body: string; categories: string[] } | null>(null);
   const [linkPreview, setLinkPreview] = useState<{ url: string; id: string; title: string; cover: string | null; type: string } | null>(null);
@@ -310,7 +333,76 @@ export default function Messages({
     setActive(room);
     onConversationChange?.(room !== null);
   }, [onConversationChange]);
-  const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  const [spotlight, setSpotlight] = useState<SpotlightTarget | null>(null);
+  const [spotlightClosing, setSpotlightClosing] = useState(false);
+  const spotlightCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendingRef = useRef(false);
+  const lastSendStampRef = useRef(0);
+  const flyInOwnIdsRef = useRef<Set<string>>(new Set());
+  const flyInPeerIdsRef = useRef<Set<string>>(new Set());
+  const suppressNextClickRef = useRef(false);
+  const selectedMessage = spotlight?.message ?? null;
+  const shouldSkipSpotlightAnim = () => {
+    if (typeof window === "undefined") return true;
+    const root = document.documentElement;
+    const motionMode = root.getAttribute("data-motion-mode");
+    const turboMode = root.getAttribute("data-turbo-mode");
+    if (turboMode === "on" || turboMode === "true") return true;
+    if (motionMode === "reduce" || motionMode === "minimal") return true;
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  };
+  const closeSpotlight = useCallback(() => {
+    if (spotlightCloseTimer.current) {
+      clearTimeout(spotlightCloseTimer.current);
+      spotlightCloseTimer.current = null;
+    }
+    if (shouldSkipSpotlightAnim()) {
+      setSpotlightClosing(false);
+      setSpotlight(null);
+      return;
+    }
+    setSpotlightClosing(true);
+    spotlightCloseTimer.current = setTimeout(() => {
+      spotlightCloseTimer.current = null;
+      setSpotlightClosing(false);
+      setSpotlight(null);
+    }, 160);
+  }, []);
+  const openSpotlight = useCallback((message: Message, bubbleEl: HTMLElement | null) => {
+    if (spotlightCloseTimer.current) {
+      clearTimeout(spotlightCloseTimer.current);
+      spotlightCloseTimer.current = null;
+    }
+    setSpotlightClosing(false);
+    const vw = typeof window !== "undefined" ? window.innerWidth : 390;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 844;
+    const rawRect = bubbleEl?.getBoundingClientRect();
+    const rect: SpotlightRect = rawRect && rawRect.width > 0 && rawRect.height > 0
+      ? { left: rawRect.left, top: rawRect.top, width: rawRect.width, height: rawRect.height }
+      : { left: Math.max(16, vw / 2 - 120), top: Math.max(120, vh / 2 - 40), width: Math.min(240, vw - 32), height: 64 };
+    const structuredShare = message.metadata && typeof message.metadata === "object" ? (message.metadata as { share?: unknown }).share : null;
+    const structured = Boolean(structuredShare) || ["file", "work", "collection", "image", "video", "ai_resource", "profile", "profile_share", "collection_share"].includes(message.message_type || "");
+    setSpotlight({
+      message,
+      rect,
+      mine: message.sender_id === user?.id,
+      structured,
+    });
+  }, [user?.id]);
+  useEffect(() => () => {
+    if (spotlightCloseTimer.current) clearTimeout(spotlightCloseTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!spotlight) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSpotlight();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [spotlight, closeSpotlight]);
   // 输入框随内容自然增高，到上限后内部滚动；不改变消息区布局。
   useEffect(() => {
     const el = textareaRef.current;
@@ -324,6 +416,17 @@ export default function Messages({
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
   const mediaRequests = useRef(new Set<string>());
+  const uploadXhrsRef = useRef<Record<string, XMLHttpRequest | null>>({});
+  const cancelledUploadsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const xhrs = uploadXhrsRef.current;
+    return () => {
+      for (const id of Object.keys(xhrs)) {
+        try { xhrs[id]?.abort(); } catch { /* ignore */ }
+        delete xhrs[id];
+      }
+    };
+  }, []);
   const refreshing = useRef(false);
   const refreshQueued = useRef(false);
   const [media, setMedia] = useState<Record<string, string>>({});
@@ -567,7 +670,18 @@ export default function Messages({
       const data = await chatApi.history(room.id, older && messages[0] ? messages[0].created_at : undefined);
       const rows = (data.items ?? []) as unknown as Message[];
       setHasMore(Boolean(data.has_more));
-      setMessages((old) => (older ? [...rows, ...old] : rows));
+      if (!older) {
+        flyInOwnIdsRef.current.clear();
+        flyInPeerIdsRef.current.clear();
+      }
+      setMessages((old) => {
+        if (older) return [...rows, ...old];
+        const serverIds = new Set(rows.map((r) => r.id));
+        const keepLocal = old.filter(
+          (m) => m.conversation_id === room.id && (m.pending || m.failed) && !serverIds.has(m.id),
+        );
+        return keepLocal.length ? [...rows, ...keepLocal] : rows;
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "消息加载失败");
       if (!older) setHasMore(false);
@@ -614,6 +728,11 @@ export default function Messages({
                 const next = [...old];
                 next[index] = { ...next[index], ...row };
                 return next;
+              }
+              if (row.sender_id !== user.id) {
+                flyInPeerIdsRef.current.add(row.id);
+              } else if (!flyInOwnIdsRef.current.has(row.id)) {
+                flyInOwnIdsRef.current.add(row.id);
               }
               return [...old, row];
             });
@@ -1112,134 +1231,177 @@ export default function Messages({
       });
   }, [db, user?.id, initialPeer]);
   const send = async (retry?: { id: string; body: string }, confirmed = false) => {
-    if (!db || !active || busy) return;
+    if (!db || !active) return;
     const content = editing ? draft.trim() : (retry?.body ?? draft.trim());
     if (!content) return;
-
-    // 编辑模式：更新原消息，不新建。
-    if (editing) {
-      const target = editing;
-      setBusy(true);
-      try {
-        const updated = await chatApi.edit(active.id, target.id, content, target.edit_count ?? 0);
-        setMessages((old) => old.map((m) => (m.id === target.id ? { ...m, ...updated } : m)));
-        setEditing(null);
-        setDraft("");
-      } catch (e) { setError(e instanceof Error ? e.message : "编辑失败"); }
-      finally { setBusy(false); }
-      return;
-    }
-
-    // 输入栏里的站内链接：转为结构化分享，不发送裸链接。
-    if (linkPreview && !retry) {
-      const preview = linkPreview;
-      setBusy(true);
-      try {
-        const response = await cloudFetch("/api/v1/share", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "send", resourceType: preview.type, resourceId: preview.id,
-            note: draft.replace(preview.url, "").trim().slice(0, 200),
-            targets: [{ peerId: peer }],
-            idempotencyKey: `${active.id}:${preview.id}:${crypto.randomUUID()}`,
-          }),
-        });
-        const json = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(json?.error || "分享发送失败");
-        const failed = (json?.data?.results ?? []).find((item: { ok?: boolean }) => item?.ok === false);
-        if (failed) throw new Error(failed.error || "分享发送失败");
-        setDraft(""); setLinkPreview(null);
-        await load(active);
-        void refresh();
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "分享发送失败");
-      } finally { setBusy(false); }
-      return;
-    }
-
-    // 发送前保护：任何风险等级（L1/L2/L3）都立即弹窗提醒并分层展示；L3/凭证需确认或脱敏。
-    if (!confirmed) {
-      setBusy(true);
-      setScanning(true);
-      try {
-        const scan = await chatApi.scan(content, peer);
-        const level = Math.max(0, Math.min(3, Number(scan.level) || 0)) as 0 | 1 | 2 | 3;
-        if (level > 0 || scan.requires_confirm) {
-          const notice = parseRiskNotice(scan.notice);
-          const categories = scan.categories || [];
-          setGuard({
-            text: content, redacted: scan.redacted || content,
-            labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
-            severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
-            level: Math.max(1, level) as 1 | 2 | 3,
-            categories,
-            title: riskTitle(level, notice.title),
-            body: notice.body || riskBody(level, categories),
-            requiresConfirm: Boolean(scan.requires_confirm),
-          });
-          setBusy(false);
-          return;
-        }
-      } catch { /* 检测服务异常不阻断普通聊天，服务端仍会最终校验 */ }
-      finally { setScanning(false); }
-    }
-
-    const nonce = retry?.id ?? crypto.randomUUID();
+    // 同步互斥锁 + 300ms 防抖守卫（置于 chatApi.scan 之前，彻底杜绝弱网连点/连按 Enter 重复发消息与多铸 UUID）。
+    const attemptStamp = Date.now();
+    if (sendingRef.current || busy) return;
+    if (!retry && !confirmed && attemptStamp - lastSendStampRef.current < 300) return;
+    sendingRef.current = true;
+    lastSendStampRef.current = attemptStamp;
     setBusy(true);
-    setFailed(null);
-    // 乐观气泡：用 nonce 作临时 id，发送成功后替换为服务端消息。
-    const optimistic: Message = {
-      id: nonce, conversation_id: active.id, sender_id: user!.id,
-      body: content, created_at: new Date().toISOString(), reply_to: quote?.id ?? null,
-      pending: true,
-    };
-    setMessages((old) => (old.some((m) => m.id === nonce) ? old : [...old, optimistic]));
+
     try {
-      const row = await chatApi.send(active.id, content, nonce, { reply: quote?.id ?? null, confirmed });
-      const merged: Message = {
-        ...(row as Message),
-        reply_to: quote?.id ?? null,
-        risk_level: row.risk_level ?? row.risk?.level ?? null,
-        risk_categories: row.risk_categories ?? row.risk?.categories ?? null,
-        risk_event_id: row.risk_event_id ?? row.risk?.event_id ?? null,
-      };
-      setMessages((old) => old.map((m) => (m.id === nonce ? merged : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i));
-      setDraft("");
-      setQuote(null);
-      requestAnimationFrame(() => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }));
-      void refresh();
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "发送失败，可点击重试";
-      // 服务端 428 兜底：撤回乐观气泡，弹出确认面板。
-      if (/确认/.test(message)) {
-        setMessages((old) => old.filter((m) => m.id !== nonce));
+      // 编辑模式：更新原消息，不新建。
+      if (editing) {
+        const target = editing;
         try {
-          const scan = await chatApi.scan(content, peer);
-          const level = Math.max(1, Math.min(3, Number(scan.level) || 1)) as 1 | 2 | 3;
-          const notice = parseRiskNotice(scan.notice);
-          const categories = scan.categories || [];
-          setGuard({
-            text: content, redacted: scan.redacted || content,
-            labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
-            severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
-            level, categories,
-            title: riskTitle(level, notice.title),
-            body: notice.body || riskBody(level, categories),
-            requiresConfirm: Boolean(scan.requires_confirm),
-          });
-        } catch { setError(message); }
-        setBusy(false);
+          const updated = await chatApi.edit(active.id, target.id, content, target.edit_count ?? 0);
+          setMessages((old) => old.map((m) => (m.id === target.id ? { ...m, ...updated } : m)));
+          setEditing(null);
+          setDraft("");
+        } catch (e) { setError(e instanceof Error ? e.message : "编辑失败"); }
         return;
       }
-      // 失败气泡保留，复用同一 nonce 重试（幂等）。
-      setFailed({ id: nonce, body: content });
-      setError(message);
-    } finally { setBusy(false); }
+
+      // 输入栏里的站内链接：转为结构化分享，不发送裸链接。
+      if (linkPreview && !retry) {
+        const preview = linkPreview;
+        try {
+          const response = await cloudFetch("/api/v1/share", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "send", resourceType: preview.type, resourceId: preview.id,
+              note: draft.replace(preview.url, "").trim().slice(0, 200),
+              targets: [{ peerId: peer }],
+              idempotencyKey: `${active.id}:${preview.id}:${crypto.randomUUID()}`,
+            }),
+          });
+          const json = await response.json().catch(() => null);
+          if (!response.ok) throw new Error(json?.error || "分享发送失败");
+          const failed = (json?.data?.results ?? []).find((item: { ok?: boolean }) => item?.ok === false);
+          if (failed) throw new Error(failed.error || "分享发送失败");
+          setDraft(""); setLinkPreview(null);
+          await load(active);
+          void refresh();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "分享发送失败");
+        }
+        return;
+      }
+
+      // 在最开始即冻结唯一幂等 nonce，后续检测、重试均复用该值。
+      const nonce = retry?.id ?? crypto.randomUUID();
+      const restoredDraft = !retry ? draft : "";
+      const restoredQuote = !retry ? quote : null;
+      const replyToId = retry
+        ? (messages.find((m) => m.id === retry.id)?.reply_to ?? quote?.id ?? null)
+        : (quote?.id ?? null);
+
+      const restoreComposerIfEmpty = () => {
+        setDraft((current) => (current.trim() ? current : (restoredDraft.trim() ? restoredDraft : content)));
+        if (restoredQuote) setQuote((current) => current ?? restoredQuote);
+      };
+
+      setFailed((prev) => (prev?.id === nonce ? null : prev));
+      setError("");
+      if (!retry) {
+        setDraft("");
+        setQuote(null);
+      }
+      // 立即插入乐观气泡（零等待），已有同 nonce 的失败气泡则原地切换为发送中。
+      flyInOwnIdsRef.current.add(nonce);
+      const optimistic: Message = {
+        id: nonce, conversation_id: active.id, sender_id: user!.id,
+        body: content, created_at: new Date().toISOString(), reply_to: replyToId,
+        pending: true, failed: false, sendError: undefined,
+      };
+      setMessages((old) =>
+        old.some((m) => m.id === nonce)
+          ? old.map((m) => (m.id === nonce ? { ...m, body: content, pending: true, failed: false, sendError: undefined } : m))
+          : [...old, optimistic],
+      );
+      requestAnimationFrame(() => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }));
+
+      // 发送前保护：任何风险等级（L1/L2/L3）都立即弹窗提醒并分层展示；L3/凭证需确认或脱敏。
+      if (!confirmed) {
+        setScanning(true);
+        try {
+          const scan = await chatApi.scan(content, peer);
+          const level = Math.max(0, Math.min(3, Number(scan.level) || 0)) as 0 | 1 | 2 | 3;
+          if (level > 0 || scan.requires_confirm) {
+            const notice = parseRiskNotice(scan.notice);
+            const categories = scan.categories || [];
+            setMessages((old) => old.filter((m) => m.id !== nonce));
+            flyInOwnIdsRef.current.delete(nonce);
+            restoreComposerIfEmpty();
+            setGuard({
+              text: content, redacted: scan.redacted || content,
+              labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
+              severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+              level: Math.max(1, level) as 1 | 2 | 3,
+              categories,
+              title: riskTitle(level, notice.title),
+              body: notice.body || riskBody(level, categories),
+              requiresConfirm: Boolean(scan.requires_confirm),
+              nonce,
+            });
+            return;
+          }
+        } catch { /* 检测服务异常不阻断普通聊天，服务端仍会最终校验 */ }
+        finally { setScanning(false); }
+      }
+
+      try {
+        const row = await chatApi.send(active.id, content, nonce, { reply: replyToId, confirmed });
+        const merged: Message = {
+          ...(row as Message),
+          pending: false,
+          failed: false,
+          sendError: undefined,
+          reply_to: (row as Message).reply_to ?? replyToId,
+          risk_level: row.risk_level ?? row.risk?.level ?? null,
+          risk_categories: row.risk_categories ?? row.risk?.categories ?? null,
+          risk_event_id: row.risk_event_id ?? row.risk?.event_id ?? null,
+        };
+        setMessages((old) => old.map((m) => (m.id === nonce ? merged : m)).filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i));
+        setFailed((prev) => (prev?.id === nonce ? null : prev));
+        requestAnimationFrame(() => list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }));
+        void refresh();
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "发送失败，可点击重试";
+        // 服务端 428 兜底：撤回乐观气泡，恢复草稿并弹出确认面板。
+        if (/确认/.test(message)) {
+          setMessages((old) => old.filter((m) => m.id !== nonce));
+          flyInOwnIdsRef.current.delete(nonce);
+          restoreComposerIfEmpty();
+          try {
+            const scan = await chatApi.scan(content, peer);
+            const level = Math.max(1, Math.min(3, Number(scan.level) || 1)) as 1 | 2 | 3;
+            const notice = parseRiskNotice(scan.notice);
+            const categories = scan.categories || [];
+            setGuard({
+              text: content, redacted: scan.redacted || content,
+              labels: [...new Set(scan.redactions.map((item) => item.label))].slice(0, 3),
+              severity: Math.max(0, ...scan.redactions.map((item) => item.severity)),
+              level, categories,
+              title: riskTitle(level, notice.title),
+              body: notice.body || riskBody(level, categories),
+              requiresConfirm: Boolean(scan.requires_confirm),
+              nonce,
+            });
+          } catch { setError(message); }
+          return;
+        }
+        // 失败气泡保留，复用同一 nonce 重试（幂等）。
+        setMessages((old) =>
+          old.map((m) => (m.id === nonce ? { ...m, pending: false, failed: true, sendError: message } : m)),
+        );
+        setFailed({ id: nonce, body: content });
+        setError(message);
+      }
+    } finally {
+      sendingRef.current = false;
+      setScanning(false);
+      setBusy(false);
+    }
   };
 
-  // 私聊上传走 XHR：fetch 无法上报上传进度，XHR.upload.onprogress 才能拿到已传字节。
+  // 私聊上传改为直传通道（支持 300MB 级大文件），通过 onXhr 记录实例以便随时取消。
   const uploadChatFile = async (
+    taskId: string,
     conversationId: string,
     file: File,
     name: string,
@@ -1248,36 +1410,33 @@ export default function Messages({
     if (!db) throw new Error("请先登录");
     const { data: session } = await db.auth.getSession();
     if (!session.session) throw new Error("请先登录");
-    const form = new FormData();
-    form.append("conversation", conversationId);
-    form.append("file", file, name);
-    form.append("name", name);
-    return new Promise<{ path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/v1/messages/upload", true);
-      xhr.setRequestHeader("Authorization", `Bearer ${session.session.access_token}`);
-      xhr.upload.onprogress = (event) => {
-        if (!onProgress || !event.lengthComputable) return;
+    if (cancelledUploadsRef.current.has(taskId)) throw new Error("上传已取消");
+    return uploadDmFileDirect({
+      conversationId,
+      file,
+      name,
+      token: session.session.access_token,
+      onProgress: (snapshot) => {
+        if (!onProgress || cancelledUploadsRef.current.has(taskId)) return;
         onProgress({
-          loaded: event.loaded,
-          total: event.total || file.size,
-          percent: event.total ? Math.min(100, Math.round((event.loaded / event.total) * 100)) : 0,
+          loaded: snapshot.loaded,
+          total: snapshot.total,
+          percent: snapshot.percent,
           speed: 0,
           eta: 0,
         });
-      };
-      xhr.onload = () => {
-        let json: { error?: string; data?: unknown } | null = null;
-        try { json = JSON.parse(xhr.responseText); } catch { json = null; }
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve((json?.data ?? json) as { path: string; name: string; size: number; mime: string; kind: string; label: string; expiresAt?: string });
+      },
+      onXhr: (xhr) => {
+        if (!xhr) {
+          uploadXhrsRef.current[taskId] = null;
           return;
         }
-        reject(new Error(json?.error || "文件上传失败，请稍后重试"));
-      };
-      xhr.onerror = () => reject(new Error("网络异常，文件上传失败，请重试"));
-      xhr.onabort = () => reject(new Error("上传已取消"));
-      xhr.send(form);
+        if (cancelledUploadsRef.current.has(taskId)) {
+          try { xhr.abort(); } catch { /* ignore */ }
+          return;
+        }
+        uploadXhrsRef.current[taskId] = xhr;
+      },
     });
   };
 
@@ -1286,14 +1445,37 @@ export default function Messages({
     setPendingUploads((old) => (old[id] ? { ...old, [id]: { ...old[id], ...patch } } : old));
   }, []);
 
+  /** 取消上传或移除失败占位气泡，并安全中止 XHR 与释放预览地址。 */
+  const cancelPendingUpload = useCallback((id: string) => {
+    cancelledUploadsRef.current.add(id);
+    const xhr = uploadXhrsRef.current[id];
+    if (xhr) {
+      try { xhr.abort(); } catch { /* ignore */ }
+      delete uploadXhrsRef.current[id];
+    }
+    setPendingUploads((old) => {
+      const task = old[id];
+      if (task?.previewUrl) {
+        try { URL.revokeObjectURL(task.previewUrl); } catch { /* ignore */ }
+      }
+      if (!task) return old;
+      const next = { ...old };
+      delete next[id];
+      return next;
+    });
+    setMessages((old) => old.filter((m) => m.id !== id));
+  }, []);
+
   /** 私聊附件发送：先插入乐观气泡并显示进度条，上传成功后替换为服务端消息，失败可重试。 */
   const runAttachmentUpload = async (task: PendingUpload) => {
     const conversationId = active?.id;
     if (!conversationId || !user) return;
+    cancelledUploadsRef.current.delete(task.id);
     const meter = new UploadSpeedMeter();
     patchUpload(task.id, { status: "uploading", percent: 0, loaded: 0, speed: 0, eta: 0, error: undefined });
     try {
-      const uploaded = await uploadChatFile(conversationId, task.file, task.name, (snapshot) => {
+      const uploaded = await uploadChatFile(task.id, conversationId, task.file, task.name, (snapshot) => {
+        if (cancelledUploadsRef.current.has(task.id)) return;
         const measured = meter.update(snapshot.loaded, snapshot.total);
         patchUpload(task.id, {
           percent: measured.percent,
@@ -1303,6 +1485,10 @@ export default function Messages({
           eta: measured.eta,
         });
       });
+      if (cancelledUploadsRef.current.has(task.id)) {
+        cancelledUploadsRef.current.delete(task.id);
+        return;
+      }
       patchUpload(task.id, { status: "sending", percent: 100, loaded: task.total, total: task.total, speed: 0, eta: 0 });
       const isImage = uploaded.kind === "image";
       const row = isImage
@@ -1325,8 +1511,14 @@ export default function Messages({
       if (task.previewUrl) URL.revokeObjectURL(task.previewUrl);
       void refresh();
     } catch (e) {
+      if (cancelledUploadsRef.current.has(task.id)) {
+        cancelledUploadsRef.current.delete(task.id);
+        return;
+      }
       const message = e instanceof Error ? e.message : "文件上传失败，请重试";
       patchUpload(task.id, { status: "failed", error: message });
+    } finally {
+      delete uploadXhrsRef.current[task.id];
     }
   };
 
@@ -1342,6 +1534,7 @@ export default function Messages({
       pending: true,
       metadata: { file: { name: task.name, size: task.size, mime: task.file.type || "", kind: task.kind, label: dmKindLabel(task.kind) } },
     };
+    flyInOwnIdsRef.current.add(task.id);
     setMessages((old) => (old.some((m) => m.id === task.id) ? old : [...old, optimistic]));
     setPendingUploads((old) => ({ ...old, [task.id]: task }));
   };
@@ -1351,6 +1544,13 @@ export default function Messages({
     setBusy(true);
     try {
       const compressedFile = await compressUploadImage(file);
+      if (compressedFile.size > LARGE_UPLOAD_CONFIRM_BYTES && isMeteredConnection()) {
+        const proceed = await confirmInApp(
+          `图片大小为 ${formatDmBytes(compressedFile.size)}，当前可能处于移动数据或省流模式，是否继续上传？（单文件上限 ${DM_FILE_LIMIT_MB.free} / ${DM_FILE_LIMIT_MB.plus} / ${DM_FILE_LIMIT_MB.pro} MB）`,
+          { title: "大文件上传确认", confirmLabel: "继续上传", cancelLabel: "取消" },
+        );
+        if (!proceed) return;
+      }
       const name = compressedFile.name || `image-${Date.now()}.jpg`;
       const kind = dmKindFromName(name, compressedFile.type || "image/jpeg") as DmFileKind;
       const task: PendingUpload = {
@@ -1380,6 +1580,13 @@ export default function Messages({
     setBusy(true);
     try {
       // 全类型开放：任意后缀均可发送，仅保留大小上限（服务端按会员等级校验）。
+      if (file.size > LARGE_UPLOAD_CONFIRM_BYTES && isMeteredConnection()) {
+        const proceed = await confirmInApp(
+          `文件大小为 ${formatDmBytes(file.size)}，当前可能处于移动数据或省流模式，是否继续上传？（单文件上限 ${DM_FILE_LIMIT_MB.free} / ${DM_FILE_LIMIT_MB.plus} / ${DM_FILE_LIMIT_MB.pro} MB）`,
+          { title: "大文件上传确认", confirmLabel: "继续上传", cancelLabel: "取消" },
+        );
+        if (!proceed) return;
+      }
       const kind = dmKindFromName(file.name, file.type || "") as DmFileKind;
       const task: PendingUpload = {
         id: crypto.randomUUID(),
@@ -1406,6 +1613,7 @@ export default function Messages({
   const retryPendingUpload = (id: string) => {
     const task = pendingUploads[id];
     if (!task || task.status !== "failed") return;
+    cancelledUploadsRef.current.delete(id);
     void runAttachmentUpload(task);
   };
 
@@ -2261,32 +2469,255 @@ export default function Messages({
           ...(settings?.theme ? { ["--chat-theme" as string]: settings.theme } : {}),
           ...(settings?.bubble_color ? { ["--chat-bubble" as string]: settings.bubble_color } : {}),
           ...(settings?.font_scale ? { ["--chat-font-scale" as string]: settings.font_scale } : {}),
-        } as React.CSSProperties}>
-          {selectedMessage && (() => {
-            const mine = selectedMessage.sender_id === user!.id;
-            const sentAt = new Date(selectedMessage.created_at).getTime();
-            // 服务端窗口 180 秒，前端留 5 秒余量，避免"显示还剩 1 秒却失败"。
-            const canRecall = mine && !selectedMessage.recalled && sentAt + (RECALL_SECONDS - 5) * 1000 > now;
-            const canEdit = mine && !selectedMessage.recalled && !selectedMessage.media_path && sentAt + (900 - 5) * 1000 > now;
+        } as CSSProperties}>
+          {(() => {
+            const renderBubbleInner = (m: Message, forSpotlight = false): ReactNode => {
+              const uploadTask = pendingUploads[m.id] || null;
+              return (
+                <>
+                  {m.reply_to && (
+                    <div className="chat-quote" onClick={forSpotlight ? undefined : () => {
+                      const target = messages.find((x) => x.id === m.reply_to);
+                      if (target) { const el = document.getElementById(`msg-${target.id}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+                    }}>
+                      <strong>{messages.find((x) => x.id === m.reply_to)?.sender_id === user.id ? "你" : names[peer]?.nickname || "原消息"}</strong>
+                      <span>{messages.find((x) => x.id === m.reply_to)?.body || "原消息不可用"}</span>
+                    </div>
+                  )}
+                  {m.recalled ? (
+                    <p className="message-recalled">{m.sender_id === user.id ? "你撤回了一条消息" : "对方撤回了一条消息"}</p>
+                  ) : (
+                    <>
+                      {uploadTask && (
+                        <div className={`chat-upload-card kind-${uploadTask.kind} status-${uploadTask.status}`}>
+                          {uploadTask.kind === "image" && uploadTask.previewUrl ? (
+                            <div className="chat-upload-preview">
+                              <img src={uploadTask.previewUrl} alt="正在发送的图片" decoding="async" />
+                              <span className="chat-upload-preview-mask" />
+                            </div>
+                          ) : (
+                            <div className="chat-upload-file">
+                              <span className={`chat-file-icon kind-${uploadTask.kind}`}>{dmKindBadge(uploadTask.kind)}</span>
+                              <span className="chat-file-copy">
+                                <strong>{uploadTask.name}</strong>
+                                <small>
+                                  {uploadTask.status === "uploading"
+                                    ? `${formatUploadBytes(uploadTask.loaded)} / ${formatUploadBytes(uploadTask.total)} · ${dmKindLabel(uploadTask.kind)}`
+                                    : `${formatUploadBytes(uploadTask.size)} · ${dmKindLabel(uploadTask.kind)}`}
+                                </small>
+                              </span>
+                            </div>
+                          )}
+                          <div className="chat-upload-progress">
+                            <div className="chat-upload-bar"><i style={{ width: `${uploadTask.percent}%` }} /></div>
+                            <div className="chat-upload-meta">
+                              {uploadTask.status === "failed" ? (
+                                <>
+                                  <span className="chat-upload-error">{uploadTask.error || "上传失败"}</span>
+                                  {!forSpotlight && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="chat-upload-retry"
+                                        onClick={(event) => { event.stopPropagation(); retryPendingUpload(uploadTask.id); }}
+                                      >重试</button>
+                                      <button
+                                        type="button"
+                                        className="chat-upload-retry"
+                                        style={{ marginLeft: 0, borderColor: "var(--line)", background: "transparent", color: "var(--muted)" }}
+                                        onClick={(event) => { event.stopPropagation(); cancelPendingUpload(uploadTask.id); }}
+                                      >移除</button>
+                                    </>
+                                  )}
+                                </>
+                              ) : uploadTask.status === "sending" ? (
+                                <span className="chat-upload-tip">已上传，正在发送…</span>
+                              ) : (
+                                <>
+                                  <span className="chat-upload-tip">
+                                    {uploadTask.kind === "image" && uploadTask.total >= 5 * 1024 * 1024
+                                      ? `${uploadTask.percent}% · ${formatUploadBytes(uploadTask.loaded)}/${formatUploadBytes(uploadTask.total)} · ${formatUploadSpeed(uploadTask.speed)} · ${formatUploadEta(uploadTask.eta)}`
+                                      : `${uploadTask.percent}% · ${formatUploadSpeed(uploadTask.speed)} · ${formatUploadEta(uploadTask.eta)}`}
+                                  </span>
+                                  {!forSpotlight && (
+                                    <button
+                                      type="button"
+                                      className="chat-upload-retry"
+                                      style={{ borderColor: "var(--line)", background: "transparent", color: "var(--muted)" }}
+                                      onClick={(event) => { event.stopPropagation(); cancelPendingUpload(uploadTask.id); }}
+                                    >取消</button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {(() => {
+                        const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
+                        if (!share) return null;
+                        return <DmShareCard card={share} onOpen={(url) => {
+                          if (forSpotlight) return;
+                          const targetId = share.resourceId || share.commentId || share.snapshot?.commentId || "";
+                          const targetType = share.resourceType || (share.commentId || share.commentSnippet ? "comment" : "post");
+                          if (url.startsWith("/videos?") && typeof window !== "undefined") {
+                            window.location.href = url;
+                            return;
+                          }
+                          if (onOpenResource && targetId) { onOpenResource(targetType, targetId, url); return; }
+                          openMessageUrl(url, onOpenResource);
+                        }} />;
+                      })()}
+                      {(() => {
+                        if (m.message_type !== "file") return null;
+                        if (uploadTask) return null;
+                        const file = m.metadata && typeof m.metadata === "object"
+                          ? (m.metadata as { file?: { path?: string | null; name?: string; size?: number; mime?: string; kind?: string; label?: string; expired?: boolean; expiresAt?: string } }).file
+                          : null;
+                        const expired = Boolean(m.media_expired_at || file?.expired);
+                        const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as DmFileKind;
+                        const label = file?.label || dmKindLabel(kind);
+                        const kindBadge = dmKindBadge;
+                        const fileName = file?.name || "文件";
+                        const badge = expired ? "" : (() => {
+                          const expires = m.media_expires_at || file?.expiresAt;
+                          const days = daysUntil(expires);
+                          if (!expires || days > 3) return "到期自动清理";
+                          return days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`;
+                        })();
+                        if (expired || !file?.path) {
+                          if (!expired && !file) return null;
+                          return (
+                            <div className={`chat-file-card is-expired kind-${kind}`}>
+                              <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
+                              <span className="chat-file-copy">
+                                <strong>{fileName}</strong>
+                                <small>{kind === "image" ? DM_IMAGE_EXPIRED_TEXT : DM_EXPIRED_TEXT} · {label}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
+                              </span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className={`chat-file-card kind-${kind}`}>
+                            <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
+                            <span className="chat-file-copy">
+                              <strong>{fileName}</strong>
+                              <small>{label} · {formatDmBytes(Number(file.size) || 0)} · {badge}</small>
+                            </span>
+                            {!forSpotlight && (
+                              <button type="button" aria-label={`下载 ${fileName}`} disabled={downloading === m.id}
+                                onClick={(event) => { event.stopPropagation(); void downloadAttachment(m.id, file.path!, fileName); }}>
+                                {downloading === m.id ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {!uploadTask && m.body !== "[图片]" && m.body !== "[拍摄]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
+                        <RichMessageBody body={m.body} onOpenResource={forSpotlight ? undefined : onOpenResource} />
+                      )}
+                      {media[m.id] && !uploadTask && (
+                        <div className="chat-image-wrap">
+                          <img
+                            src={media[m.id]}
+                            alt="聊天图片"
+                            loading="lazy"
+                            decoding="async"
+                            data-heika-viewer={forSpotlight ? undefined : "true"}
+                            data-heika-viewer-group={forSpotlight ? undefined : "chat"}
+                            onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
+                            style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain", cursor: forSpotlight ? "default" : "zoom-in" }}
+                          />
+                          {(() => {
+                            const days = daysUntil(m.media_expires_at);
+                            if (!m.media_expires_at || days > 3) return null;
+                            return <span className="chat-expiry-badge">{days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`}</span>;
+                          })()}
+                        </div>
+                      )}
+                      {!m.recalled && !media[m.id] && (m.message_type === "image" || m.media_path === null && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at)) && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at) && (
+                        <div className="chat-file-card is-expired kind-image">
+                          <span className="chat-file-icon kind-image">IMG</span>
+                          <span className="chat-file-copy">
+                            <strong>图片已过期</strong>
+                            <small>{DM_IMAGE_EXPIRED_TEXT}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
+                          </span>
+                        </div>
+                      )}
+                      {m.edited_at && <small className="message-edited">已编辑</small>}
+                    </>
+                  )}
+                </>
+              );
+            };
+            const chatCustomBgMode = chatBg.mode === "default" ? undefined : (chatBg.mode === "solid" && isLightHexColor(chatBg.solidColorHex) ? "light" : "dark");
+            const spotlightStyle = {
+              ...(settings?.theme ? { ["--chat-theme" as string]: settings.theme } : {}),
+              ...(settings?.bubble_color ? { ["--chat-bubble" as string]: settings.bubble_color } : {}),
+              ...(settings?.font_scale ? { ["--chat-font-scale" as string]: settings.font_scale } : {}),
+            } as CSSProperties;
             return (
-              <MessageActionSheet
-                message={selectedMessage}
-                mine={mine}
+              <>
+          {spotlight && (() => {
+            const target = spotlight.message;
+            const mine = spotlight.mine;
+            const sentAt = new Date(target.created_at).getTime();
+            const isLocalOnly = Boolean(target.pending || target.failed);
+            // 服务端窗口 180 秒，前端留 5 秒余量，避免"显示还剩 1 秒却失败"。
+            const canRecall = mine && !isLocalOnly && !target.recalled && sentAt + (RECALL_SECONDS - 5) * 1000 > now;
+            const canEdit = mine && !isLocalOnly && !target.recalled && !target.media_path && sentAt + (900 - 5) * 1000 > now;
+            const firstLink = !target.recalled
+              ? parseMessageLinkSegments(target.body).find((seg): seg is Extract<MessageLinkSegment, { kind: "link" }> => seg.kind === "link") ?? null
+              : null;
+            const myEmojis = (reactions[target.id] || []).filter((r) => r.user_id === user!.id).map((r) => r.emoji);
+            return (
+              <MessageSpotlightMenu
+                target={spotlight}
+                closing={spotlightClosing}
+                bubbleStyle={spotlightStyle}
+                customBgMode={chatCustomBgMode}
                 canRecall={canRecall}
                 canEdit={canEdit}
-                onClose={() => setSelectedMessage(null)}
-                onReact={(emoji) => { void doReact(selectedMessage, emoji); setSelectedMessage(null); }}
+                firstLinkUrl={firstLink?.url ?? null}
+                activeEmojis={myEmojis}
+                previewContent={renderBubbleInner(target, true)}
+                onClose={closeSpotlight}
+                onReact={(emoji) => { void doReact(target, emoji); closeSpotlight(); }}
                 onAction={(action) => {
-                  const target = selectedMessage;
-                  if (action === "copy") { void navigator.clipboard.writeText(target.body); setSelectedMessage(null); return; }
-                  if (action === "quote") { setQuote(target); setSelectedMessage(null); textareaRef.current?.focus(); return; }
-                  if (action === "favorite") { void doFavorite(target); setSelectedMessage(null); return; }
-                  if (action === "forward") { void doForward(target); setSelectedMessage(null); return; }
-                  if (action === "multi") { setMultiMode(true); setMultiSelected([target.id]); setSelectedMessage(null); return; }
-                  if (action === "edit") { setEditing(target); setDraft(target.body); setSelectedMessage(null); textareaRef.current?.focus(); return; }
-                  if (action === "recall") { setSelectedMessage(null); void doRecall(target); return; }
-                  void report(target);
-                  setSelectedMessage(null);
+                  if (action === "retry") {
+                    closeSpotlight();
+                    void send({ id: target.id, body: target.body });
+                    return;
+                  }
+                  if (action === "remove_failed") {
+                    closeSpotlight();
+                    setMessages((old) => old.filter((m) => m.id !== target.id));
+                    flyInOwnIdsRef.current.delete(target.id);
+                    setFailed((prev) => (prev?.id === target.id ? null : prev));
+                    return;
+                  }
+                  if (action === "copy_link" && firstLink) {
+                    void navigator.clipboard.writeText(firstLink.url).then(() => setError("已复制链接")).catch(() => setError("复制失败"));
+                    closeSpotlight();
+                    return;
+                  }
+                  if (action === "open_link" && firstLink) {
+                    closeSpotlight();
+                    openMessageUrl(firstLink.url, onOpenResource);
+                    return;
+                  }
+                  if (action === "copy") {
+                    void navigator.clipboard.writeText(target.body).catch(() => setError("复制失败"));
+                    closeSpotlight();
+                    return;
+                  }
+                  if (action === "quote") { setQuote(target); closeSpotlight(); textareaRef.current?.focus(); return; }
+                  if (action === "favorite") { void doFavorite(target); closeSpotlight(); return; }
+                  if (action === "forward") { void doForward(target); closeSpotlight(); return; }
+                  if (action === "multi") { setMultiMode(true); setMultiSelected([target.id]); closeSpotlight(); return; }
+                  if (action === "edit") { setEditing(target); setDraft(target.body); closeSpotlight(); textareaRef.current?.focus(); return; }
+                  if (action === "recall") { closeSpotlight(); void doRecall(target); return; }
+                  if (action === "report") { void report(target); closeSpotlight(); }
                 }}
               />
             );
@@ -2384,6 +2815,11 @@ export default function Messages({
               const el = list.current!;
               nearBottom.current =
                 el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              if (pressTimer.current) {
+                clearTimeout(pressTimer.current);
+                pressTimer.current = null;
+              }
+              pressOrigin.current = null;
             }}
           >
             {hasMore && messages.length > 0 && (
@@ -2402,17 +2838,27 @@ export default function Messages({
             )}
             {messages.map((m, index) => {
               const previous = messages[index - 1];
-              const uploadTask = pendingUploads[m.id] || null;
               const structuredShare = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: unknown }).share : null;
               const structuredMessage = Boolean(structuredShare) || ["file", "work", "collection", "image", "video", "ai_resource", "profile", "profile_share", "collection_share"].includes(m.message_type || "");
               const day = new Date(m.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
               const previousDay = previous ? new Date(previous.created_at).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" }) : "";
+              const isMine = m.sender_id === user.id;
+              const enterClass = flyInOwnIdsRef.current.has(m.id)
+                ? " imsg-enter-own"
+                : flyInPeerIdsRef.current.has(m.id)
+                  ? " imsg-enter-peer"
+                  : "";
+              const isSpotlighted = spotlight?.message.id === m.id;
               return <div key={m.id} id={`msg-${m.id}`} className={`chat-message-group${multiSelected.includes(m.id) ? " multi-selected" : ""}`}>
               {day !== previousDay && <div className="chat-day-divider"><span>{day}</span></div>}
-              <div className={`message-row ${m.sender_id === user.id ? "own" : ""}`}
+              <div
+                className={`message-row ${isMine ? "own" : ""}${enterClass}`}
+                onAnimationEnd={(event) => {
+                  if (event.animationName === "imsg-fly-in-own") flyInOwnIdsRef.current.delete(m.id);
+                  if (event.animationName === "imsg-fly-in-peer") flyInPeerIdsRef.current.delete(m.id);
+                }}
                 onClick={multiMode ? () => setMultiSelected((s) => s.includes(m.id) ? s.filter((x) => x !== m.id) : [...s, m.id]) : undefined}>
                 {(() => {
-                  const isMine = m.sender_id === user.id;
                   const senderProfile = isMine ? names[user.id] : names[peer];
                   const fallbackName = (isMine
                     ? (senderProfile?.nickname || user.user_metadata?.nickname || user.email)
@@ -2438,14 +2884,21 @@ export default function Messages({
                 <div className="message-content">
                   <small className="message-time">{new Date(m.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</small>
                   <div
-                    className={`message-bubble${structuredMessage ? " message-bubble-structured" : ""}`}
+                    className={`message-bubble${structuredMessage ? " message-bubble-structured" : ""}${isSpotlighted ? " is-spotlight-hidden" : ""}${m.failed ? " is-send-failed" : ""}`}
                     onPointerDown={(event) => {
+                      suppressNextClickRef.current = false;
+                      // 桌面端鼠标保留正常划选文字体验，右键走 onContextMenu；仅触摸/笔触发 450ms 长按聚焦菜单。
+                      if (event.pointerType === "mouse") return;
+                      const bubbleEl = event.currentTarget;
                       pressOrigin.current = { x: event.clientX, y: event.clientY };
                       if (pressTimer.current) clearTimeout(pressTimer.current);
                       pressTimer.current = setTimeout(() => {
                         pressTimer.current = null;
-                        setSelectedMessage(m);
-                      }, 420);
+                        pressOrigin.current = null;
+                        suppressNextClickRef.current = true;
+                        try { navigator.vibrate?.(12); } catch { /* ignore */ }
+                        openSpotlight(m, bubbleEl);
+                      }, 450);
                     }}
                     onPointerUp={() => {
                       pressOrigin.current = null;
@@ -2457,179 +2910,53 @@ export default function Messages({
                       if (pressTimer.current) clearTimeout(pressTimer.current);
                       pressTimer.current = null;
                     }}
+                    onPointerLeave={() => {
+                      pressOrigin.current = null;
+                      if (pressTimer.current) clearTimeout(pressTimer.current);
+                      pressTimer.current = null;
+                    }}
                     onPointerMove={(event) => {
-                      // 手指轻抖不该取消长按：只有位移超过 10px 才算在滚动。
+                      // 手指轻抖不该取消长按：位移超过 10px 才视为滚动并取消长按。
                       const origin = pressOrigin.current;
                       if (!origin) return;
-                      if (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10) {
+                      if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) {
                         pressOrigin.current = null;
                         if (pressTimer.current) clearTimeout(pressTimer.current);
                         pressTimer.current = null;
                       }
                     }}
+                    onClickCapture={(event) => {
+                      if (suppressNextClickRef.current) {
+                        suppressNextClickRef.current = false;
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      setSelectedMessage(m);
+                      if (pressTimer.current) clearTimeout(pressTimer.current);
+                      pressTimer.current = null;
+                      pressOrigin.current = null;
+                      openSpotlight(m, e.currentTarget);
                     }}
                   >
-                    {m.reply_to && (
-                      <div className="chat-quote" onClick={() => {
-                        const target = messages.find((x) => x.id === m.reply_to);
-                        if (target) { const el = document.getElementById(`msg-${target.id}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-                      }}>
-                        <strong>{messages.find((x) => x.id === m.reply_to)?.sender_id === user.id ? "你" : names[peer]?.nickname || "原消息"}</strong>
-                        <span>{messages.find((x) => x.id === m.reply_to)?.body || "原消息不可用"}</span>
-                      </div>
-                    )}
-                    {m.recalled ? (
-                      <p className="message-recalled">{m.sender_id === user.id ? "你撤回了一条消息" : "对方撤回了一条消息"}</p>
-                    ) : (
-                      <>
-                        {uploadTask && (
-                          <div className={`chat-upload-card kind-${uploadTask.kind} status-${uploadTask.status}`}>
-                            {uploadTask.kind === "image" && uploadTask.previewUrl ? (
-                              <div className="chat-upload-preview">
-                                <img src={uploadTask.previewUrl} alt="正在发送的图片" decoding="async" />
-                                <span className="chat-upload-preview-mask" />
-                              </div>
-                            ) : (
-                              <div className="chat-upload-file">
-                                <span className={`chat-file-icon kind-${uploadTask.kind}`}>{dmKindBadge(uploadTask.kind)}</span>
-                                <span className="chat-file-copy">
-                                  <strong>{uploadTask.name}</strong>
-                                  <small>{formatUploadBytes(uploadTask.size)} · {dmKindLabel(uploadTask.kind)}</small>
-                                </span>
-                              </div>
-                            )}
-                            <div className="chat-upload-progress">
-                              <div className="chat-upload-bar"><i style={{ width: `${uploadTask.percent}%` }} /></div>
-                              <div className="chat-upload-meta">
-                                {uploadTask.status === "failed" ? (
-                                  <>
-                                    <span className="chat-upload-error">{uploadTask.error || "上传失败"}</span>
-                                    <button
-                                      type="button"
-                                      className="chat-upload-retry"
-                                      onClick={(event) => { event.stopPropagation(); retryPendingUpload(uploadTask.id); }}
-                                    >重试</button>
-                                  </>
-                                ) : uploadTask.status === "sending" ? (
-                                  <span className="chat-upload-tip">已上传，正在发送…</span>
-                                ) : (
-                                  <span className="chat-upload-tip">
-                                    {uploadTask.percent}% · {formatUploadSpeed(uploadTask.speed)} · {formatUploadEta(uploadTask.eta)}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                        {(() => {
-                          const share = m.metadata && typeof m.metadata === "object" ? (m.metadata as { share?: ShareCardData }).share : null;
-                          if (!share) return null;
-                          return <DmShareCard card={share} onOpen={(url) => {
-                            const targetId = share.resourceId || share.commentId || share.snapshot?.commentId || "";
-                            const targetType = share.resourceType || (share.commentId || share.commentSnippet ? "comment" : "post");
-                            if (url.startsWith("/videos?") && typeof window !== "undefined") {
-                              window.location.href = url;
-                              return;
-                            }
-                            if (onOpenResource && targetId) { onOpenResource(targetType, targetId, url); return; }
-                            const trimmed = url.trim();
-                            if (!/[\u0000-\u001f\u007f\\]/.test(trimmed)) {
-                              if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-                                window.location.href = trimmed;
-                              } else if (/^https?:\/\//i.test(trimmed)) {
-                                const info = resolveWebInternalTarget(trimmed);
-                                if (info.isInternal) {
-                                  window.location.href = info.relativePath;
-                                } else {
-                                  window.open(guardedExternalHref(trimmed), "_blank", "noopener,noreferrer");
-                                }
-                              }
-                            }
-                          }} />;
-                        })()}
-                        {(() => {
-                          if (m.message_type !== "file") return null;
-                          if (uploadTask) return null;
-                          const file = m.metadata && typeof m.metadata === "object"
-                            ? (m.metadata as { file?: { path?: string | null; name?: string; size?: number; mime?: string; kind?: string; label?: string; expired?: boolean; expiresAt?: string } }).file
-                            : null;
-                          const expired = Boolean(m.media_expired_at || file?.expired);
-                          const kind = (file?.kind || dmKindFromName(file?.name || "", file?.mime || "")) as DmFileKind;
-                          const label = file?.label || dmKindLabel(kind);
-                          const kindBadge = dmKindBadge;
-                          const fileName = file?.name || "文件";
-                          const badge = expired ? "" : (() => {
-                            const expires = m.media_expires_at || file?.expiresAt;
-                            const days = daysUntil(expires);
-                            if (!expires || days > 3) return "到期自动清理";
-                            return days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`;
-                          })();
-                          if (expired || !file?.path) {
-                            if (!expired && !file) return null;
-                            return (
-                              <div className={`chat-file-card is-expired kind-${kind}`}>
-                                <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
-                                <span className="chat-file-copy">
-                                  <strong>{fileName}</strong>
-                                  <small>{kind === "image" ? DM_IMAGE_EXPIRED_TEXT : DM_EXPIRED_TEXT} · {label}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
-                                </span>
-                              </div>
-                            );
-                          }
-                          return (
-                            <div className={`chat-file-card kind-${kind}`}>
-                              <span className={`chat-file-icon kind-${kind}`}>{kindBadge(kind)}</span>
-                              <span className="chat-file-copy">
-                                <strong>{fileName}</strong>
-                                <small>{label} · {formatDmBytes(Number(file.size) || 0)} · {badge}</small>
-                              </span>
-                              <button type="button" aria-label={`下载 ${fileName}`} disabled={downloading === m.id}
-                                onClick={(event) => { event.stopPropagation(); void downloadAttachment(m.id, file.path!, fileName); }}>
-                                {downloading === m.id ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
-                              </button>
-                            </div>
-                          );
-                        })()}
-                        {!uploadTask && m.body !== "[图片]" && m.body !== "[拍摄]" && m.message_type !== "image" && !(m.metadata as { caption_fallback?: boolean } | null)?.caption_fallback && m.body.trim() && m.body.trim() !== " " && (
-                          <RichMessageBody body={m.body} onOpenResource={onOpenResource} />
-                        )}
-                        {media[m.id] && !uploadTask && (
-                          <div className="chat-image-wrap">
-                            <img
-                              src={media[m.id]}
-                              alt="聊天图片"
-                              loading="lazy"
-                              decoding="async"
-                              data-heika-viewer="true"
-                              data-heika-viewer-group="chat"
-                              onError={(event) => { if (!event.currentTarget.dataset.fallback) { event.currentTarget.dataset.fallback = "true"; event.currentTarget.src = "/image-not-loaded.svg"; } }}
-                              style={{ maxWidth: "100%", maxHeight: 300, objectFit: "contain", cursor: "zoom-in" }}
-                            />
-                            {(() => {
-                              const days = daysUntil(m.media_expires_at);
-                              if (!m.media_expires_at || days > 3) return null;
-                              return <span className="chat-expiry-badge">{days <= 0 ? "即将过期" : `还剩 ${days} 天后过期`}</span>;
-                            })()}
-                          </div>
-                        )}
-                        {!m.recalled && !media[m.id] && (m.message_type === "image" || m.media_path === null && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at)) && (m.media_expired_at || (m.metadata as { expired_at?: string } | null)?.expired_at) && (
-                          <div className="chat-file-card is-expired kind-image">
-                            <span className="chat-file-icon kind-image">IMG</span>
-                            <span className="chat-file-copy">
-                              <strong>图片已过期</strong>
-                              <small>{DM_IMAGE_EXPIRED_TEXT}{m.media_expired_at ? ` · ${new Date(m.media_expired_at).toLocaleDateString("zh-CN", { month: "long", day: "numeric" })}` : ""}</small>
-                            </span>
-                          </div>
-                        )}
-                        {m.edited_at && <small className="message-edited">已编辑</small>}
-                      </>
-                    )}
+                    {renderBubbleInner(m, false)}
                   </div>
+                  {/* 发送失败：保留气泡并复用同一 nonce 一键重试 */}
+                  {m.failed && m.sender_id === user.id && (
+                    <button
+                      type="button"
+                      className="message-failed-capsule"
+                      disabled={busy}
+                      onClick={(event) => { event.stopPropagation(); void send({ id: m.id, body: m.body }); }}
+                      aria-label="发送失败，点击重新发送"
+                    >
+                      <RefreshCw size={11} aria-hidden="true" />
+                      发送失败 · 点击重试
+                    </button>
+                  )}
                   {/* 已提交但尚未拿到服务端结果：只表示真实检测/送达状态，不伪造通过 */}
-                  {m.pending && m.sender_id === user.id && (
+                  {m.pending && !m.failed && m.sender_id === user.id && (
                     <span className="message-scan-capsule" role="status" aria-live="polite">
                       <Shield size={11} aria-hidden="true" />
                       <i className="message-scan-ring" aria-hidden="true" />
@@ -2738,7 +3065,7 @@ export default function Messages({
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    if (draft.trim() && !busy) void send();
+                    if (draft.trim() && !busy && !sendingRef.current) void send();
                   }
                 }}
                 onFocus={() => { setToolsOpen(false); setEmojiOpen(false); }}
@@ -2750,7 +3077,13 @@ export default function Messages({
                 <Smile size={18} />
               </button>
             </div>
-            <button className={`chat-send${draft.trim() ? " is-ready" : ""}${scanning ? " is-scanning" : ""}`} disabled={busy || !draft.trim()} aria-label={editing ? "保存编辑" : scanning ? "正在安全检测" : "发送消息"} aria-busy={scanning}>
+            <button
+              type="submit"
+              className={`chat-send${draft.trim() && !busy ? " is-ready" : ""}${scanning ? " is-scanning" : ""}${busy && !scanning ? " is-sending" : ""}`}
+              disabled={busy || !draft.trim()}
+              aria-label={editing ? "保存编辑" : scanning ? "正在安全检测" : busy ? "正在发送" : "发送消息"}
+              aria-busy={busy}
+            >
               {scanning
                 ? <span className="chat-send-scan"><Shield size={15} strokeWidth={2}/><i aria-hidden="true"/></span>
                 : editing ? <Check size={18} strokeWidth={2.4}/> : <ArrowUp size={18} strokeWidth={2.4}/>}
@@ -2800,9 +3133,9 @@ export default function Messages({
                 <div className="chat-guard-actions">
                   <button type="button" onClick={() => setGuard(null)}>返回修改</button>
                   {guard.redacted !== guard.text && (
-                    <button type="button" className="soft" onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.redacted }); }}>发送脱敏版本</button>
+                    <button type="button" className="soft" onClick={() => { const item = guard; setGuard(null); void send({ id: item.nonce ?? crypto.randomUUID(), body: item.redacted }); }}>发送脱敏版本</button>
                   )}
-                  <button type="button" className={guard.level >= 2 ? "danger" : "soft"} onClick={() => { const item = guard; setGuard(null); void send({ id: crypto.randomUUID(), body: item.text }, true); }}>
+                  <button type="button" className={guard.level >= 2 ? "danger" : "soft"} onClick={() => { const item = guard; setGuard(null); void send({ id: item.nonce ?? crypto.randomUUID(), body: item.text }, true); }}>
                     {guard.level >= 3 ? "仍然发送" : "继续发送"}
                   </button>
                 </div>
@@ -2846,6 +3179,9 @@ export default function Messages({
             </div>
           )}
           <AnimatedNotice message={error} />
+              </>
+            );
+          })()}
         </div>
       )}
       {/* ---- Chat 2.0 功能面板 ---- */}
@@ -2889,28 +3225,22 @@ export default function Messages({
   );
 }
 
-const CHAT_LINK_RE = /(?:https?:\/\/[^\s<>\[\]"'\u4e00-\u9fa5]+|\/(?:apps|posts|ai|series)\/[^\s<>\[\]"'\u4e00-\u9fa5]+|\/\?(?:post|aiPost|series)=[^\s<>\[\]"'\u4e00-\u9fa5]+)/gi;
-
-function extractWebLinks(text: string): Array<{ url: string; start: number; end: number }> {
-  const out: Array<{ url: string; start: number; end: number }> = [];
-  CHAT_LINK_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = CHAT_LINK_RE.exec(text)) !== null) {
-    let url = match[0];
-    let end = match.index + url.length;
-    while (url.length > 0 && /[.,)\]>;!?。，）】》]/.test(url[url.length - 1])) {
-      url = url.slice(0, -1);
-      end -= 1;
-    }
-    if (url.length >= 4) out.push({ url, start: match.index, end });
-  }
-  return out;
-}
-
 const BARE_DOMAIN_TLD_LIST = "com|cloud|cn|net|org|io|app|ai|dev|co|me|cc|tv|info|biz|xyz|top|site|shop|tech|club|vip|pro|gg|so|im|link|page|live|studio|design|blog|news|store|online|space|world|fun|one|art|edu|gov|uk|us|jp|de|fr|kr|hk|tw|sg|eu|ru|ca|au";
 const BARE_DOMAIN_PART = `(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${BARE_DOMAIN_TLD_LIST})(?:\\/[^\\s<>"'\\u4e00-\\u9fa5]*)?(?![a-z0-9_-])`;
-const MESSAGE_LINK_PATTERN = new RegExp(`\\[([^\\]\\n]{1,80})\\]\\s*\\((https?:\\/\\/[^\\s)]+|${BARE_DOMAIN_PART})\\)|(https?:\\/\\/[^\\s<>"'\\u4e00-\\u9fa5]+)|(${BARE_DOMAIN_PART})`, "gi");
-const FILE_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico|heic|mp4|webm|mov|m4v|avi|mkv|mp3|wav|m4a|flac|ogg|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz|json|xml|csv|txt|md|tsx?|jsx?|mjs|cjs|css|scss|less|py|go|rs|java|kt|swift|c|cpp|h|sql|yml|yaml|toml|env|apk|ipa|exe|dmg)$/i;
+const INTERNAL_PATH_PART = `\\/(?:p|apps|posts|ai|series)\\/[^\\s<>"'\\u4e00-\\u9fa5]+|\\/videos\\?[^\\s<>"'\\u4e00-\\u9fa5]+|\\/\\?(?:post|aiPost|series)=[^\\s<>"'\\u4e00-\\u9fa5]+`;
+const CHAT_LINK_RE = new RegExp(`(?:https?:\\/\\/[^\\s<>\\[\\]"'\\u4e00-\\u9fa5]+|${INTERNAL_PATH_PART}|${BARE_DOMAIN_PART})`, "gi");
+const MESSAGE_LINK_PATTERN = new RegExp(`\\[([^\\]\\n]{1,80})\\]\\s*\\((https?:\\/\\/[^\\s)]+|${INTERNAL_PATH_PART}|${BARE_DOMAIN_PART})\\)|(https?:\\/\\/[^\\s<>"'\\u4e00-\\u9fa5]+)|(${INTERNAL_PATH_PART})|(${BARE_DOMAIN_PART})`, "gi");
+const FILE_EXT_RE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico|heic|mp4|webm|mov|m4v|avi|mkv|mp3|wav|m4a|flac|ogg|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz|json|xml|csv|txt|md|tsx?|jsx?|mjs|cjs|css|scss|less|py|go|rs|java|kt|swift|c|cpp|h|sql|yml|yaml|toml|env|apk|aab|hap|ipa|exe|dmg|msi|deb|rpm|pkg|appimage|bin|iso|log|bak|tmp)$/i;
+const REDEMPTION_CODE_RE = /^[A-Z0-9]{2,6}(?:-[A-Z0-9]{3,6}){2,}$/i;
+
+function isValidInternalPathCandidate(body: string, index: number, raw: string): boolean {
+  if (!raw.startsWith("/") || raw.startsWith("//")) return false;
+  if (index > 0) {
+    const prev = body[index - 1];
+    if (/[a-z0-9_@./-]/i.test(prev)) return false;
+  }
+  return raw.length >= 3;
+}
 
 function normalizeDetectedUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -2924,14 +3254,35 @@ function isValidBareDomainCandidate(body: string, index: number, raw: string): b
     const prev = body[index - 1];
     if (/[a-z0-9_@./-]/i.test(prev)) return false;
   }
+  if (REDEMPTION_CODE_RE.test(raw.trim())) return false;
   const hostOnly = raw.split(/[/?#]/)[0]?.toLowerCase() || "";
   if (!hostOnly || hostOnly.includes("..")) return false;
+  if (REDEMPTION_CODE_RE.test(hostOnly)) return false;
   if (/^(?:v)?\d+(?:\.\d+)+$/i.test(hostOnly)) return false;
   const labels = hostOnly.split(".");
   if (labels.length < 2) return false;
   if (labels.every((part) => /^\d+$/.test(part))) return false;
   if (!raw.includes("/") && FILE_EXT_RE.test(hostOnly)) return false;
   return true;
+}
+
+function extractWebLinks(text: string): Array<{ url: string; start: number; end: number }> {
+  const out: Array<{ url: string; start: number; end: number }> = [];
+  CHAT_LINK_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CHAT_LINK_RE.exec(text)) !== null) {
+    let url = match[0];
+    let end = match.index + url.length;
+    while (url.length > 0 && /[.,)\]>;!?。，）】》：；、]/.test(url[url.length - 1])) {
+      url = url.slice(0, -1);
+      end -= 1;
+    }
+    if (url.length < 4) continue;
+    if (url.startsWith("/") && !isValidInternalPathCandidate(text, match.index, url)) continue;
+    if (!/^https?:\/\//i.test(url) && !url.startsWith("/") && !isValidBareDomainCandidate(text, match.index, url)) continue;
+    out.push({ url: normalizeDetectedUrl(url), start: match.index, end });
+  }
+  return out;
 }
 
 function extractHeadlineFromMessage(body: string, linkDisplay: string): string {
@@ -2957,8 +3308,22 @@ function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; s
     const post = u.searchParams.get("post");
     const series = u.searchParams.get("series");
     const comment = u.searchParams.get("comment");
-    if (u.pathname === "/videos" && comment) {
-      return { type: "comment", id: comment, siteLabel: "黑卡 · 视频评论", fallbackTitle: "查看视频评论", sub: "视频评论", isInternal, host, relativePath };
+    if (u.pathname === "/videos") {
+      const videoId = comment || u.searchParams.get("v") || u.searchParams.get("id") || "";
+      return {
+        type: comment ? "comment" : "video",
+        id: videoId,
+        siteLabel: comment ? "黑卡 · 视频评论" : "黑卡 · 视频",
+        fallbackTitle: comment ? "查看视频评论" : "打开视频",
+        sub: comment ? "视频评论" : "视频",
+        isInternal,
+        host,
+        relativePath,
+      };
+    }
+    if (u.pathname.startsWith("/p/")) {
+      const postId = u.pathname.replace(/^\/p\//, "").split("/")[0] || "";
+      return { type: "post", id: postId, siteLabel: "黑卡 · 精选作品", fallbackTitle: postId ? `查看作品 ${postId.slice(0, 8)}` : "查看作品", sub: "精选作品", isInternal, host, relativePath };
     }
     if (aiPost) return { type: "ai_resource", id: aiPost, siteLabel: "黑卡 · AI 资源", fallbackTitle: "查看 AI 资源详情", sub: "AI 资源", isInternal, host, relativePath };
     if (series) return { type: "series", id: series, siteLabel: "黑卡 · 连载合集", fallbackTitle: "查看连载合集", sub: "连载合集", isInternal, host, relativePath };
@@ -2972,6 +3337,28 @@ function resolveWebInternalTarget(rawUrl: string): { type: string; id: string; s
   } catch {
     return { type: "external", id: "", siteLabel: "网页链接", fallbackTitle: rawUrl.slice(0, 56), sub: rawUrl, isInternal: false, host: "", relativePath: rawUrl };
   }
+}
+
+function openMessageUrl(rawUrl: string, onOpenResource?: (type: string, id: string, url: string) => void) {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f\\]/.test(trimmed)) return;
+  const normalized = normalizeDetectedUrl(trimmed);
+  const target = resolveWebInternalTarget(normalized);
+  if (target.isInternal) {
+    if (target.relativePath.startsWith("/videos?") && typeof window !== "undefined") {
+      window.location.href = target.relativePath;
+      return;
+    }
+    if (onOpenResource && target.id && target.type !== "comment") {
+      onOpenResource(target.type, target.id, target.relativePath);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.location.href = target.relativePath;
+      return;
+    }
+  }
+  window.open(guardedExternalHref(normalized), "_blank", "noopener,noreferrer");
 }
 
 type ChatLinkMeta = { title?: string; desc?: string; image?: string };
@@ -3071,8 +3458,9 @@ function parseMessageLinkSegments(body: string): MessageLinkSegment[] {
     const mdLabel = match[1]?.trim() || "";
     const mdUrl = match[2] || "";
     const fullUrl = match[3] || "";
-    const bareUrl = match[4] || "";
-    let rawUrl = mdUrl || fullUrl || bareUrl;
+    const internalPath = match[4] || "";
+    const bareUrl = match[5] || "";
+    let rawUrl = mdUrl || fullUrl || internalPath || bareUrl;
     let matchEnd = match.index + match[0].length;
     if (!mdUrl) {
       while (rawUrl.length > 0 && /[.,)\]>;!?。，）】》：；、]/.test(rawUrl[rawUrl.length - 1])) {
@@ -3080,14 +3468,21 @@ function parseMessageLinkSegments(body: string): MessageLinkSegment[] {
         matchEnd -= 1;
       }
     }
-    if (bareUrl && !isValidBareDomainCandidate(body, match.index, rawUrl)) {
+    const invalidInternal = internalPath && !isValidInternalPathCandidate(body, match.index, rawUrl);
+    const invalidBare = bareUrl && !isValidBareDomainCandidate(body, match.index, rawUrl);
+    const invalidMdTarget = mdUrl && (
+      mdUrl.startsWith("/")
+        ? !isValidInternalPathCandidate(mdUrl, 0, mdUrl)
+        : (!/^https?:\/\//i.test(mdUrl) && !isValidBareDomainCandidate(mdUrl, 0, mdUrl))
+    );
+    if (invalidInternal || invalidBare || invalidMdTarget) {
       if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
       segments.push({ kind: "text", text: body.slice(match.index, matchEnd) });
       cursor = matchEnd;
       continue;
     }
     if (match.index > cursor) segments.push({ kind: "text", text: body.slice(cursor, match.index) });
-    if (rawUrl.length >= 4) {
+    if (rawUrl.length >= 3 && !REDEMPTION_CODE_RE.test(rawUrl.trim())) {
       segments.push({
         kind: "link",
         url: normalizeDetectedUrl(rawUrl),
@@ -3117,24 +3512,12 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
     }
     return out;
   }, [links]);
-  const openUrl = (url: string) => {
-    const normalized = normalizeDetectedUrl(url);
-    const target = resolveWebInternalTarget(normalized);
-    if (target.isInternal && onOpenResource && target.id && target.type !== "comment") {
-      onOpenResource(target.type, target.id, target.relativePath);
-      return;
-    }
-    if (target.isInternal && typeof window !== "undefined") {
-      window.location.href = target.relativePath;
-      return;
-    }
-    window.open(guardedExternalHref(normalized), "_blank", "noopener,noreferrer");
-  };
+  const openUrl = (url: string) => openMessageUrl(url, onOpenResource);
 
   if (!links.length) return <p>{body}</p>;
 
   const residualText = segments.filter((item) => item.kind === "text").map((item) => item.text).join("").trim();
-  // 整条消息就是一张链接（含 Markdown 链接或裸域名）：只显示微信式卡片。
+  // 整条消息就是一张链接（含 Markdown 链接、站内路径或裸域名）：只显示卡片。
   if (links.length === 1 && !residualText) {
     return (
       <div className="chat-link-wrap">
@@ -3148,8 +3531,17 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
       <p>
         {segments.map((segment, index) => {
           if (segment.kind === "text") return <span key={`t-${index}`}>{segment.text}</span>;
+          const target = resolveWebInternalTarget(segment.url);
+          const safeHref = target.isInternal ? target.relativePath : guardedExternalHref(segment.url);
           return (
-            <a key={`l-${index}`} href={segment.url} className="tg-rich-link" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openUrl(segment.url); }}>
+            <a
+              key={`l-${index}`}
+              href={safeHref}
+              className="tg-rich-link"
+              data-link-kind={target.isInternal ? "internal" : "external"}
+              rel={target.isInternal ? undefined : "noopener noreferrer"}
+              onClick={(event) => { event.preventDefault(); event.stopPropagation(); openUrl(segment.url); }}
+            >
               {segment.label || segment.display}
             </a>
           );
@@ -3162,5 +3554,282 @@ function RichMessageBody({ body, onOpenResource }: { body: string; onOpenResourc
         })}
       </div>
     </div>
+  );
+}
+
+type SpotlightAction =
+  | "copy"
+  | "copy_link"
+  | "open_link"
+  | "quote"
+  | "edit"
+  | "recall"
+  | "favorite"
+  | "forward"
+  | "multi"
+  | "report"
+  | "retry"
+  | "remove_failed";
+
+function MessageSpotlightMenu({
+  target,
+  closing,
+  bubbleStyle,
+  customBgMode,
+  canRecall,
+  canEdit,
+  firstLinkUrl,
+  activeEmojis,
+  previewContent,
+  onClose,
+  onReact,
+  onAction,
+}: {
+  target: SpotlightTarget;
+  closing: boolean;
+  bubbleStyle: CSSProperties;
+  customBgMode?: "light" | "dark";
+  canRecall: boolean;
+  canEdit: boolean;
+  firstLinkUrl: string | null;
+  activeEmojis: string[];
+  previewContent: ReactNode;
+  onClose: () => void;
+  onReact: (emoji: string) => void;
+  onAction: (action: SpotlightAction) => void;
+}) {
+  const [confirmRecall, setConfirmRecall] = useState(false);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const bubbleHostRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState(() => {
+    const vw = typeof window !== "undefined" ? window.innerWidth : 390;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 844;
+    return {
+      vw,
+      vh,
+      pillH: 48,
+      menuH: 220,
+      bubbleH: Math.max(40, target.rect.height),
+    };
+  });
+
+  const message = target.message;
+  const isFailed = Boolean(message.failed);
+  const isPending = Boolean(message.pending);
+  const isRecalled = Boolean(message.recalled);
+  const showReactions = !isFailed && !isPending && !isRecalled;
+  const expired = target.mine && !isFailed && !isPending && !isRecalled && !canRecall && !canEdit;
+
+  const actions = useMemo<Array<{ key: SpotlightAction | "confirm_recall"; label: string; icon: ReactNode; tone?: "primary" | "danger" }>>(() => {
+    const items: Array<{ key: SpotlightAction | "confirm_recall"; label: string; icon: ReactNode; tone?: "primary" | "danger" }> = [];
+    if (isFailed) {
+      items.push({ key: "retry", label: "重新发送", icon: <RefreshCw size={16} />, tone: "primary" });
+      if (message.body.trim()) items.push({ key: "copy", label: "复制文字", icon: <Copy size={16} /> });
+      if (firstLinkUrl) {
+        items.push({ key: "copy_link", label: "复制链接", icon: <Link2 size={16} /> });
+        items.push({ key: "open_link", label: "打开链接", icon: <ExternalLink size={16} /> });
+      }
+      items.push({ key: "remove_failed", label: "移除消息", icon: <Trash2 size={16} />, tone: "danger" });
+      return items;
+    }
+    if (isPending) {
+      if (message.body.trim()) items.push({ key: "copy", label: "复制文字", icon: <Copy size={16} /> });
+      if (firstLinkUrl) {
+        items.push({ key: "copy_link", label: "复制链接", icon: <Link2 size={16} /> });
+        items.push({ key: "open_link", label: "打开链接", icon: <ExternalLink size={16} /> });
+      }
+      return items;
+    }
+    if (isRecalled) {
+      items.push({ key: "report", label: "举报", icon: <Flag size={16} />, tone: "danger" });
+      return items;
+    }
+    if (message.body.trim()) items.push({ key: "copy", label: "复制文字", icon: <Copy size={16} /> });
+    if (firstLinkUrl) {
+      items.push({ key: "copy_link", label: "复制链接", icon: <Link2 size={16} /> });
+      items.push({ key: "open_link", label: "打开链接", icon: <ExternalLink size={16} /> });
+    }
+    items.push({ key: "quote", label: "引用回复", icon: <CornerUpLeft size={16} /> });
+    items.push({ key: "favorite", label: "收藏消息", icon: <Star size={16} /> });
+    items.push({ key: "forward", label: "转发消息", icon: <Forward size={16} /> });
+    items.push({ key: "multi", label: "多选", icon: <ListChecks size={16} /> });
+    if (canEdit) items.push({ key: "edit", label: "编辑消息", icon: <Pencil size={16} /> });
+    if (canRecall) {
+      items.push(
+        confirmRecall
+          ? { key: "recall", label: "确认撤回", icon: <RotateCcw size={16} />, tone: "danger" }
+          : { key: "confirm_recall", label: "撤回消息", icon: <RotateCcw size={16} />, tone: "danger" },
+      );
+    }
+    items.push({ key: "report", label: "举报", icon: <Flag size={16} />, tone: "danger" });
+    return items;
+  }, [isFailed, isPending, isRecalled, message.body, firstLinkUrl, canEdit, canRecall, confirmRecall]);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const pillH = showReactions ? (pillRef.current?.offsetHeight || 48) : 0;
+      const menuH = menuRef.current?.scrollHeight || Math.min(340, actions.length * 41 + 16);
+      const bubbleH = bubbleHostRef.current?.offsetHeight || target.rect.height;
+      setLayout((prev) => (
+        prev.vw === vw && prev.vh === vh && prev.pillH === pillH && prev.menuH === menuH && prev.bubbleH === bubbleH
+          ? prev
+          : { vw, vh, pillH, menuH, bubbleH }
+      ));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [showReactions, actions.length, confirmRecall, target.rect.height]);
+
+  const EDGE = 12;
+  const GAP = 10;
+  const { vw, vh, pillH, menuH } = layout;
+  const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+
+  const bubbleW = Math.min(Math.max(target.rect.width, 84), vw - EDGE * 2 - 12);
+  const scalePadX = Math.ceil(bubbleW * 0.02);
+  const bubbleLeft = clamp(target.rect.left, EDGE + scalePadX, Math.max(EDGE + scalePadX, vw - EDGE - scalePadX - bubbleW));
+
+  const pillW = Math.min(308, vw - EDGE * 2);
+  const pillLeft = target.mine
+    ? clamp(bubbleLeft + bubbleW - pillW, EDGE, Math.max(EDGE, vw - EDGE - pillW))
+    : clamp(bubbleLeft, EDGE, Math.max(EDGE, vw - EDGE - pillW));
+
+  const menuW = Math.min(242, vw - EDGE * 2);
+  const menuLeft = target.mine
+    ? clamp(bubbleLeft + bubbleW - menuW, EDGE, Math.max(EDGE, vw - EDGE - menuW))
+    : clamp(bubbleLeft, EDGE, Math.max(EDGE, vw - EDGE - menuW));
+
+  const topReserve = showReactions ? pillH + GAP : 0;
+  const maxMenuBudget = Math.max(120, vh - EDGE * 2 - topReserve - GAP - 88);
+  const clampedMenuH = Math.min(menuH, maxMenuBudget);
+  const maxBubbleH = Math.max(88, vh - EDGE * 2 - topReserve - GAP - clampedMenuH);
+  const bubbleH = Math.min(Math.max(target.rect.height, layout.bubbleH), maxBubbleH);
+
+  const minBubbleTop = EDGE + topReserve;
+  const maxBubbleTop = vh - EDGE - clampedMenuH - GAP - bubbleH;
+
+  let bubbleTop = target.rect.top;
+  let menuTop = bubbleTop + bubbleH + GAP;
+  let menuPlacement: "below" | "above" = "below";
+  let pillTop = bubbleTop - GAP - pillH;
+
+  if (maxBubbleTop >= minBubbleTop) {
+    // 正常与贴底消息：气泡保持原位或轻微上浮，表情条永远在上方、菜单在下方，完整落在视口内。
+    bubbleTop = clamp(target.rect.top, minBubbleTop, maxBubbleTop);
+    pillTop = bubbleTop - GAP - pillH;
+    menuTop = bubbleTop + bubbleH + GAP;
+    menuPlacement = "below";
+  } else {
+    // 极端矮屏兜底：若下方空间不足而上方空间更宽裕，菜单自动翻转到气泡上方。
+    const spaceBelow = vh - EDGE - (target.rect.top + bubbleH + GAP);
+    const spaceAbove = target.rect.top - EDGE - GAP;
+    if (spaceAbove > spaceBelow) {
+      menuPlacement = "above";
+      bubbleTop = clamp(target.rect.top, EDGE + topReserve + clampedMenuH + GAP, Math.max(EDGE, vh - EDGE - bubbleH));
+      menuTop = Math.max(EDGE, bubbleTop - GAP - clampedMenuH);
+      pillTop = Math.max(EDGE, menuTop - GAP - pillH);
+    } else {
+      menuPlacement = "below";
+      bubbleTop = minBubbleTop;
+      pillTop = EDGE;
+      menuTop = Math.min(vh - EDGE - clampedMenuH, bubbleTop + bubbleH + GAP);
+    }
+  }
+
+  const dx = Math.round(target.rect.left - bubbleLeft);
+  const dy = Math.round(target.rect.top - bubbleTop);
+
+  return createPortal(
+    <div
+      className={`imsg-spotlight-root${closing ? " is-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="消息操作"
+      onClick={onClose}
+    >
+      <div className="imsg-spotlight-backdrop" aria-hidden="true" />
+      <div
+        ref={bubbleHostRef}
+        className={`imsg-spotlight-bubble-host${target.mine ? " is-own" : ""}`}
+        data-chat-custom-bg={customBgMode}
+        style={{
+          ...bubbleStyle,
+          left: bubbleLeft,
+          top: bubbleTop,
+          width: bubbleW,
+          ["--imsg-dx" as string]: `${dx}px`,
+          ["--imsg-dy" as string]: `${dy}px`,
+        } as CSSProperties}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div
+          className={`imsg-spotlight-bubble${target.structured ? " is-structured" : ""}${isFailed ? " is-failed" : ""}`}
+          style={{ maxHeight: maxBubbleH }}
+        >
+          {previewContent}
+        </div>
+      </div>
+      {showReactions && (
+        <div
+          ref={pillRef}
+          className="imsg-react-pill"
+          role="group"
+          aria-label="快捷回应"
+          style={{ left: pillLeft, top: pillTop, width: pillW }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {QUICK_REACTIONS.map((emoji) => {
+            const active = activeEmojis.includes(emoji);
+            return (
+              <button
+                type="button"
+                key={emoji}
+                className={active ? "is-active" : undefined}
+                aria-label={`回应 ${emoji}`}
+                aria-pressed={active}
+                onClick={() => onReact(emoji)}
+              >
+                {emoji}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div
+        ref={menuRef}
+        className="imsg-action-menu"
+        data-placement={menuPlacement}
+        role="menu"
+        style={{ left: menuLeft, top: menuTop, width: menuW, maxHeight: maxMenuBudget }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {actions.map((item) => (
+          <button
+            type="button"
+            key={item.key}
+            role="menuitem"
+            className={`imsg-action-item${item.tone === "primary" ? " is-primary" : ""}${item.tone === "danger" ? " is-danger" : ""}`}
+            onClick={() => {
+              if (item.key === "confirm_recall") {
+                setConfirmRecall(true);
+                return;
+              }
+              onAction(item.key);
+            }}
+          >
+            <span>{item.label}</span>
+            {item.icon}
+          </button>
+        ))}
+        {confirmRecall && <p className="imsg-action-hint">撤回后对话双方都看不到这条消息，且无法恢复。</p>}
+        {expired && <p className="imsg-action-hint">已超过 3 分钟撤回 / 15 分钟编辑时限</p>}
+        {isFailed && message.sendError && <p className="imsg-action-hint">{message.sendError}</p>}
+      </div>
+    </div>,
+    document.body,
   );
 }

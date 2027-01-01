@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.apps
 
+import com.heika.nativeapp.data.HeikaLocale
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -73,7 +74,7 @@ data class AppsPublishState(
     val privacySummary: String = "",
     // Step 3: 渠道与版本
     val channels: List<PublishChannelDraft> = listOf(
-        PublishChannelDraft("web_app", "Web 在线体验", ""),
+        PublishChannelDraft("web_app", HeikaLocale.t("Web 在线体验"), ""),
     ),
     val githubRepoUrl: String = "",
     val versionName: String = "1.0.0",
@@ -98,20 +99,20 @@ data class AppsPublishState(
         if (!nameOk) score -= 22
         items += PublishPrecheckItem(
             id = "basic",
-            title = "名称与一句话简介",
-            detail = if (nameOk) "名称与亮点描述完整清晰" else "应用名称至少 2 字，简介至少 6 字",
+            title = HeikaLocale.t("名称与一句话简介"),
+            detail = if (nameOk) HeikaLocale.t("名称与亮点描述完整清晰") else HeikaLocale.t("应用名称至少 2 字，简介至少 6 字"),
             status = if (nameOk) "pass" else "fail",
             step = 1,
         )
 
-        val sensitiveWords = listOf("破解", "外挂", "盗版", "色情", "赌博")
+        val sensitiveWords = listOf(HeikaLocale.t("破解"), HeikaLocale.t("外挂"), HeikaLocale.t("盗版"), HeikaLocale.t("色情"), HeikaLocale.t("赌博"))
         val fullText = "$name $tagline $description"
         val hit = sensitiveWords.firstOrNull { fullText.contains(it, ignoreCase = true) }
         if (hit != null) score -= 35
         items += PublishPrecheckItem(
             id = "compliance",
-            title = "合规与敏感词检测",
-            detail = if (hit == null) "未命中违禁与高风险关键词" else "检测到敏感词：$hit",
+            title = HeikaLocale.t("合规与敏感词检测"),
+            detail = if (hit == null) HeikaLocale.t("未命中违禁与高风险关键词") else HeikaLocale.t("检测到敏感词：$hit"),
             status = if (hit == null) "pass" else "fail",
             step = 1,
         )
@@ -120,8 +121,8 @@ data class AppsPublishState(
         if (!visualOk) score -= 18
         items += PublishPrecheckItem(
             id = "visual",
-            title = "图标与多图预览",
-            detail = if (visualOk) "已配置应用视觉素材" else "缺少应用图标或展示截图",
+            title = HeikaLocale.t("图标与多图预览"),
+            detail = if (visualOk) HeikaLocale.t("已配置应用视觉素材") else HeikaLocale.t("缺少应用图标或展示截图"),
             status = if (visualOk) "pass" else "fail",
             step = 2,
         )
@@ -130,8 +131,8 @@ data class AppsPublishState(
         if (validChannels == 0) score -= 18
         items += PublishPrecheckItem(
             id = "channel",
-            title = "分发渠道与链接校验",
-            detail = if (validChannels > 0) "已校验 $validChannels 个安全分发入口" else "请至少填写 1 个有效分发地址或上传托管包",
+            title = HeikaLocale.t("分发渠道与链接校验"),
+            detail = if (validChannels > 0) HeikaLocale.t("已校验 $validChannels 个安全分发入口") else "请至少填写 1 个有效分发地址或上传托管包",
             status = if (validChannels > 0) "pass" else "fail",
             step = 3,
         )
@@ -140,8 +141,8 @@ data class AppsPublishState(
         if (hasExt) score -= 8
         items += PublishPrecheckItem(
             id = "integrity",
-            title = "包体安全与完整性",
-            detail = if (!hasExt) "包体或官方托管校验通过" else "外链分发建议补充演示视频或托管安装包以便用户核验",
+            title = HeikaLocale.t("包体安全与完整性"),
+            detail = if (!hasExt) HeikaLocale.t("包体或官方托管校验通过") else HeikaLocale.t("外链分发建议补充演示视频或托管安装包以便用户核验"),
             status = if (!hasExt) "pass" else "warn",
             step = 3,
         )
@@ -191,7 +192,7 @@ class AppsPublishViewModel @Inject constructor(
                 _state.update { s ->
                     val base = s.copy(
                         loading = false,
-                        developerName = ws.developer?.name?.ifBlank { "黑卡开发者" } ?: "黑卡开发者",
+                        developerName = ws.developer?.name?.ifBlank { "黑卡开发者" } ?: HeikaLocale.t("黑卡开发者"),
                         categories = ws.categories,
                         existingApps = ws.apps,
                         hasLocalDraft = hasDraft,
@@ -226,7 +227,7 @@ class AppsPublishViewModel @Inject constructor(
                 label = it.label.ifBlank { defaultChannelLabel(it.type) },
                 url = it.url.orEmpty(),
             )
-        }.ifEmpty { listOf(PublishChannelDraft("web_app", "Web 在线体验", "")) }
+        }.ifEmpty { listOf(PublishChannelDraft("web_app", HeikaLocale.t("Web 在线体验"), "")) }
 
         return base.copy(
             showChooser = false,
@@ -275,21 +276,21 @@ class AppsPublishViewModel @Inject constructor(
                 currentStep = 1,
                 name = "墨匣笔记 · 示例",
                 tagline = "本地优先的双向链接与极简 Markdown 工作台",
-                tags = listOf("效率工具", "本地优先", "开源免费"),
+                tags = listOf(HeikaLocale.t("效率工具"), HeikaLocale.t("本地优先"), HeikaLocale.t("开源免费")),
                 openSourceMode = "osi",
                 license = "MIT",
-                description = "## 核心工作流\n- 本地文件直读直写，离线可用\n- 双向链接与毫秒级全文检索\n- 支持一键导出整洁排版与静态站点",
-                features = listOf("纯本地 Markdown 存储", "实时大纲导航与双链图谱", "暗夜画廊沉浸阅读"),
-                privacySummary = "全部笔记数据默认存储在用户本地设备，不上传云端。",
+                description = HeikaLocale.t("## 核心工作流\n- 本地文件直读直写，离线可用\n- 双向链接与毫秒级全文检索\n- 支持一键导出整洁排版与静态站点"),
+                features = listOf(HeikaLocale.t("纯本地 Markdown 存储"), HeikaLocale.t("实时大纲导航与双链图谱"), HeikaLocale.t("暗夜画廊沉浸阅读")),
+                privacySummary = HeikaLocale.t("全部笔记数据默认存储在用户本地设备，不上传云端。"),
                 channels = listOf(
-                    PublishChannelDraft("web_app", "Web 在线体验", "https://heika.cloud/apps"),
-                    PublishChannelDraft("github", "GitHub 开源仓库", "https://github.com/heika-dev/inkbox"),
+                    PublishChannelDraft("web_app", HeikaLocale.t("Web 在线体验"), "https://heika.cloud/apps"),
+                    PublishChannelDraft("github", HeikaLocale.t("GitHub 开源仓库"), "https://github.com/heika-dev/inkbox"),
                 ),
                 versionName = "1.0.0",
                 changelog = "首发版本，支持本地文档读写、双链检索与暗夜画廊主题。",
             )
         }
-        HeikaNoticeBus.show("已填入示范模板")
+        HeikaNoticeBus.show(HeikaLocale.t("已填入示范模板"))
     }
 
     fun restoreLocalDraft(context: Context) {
@@ -316,7 +317,7 @@ class AppsPublishViewModel @Inject constructor(
                     add(PublishChannelDraft(c.optString("type"), c.optString("label"), c.optString("url")))
                 }
             }
-        }.ifEmpty { listOf(PublishChannelDraft("web_app", "Web 在线体验", "")) }
+        }.ifEmpty { listOf(PublishChannelDraft("web_app", HeikaLocale.t("Web 在线体验"), "")) }
 
         _state.update {
             it.copy(
@@ -342,7 +343,7 @@ class AppsPublishViewModel @Inject constructor(
                 videoUrl = obj.optString("videoUrl"),
             )
         }
-        HeikaNoticeBus.show("已恢复本机草稿")
+        HeikaNoticeBus.show(HeikaLocale.t("已恢复本机草稿"))
     }
 
     private fun hasDraftContent(obj: JSONObject): Boolean {
@@ -454,7 +455,7 @@ class AppsPublishViewModel @Inject constructor(
         viewModelScope.launch(HeikaCoroutineGuard) {
             runCatching { repo.saveCloudDraft(obj, nowMs) }
         }
-        HeikaNoticeBus.show("草稿已同步保存 ($nowStr)")
+        HeikaNoticeBus.show(HeikaLocale.t("草稿已同步保存 ($nowStr)"))
     }
 
     fun uploadImage(
@@ -482,15 +483,15 @@ class AppsPublishViewModel @Inject constructor(
                     val suffix = if (!compressNote.isNullOrBlank()) "（$compressNote）" else ""
                     HeikaNoticeBus.show(
                         when (target) {
-                            "icon" -> "图标上传成功$suffix"
-                            "cover" -> "封面上传成功$suffix"
-                            else -> "展示截图已添加$suffix"
+                            "icon" -> HeikaLocale.t("图标上传成功$suffix")
+                            "cover" -> HeikaLocale.t("封面上传成功$suffix")
+                            else -> HeikaLocale.t("展示截图已添加$suffix")
                         },
                     )
                 }
                 .onFailure { err ->
                     _state.update { it.copy(uploadingImage = false) }
-                    HeikaNoticeBus.show(err.message ?: "图片上传失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("图片上传失败"))
                 }
         }
     }
@@ -503,7 +504,7 @@ class AppsPublishViewModel @Inject constructor(
     ) {
         viewModelScope.launch(HeikaCoroutineGuard) {
             _state.update { it.copy(uploadingImage = true, lastImageCompressInfo = "正在转码压缩为轻量动图 MP4…") }
-            HeikaNoticeBus.show("正在压缩并转码为轻量循环 MP4…")
+            HeikaNoticeBus.show(HeikaLocale.t("正在压缩并转码为轻量循环 MP4…"))
             runCatching { repo.uploadAppMotionMedia(context, uri, fileName, mimeType) }
                 .onSuccess { (url, note) ->
                     _state.update { s ->
@@ -513,11 +514,11 @@ class AppsPublishViewModel @Inject constructor(
                             lastImageCompressInfo = note,
                         )
                     }
-                    HeikaNoticeBus.show("动图展示已添加（$note）")
+                    HeikaNoticeBus.show(HeikaLocale.t("动图展示已添加（$note）"))
                 }
                 .onFailure { err ->
                     _state.update { it.copy(uploadingImage = false) }
-                    HeikaNoticeBus.show(err.message ?: "动图/视频上传失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("动图/视频上传失败"))
                 }
         }
     }
@@ -525,13 +526,13 @@ class AppsPublishViewModel @Inject constructor(
     fun selectIconCandidate(url: String) {
         if (url.isBlank()) return
         _state.update { it.copy(iconUrl = url) }
-        HeikaNoticeBus.show("已设为应用图标")
+        HeikaNoticeBus.show(HeikaLocale.t("已设为应用图标"))
     }
 
     fun uploadPackage(fileName: String, mimeType: String, bytes: ByteArray) {
         val currentAppId = _state.value.appId
         if (currentAppId.isNullOrBlank()) {
-            HeikaNoticeBus.show("请先点击底部「存草稿」生成应用记录，再上传托管安装包")
+            HeikaNoticeBus.show(HeikaLocale.t("请先点击底部「存草稿」生成应用记录，再上传托管安装包"))
             return
         }
         viewModelScope.launch(HeikaCoroutineGuard) {
@@ -546,11 +547,11 @@ class AppsPublishViewModel @Inject constructor(
                             packageFileName = fileName,
                         )
                     }
-                    HeikaNoticeBus.show("托管安装包上传成功")
+                    HeikaNoticeBus.show(HeikaLocale.t("托管安装包上传成功"))
                 }
                 .onFailure { err ->
                     _state.update { it.copy(uploadingPackage = false) }
-                    HeikaNoticeBus.show(err.message ?: "安装包上传失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("安装包上传失败"))
                 }
         }
     }
@@ -565,7 +566,7 @@ class AppsPublishViewModel @Inject constructor(
     fun inspectSmartUrl(useAi: Boolean = true, mirrorImages: Boolean = false) {
         val raw = _state.value.githubRepoUrl.trim()
         if (raw.isBlank() || (!raw.startsWith("http://", true) && !raw.startsWith("https://", true))) {
-            HeikaNoticeBus.show("请输入有效的 http/https 链接")
+            HeikaNoticeBus.show(HeikaLocale.t("请输入有效的 http/https 链接"))
             return
         }
         val isGithub = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)", RegexOption.IGNORE_CASE).containsMatchIn(raw)
@@ -644,14 +645,14 @@ class AppsPublishViewModel @Inject constructor(
                     }
                     val iconHint = if (icons.isNotEmpty()) "，发现 ${icons.size} 个候选图标" else ""
                     HeikaNoticeBus.show(
-                        if (filledCount > 0) "已自动填入 $filledCount 项空字段$iconHint"
+                        if (filledCount > 0) HeikaLocale.t("已自动填入 $filledCount 项空字段$iconHint")
                         else if (icons.isNotEmpty()) "未改动已有内容$iconHint"
                         else "识别完成，未发现可自动填入的新字段",
                     )
                 }
                 .onFailure { err ->
                     _state.update { it.copy(syncingGithub = false) }
-                    HeikaNoticeBus.show(err.message ?: "网页链接识别失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("网页链接识别失败"))
                 }
         }
     }
@@ -660,7 +661,7 @@ class AppsPublishViewModel @Inject constructor(
         val raw = _state.value.githubRepoUrl.trim()
         val match = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)").find(raw)
         if (match == null) {
-            HeikaNoticeBus.show("请输入有效的 GitHub 仓库地址")
+            HeikaNoticeBus.show(HeikaLocale.t("请输入有效的 GitHub 仓库地址"))
             return
         }
         viewModelScope.launch(HeikaCoroutineGuard) {
@@ -727,15 +728,15 @@ class AppsPublishViewModel @Inject constructor(
                         )
                     }
                     val suffix = buildString {
-                        if (aiEnriched) append(" · AI 已精编")
-                        if (mirrored > 0) append(" · 已转存 $mirrored 图")
-                        if (dupSlug.isNotBlank()) append(" · 疑似已收录:$dupSlug")
+                        if (aiEnriched) append(HeikaLocale.t(" · AI 已精编"))
+                        if (mirrored > 0) append(HeikaLocale.t(" · 已转存 $mirrored 图"))
+                        if (dupSlug.isNotBlank()) append(HeikaLocale.t(" · 疑似已收录:$dupSlug"))
                     }
-                    HeikaNoticeBus.show("已导入 ${name ?: "仓库"}$suffix")
+                    HeikaNoticeBus.show(HeikaLocale.t("已导入 ${name ?: "仓库"}$suffix"))
                 }
                 .onFailure { err ->
                     _state.update { it.copy(syncingGithub = false) }
-                    HeikaNoticeBus.show(err.message ?: "GitHub 一键导入失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("GitHub 一键导入失败"))
                 }
         }
     }
@@ -744,7 +745,7 @@ class AppsPublishViewModel @Inject constructor(
         val raw = _state.value.githubRepoUrl.trim()
         val match = Regex("github\\.com/([^/\\s]+)/([^/\\s?#]+)").find(raw)
         if (match == null) {
-            HeikaNoticeBus.show("请输入有效的 GitHub 仓库地址")
+            HeikaNoticeBus.show(HeikaLocale.t("请输入有效的 GitHub 仓库地址"))
             return
         }
         val owner = match.groupValues[1]
@@ -772,10 +773,10 @@ class AppsPublishViewModel @Inject constructor(
                         changelog = body.ifBlank { it.changelog },
                     )
                 }
-                HeikaNoticeBus.show("已同步 GitHub Release v$tag")
+                HeikaNoticeBus.show(HeikaLocale.t("已同步 GitHub Release v$tag"))
             }.onFailure {
                 _state.update { it.copy(syncingGithub = false) }
-                HeikaNoticeBus.show("未检测到公开 Release 或请求受限")
+                HeikaNoticeBus.show(HeikaLocale.t("未检测到公开 Release 或请求受限"))
             }
         }
     }
@@ -783,12 +784,12 @@ class AppsPublishViewModel @Inject constructor(
     fun submit(submitForReview: Boolean, context: Context, onDone: () -> Unit) {
         val s = _state.value
         if (s.name.trim().length < 2) {
-            HeikaNoticeBus.show("请填写至少 2 个字的应用名称")
+            HeikaNoticeBus.show(HeikaLocale.t("请填写至少 2 个字的应用名称"))
             _state.update { it.copy(currentStep = 1) }
             return
         }
         if (s.tagline.trim().length < 4) {
-            HeikaNoticeBus.show("请填写至少 4 个字的一句话亮点")
+            HeikaNoticeBus.show(HeikaLocale.t("请填写至少 4 个字的一句话亮点"))
             _state.update { it.copy(currentStep = 1) }
             return
         }
@@ -838,26 +839,26 @@ class AppsPublishViewModel @Inject constructor(
                     }
                     if (!submitForReview) {
                         saveLocalDraft(context)
-                        HeikaNoticeBus.show("云端草稿已保存")
+                        HeikaNoticeBus.show(HeikaLocale.t("云端草稿已保存"))
                     } else {
                         runCatching { repo.clearCloudDraft() }
-                        HeikaNoticeBus.show("已提交审核")
+                        HeikaNoticeBus.show(HeikaLocale.t("已提交审核"))
                         onDone()
                     }
                 }
                 .onFailure { err ->
                     _state.update { it.copy(saving = false) }
-                    HeikaNoticeBus.show(err.message ?: "提交失败")
+                    HeikaNoticeBus.show(err.message ?: HeikaLocale.t("提交失败"))
                 }
         }
     }
 }
 
 fun defaultChannelLabel(type: String): String = when (type) {
-    "web_app" -> "Web 在线体验"
-    "github" -> "GitHub 仓库"
-    "official_site" -> "官方网站下载"
-    "miniprogram" -> "微信小程序"
-    "agent_platform" -> "Agent 平台"
-    else -> "在线访问"
+    "web_app" -> HeikaLocale.t("Web 在线体验")
+    "github" -> HeikaLocale.t("GitHub 仓库")
+    "official_site" -> HeikaLocale.t("官方网站下载")
+    "miniprogram" -> HeikaLocale.t("微信小程序")
+    "agent_platform" -> HeikaLocale.t("Agent 平台")
+    else -> HeikaLocale.t("在线访问")
 }

@@ -1,5 +1,6 @@
 package com.heika.nativeapp.feature.publish
 
+import com.heika.nativeapp.data.HeikaLocale
 import com.heika.nativeapp.ui.HeikaAlertDialog
 import com.heika.nativeapp.ui.HeikaCoroutineGuard
 
@@ -15,6 +16,20 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import com.heika.nativeapp.ui.HeikaMotion
+import com.heika.nativeapp.ui.LocalHeikaMotion
+import com.heika.nativeapp.ui.rememberMotionReduced
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -47,6 +62,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +72,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -76,7 +93,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -208,7 +227,7 @@ fun PublishScreen(
             sheet != null -> sheet = null
             imageManagerKey != null -> imageManagerKey = null
             blockingOutcome -> {
-                HeikaNoticeBus.show("提交结果确认中，已保留本机记录")
+                HeikaNoticeBus.show(HeikaLocale.t("提交结果确认中，已保留本机记录"))
                 viewModel.consumePublishedOutcome(reset = false)
                 onBack()
             }
@@ -226,7 +245,7 @@ fun PublishScreen(
             for (uri in uris.take(3)) {
                 runCatching { withContext(Dispatchers.IO) { readAttachment(context, uri) } }
                     .onSuccess { (name, mime, bytes) -> viewModel.addAttachment(name, mime, bytes) }
-                    .onFailure { HeikaNoticeBus.show(it.message ?: "无法读取所选文件", HeikaNoticeKind.ERROR) }
+                    .onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("无法读取所选文件"), HeikaNoticeKind.ERROR) }
             }
         }
     }
@@ -236,6 +255,28 @@ fun PublishScreen(
     var videoBetaCodeInput by remember { mutableStateOf("") }
     var showLivePhotoMenu by remember { mutableStateOf(false) }
     var showComposeLiveDialog by remember { mutableStateOf(false) }
+    var previewLivePhotoKey by remember { mutableStateOf<String?>(null) }
+    val motionReduced = rememberMotionReduced()
+    val previousUploadStatuses = remember { mutableMapOf<String, PendingUploadStatus>() }
+    val recentlyDoneKeys = remember { mutableStateListOf<String>() }
+    LaunchedEffect(state.images) {
+        val currentKeys = state.images.mapTo(mutableSetOf()) { it.key }
+        previousUploadStatuses.keys.retainAll(currentKeys)
+        recentlyDoneKeys.retainAll(currentKeys)
+        state.images.forEach { item ->
+            val prev = previousUploadStatuses[item.key]
+            previousUploadStatuses[item.key] = item.uploadStatus
+            if (prev != null && prev != PendingUploadStatus.DONE && item.uploadStatus == PendingUploadStatus.DONE) {
+                if (item.key !in recentlyDoneKeys) {
+                    recentlyDoneKeys.add(item.key)
+                    scope.launch {
+                        delay(1800L)
+                        recentlyDoneKeys.remove(item.key)
+                    }
+                }
+            }
+        }
+    }
     var composeCoverUri by remember { mutableStateOf<Uri?>(null) }
     var composeMotionUri by remember { mutableStateOf<Uri?>(null) }
     var composeMotionDurationMs by remember { mutableStateOf<Long?>(null) }
@@ -251,52 +292,13 @@ fun PublishScreen(
         composeMotionProbing = false
         composeMotionError = null
     }
-    var pendingBgm by remember { mutableStateOf<Triple<String, ByteArray, Int>?>(null) }
-    var pendingBgmOriginalSize by remember { mutableStateOf(0L) }
+    var pendingBgm by remember { mutableStateOf<PublishViewModel.PendingBgmPick?>(null) }
     var bgmConsentInput by remember { mutableStateOf("") }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(HeikaCoroutineGuard) {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val cr = context.contentResolver
-                    var displayName = "bgm.m4a"
-                    var declaredSize = 0L
-                    cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) {
-                            c.getString(0)?.takeIf(String::isNotBlank)?.let { displayName = it }
-                            if (!c.isNull(1)) declaredSize = c.getLong(1)
-                        }
-                    }
-                    if (declaredSize > com.heika.nativeapp.data.UploadedAudioResult.MAX_SOURCE_BYTES) {
-                        error("原始音频不能超过 200 MB")
-                    }
-                    if (declaredSize > com.heika.nativeapp.data.UploadedAudioResult.MAX_UPLOAD_BYTES) {
-                        error("当前文件超过 15 MB，请先压缩为 MP3/M4A 后再上传")
-                    }
-                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: error("无法读取音频文件")
-                    val durationSec = runCatching {
-                        val mmr = android.media.MediaMetadataRetriever()
-                        try {
-                            mmr.setDataSource(context, uri)
-                            val ms = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                            (ms / 1000L).toInt()
-                        } finally {
-                            mmr.release()
-                        }
-                    }.getOrDefault(0)
-                    if (durationSec > com.heika.nativeapp.data.UploadedAudioResult.MAX_DURATION_SEC) {
-                        error("音频时长不能超过 10 分钟")
-                    }
-                    Triple(displayName, bytes, durationSec) to (if (declaredSize > 0L) declaredSize else bytes.size.toLong())
-                }
-            }.onSuccess { (triple, origSize) ->
-                pendingBgmOriginalSize = origSize
-                bgmConsentInput = ""
-                pendingBgm = triple
-            }.onFailure { err ->
-                HeikaNoticeBus.show(err.message ?: "无法读取所选音频", HeikaNoticeKind.ERROR)
-            }
+        viewModel.preparePickedBgm(uri) { pick ->
+            bgmConsentInput = ""
+            pendingBgm = pick
         }
     }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -329,9 +331,9 @@ fun PublishScreen(
                     composeMotionDurationMs = durationMs
                     composeMotionThumb = thumb
                     composeMotionProbing = false
-                    composeMotionError = if (durationMs > 6_500L) {
+                    composeMotionError = if (durationMs > 10_000L) {
                         val secText = String.format(java.util.Locale.US, "%.1f", durationMs / 1000f)
-                        "短片时长 ${secText}s，超过 6.5s 上限，请重新选择"
+                        "短片时长 ${secText}s，超过 10s 上限，请重新选择"
                     } else null
                 }
             }
@@ -355,10 +357,10 @@ fun PublishScreen(
                 val curText = bodyFieldValue.text
                 val start = bodyFieldValue.selection.min.coerceIn(0, curText.length)
                 val prefix = if (start == 0 || curText[start - 1] == '\n') "" else "\n\n"
-                insertBodyAtCursor("${prefix}![插图]($mediaUrl)\n\n")
-                HeikaNoticeBus.show("图片已插入正文光标处", HeikaNoticeKind.SUCCESS)
+                insertBodyAtCursor(HeikaLocale.t("${prefix}![插图]($mediaUrl)\n\n"))
+                HeikaNoticeBus.show(HeikaLocale.t("图片已插入正文光标处"), HeikaNoticeKind.SUCCESS)
             }.onFailure { err ->
-                HeikaNoticeBus.show(err.message ?: "正文图片上传失败，请重试", HeikaNoticeKind.ERROR)
+                HeikaNoticeBus.show(err.message ?: HeikaLocale.t("正文图片上传失败，请重试"), HeikaNoticeKind.ERROR)
             }
             inlineImageUploading = false
         }
@@ -373,15 +375,15 @@ fun PublishScreen(
                     viewModel.removeImage(targetKey)
                     delay(80)
                     viewModel.addImage(name, mime, bytes)
-                    HeikaNoticeBus.show("已替换图片", HeikaNoticeKind.SUCCESS)
+                    HeikaNoticeBus.show(HeikaLocale.t("已替换图片"), HeikaNoticeKind.SUCCESS)
                 }
-                .onFailure { viewModel.reportError(it.message ?: "无法读取所选图片") }
+                .onFailure { viewModel.reportError(it.message ?: HeikaLocale.t("无法读取所选图片")) }
         }
     }
 
     val openMarkdownOptimize: () -> Unit = {
         if (state.body.isBlank()) {
-            HeikaNoticeBus.show("先写下正文，再做 Markdown 优化", HeikaNoticeKind.ERROR)
+            HeikaNoticeBus.show(HeikaLocale.t("先写下正文，再做 Markdown 优化"), HeikaNoticeKind.ERROR)
         } else if (!mdBusy) {
             sheet = null
             mdOpen = true
@@ -391,7 +393,7 @@ fun PublishScreen(
             scope.launch(HeikaCoroutineGuard) {
                 runCatching { viewModel.generateAiWorkbench("markdown", "", emptyList()) }
                     .onSuccess { mdOutput = it }
-                    .onFailure { mdError = it.message ?: "Markdown 优化失败，请重试" }
+                    .onFailure { mdError = it.message ?: HeikaLocale.t("Markdown 优化失败，请重试") }
                 mdBusy = false
             }
         }
@@ -417,8 +419,8 @@ fun PublishScreen(
             Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
                 if (state.error == "登录后可以发布内容") {
                     Column(Modifier.fillMaxWidth().padding(top = topInset + 20.dp, start = 28.dp, end = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("登录后可以发布内容", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = onLogin) { Text("登录") }
+                        Text(HeikaLocale.t("登录后可以发布内容"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = onLogin) { Text(HeikaLocale.t("登录")) }
                     }
                 } else if (state.loading) {
                     Box(Modifier.fillMaxSize().padding(top = topInset)) {
@@ -444,9 +446,9 @@ fun PublishScreen(
                                             .clip(androidx.compose.foundation.shape.CircleShape)
                                             .background(MaterialTheme.colorScheme.primary),
                                     )
-                                    Text("发布状态", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("发布状态"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        if (state.revisionMode) "沿用原分类"
+                                        if (state.revisionMode) HeikaLocale.t("沿用原分类")
                                         else if (state.publishing || state.routeChecking) "正在检查内容"
                                         else "等待发布",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp,
@@ -477,8 +479,8 @@ fun PublishScreen(
                                 ) {
                                     Icon(HeikaIcons.Sparkles, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("这是工具 / 教程类内容", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("除了发帖，也可以上架到应用中心；审核通过后会自动关联回这篇帖子。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
+                                        Text(HeikaLocale.t("这是工具 / 教程类内容"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(HeikaLocale.t("除了发帖，也可以上架到应用中心；审核通过后会自动关联回这篇帖子。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
                                     }
                                 }
                             }
@@ -491,7 +493,7 @@ fun PublishScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("标题", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text(HeikaLocale.t("标题"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     Text("${state.title.length}/80", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 10.sp)
                                 }
                                 BasicTextField(
@@ -499,7 +501,7 @@ fun PublishScreen(
                                     onValueChange = { viewModel.edit(title = it) },
                                     modifier = Modifier.fillMaxWidth(),
                                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                                    textStyle = androidx.compose.ui.text.TextStyle(
+                                    textStyle = LocalTextStyle.current.copy(
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontSize = 19.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -507,7 +509,7 @@ fun PublishScreen(
                                     ),
                                     singleLine = true,
                                     decorationBox = { inner ->
-                                        if (state.title.isEmpty()) Text("给这次发现一个标题", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                                        if (state.title.isEmpty()) Text(HeikaLocale.t("给这次发现一个标题"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                                         inner()
                                     },
                                 )
@@ -520,7 +522,7 @@ fun PublishScreen(
                                 Modifier.fillMaxWidth().publishCard(RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 13.dp),
                             ) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("正文", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text(HeikaLocale.t("正文"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     Text("${state.body.length}/5000", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), fontSize = 10.sp)
                                 }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -543,12 +545,12 @@ fun PublishScreen(
                                     ) {
                                         Icon(
                                             imageVector = HeikaIcons.Image,
-                                            contentDescription = "在光标处插入图片",
+                                            contentDescription = HeikaLocale.t("在光标处插入图片"),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(13.dp),
                                         )
                                         Text(
-                                            if (inlineImageUploading) "上传中…" else "插入图片",
+                                            if (inlineImageUploading) HeikaLocale.t("上传中…") else "插入图片",
                                             color = MaterialTheme.colorScheme.primary,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -557,7 +559,7 @@ fun PublishScreen(
                                     listOf(
                                         "撤销" to "{{undo}}", "重做" to "{{redo}}", "放大" to "{{expand}}",
                                         "粗体" to "**", "小标题" to "\n## ", "引用" to "\n> ",
-                                        "列表" to "\n- ", "链接" to "[链接](https://)", "代码" to "`", "分割线" to "\n\n---\n\n",
+                                        "列表" to "\n- ", "链接" to HeikaLocale.t("[链接](https://)"), "代码" to "`", "分割线" to "\n\n---\n\n",
                                     ).forEach { (label, token) ->
                                         val enabled = when (token) {
                                             "{{undo}}" -> undoStack.isNotEmpty()
@@ -609,6 +611,13 @@ fun PublishScreen(
                                     thickness = 0.6.dp,
                                     modifier = Modifier.padding(top = 12.dp),
                                 )
+                                val editorMotion = LocalHeikaMotion.current
+                                val editorReduced = editorMotion.turboPerformance || HeikaMotion.normalizeMode(editorMotion.mode) == "reduce"
+                                val editorMinHeight by animateDpAsState(
+                                    targetValue = if (editorExpanded) 420.dp else 210.dp,
+                                    animationSpec = if (editorReduced) snap() else tween(HeikaMotion.scaled(260, editorMotion.mode, editorMotion.speed), easing = HeikaMotion.iosSheet),
+                                    label = "publish-editor-min-height",
+                                )
                                 BasicTextField(
                                     value = bodyFieldValue,
                                     onValueChange = { nextVal ->
@@ -620,15 +629,19 @@ fun PublishScreen(
                                         applyBody(clamped.text)
                                     },
                                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = if (editorExpanded) 420.dp else 210.dp).padding(top = 12.dp),
-                                    textStyle = androidx.compose.ui.text.TextStyle(color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, lineHeight = 24.sp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = editorMinHeight).padding(top = 12.dp),
+                                    textStyle = LocalTextStyle.current.copy(
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 15.sp,
+                                        lineHeight = 24.sp,
+                                    ),
                                     decorationBox = { inner ->
-                                        if (state.body.isEmpty()) Text("支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 13.5.sp, lineHeight = 21.sp)
+                                        if (state.body.isEmpty()) Text(HeikaLocale.t("支持 Markdown：**加粗**、## 小标题、> 引用、- 列表、[链接](https://)"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f), fontSize = 13.5.sp, lineHeight = 21.sp)
                                         inner()
                                     },
                                 )
                                 Text(
-                                    "站外链接会先跳到风险提示页",
+                                    HeikaLocale.t("站外链接会先跳到风险提示页"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .58f),
                                     fontSize = 10.sp,
                                     modifier = Modifier.padding(top = 10.dp),
@@ -641,93 +654,183 @@ fun PublishScreen(
                             val liveCount = state.images.count { it.kind == PendingMediaKind.LIVE_PHOTO }
                             val videoCount = state.images.count { it.kind == PendingMediaKind.VIDEO }
                             val mediaSummary = buildString {
-                                append("${state.images.size}/9 项")
-                                if (liveCount > 0) append(" · $liveCount 实况")
-                                if (videoCount > 0) append(" · $videoCount 视频")
+                                append(HeikaLocale.t("${state.images.size}/9 项"))
+                                if (liveCount > 0) append(HeikaLocale.t(" · $liveCount 实况"))
+                                if (videoCount > 0) append(HeikaLocale.t(" · $videoCount 视频"))
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("媒体", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(HeikaLocale.t("媒体"), color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                     Text(mediaSummary, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), fontSize = 11.sp)
                                 }
+                                val liveBadgeColor = if (darkPublish) Color(0xFF4FD1C5) else Color(0xFF0F766E)
+                                val videoBadgeLabel = if (state.videoBetaAllowed) "内测 · 已开通" else "内测版"
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(14.dp))
-                                            .clickable {
-                                                if (state.images.size >= 9) {
-                                                    HeikaNoticeBus.show("最多添加 9 项媒体", HeikaNoticeKind.ERROR)
-                                                } else {
-                                                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                                }
+                                    PublishMediaOptionCard(
+                                        title = HeikaLocale.t("图片"),
+                                        badge = HeikaLocale.t("稳定版"),
+                                        badgeTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        badgeBgColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
+                                        badgeBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (darkPublish) 0.24f else 0.35f),
+                                        iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.11f),
+                                        modifier = Modifier.weight(1f),
+                                        icon = {
+                                            Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                        },
+                                        onClick = {
+                                            if (state.images.size >= 9) {
+                                                HeikaNoticeBus.show(HeikaLocale.t("最多添加 9 项媒体"), HeikaNoticeKind.ERROR)
+                                            } else {
+                                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                             }
-                                            .padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(HeikaIcons.Image, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                        }
-                                        Text("图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    }
-                                    Row(
-                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(14.dp))
-                                            .clickable {
-                                                if (state.images.size >= 9) {
-                                                    HeikaNoticeBus.show("最多添加 9 项媒体", HeikaNoticeKind.ERROR)
-                                                } else {
-                                                    showLivePhotoMenu = true
-                                                }
+                                        },
+                                    )
+                                    PublishMediaOptionCard(
+                                        title = HeikaLocale.t("动图"),
+                                        badge = HeikaLocale.t("Beta 版"),
+                                        badgeTextColor = liveBadgeColor,
+                                        badgeBgColor = liveBadgeColor.copy(alpha = if (darkPublish) 0.14f else 0.11f),
+                                        badgeBorderColor = liveBadgeColor.copy(alpha = 0.32f),
+                                        iconBgColor = liveBadgeColor.copy(alpha = 0.12f),
+                                        modifier = Modifier.weight(1f),
+                                        icon = {
+                                            PublishLiveRingsIcon(color = liveBadgeColor, modifier = Modifier.size(15.dp))
+                                        },
+                                        onClick = {
+                                            if (state.images.size >= 9) {
+                                                HeikaNoticeBus.show(HeikaLocale.t("最多添加 9 项媒体"), HeikaNoticeKind.ERROR)
+                                            } else {
+                                                showLivePhotoMenu = true
                                             }
-                                            .padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            PublishLiveRingsIcon(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                        }
-                                        Text("动图", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    }
-                                    Row(
-                                        Modifier.weight(1f).height(58.dp).publishCard(RoundedCornerShape(14.dp))
-                                            .clickable {
-                                                if (state.images.size >= 9) {
-                                                    HeikaNoticeBus.show("最多添加 9 项媒体", HeikaNoticeKind.ERROR)
-                                                } else if (state.videoBetaAllowed) {
-                                                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                                                } else {
-                                                    videoBetaCodeInput = ""
-                                                    showVideoBetaDialog = true
-                                                }
+                                        },
+                                    )
+                                    PublishMediaOptionCard(
+                                        title = HeikaLocale.t("视频"),
+                                        badge = videoBadgeLabel,
+                                        badgeTextColor = MaterialTheme.colorScheme.primary,
+                                        badgeBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        badgeBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+                                        iconBgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                        modifier = Modifier.weight(1f),
+                                        icon = {
+                                            Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                        },
+                                        onClick = {
+                                            if (state.images.size >= 9) {
+                                                HeikaNoticeBus.show(HeikaLocale.t("最多添加 9 项媒体"), HeikaNoticeKind.ERROR)
+                                            } else if (state.videoBetaAllowed) {
+                                                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                            } else {
+                                                videoBetaCodeInput = ""
+                                                showVideoBetaDialog = true
                                             }
-                                            .padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    ) {
-                                        Box(
-                                            Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(HeikaIcons.Video, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                                        }
-                                        Text(
-                                            "视频",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                        )
-                                    }
+                                        },
+                                    )
                                 }
                                 state.aiClassifyHint?.let { hint ->
                                     Text(hint, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
                                 }
                                 if (state.images.isNotEmpty()) {
+                                    val queueTotal = state.images.size
+                                    val doneCount = state.images.count { it.path != null || it.uploadStatus == PendingUploadStatus.DONE }
+                                    val failedItems = state.images.filter {
+                                        it.path == null && (it.error != null || it.uploadStatus == PendingUploadStatus.FAILED || it.uploadStatus == PendingUploadStatus.TIMED_OUT)
+                                    }
+                                    val retryableFailedCount = failedItems.count { it.localFilePath != null && !it.progress }
+                                    val timedOutCount = failedItems.count { it.uploadStatus == PendingUploadStatus.TIMED_OUT }
+                                    val activeItem = state.images.firstOrNull { it.progress || it.uploadStatus == PendingUploadStatus.UPLOADING }
+                                    val queuedCount = state.images.count {
+                                        it.path == null && !it.progress && it.error == null && it.uploadStatus == PendingUploadStatus.QUEUED
+                                    }
+                                    val isQueueBusy = activeItem != null || queuedCount > 0
+                                    val showQueueStrip = (isQueueBusy && queueTotal > 1) || failedItems.isNotEmpty()
+                                    val overallPct = if (queueTotal > 0) {
+                                        val sum = state.images.sumOf { item ->
+                                            when {
+                                                item.path != null || item.uploadStatus == PendingUploadStatus.DONE -> 100
+                                                item.progress || item.uploadStatus == PendingUploadStatus.UPLOADING -> (item.progressPercent ?: 0).coerceIn(0, 100)
+                                                else -> 0
+                                            }
+                                        }
+                                        (sum / queueTotal).coerceIn(0, 100)
+                                    } else 0
+                                    val animatedOverallProgress by animateFloatAsState(
+                                        targetValue = overallPct / 100f,
+                                        animationSpec = if (motionReduced) snap() else tween(220, easing = HeikaMotion.iosSheet),
+                                        label = "publish-queue-overall-progress",
+                                    )
+                                    AnimatedVisibility(
+                                        visible = showQueueStrip,
+                                        enter = if (motionReduced) fadeIn(snap()) else fadeIn(tween(180)) + expandVertically(tween(200)),
+                                        exit = if (motionReduced) fadeOut(snap()) else fadeOut(tween(160)) + shrinkVertically(tween(180)),
+                                    ) {
+                                        val currentIndex = (doneCount + failedItems.size + 1).coerceAtMost(queueTotal)
+                                        val stripBg = if (!isQueueBusy && failedItems.isNotEmpty()) {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = if (darkPublish) 0.36f else 0.7f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = if (darkPublish) 0.14f else 0.08f)
+                                        }
+                                        val stripBorder = if (!isQueueBusy && failedItems.isNotEmpty()) {
+                                            MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                        } else {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(stripBg)
+                                                .border(0.75.dp, stripBorder, RoundedCornerShape(12.dp))
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        isQueueBusy -> {
+                                                            val base = HeikaLocale.t("正在上传 $currentIndex / $queueTotal · $overallPct%")
+                                                            if (failedItems.isNotEmpty()) "$base · ${HeikaLocale.t("已跳过 ${failedItems.size} 项")}" else base
+                                                        }
+                                                        timedOutCount > 0 -> HeikaLocale.t("已跳过 ${failedItems.size} 项（含 $timedOutCount 项超时）")
+                                                        else -> HeikaLocale.t("有 ${failedItems.size} 项上传失败，已跳过")
+                                                    },
+                                                    color = if (!isQueueBusy && failedItems.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (retryableFailedCount > 0) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                            .background(MaterialTheme.colorScheme.error)
+                                                            .clickable { viewModel.retryAllFailedUploads() }
+                                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = HeikaLocale.t("重试失败项"),
+                                                            color = MaterialTheme.colorScheme.onError,
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (isQueueBusy) {
+                                                LinearProgressIndicator(
+                                                    progress = { animatedOverallProgress },
+                                                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp)),
+                                                )
+                                            }
+                                        }
+                                    }
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         state.images.forEach { image ->
                                             val isCover = state.images.firstOrNull()?.key == image.key
@@ -736,14 +839,33 @@ fun PublishScreen(
                                                 is Uri -> p != Uri.EMPTY
                                                 else -> true
                                             }
+                                            val isFailed = image.error != null || image.uploadStatus == PendingUploadStatus.FAILED || image.uploadStatus == PendingUploadStatus.TIMED_OUT
+                                            val isTimedOut = image.uploadStatus == PendingUploadStatus.TIMED_OUT
+                                            val isUploading = image.progress || image.uploadStatus == PendingUploadStatus.UPLOADING
+                                            val isQueued = image.path == null && !isUploading && !isFailed && image.uploadStatus == PendingUploadStatus.QUEUED
+                                            val showRecentlyDone = image.path != null && image.key in recentlyDoneKeys
+                                            val canPreviewLive = image.kind == PendingMediaKind.LIVE_PHOTO && (
+                                                !image.localMotionFilePath.isNullOrBlank() ||
+                                                    !image.motionUrl.isNullOrBlank() ||
+                                                    image.mime?.startsWith("video/") == true ||
+                                                    image.mime?.equals("image/gif", true) == true ||
+                                                    image.mime?.equals("image/webp", true) == true
+                                                )
                                             Box(
                                                 Modifier.size(104.dp).clip(RoundedCornerShape(12.dp))
                                                     .background(MaterialTheme.colorScheme.surface)
+                                                    .then(
+                                                        if (isFailed) Modifier.border(1.4.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                                                        else Modifier
+                                                    )
                                                     .clickable {
-                                                        if (image.error != null && image.localFilePath != null) viewModel.retryUpload(image.key)
-                                                        else {
-                                                            imageManagerKey = image.key
-                                                            sheet = "images"
+                                                        when {
+                                                            isFailed && image.localFilePath != null -> viewModel.retryUpload(image.key)
+                                                            canPreviewLive -> previewLivePhotoKey = image.key
+                                                            else -> {
+                                                                imageManagerKey = image.key
+                                                                sheet = "images"
+                                                            }
                                                         }
                                                     },
                                                 contentAlignment = Alignment.Center,
@@ -760,7 +882,7 @@ fun PublishScreen(
                                                 }
                                                 if (isCover) {
                                                     Text(
-                                                        "封面",
+                                                        HeikaLocale.t("封面"),
                                                         Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
                                                             .background(MaterialTheme.colorScheme.primary).padding(horizontal = 5.dp, vertical = 2.dp),
                                                         color = MaterialTheme.colorScheme.onPrimary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
@@ -770,9 +892,10 @@ fun PublishScreen(
                                                     Row(
                                                         Modifier.align(Alignment.TopEnd).padding(5.dp)
                                                             .clip(RoundedCornerShape(999.dp))
-                                                            .background(Color(0xB312141A))
-                                                            .border(0.6.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
-                                                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                                                            .background(Color(0xC212141A))
+                                                            .border(0.6.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(999.dp))
+                                                            .clickable(enabled = canPreviewLive) { previewLivePhotoKey = image.key }
+                                                            .padding(horizontal = 6.dp, vertical = 2.5.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                                                     ) {
@@ -781,7 +904,7 @@ fun PublishScreen(
                                                     }
                                                 } else if (image.kind == PendingMediaKind.VIDEO) {
                                                     Text(
-                                                        "视频",
+                                                        HeikaLocale.t("视频"),
                                                         Modifier.align(Alignment.TopEnd).padding(5.dp)
                                                             .clip(RoundedCornerShape(6.dp))
                                                             .background(Color(0xB312141A))
@@ -789,30 +912,122 @@ fun PublishScreen(
                                                         color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold,
                                                     )
                                                 }
-                                                if (image.progress) {
-                                                    val percent = (image.progressPercent ?: 0).coerceIn(0, 100)
-                                                    Column(
-                                                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(9.dp))
-                                                            .background(MaterialTheme.colorScheme.surface.copy(alpha = .92f))
-                                                            .padding(horizontal = 9.dp, vertical = 6.dp),
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                    ) {
-                                                        Text(
-                                                            if (image.kind == PendingMediaKind.VIDEO && percent >= 100) "压制中…" else "$percent%",
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                        )
-                                                        if (image.kind == PendingMediaKind.VIDEO && percent >= 100) {
-                                                            LinearProgressIndicator(modifier = Modifier.size(width = 46.dp, height = 3.dp))
-                                                        } else {
-                                                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.size(width = 46.dp, height = 3.dp))
-                                                        }
-                                                    }
+                                                val tileOverlayState = when {
+                                                    isFailed -> "failed"
+                                                    isUploading -> "uploading"
+                                                    isQueued -> "queued"
+                                                    showRecentlyDone -> "done"
+                                                    else -> "clean"
                                                 }
-                                                if (image.error != null) {
-                                                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .66f)).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                                        Text(if (image.localFilePath != null) "上传失败 · 重试" else "无法读取", color = Color(0xFFFF8A80), fontSize = 9.sp)
+                                                AnimatedContent(
+                                                    targetState = tileOverlayState,
+                                                    transitionSpec = {
+                                                        if (motionReduced) fadeIn(snap()) togetherWith fadeOut(snap())
+                                                        else fadeIn(tween(180)) togetherWith fadeOut(tween(220))
+                                                    },
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    label = "publish-tile-upload-state",
+                                                ) { overlay ->
+                                                    Box(modifier = Modifier.fillMaxSize()) {
+                                                        when (overlay) {
+                                                            "queued" -> {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxSize()
+                                                                        .background(Color.Black.copy(alpha = 0.28f)),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Text(
+                                                                        text = HeikaLocale.t("等待中"),
+                                                                        color = Color.White,
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.Medium,
+                                                                        modifier = Modifier
+                                                                            .clip(RoundedCornerShape(999.dp))
+                                                                            .background(Color(0xBD12141A))
+                                                                            .padding(horizontal = 8.dp, vertical = 3.5.dp),
+                                                                    )
+                                                                }
+                                                            }
+                                                            "uploading" -> {
+                                                                val percent = (image.progressPercent ?: 0).coerceIn(0, 100)
+                                                                val animatedBar by animateFloatAsState(
+                                                                    targetValue = percent / 100f,
+                                                                    animationSpec = if (motionReduced) snap() else tween(140),
+                                                                    label = "publish-tile-progress-bar",
+                                                                )
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .fillMaxSize()
+                                                                        .background(Color.Black.copy(alpha = 0.34f)),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Column(
+                                                                        Modifier.clip(RoundedCornerShape(9.dp))
+                                                                            .background(Color(0xD912141A))
+                                                                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                                    ) {
+                                                                        Text(
+                                                                            if (image.kind == PendingMediaKind.VIDEO && percent >= 100) HeikaLocale.t("压制中…") else HeikaLocale.t("上传中 $percent%"),
+                                                                            color = Color.White,
+                                                                            fontSize = 9.5.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                            maxLines = 1,
+                                                                            softWrap = false,
+                                                                        )
+                                                                        if (image.kind == PendingMediaKind.VIDEO && percent >= 100) {
+                                                                            LinearProgressIndicator(
+                                                                                modifier = Modifier.size(width = 56.dp, height = 3.dp).clip(RoundedCornerShape(999.dp)),
+                                                                            )
+                                                                        } else {
+                                                                            LinearProgressIndicator(
+                                                                                progress = { animatedBar },
+                                                                                modifier = Modifier.size(width = 56.dp, height = 3.dp).clip(RoundedCornerShape(999.dp)),
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            "done" -> {
+                                                                Row(
+                                                                    modifier = Modifier
+                                                                        .align(Alignment.BottomEnd)
+                                                                        .padding(5.dp)
+                                                                        .clip(RoundedCornerShape(999.dp))
+                                                                        .background(Color(0xCC0F766E))
+                                                                        .padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                                ) {
+                                                                    Icon(HeikaIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
+                                                                    Text(HeikaLocale.t("已完成"), color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+                                                                }
+                                                            }
+                                                            "failed" -> {
+                                                                Box(
+                                                                    Modifier.align(Alignment.BottomCenter)
+                                                                        .fillMaxWidth()
+                                                                        .background(Color(0xD98B1E24))
+                                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Text(
+                                                                        text = when {
+                                                                            image.localFilePath == null -> HeikaLocale.t("无法读取")
+                                                                            isTimedOut -> HeikaLocale.t("超时 · 点按重试")
+                                                                            else -> HeikaLocale.t("失败 · 点按重试")
+                                                                        },
+                                                                        color = Color.White,
+                                                                        fontSize = 8.8.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -826,83 +1041,151 @@ fun PublishScreen(
                                                 verticalArrangement = Arrangement.Center,
                                             ) {
                                                 Icon(HeikaIcons.Add, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-                                                Text("加图片", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                                                Text(HeikaLocale.t("加图片"), color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
                                             }
                                         }
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("点击媒体可设为封面、排序、替换或删除；失败项点击可重试。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                        if (state.images.any { it.error != null && it.localFilePath != null && !it.progress }) {
+                                        Text(HeikaLocale.t("实况点按即可全屏预览；失败或超时项点按重试。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                                        if (retryableFailedCount > 0) {
                                             TextButton(
-                                                onClick = {
-                                                    state.images.filter { it.error != null && it.localFilePath != null && !it.progress }.forEach { viewModel.retryUpload(it.key) }
-                                                    HeikaNoticeBus.show("正在重试失败的图片", HeikaNoticeKind.INFO)
-                                                },
+                                                onClick = { viewModel.retryAllFailedUploads() },
                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                            ) { Text("全部重试", fontSize = 10.sp) }
+                                            ) { Text(HeikaLocale.t("全部重试"), fontSize = 10.sp) }
                                         }
                                     }
                                 }
                                 if (state.pendingDeletePaths.isNotEmpty()) {
-                                    TextButton(onClick = viewModel::retryRemovedImageCleanup) { Text("重试清理已移除图片（${state.pendingDeletePaths.size}）", color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+                                    TextButton(onClick = viewModel::retryRemovedImageCleanup) { Text(HeikaLocale.t("重试清理已移除图片（${state.pendingDeletePaths.size}）"), color = MaterialTheme.colorScheme.error, fontSize = 10.sp) }
                                 }
                             }
                         }
 
-                        // 5) 发布设置：单行列表 + 右箭头，逐项打开面板
+                        // 5) 发布设置：分为「内容归属」「扩展组件」「创作与草稿」三组清晰卡片
                         item {
-                            Column(
-                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)),
-                            ) {
-                                SettingRow("分类", state.category.ifBlank { "请选择内容分类" }) { sheet = "category" }
-                                SettingRow("话题", viewModel.currentTopics().takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" } ?: "添加话题标签（最多 5 个）") { sheet = "topics" }
+                            val groupDividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkPublish) 0.24f else 0.48f)
+                            val attributionRows = buildList<PublishSettingEntry> {
+                                add(PublishSettingEntry(HeikaLocale.t("分类"), state.category.ifBlank { "请选择内容分类" }) { sheet = "category" })
+                                add(PublishSettingEntry(HeikaLocale.t("话题"), viewModel.currentTopics().takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" } ?: HeikaLocale.t("添加话题标签（最多 5 个）")) { sheet = "topics" })
                                 if (state.channel != "ai" && state.seriesOptions.isNotEmpty()) {
                                     val selectedSeries = state.seriesOptions.firstOrNull { it.first == state.seriesId }?.second
-                                    SettingRow("加入合集", selectedSeries ?: "暂不加入合集") { sheet = "series" }
+                                    add(PublishSettingEntry(HeikaLocale.t("加入合集"), selectedSeries ?: HeikaLocale.t("暂不加入合集")) { sheet = "series" })
                                 }
-                                SettingRow("关联应用", state.linkedApps.takeIf { it.isNotEmpty() }?.let { "已挂载 ${it.size} 款" } ?: "最多 5 款") { sheet = "apps" }
-                                SettingRow("附件", state.attachments.takeIf { it.isNotEmpty() }?.let { "已添加 ${it.size} 个" } ?: "最多 3 个") { sheet = "attachments" }
-                                SettingRow(
-                                    "背景音乐",
-                                    when {
-                                        state.bgmBusy -> "上传中 ${state.bgmProgress}%"
-                                        !state.bgmTitle.isNullOrBlank() -> "♪ ${state.bgmTitle}（点击移除）"
-                                        else -> "可选 · ≤15MB / 10 分钟"
-                                    },
-                                ) {
-                                    if (!state.bgmPath.isNullOrBlank()) {
-                                        viewModel.clearBgm()
-                                        HeikaNoticeBus.show("已移除背景音乐", HeikaNoticeKind.INFO)
-                                    } else if (!state.bgmBusy) {
-                                        audioPicker.launch(arrayOf("audio/*"))
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PublishGroupHeader(HeikaLocale.t("内容归属"))
+                                Column(Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp))) {
+                                    attributionRows.forEachIndexed { idx, entry ->
+                                        SettingRow(entry.title, entry.summary, entry.danger, entry.onClick)
+                                        if (idx < attributionRows.lastIndex) {
+                                            androidx.compose.material3.HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                thickness = 0.5.dp,
+                                                color = groupDividerColor,
+                                            )
+                                        }
                                     }
                                 }
-                                if (state.channel == "community") {
-                                    SettingRow("求助帖", if (state.helpPost) "已开启" else "可选") {
-                                        viewModel.setHelpPost(!state.helpPost)
-                                        HeikaNoticeBus.show(if (!state.helpPost) "已设为求助帖" else "已取消求助帖", HeikaNoticeKind.SUCCESS)
-                                    }
-                                    SettingRow("互动投票", state.pollQuestion.trim().takeIf { it.isNotBlank() }?.let { "已添加：$it" } ?: "可选") { sheet = "poll" }
-                                }
-                                if (state.channel == "ai") {
-                                    SettingRow("资源类型", aiContentTypeLabel(state.contentType)) { sheet = "types" }
-                                }
-                                SettingRow("发布规则说明", "查看合集、求助帖、附件与草稿规则") { sheet = "settings_help" }
                             }
                         }
 
-                        // 6) AI 创作工具入口
                         item {
-                            Column(
-                                Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp)),
-                            ) {
-                                SettingRow("AI 创作工作台", "润色 · 扩写 · 标题") { sheet = "ai" }
-                                SettingRow("保存草稿", if (state.saving) "保存中…" else "自动保存在本机") {
-                                    viewModel.saveDraft()
-                                    HeikaNoticeBus.show("草稿已保存在此设备", HeikaNoticeKind.SUCCESS)
+                            val groupDividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkPublish) 0.24f else 0.48f)
+                            val componentRows = buildList<PublishSettingEntry> {
+                                add(
+                                    PublishSettingEntry(
+                                        "背景音乐",
+                                        when {
+                                            state.bgmBusy -> HeikaLocale.t("处理中 ${state.bgmProgress}%")
+                                            !state.bgmTitle.isNullOrBlank() -> HeikaLocale.t("♪ ${state.bgmTitle}（点击移除）")
+                                            else -> HeikaLocale.t("可选 · ≤15MB / 10 分钟")
+                                        },
+                                    ) {
+                                        if (!state.bgmPath.isNullOrBlank()) {
+                                            viewModel.clearBgm()
+                                            HeikaNoticeBus.show(HeikaLocale.t("已移除背景音乐"), HeikaNoticeKind.INFO)
+                                        } else if (!state.bgmBusy) {
+                                            if (!state.bgmConsentChecked) viewModel.refreshAudioConsent()
+                                            audioPicker.launch(arrayOf("audio/*"))
+                                        }
+                                    },
+                                )
+                                if (state.channel == "community") {
+                                    add(
+                                        PublishSettingEntry(HeikaLocale.t("互动投票"), state.pollQuestion.trim().takeIf { it.isNotBlank() }?.let { "已添加：$it" } ?: HeikaLocale.t("可选")) {
+                                            sheet = "poll"
+                                        },
+                                    )
+                                    add(
+                                        PublishSettingEntry(HeikaLocale.t("求助帖"), if (state.helpPost) "已开启" else "可选") {
+                                            viewModel.setHelpPost(!state.helpPost)
+                                            HeikaNoticeBus.show(if (!state.helpPost) HeikaLocale.t("已设为求助帖") else HeikaLocale.t("已取消求助帖"), HeikaNoticeKind.SUCCESS)
+                                        },
+                                    )
                                 }
+                                if (state.channel == "ai") {
+                                    add(PublishSettingEntry(HeikaLocale.t("资源类型"), aiContentTypeLabel(state.contentType)) { sheet = "types" })
+                                }
+                                add(PublishSettingEntry(HeikaLocale.t("关联应用"), state.linkedApps.takeIf { it.isNotEmpty() }?.let { "已挂载 ${it.size} 款" } ?: HeikaLocale.t("最多 5 款")) { sheet = "apps" })
+                                add(PublishSettingEntry(HeikaLocale.t("附件"), state.attachments.takeIf { it.isNotEmpty() }?.let { "已添加 ${it.size} 个" } ?: HeikaLocale.t("最多 3 个")) { sheet = "attachments" })
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PublishGroupHeader(HeikaLocale.t("扩展组件"))
+                                Column(Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp))) {
+                                    componentRows.forEachIndexed { idx, entry ->
+                                        SettingRow(entry.title, entry.summary, entry.danger, entry.onClick)
+                                        if (entry.title == "背景音乐" && state.bgmConsentAccepted) {
+                                            Text(
+                                                text = HeikaLocale.t("已签署音频版权声明 · 查看说明"),
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { viewModel.setBgmConsentReadOnlyOpen(true) }
+                                                    .padding(start = 14.dp, end = 14.dp, bottom = 9.dp),
+                                            )
+                                        }
+                                        if (idx < componentRows.lastIndex) {
+                                            androidx.compose.material3.HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                thickness = 0.5.dp,
+                                                color = groupDividerColor,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 6) 创作与草稿
+                        item {
+                            val groupDividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkPublish) 0.24f else 0.48f)
+                            val creationRows = buildList<PublishSettingEntry> {
+                                add(PublishSettingEntry(HeikaLocale.t("AI 创作工作台"), HeikaLocale.t("润色 · 扩写 · 标题")) { sheet = "ai" })
+                                add(
+                                    PublishSettingEntry(HeikaLocale.t("保存草稿"), if (state.saving) "保存中…" else "自动保存在本机") {
+                                        viewModel.saveDraft()
+                                        HeikaNoticeBus.show(HeikaLocale.t("草稿已保存在此设备"), HeikaNoticeKind.SUCCESS)
+                                    },
+                                )
                                 if (!state.revisionMode) {
-                                    SettingRow("删除草稿", "清理本机草稿", danger = true) { showDeleteConfirm = true }
+                                    add(PublishSettingEntry(HeikaLocale.t("删除草稿"), HeikaLocale.t("清理本机草稿"), danger = true) { showDeleteConfirm = true })
+                                }
+                                add(PublishSettingEntry(HeikaLocale.t("发布规则说明"), HeikaLocale.t("查看合集、求助帖、附件与草稿规则")) { sheet = "settings_help" })
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PublishGroupHeader(HeikaLocale.t("创作与草稿"))
+                                Column(Modifier.fillMaxWidth().publishCard(RoundedCornerShape(14.dp))) {
+                                    creationRows.forEachIndexed { idx, entry ->
+                                        SettingRow(entry.title, entry.summary, entry.danger, entry.onClick)
+                                        if (idx < creationRows.lastIndex) {
+                                            androidx.compose.material3.HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                thickness = 0.5.dp,
+                                                color = groupDividerColor,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -919,7 +1202,7 @@ fun PublishScreen(
                     .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f)),
             ) {
                 BackHeader(
-                    title = if (state.revisionMode) "修改作品" else "发布内容",
+                    title = if (state.revisionMode) HeikaLocale.t("修改作品") else HeikaLocale.t("发布内容"),
                     onBack = { viewModel.saveDraft(onBack) },
                     hazeState = hazeState,
                     modifier = Modifier.statusBarsPadding(),
@@ -935,7 +1218,7 @@ fun PublishScreen(
                             )
                         } else {
                             HeikaGlassHeaderAction(
-                                text = "预览",
+                                text = HeikaLocale.t("预览"),
                                 onClick = { sheet = "preview" },
                                 hazeState = hazeState,
                                 color = MaterialTheme.colorScheme.primary,
@@ -968,13 +1251,13 @@ fun PublishScreen(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("已应用 Markdown 优化", color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("已应用 Markdown 优化"), color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 11.sp, modifier = Modifier.weight(1f))
                         Text(
-                            "撤回",
+                            HeikaLocale.t("撤回"),
                             Modifier.clip(RoundedCornerShape(999.dp)).clickable {
                                 mdPreviousBody?.let { viewModel.edit(body = it) }
                                 mdPreviousBody = null
-                                HeikaNoticeBus.show("已撤回 Markdown 优化", HeikaNoticeKind.SUCCESS)
+                                HeikaNoticeBus.show(HeikaLocale.t("已撤回 Markdown 优化"), HeikaNoticeKind.SUCCESS)
                             }.padding(horizontal = 8.dp, vertical = 3.dp),
                             color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         )
@@ -993,7 +1276,7 @@ fun PublishScreen(
                     borderColor = if (darkPublish) null else MaterialTheme.colorScheme.outline.copy(alpha = .82f),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (state.saving) "保存中…" else "本地已存", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .92f), fontSize = 10.5.sp)
+                        Text(if (state.saving) HeikaLocale.t("保存中…") else HeikaLocale.t("本地已存"), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .92f), fontSize = 10.5.sp)
                         Spacer(Modifier.weight(1f))
                         OutlinedButton(
                             onClick = openMarkdownOptimize,
@@ -1003,7 +1286,7 @@ fun PublishScreen(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier.padding(end = 8.dp),
-                        ) { Text(if (mdBusy) "优化中…" else "Markdown 优化", fontSize = 11.sp) }
+                        ) { Text(if (mdBusy) HeikaLocale.t("优化中…") else HeikaLocale.t("Markdown 优化"), fontSize = 11.sp) }
                         val pubInt = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val pubPressed by pubInt.collectIsPressedAsState()
                         Button(
@@ -1016,7 +1299,7 @@ fun PublishScreen(
                         ) {
                             if (state.publishing) HeikaPulseDot(size = 17.dp, color = MaterialTheme.colorScheme.onPrimary)
                             else {
-                                Text(if (state.revisionMode) "提交修改" else "发布", fontWeight = FontWeight.SemiBold)
+                                Text(if (state.revisionMode) HeikaLocale.t("提交修改") else HeikaLocale.t("发布"), fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -1027,7 +1310,7 @@ fun PublishScreen(
         // ---------- 各功能面板 ----------
         if (sheet == "preview") {
             PublishSheet(
-                title = "内容预览",
+                title = HeikaLocale.t("内容预览"),
                 onClose = { sheet = null },
                 footer = {
                     HeikaLiquidGlassBox(
@@ -1043,7 +1326,7 @@ fun PublishScreen(
                                 onClick = { sheet = null },
                                 shape = RoundedCornerShape(999.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            ) { Text("返回编辑", fontSize = 12.sp) }
+                            ) { Text(HeikaLocale.t("返回编辑"), fontSize = 12.sp) }
                             Spacer(Modifier.weight(1f))
                             Button(
                                 onClick = {
@@ -1053,7 +1336,7 @@ fun PublishScreen(
                                 enabled = !state.publishing && !state.saving && !state.attachmentBusy && state.categories.isNotEmpty(),
                                 shape = RoundedCornerShape(999.dp),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            ) { Text(if (state.revisionMode) "提交修改" else "发布", fontWeight = FontWeight.SemiBold) }
+                            ) { Text(if (state.revisionMode) HeikaLocale.t("提交修改") else HeikaLocale.t("发布"), fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 },
@@ -1062,9 +1345,9 @@ fun PublishScreen(
             }
         }
         if (sheet == "category") {
-            PublishSheet(title = "选择分类", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("选择分类"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("内容发布后归入以下分类，可在发布前随时调整。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text(HeikaLocale.t("内容发布后归入以下分类，可在发布前随时调整。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     state.categories.forEach { category ->
                         val selected = category.name == state.category
                         Row(
@@ -1072,7 +1355,7 @@ fun PublishScreen(
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surface)
                                 .clickable {
                                     viewModel.edit(category = category.name)
-                                    HeikaNoticeBus.showSelection("内容分类：${category.name}")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("内容分类：${category.name}"))
                                     sheet = null
                                 }.padding(horizontal = 13.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1087,14 +1370,14 @@ fun PublishScreen(
         if (sheet == "topics") {
             val topics = viewModel.currentTopics()
             val choices = (state.topicChoices.ifEmpty { state.topicSuggestions } + state.topicSuggestions).distinct()
-            PublishSheet(title = "选择话题", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("选择话题"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("已选话题", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("已选话题"), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Text("${topics.size}/5", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     if (topics.isEmpty()) {
-                        Text("还没有选择话题，最多可添加 5 个。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("还没有选择话题，最多可添加 5 个。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     } else {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             topics.forEach { topic ->
@@ -1105,7 +1388,7 @@ fun PublishScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text("#$topic", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                    Icon(HeikaIcons.Close, "移除话题", tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f), modifier = Modifier.size(12.dp))
+                                    Icon(HeikaIcons.Close, HeikaLocale.t("移除话题"), tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f), modifier = Modifier.size(12.dp))
                                 }
                             }
                         }
@@ -1114,7 +1397,7 @@ fun PublishScreen(
                         value = topicQuery,
                         onValueChange = { topicQuery = it.take(24); viewModel.searchTopicChoices(it) },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("搜索话题") },
+                        placeholder = { Text(HeikaLocale.t("搜索话题")) },
                         leadingIcon = { Icon(HeikaIcons.Search, null, modifier = Modifier.size(17.dp)) },
                         singleLine = true,
                     )
@@ -1135,30 +1418,30 @@ fun PublishScreen(
                             },
                             enabled = topics.size < 5,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("创建 #$trimmed", fontSize = 12.sp) }
+                        ) { Text(HeikaLocale.t("创建 #$trimmed"), fontSize = 12.sp) }
                     }
                 }
             }
         }
         if (sheet == "settings_help") {
-            PublishSheet(title = "发布设置说明", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("发布设置说明"), onClose = { sheet = null }) {
                 Column(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("• 关联应用：最多挂载 5 款应用中心作品卡片，读者可从帖子直达应用详情。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
-                    Text("• 附件：支持图片、PDF、文档与压缩包，最多上传 3 个。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
-                    Text("• 求助帖：收到 2 条以上有效评论后 24 小时自动删除（否则 72 小时删除），到期归档保留 30 天。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
-                    Text("• 互动投票：为帖子添加单选投票，读者可实时查看票数。", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
-                    Text("• 合集与草稿：合集可在「我的 → 作品管理」维护；草稿仅保存在当前设备，AI 优化需确认后才覆盖原稿。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(HeikaLocale.t("• 关联应用：最多挂载 5 款应用中心作品卡片，读者可从帖子直达应用详情。"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text(HeikaLocale.t("• 附件：支持图片、PDF、文档与压缩包，最多上传 3 个。"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text(HeikaLocale.t("• 求助帖：收到 2 条以上有效评论后 24 小时自动删除（否则 72 小时删除），到期归档保留 30 天。"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text(HeikaLocale.t("• 互动投票：为帖子添加单选投票，读者可实时查看票数。"), color = MaterialTheme.colorScheme.onSurface, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    Text(HeikaLocale.t("• 合集与草稿：合集可在「我的 → 作品管理」维护；草稿仅保存在当前设备，AI 优化需确认后才覆盖原稿。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
         }
         if (sheet == "series") {
-            PublishSheet(title = "加入合集", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("加入合集"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("可选。合集可在「我的 → 作品管理」中创建和管理。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                    val options = listOf("" to "不加入合集") + state.seriesOptions
+                    Text(HeikaLocale.t("可选。合集可在「我的 → 作品管理」中创建和管理。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    val options = listOf("" to HeikaLocale.t("不加入合集")) + state.seriesOptions
                     options.forEach { (id, title) ->
                         val selected = state.seriesId == id
                         Row(
@@ -1166,7 +1449,7 @@ fun PublishScreen(
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surface)
                                 .clickable {
                                     viewModel.editSeries(id)
-                                    HeikaNoticeBus.showSelection(if (id.isBlank()) "不加入合集" else "加入合集：$title")
+                                    HeikaNoticeBus.showSelection(if (id.isBlank()) HeikaLocale.t("不加入合集") else HeikaLocale.t("加入合集：$title"))
                                     sheet = null
                                 }.padding(horizontal = 13.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1179,10 +1462,10 @@ fun PublishScreen(
             }
         }
         if (sheet == "apps") {
-            PublishSheet(title = "关联黑卡应用", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("关联黑卡应用"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("最多 5 款", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(HeikaLocale.t("最多 5 款"), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Text("${state.linkedApps.size}/5", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     if (state.linkedApps.isNotEmpty()) {
@@ -1196,7 +1479,7 @@ fun PublishScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(app.name, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                    Icon(HeikaIcons.Close, "移除应用", tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f), modifier = Modifier.size(12.dp))
+                                    Icon(HeikaIcons.Close, HeikaLocale.t("移除应用"), tint = MaterialTheme.colorScheme.primary.copy(alpha = .7f), modifier = Modifier.size(12.dp))
                                 }
                             }
                         }
@@ -1205,13 +1488,13 @@ fun PublishScreen(
                         value = appQuery,
                         onValueChange = { appQuery = it.take(40) },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("搜索已上架应用名称或能力") },
+                        placeholder = { Text(HeikaLocale.t("搜索已上架应用名称或能力")) },
                         leadingIcon = { Icon(HeikaIcons.Search, null, modifier = Modifier.size(17.dp)) },
                         trailingIcon = { if (appSearching) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp) },
                         singleLine = true,
                     )
                     if (appResults.isEmpty() && !appSearching) {
-                        Text("没有找到匹配的应用", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("没有找到匹配的应用"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                     appResults.forEach { app ->
                         val selected = state.linkedApps.any { it.id == app.id }
@@ -1220,7 +1503,7 @@ fun PublishScreen(
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else MaterialTheme.colorScheme.surface)
                                 .clickable {
                                     if (selected) viewModel.setLinkedApps(state.linkedApps.filterNot { it.id == app.id })
-                                    else if (state.linkedApps.size >= 5) HeikaNoticeBus.show("最多关联 5 款应用", HeikaNoticeKind.ERROR)
+                                    else if (state.linkedApps.size >= 5) HeikaNoticeBus.show(HeikaLocale.t("最多关联 5 款应用"), HeikaNoticeKind.ERROR)
                                     else viewModel.setLinkedApps(state.linkedApps + app)
                                 }.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1233,24 +1516,24 @@ fun PublishScreen(
                                 Text(app.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (app.tagline.isNotBlank()) Text(app.tagline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (app.priceCoins > 0) Text("${app.priceCoins} 币", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
-                            Text(if (selected) "已关联" else "关联", color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            if (app.priceCoins > 0) Text(HeikaLocale.t("${app.priceCoins} 币"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                            Text(if (selected) HeikaLocale.t("已关联") else HeikaLocale.t("关联"), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
             }
         }
         if (sheet == "types") {
-            PublishSheet(title = "AI 资源类型", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("AI 资源类型"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val types = state.aiResourceTypes.ifEmpty {
                         listOf(
-                            com.heika.nativeapp.data.AiResourceType("knowledge_article", "AI 知识", "模型知识与使用技巧。"),
-                            com.heika.nativeapp.data.AiResourceType("agent", "Agent", "智能体与自动化任务。"),
-                            com.heika.nativeapp.data.AiResourceType("skill", "Skills", "技能插件与能力扩展。"),
-                            com.heika.nativeapp.data.AiResourceType("prompt", "Prompt", "提示词与实用模板。"),
-                            com.heika.nativeapp.data.AiResourceType("ai_tool", "AI 工具", "应用与效率工具。"),
-                            com.heika.nativeapp.data.AiResourceType("tutorial", "案例实践", "真实场景与操作教程。"),
+                            com.heika.nativeapp.data.AiResourceType("knowledge_article", HeikaLocale.t("AI 知识"), HeikaLocale.t("模型知识与使用技巧。")),
+                            com.heika.nativeapp.data.AiResourceType("agent", "Agent", HeikaLocale.t("智能体与自动化任务。")),
+                            com.heika.nativeapp.data.AiResourceType("skill", "Skills", HeikaLocale.t("技能插件与能力扩展。")),
+                            com.heika.nativeapp.data.AiResourceType("prompt", "Prompt", HeikaLocale.t("提示词与实用模板。")),
+                            com.heika.nativeapp.data.AiResourceType("ai_tool", HeikaLocale.t("AI 工具"), HeikaLocale.t("应用与效率工具。")),
+                            com.heika.nativeapp.data.AiResourceType("tutorial", HeikaLocale.t("案例实践"), HeikaLocale.t("真实场景与操作教程。")),
                         )
                     }
                     types.forEach { type ->
@@ -1260,7 +1543,7 @@ fun PublishScreen(
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else MaterialTheme.colorScheme.surface)
                                 .clickable {
                                     viewModel.setAiContentType(type.id)
-                                    HeikaNoticeBus.showSelection("AI 资源类型：${type.label}")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("AI 资源类型：${type.label}"))
                                     sheet = null
                                 }.padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1277,15 +1560,15 @@ fun PublishScreen(
             }
         }
         if (sheet == "poll") {
-            PublishSheet(title = "互动投票", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("互动投票"), onClose = { sheet = null }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("给帖子增加一个单选问题，读者可查看实时结果。需要填写问题并设置 2–4 个选项；清空问题即不使用投票。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(HeikaLocale.t("给帖子增加一个单选问题，读者可查看实时结果。需要填写问题并设置 2–4 个选项；清空问题即不使用投票。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                     OutlinedTextField(
                         value = state.pollQuestion,
                         onValueChange = { viewModel.editPoll(question = it) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("投票问题") },
-                        placeholder = { Text("例如：你更期待哪一个功能？") },
+                        label = { Text(HeikaLocale.t("投票问题")) },
+                        placeholder = { Text(HeikaLocale.t("例如：你更期待哪一个功能？")) },
                         singleLine = true,
                     )
                     state.pollOptions.forEachIndexed { index, option ->
@@ -1297,30 +1580,30 @@ fun PublishScreen(
                                     viewModel.editPoll(options = state.pollOptions.mapIndexed { i, old -> if (i == index) value else old })
                                 },
                                 modifier = Modifier.weight(1f),
-                                placeholder = { Text("选项 ${index + 1}") },
+                                placeholder = { Text(HeikaLocale.t("选项 ${index + 1}")) },
                                 singleLine = true,
                             )
                             if (state.pollOptions.size > 2) {
                                 IconButton(onClick = { viewModel.editPoll(options = state.pollOptions.filterIndexed { i, _ -> i != index }) }) {
-                                    Icon(HeikaIcons.Close, "删除选项 ${index + 1}", modifier = Modifier.size(16.dp))
+                                    Icon(HeikaIcons.Close, HeikaLocale.t("删除选项 ${index + 1}"), modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
                     }
                     if (state.pollOptions.size < 4) {
                         OutlinedButton(onClick = { viewModel.editPoll(options = state.pollOptions + "") }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(HeikaIcons.Add, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.size(5.dp)); Text("添加选项", fontSize = 12.sp)
+                            Icon(HeikaIcons.Add, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.size(5.dp)); Text(HeikaLocale.t("添加选项"), fontSize = 12.sp)
                         }
                     }
                     if (state.pollQuestion.isNotBlank() || state.pollOptions.any { it.isNotBlank() }) {
-                        TextButton(onClick = { viewModel.clearPoll() }) { Text("清除投票", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                        TextButton(onClick = { viewModel.clearPoll() }) { Text(HeikaLocale.t("清除投票"), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                     }
                 }
             }
         }
         if (sheet == "attachments") {
             PublishSheet(
-                title = "附件",
+                title = HeikaLocale.t("附件"),
                 onClose = { sheet = null },
                 footer = {
                     HeikaLiquidGlassBox(
@@ -1333,12 +1616,12 @@ fun PublishScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (state.attachments.isEmpty()) "尚未添加附件" else "已添加 ${state.attachments.size} 个附件",
+                                if (state.attachments.isEmpty()) HeikaLocale.t("尚未添加附件") else "已添加 ${state.attachments.size} 个附件",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 modifier = Modifier.weight(1f),
                             )
-                            Button(onClick = { sheet = null }, shape = RoundedCornerShape(999.dp)) { Text("完成", fontWeight = FontWeight.SemiBold) }
+                            Button(onClick = { sheet = null }, shape = RoundedCornerShape(999.dp)) { Text(HeikaLocale.t("完成"), fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 },
@@ -1347,14 +1630,14 @@ fun PublishScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${state.attachments.size}/3", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("单个不超过 30 MB · 合计不超过 50 MB", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                            Text(HeikaLocale.t("单个不超过 30 MB · 合计不超过 50 MB"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                         }
                         val quotaText = when {
-                            state.attachmentQuotaLoading -> "额度查询中…"
-                            state.attachmentQuotaFailed -> "额度查询失败 · 重试"
-                            state.attachmentQuotaUnlimited -> "今日不限额度"
-                            state.attachmentQuota != null -> "今日剩余 ${state.attachmentQuota}/20"
-                            else -> "点击查询额度"
+                            state.attachmentQuotaLoading -> HeikaLocale.t("额度查询中…")
+                            state.attachmentQuotaFailed -> HeikaLocale.t("额度查询失败 · 重试")
+                            state.attachmentQuotaUnlimited -> HeikaLocale.t("今日不限额度")
+                            state.attachmentQuota != null -> HeikaLocale.t("今日剩余 ${state.attachmentQuota}/20")
+                            else -> HeikaLocale.t("点击查询额度")
                         }
                         Text(
                             quotaText,
@@ -1378,10 +1661,10 @@ fun PublishScreen(
                                     runCatching {
                                         val url = viewModel.attachmentPreviewUrl(item)
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }.onFailure { HeikaNoticeBus.show(it.message ?: "当前设备无法预览此附件", HeikaNoticeKind.ERROR) }
+                                    }.onFailure { HeikaNoticeBus.show(it.message ?: HeikaLocale.t("当前设备无法预览此附件"), HeikaNoticeKind.ERROR) }
                                 }
-                            }) { Text("预览", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp) }
-                            TextButton(onClick = { viewModel.removeAttachment(item.path) }) { Text("移除", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                            }) { Text(HeikaLocale.t("预览"), color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp) }
+                            TextButton(onClick = { viewModel.removeAttachment(item.path) }) { Text(HeikaLocale.t("移除"), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                         }
                     }
                     if (state.attachments.size < 3) {
@@ -1389,17 +1672,17 @@ fun PublishScreen(
                             onClick = { attachmentPicker.launch(arrayOf("*/*")) },
                             enabled = !state.attachmentBusy,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (state.attachmentBusy) "上传中…" else "添加附件", fontSize = 12.sp) }
+                        ) { Text(if (state.attachmentBusy) HeikaLocale.t("上传中…") else HeikaLocale.t("添加附件"), fontSize = 12.sp) }
                     }
                     if (state.attachmentBusy) {
                         LinearProgressIndicator(progress = { ((state.attachmentProgress ?: 0).coerceIn(0, 100)) / 100f }, modifier = Modifier.fillMaxWidth())
-                        Text("附件上传 ${state.attachmentProgress ?: 0}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text(HeikaLocale.t("附件上传 ${state.attachmentProgress ?: 0}%"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                     state.attachmentError?.let { message ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(message, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, modifier = Modifier.weight(1f))
                             if (state.attachmentRetryAvailable) TextButton(onClick = { viewModel.retryAttachmentUpload() }, enabled = !state.attachmentBusy) {
-                                Text("重试", color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
+                                Text(HeikaLocale.t("重试"), color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
                             }
                         }
                     }
@@ -1407,30 +1690,30 @@ fun PublishScreen(
             }
         }
         if (sheet == "ai") {
-            PublishSheet(title = "AI 创作工作台", onClose = { sheet = null }) {
+            PublishSheet(title = HeikaLocale.t("AI 创作工作台"), onClose = { sheet = null }) {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
-                    Text("当前标题与正文会作为上下文。你可以继续提出修改意见；原稿只有点击「使用此版本」后才会改变。整理正文排版请用底部的「Markdown 优化」。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
+                    Text(HeikaLocale.t("当前标题与正文会作为上下文。你可以继续提出修改意见；原稿只有点击「使用此版本」后才会改变。整理正文排版请用底部的「Markdown 优化」。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 15.sp)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("polish" to "润色", "title" to "标题", "continue" to "续写", "outline" to "提纲", "topics" to "话题").forEach { (mode, label) ->
+                        listOf("polish" to HeikaLocale.t("润色"), "title" to HeikaLocale.t("标题"), "continue" to HeikaLocale.t("续写"), "outline" to HeikaLocale.t("提纲"), "topics" to HeikaLocale.t("话题")).forEach { (mode, label) ->
                             FilterChip(label, aiMode == mode, { aiMode = mode; aiOutput = ""; aiMessages = emptyList(); aiPreApply = null })
                         }
                     }
                     aiMessages.dropLast(2).forEach { (role, message) ->
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface).padding(10.dp)) {
-                            Text(if (role == "user") "你的要求" else "AI 修改结果", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                            Text(if (role == "user") HeikaLocale.t("你的要求") else HeikaLocale.t("AI 修改结果"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             Text(message, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.5.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                     aiMessages.lastOrNull { it.first == "user" }?.let { (_, message) ->
-                        if (aiOutput.isNotBlank()) Text("本轮要求：$message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        if (aiOutput.isNotBlank()) Text(HeikaLocale.t("本轮要求：$message"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
-                    OutlinedTextField(value = aiPrompt, onValueChange = { aiPrompt = it.take(2000) }, modifier = Modifier.fillMaxWidth(), label = { Text("你希望怎么修改") }, placeholder = { Text("例如：保留原意，语气更自然；补充一个具体步骤。") }, minLines = 2, maxLines = 5)
+                    OutlinedTextField(value = aiPrompt, onValueChange = { aiPrompt = it.take(2000) }, modifier = Modifier.fillMaxWidth(), label = { Text(HeikaLocale.t("你希望怎么修改")) }, placeholder = { Text(HeikaLocale.t("例如：保留原意，语气更自然；补充一个具体步骤。")) }, minLines = 2, maxLines = 5)
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { aiMode = "polish"; aiPrompt = "请从当前正文开始，保留原意和事实，给出一版润色结果。"; aiOutput = "" }) { Text("从当前正文开始润色", fontSize = 10.sp) }
-                        TextButton(onClick = { aiMessages = emptyList(); aiOutput = ""; aiPrompt = ""; aiPreApply = null }) { Text("清空对话", fontSize = 10.sp) }
+                        OutlinedButton(onClick = { aiMode = "polish"; aiPrompt = "请从当前正文开始，保留原意和事实，给出一版润色结果。"; aiOutput = "" }) { Text(HeikaLocale.t("从当前正文开始润色"), fontSize = 10.sp) }
+                        TextButton(onClick = { aiMessages = emptyList(); aiOutput = ""; aiPrompt = ""; aiPreApply = null }) { Text(HeikaLocale.t("清空对话"), fontSize = 10.sp) }
                     }
                     Button(onClick = {
                         if (aiBusy) return@Button
@@ -1444,16 +1727,16 @@ fun PublishScreen(
                                 aiMessages = (aiMessages + listOf("user" to userMessage, "assistant" to result)).takeLast(12)
                                 aiPrompt = ""
                             } catch (error: Exception) {
-                                HeikaNoticeBus.show(error.message ?: "AI 请求失败，请重试", HeikaNoticeKind.ERROR)
+                                HeikaNoticeBus.show(error.message ?: HeikaLocale.t("AI 请求失败，请重试"), HeikaNoticeKind.ERROR)
                             } finally { aiBusy = false }
                         }
                     }, enabled = !aiBusy && (state.title.isNotBlank() || state.body.isNotBlank() || aiPrompt.isNotBlank()), modifier = Modifier.fillMaxWidth()) {
                         if (aiBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(HeikaIcons.Robot, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(7.dp)); Text(if (aiBusy) "正在整理…" else if (aiMessages.isNotEmpty()) "继续修改" else "生成建议")
+                        Spacer(Modifier.size(7.dp)); Text(if (aiBusy) HeikaLocale.t("正在整理…") else if (aiMessages.isNotEmpty()) HeikaLocale.t("继续修改") else HeikaLocale.t("生成建议"))
                     }
                     if (aiOutput.isNotBlank()) {
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
-                            Text("生成结果 · 尚未写入正文", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                            Text(HeikaLocale.t("生成结果 · 尚未写入正文"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             HeikaMarkdown(aiOutput, modifier = Modifier.padding(top = 7.dp), baseSize = 12.sp)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1465,13 +1748,13 @@ fun PublishScreen(
                                     "continue", "outline" -> viewModel.edit(body = listOf(state.body.trim(), aiOutput.trim()).filter(String::isNotEmpty).joinToString("\n\n"))
                                     "topics" -> aiOutput.split(Regex("[\\s,，]+" )).map { it.trim().removePrefix("#") }.filter { it.length in 2..20 }.take(5).forEach(viewModel::addTopic)
                                 }
-                                HeikaNoticeBus.show("已将建议放入编辑区", HeikaNoticeKind.SUCCESS)
-                            }, modifier = Modifier.weight(1f)) { Text(if (aiMode == "title") "使用首条标题" else "使用此版本", fontSize = 10.sp) }
+                                HeikaNoticeBus.show(HeikaLocale.t("已将建议放入编辑区"), HeikaNoticeKind.SUCCESS)
+                            }, modifier = Modifier.weight(1f)) { Text(if (aiMode == "title") HeikaLocale.t("使用首条标题") else HeikaLocale.t("使用此版本"), fontSize = 10.sp) }
                             OutlinedButton(onClick = {
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("AI 生成结果", aiOutput))
-                                HeikaNoticeBus.show("已复制", HeikaNoticeKind.SUCCESS)
-                            }) { Text("复制", fontSize = 10.sp) }
-                            if (aiPreApply != null) TextButton(onClick = { aiPreApply?.let { (oldTitle, oldBody) -> viewModel.edit(title = oldTitle, body = oldBody) }; aiPreApply = null }) { Text("撤回", fontSize = 10.sp) }
+                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("AI 生成结果"), aiOutput))
+                                HeikaNoticeBus.show(HeikaLocale.t("已复制"), HeikaNoticeKind.SUCCESS)
+                            }) { Text(HeikaLocale.t("复制"), fontSize = 10.sp) }
+                            if (aiPreApply != null) TextButton(onClick = { aiPreApply?.let { (oldTitle, oldBody) -> viewModel.edit(title = oldTitle, body = oldBody) }; aiPreApply = null }) { Text(HeikaLocale.t("撤回"), fontSize = 10.sp) }
                         }
                     }
                 }
@@ -1485,11 +1768,11 @@ fun PublishScreen(
             } else {
                 val index = state.images.indexOfFirst { it.key == key }
                 val kindLabel = when (image.kind) {
-                    PendingMediaKind.LIVE_PHOTO -> "实况动图"
-                    PendingMediaKind.VIDEO -> "视频"
-                    PendingMediaKind.IMAGE -> "图片"
+                    PendingMediaKind.LIVE_PHOTO -> HeikaLocale.t("实况动图")
+                    PendingMediaKind.VIDEO -> HeikaLocale.t("视频")
+                    PendingMediaKind.IMAGE -> HeikaLocale.t("图片")
                 }
-                PublishSheet(title = "${kindLabel}管理", onClose = { imageManagerKey = null; sheet = null }) {
+                PublishSheet(title = HeikaLocale.t("${kindLabel}管理"), onClose = { imageManagerKey = null; sheet = null }) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         AsyncImage(
                             model = image.preview,
@@ -1512,7 +1795,7 @@ fun PublishScreen(
                                     AsyncImage(model = item.preview, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)))
                                     if (idx == 0) {
                                         Text(
-                                            "封面",
+                                            HeikaLocale.t("封面"),
                                             color = MaterialTheme.colorScheme.onPrimary,
                                             fontSize = 8.sp,
                                             modifier = Modifier.align(Alignment.BottomStart).padding(3.dp)
@@ -1532,7 +1815,7 @@ fun PublishScreen(
                                         )
                                     } else if (item.kind == PendingMediaKind.VIDEO) {
                                         Text(
-                                            "视频",
+                                            HeikaLocale.t("视频"),
                                             color = Color.White,
                                             fontSize = 7.5.sp,
                                             modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
@@ -1548,34 +1831,44 @@ fun PublishScreen(
                             image.motionDurationMs?.takeIf { it > 0 }?.let { append(" · ${String.format(java.util.Locale.US, "%.1f", it / 1000f)}s") }
                             if (image.sizeBytes > 0L) append(" · ${friendlySize(image.sizeBytes)}")
                         }
-                        Text("第 ${index + 1} 项 / 共 ${state.images.size} 项$metaSuffix · ${image.name}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text(HeikaLocale.t("第 ${index + 1} 项 / 共 ${state.images.size} 项$metaSuffix · ${image.name}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         if (image.error != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(image.error, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                if (image.localFilePath != null) TextButton(onClick = { viewModel.retryUpload(image.key) }) { Text("重试上传", fontSize = 11.sp) }
+                                if (image.localFilePath != null) TextButton(onClick = { viewModel.retryUpload(image.key) }) { Text(HeikaLocale.t("重试上传"), fontSize = 11.sp) }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    if (index > 0) { viewModel.setCover(image.key); HeikaNoticeBus.showSelection("已设为封面"); imageManagerKey = null; sheet = null }
+                                    if (index > 0) { viewModel.setCover(image.key); HeikaNoticeBus.showSelection(HeikaLocale.t("已设为封面")); imageManagerKey = null; sheet = null }
                                 },
                                 enabled = index > 0,
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            ) { Text(if (index == 0) "当前封面" else "设为封面", fontSize = 11.sp) }
+                            ) { Text(if (index == 0) HeikaLocale.t("当前封面") else HeikaLocale.t("设为封面"), fontSize = 11.sp) }
                             OutlinedButton(
                                 onClick = { viewModel.moveImage(image.key, -1); imageManagerKey = null; sheet = null },
                                 enabled = index > 0,
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            ) { Text("前移", fontSize = 11.sp) }
+                            ) { Text(HeikaLocale.t("前移"), fontSize = 11.sp) }
                             OutlinedButton(
                                 onClick = { viewModel.moveImage(image.key, 1); imageManagerKey = null; sheet = null },
                                 enabled = index < state.images.lastIndex,
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                            ) { Text("后移", fontSize = 11.sp) }
+                            ) { Text(HeikaLocale.t("后移"), fontSize = 11.sp) }
+                        }
+                        if (image.kind == PendingMediaKind.LIVE_PHOTO) {
+                            OutlinedButton(
+                                onClick = {
+                                    imageManagerKey = null
+                                    sheet = null
+                                    previewLivePhotoKey = image.key
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(HeikaLocale.t("全屏预览实况动图"), fontSize = 11.5.sp, fontWeight = FontWeight.Medium) }
                         }
                         if (image.kind == PendingMediaKind.IMAGE) {
                             val insertableUrl = remember(image.path, image.preview) {
@@ -1593,58 +1886,58 @@ fun PublishScreen(
                                     val curText = bodyFieldValue.text
                                     val start = bodyFieldValue.selection.min.coerceIn(0, curText.length)
                                     val prefix = if (start == 0 || curText[start - 1] == '\n') "" else "\n\n"
-                                    insertBodyAtCursor("${prefix}![图片 ${index + 1}]($target)\n\n")
+                                    insertBodyAtCursor(HeikaLocale.t("${prefix}![图片 ${index + 1}]($target)\n\n"))
                                     imageManagerKey = null
                                     sheet = null
-                                    HeikaNoticeBus.showSelection("已插入正文光标处")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("已插入正文光标处"))
                                 },
                                 enabled = insertableUrl != null && !image.progress,
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(if (insertableUrl != null) "插入正文（Markdown 图片）" else "上传完成后可插入正文", fontSize = 11.sp) }
+                            ) { Text(if (insertableUrl != null) HeikaLocale.t("插入正文（Markdown 图片）") else HeikaLocale.t("上传完成后可插入正文"), fontSize = 11.sp) }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             if (image.kind == PendingMediaKind.IMAGE) {
                                 OutlinedButton(
                                     onClick = { replaceImageKey = image.key; replaceImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)); imageManagerKey = null; sheet = null },
                                     modifier = Modifier.weight(1f),
-                                ) { Text("替换图片", fontSize = 11.sp) }
+                                ) { Text(HeikaLocale.t("替换图片"), fontSize = 11.sp) }
                             }
                             OutlinedButton(
                                 onClick = {
                                     viewModel.removeImage(image.key)
                                     imageManagerKey = null
                                     sheet = null
-                                    HeikaNoticeBus.showSelection("已删除$kindLabel")
+                                    HeikaNoticeBus.showSelection(HeikaLocale.t("已删除$kindLabel"))
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("删除", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                            ) { Text(HeikaLocale.t("删除"), color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                         }
                     }
                 }
             }
         }
         if (mdOpen) {
-            PublishSheet(title = "Markdown 优化", onClose = { if (!mdBusy) mdOpen = false }) {
+            PublishSheet(title = HeikaLocale.t("Markdown 优化"), onClose = { if (!mdBusy) mdOpen = false }) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
                         mdBusy -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
                                 Column {
-                                    Text("正在整理 Markdown 结构…", color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("保持原意与事实，只调整标题层级、列表、引用和代码块。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
+                                    Text(HeikaLocale.t("正在整理 Markdown 结构…"), color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(HeikaLocale.t("保持原意与事实，只调整标题层级、列表、引用和代码块。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp))
                                 }
                             }
                         }
                         mdError != null -> {
                             Text(mdError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = openMarkdownOptimize) { Text("重试") }
-                                OutlinedButton(onClick = { mdOpen = false }) { Text("关闭") }
+                                Button(onClick = openMarkdownOptimize) { Text(HeikaLocale.t("重试")) }
+                                OutlinedButton(onClick = { mdOpen = false }) { Text(HeikaLocale.t("关闭")) }
                             }
                         }
                         else -> {
-                            Text("确认这版结构后再替换正文，原稿会保留撤回入口。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(HeikaLocale.t("确认这版结构后再替换正文，原稿会保留撤回入口。"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp)) {
                                 HeikaMarkdown(mdOutput, baseSize = 13.sp, modifier = Modifier.fillMaxWidth())
                             }
@@ -1654,17 +1947,17 @@ fun PublishScreen(
                                         mdPreviousBody = state.body
                                         viewModel.edit(body = mdOutput.trim())
                                         mdOpen = false
-                                        HeikaNoticeBus.show("已应用 Markdown 优化", HeikaNoticeKind.SUCCESS)
+                                        HeikaNoticeBus.show(HeikaLocale.t("已应用 Markdown 优化"), HeikaNoticeKind.SUCCESS)
                                     },
                                     modifier = Modifier.weight(1f),
-                                ) { Text("使用此版本", fontSize = 12.sp) }
+                                ) { Text(HeikaLocale.t("使用此版本"), fontSize = 12.sp) }
                                 OutlinedButton(
                                     onClick = {
-                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("Markdown 优化结果", mdOutput))
-                                        HeikaNoticeBus.show("已复制", HeikaNoticeKind.SUCCESS)
+                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText(HeikaLocale.t("Markdown 优化结果"), mdOutput))
+                                        HeikaNoticeBus.show(HeikaLocale.t("已复制"), HeikaNoticeKind.SUCCESS)
                                     },
-                                ) { Text("复制", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { mdOpen = false }) { Text("取消", fontSize = 12.sp) }
+                                ) { Text(HeikaLocale.t("复制"), fontSize = 12.sp) }
+                                OutlinedButton(onClick = { mdOpen = false }) { Text(HeikaLocale.t("取消"), fontSize = 12.sp) }
                             }
                         }
                     }
@@ -1674,32 +1967,32 @@ fun PublishScreen(
         if (showDeleteConfirm) {
             HeikaAlertDialog(
                 onDismissRequest = { showDeleteConfirm = false },
-                title = { Text("删除草稿") },
-                text = { Text("将删除此设备上的草稿和尚未使用的上传图片，删除后无法恢复。") },
+                title = { Text(HeikaLocale.t("删除草稿")) },
+                text = { Text(HeikaLocale.t("将删除此设备上的草稿和尚未使用的上传图片，删除后无法恢复。")) },
                 confirmButton = {
                     TextButton(onClick = {
                         showDeleteConfirm = false
                         viewModel.deleteLocalDraft()
-                    }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
+                    }) { Text(HeikaLocale.t("确认删除"), color = MaterialTheme.colorScheme.error) }
                 },
-                dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") } },
+                dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(HeikaLocale.t("取消")) } },
             )
         }
-        pendingBgm?.let { (fileName, bytes, durationSec) ->
+        pendingBgm?.let { pick ->
             val consentValid = bgmConsentInput.trim() == com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { pendingBgm = null },
-                title = { Text("音乐版权责任确认", fontWeight = FontWeight.SemiBold) },
+                title = { Text(HeikaLocale.t("音乐版权责任确认"), fontWeight = FontWeight.SemiBold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "你即将为文章挂载「$fileName」。上传音频前请确认你已拥有合法授权，并自行承担由此产生的全部版权责任。如涉侵权，平台有权随时下架该配乐。",
+                            HeikaLocale.t("你即将为文章挂载「${pick.fileName}」。首次上传音频前请签署一次版权声明（条款版本 ${com.heika.nativeapp.data.UploadedAudioResult.TERMS_VERSION}），确认你已拥有合法授权，并自行承担由此产生的全部版权责任。如涉侵权，平台有权随时下架该配乐。签署后后续上传将免重复输入。"),
                             fontSize = 12.5.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            "请手动输入：${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}",
+                            HeikaLocale.t("请手动输入：${com.heika.nativeapp.data.UploadedAudioResult.CONSENT_PHRASE}"),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -1718,7 +2011,7 @@ fun PublishScreen(
                         onClick = {
                             val typed = bgmConsentInput
                             pendingBgm = null
-                            viewModel.uploadBgm(fileName, bytes, pendingBgmOriginalSize, durationSec, typed)
+                            viewModel.checkAndUploadBgm(pick, typed)
                         },
                         enabled = consentValid,
                         shape = RoundedCornerShape(999.dp),
@@ -1726,30 +2019,64 @@ fun PublishScreen(
                             containerColor = MaterialTheme.colorScheme.onBackground,
                             contentColor = MaterialTheme.colorScheme.background,
                         ),
-                    ) { Text("确认上传", fontWeight = FontWeight.SemiBold) }
+                    ) { Text(HeikaLocale.t("确认并添加"), fontWeight = FontWeight.SemiBold) }
                 },
                 dismissButton = {
                     androidx.compose.material3.TextButton(
                         onClick = { pendingBgm = null },
                         shape = RoundedCornerShape(999.dp),
-                    ) { Text("取消") }
+                    ) { Text(HeikaLocale.t("取消")) }
+                },
+            )
+        }
+        if (state.bgmConsentReadOnlyOpen) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { viewModel.setBgmConsentReadOnlyOpen(false) },
+                title = { Text(HeikaLocale.t("音频版权声明（已签署）"), fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            HeikaLocale.t("你已于服务端签署音频版权责任声明，确认挂载的音频均拥有合法授权，并自行承担版权责任；如涉侵权，平台有权随时下架该配乐并阻止再次复用。"),
+                            fontSize = 12.5.sp,
+                            lineHeight = 19.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            HeikaLocale.t("条款版本：${com.heika.nativeapp.data.UploadedAudioResult.TERMS_VERSION}"),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        state.bgmConsentAcceptedAt?.takeIf(String::isNotBlank)?.let { signedAt ->
+                            Text(
+                                HeikaLocale.t("签署时间：$signedAt"),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { viewModel.setBgmConsentReadOnlyOpen(false) },
+                        shape = RoundedCornerShape(999.dp),
+                    ) { Text(HeikaLocale.t("知道了")) }
                 },
             )
         }
         if (showLivePhotoMenu) {
             HeikaAlertDialog(
                 onDismissRequest = { showLivePhotoMenu = false },
-                title = { Text("添加实况动图") },
+                title = { Text(HeikaLocale.t("添加实况动图")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("向所有用户开放：支持手机直拍实况照片、动态 GIF / WebP、6 秒内短片，或自行合成。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+                        Text(HeikaLocale.t("向所有用户开放：支持手机直拍实况照片、动态 GIF / WebP、10 秒内短片，或自行合成。"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
                         OutlinedButton(
                             onClick = {
                                 showLivePhotoMenu = false
                                 livePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("从相册选择实况 / GIF / 短片", fontSize = 12.5.sp) }
+                        ) { Text(HeikaLocale.t("从相册选择实况 / GIF / 短片"), fontSize = 12.5.sp) }
                         OutlinedButton(
                             onClick = {
                                 showLivePhotoMenu = false
@@ -1758,12 +2085,12 @@ fun PublishScreen(
                                 showComposeLiveDialog = true
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("静图 + 短片合成实况", fontSize = 12.5.sp) }
+                        ) { Text(HeikaLocale.t("静图 + 短片合成实况"), fontSize = 12.5.sp) }
                     }
                 },
                 confirmButton = {},
                 dismissButton = {
-                    TextButton(onClick = { showLivePhotoMenu = false }) { Text("取消") }
+                    TextButton(onClick = { showLivePhotoMenu = false }) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }
@@ -1774,20 +2101,20 @@ fun PublishScreen(
                     composeCoverUri = null
                     resetComposeMotionState()
                 },
-                title = { Text("静图 + 短片合成实况") },
+                title = { Text(HeikaLocale.t("静图 + 短片合成实况")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("选 1 张静态封面图与 1 段 6.5 秒内短片（≤30 MB），即可生成 iOS 风格实况动图。", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+                        Text(HeikaLocale.t("选 1 张静态封面图与 1 段 10 秒内短片（≤30 MB），即可生成 iOS 风格实况动图。"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
                         OutlinedButton(
                             onClick = { composeCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (composeCoverUri != null) "已选封面图（点击更换）" else "1. 选择静态封面图", fontSize = 12.sp)
+                            Text(if (composeCoverUri != null) HeikaLocale.t("已选封面图（点击更换）") else HeikaLocale.t("1. 选择静态封面图"), fontSize = 12.sp)
                         }
                         if (composeCoverUri != null) {
                             AsyncImage(
                                 model = composeCoverUri,
-                                contentDescription = "已选封面图",
+                                contentDescription = HeikaLocale.t("已选封面图"),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp)),
                             )
@@ -1796,7 +2123,7 @@ fun PublishScreen(
                             onClick = { composeMotionPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (composeMotionUri != null) "已选短片（点击更换）" else "2. 选择 6.5 秒内短片", fontSize = 12.sp)
+                            Text(if (composeMotionUri != null) HeikaLocale.t("已选短片（点击更换）") else HeikaLocale.t("2. 选择 10 秒内短片"), fontSize = 12.sp)
                         }
                         if (composeMotionUri != null) {
                             Row(
@@ -1819,7 +2146,7 @@ fun PublishScreen(
                                     if (thumb != null) {
                                         Image(
                                             bitmap = thumb.asImageBitmap(),
-                                            contentDescription = "短片预览",
+                                            contentDescription = HeikaLocale.t("短片预览"),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
                                         )
@@ -1831,7 +2158,7 @@ fun PublishScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = composeMotionLabel ?: "已选短片",
+                                        text = composeMotionLabel ?: HeikaLocale.t("已选短片"),
                                         color = MaterialTheme.colorScheme.onSurface,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -1841,9 +2168,9 @@ fun PublishScreen(
                                     val durMs = composeMotionDurationMs
                                     Text(
                                         text = when {
-                                            composeMotionProbing -> "正在读取短片时长…"
-                                            durMs != null && durMs > 0L -> "时长 ${String.format(java.util.Locale.US, "%.1f", durMs / 1000f)}s"
-                                            else -> "未检测到时长信息"
+                                            composeMotionProbing -> HeikaLocale.t("正在读取短片时长…")
+                                            durMs != null && durMs > 0L -> HeikaLocale.t("时长 ${String.format(java.util.Locale.US, "%.1f", durMs / 1000f)}s")
+                                            else -> HeikaLocale.t("未检测到时长信息")
                                         },
                                         color = if (composeMotionError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                         fontSize = 10.5.sp,
@@ -1863,9 +2190,9 @@ fun PublishScreen(
                             val c = composeCoverUri ?: return@TextButton
                             val m = composeMotionUri ?: return@TextButton
                             val durMs = composeMotionDurationMs
-                            if (durMs != null && durMs > 6_500L) {
+                            if (durMs != null && durMs > 10_000L) {
                                 val secText = String.format(java.util.Locale.US, "%.1f", durMs / 1000f)
-                                composeMotionError = "短片时长 ${secText}s，超过 6.5s 上限，请重新选择"
+                                composeMotionError = "短片时长 ${secText}s，超过 10s 上限，请重新选择"
                                 return@TextButton
                             }
                             showComposeLiveDialog = false
@@ -1875,7 +2202,7 @@ fun PublishScreen(
                                 viewModel.addComposedLivePhoto(c, m)
                             }
                         },
-                    ) { Text("合成并上传") }
+                    ) { Text(HeikaLocale.t("合成并上传")) }
                 },
                 dismissButton = {
                     TextButton(
@@ -1884,17 +2211,17 @@ fun PublishScreen(
                             composeCoverUri = null
                             resetComposeMotionState()
                         },
-                    ) { Text("取消") }
+                    ) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }
         if (showVideoBetaDialog) {
             HeikaAlertDialog(
                 onDismissRequest = { if (!state.videoBetaBusy) showVideoBetaDialog = false },
-                title = { Text("视频发布 · Beta") },
+                title = { Text(HeikaLocale.t("视频发布 · Beta")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("输入 HKV- 邀请码解锁视频上传（≤200 MB，自动压制至 40 MB 内）。", fontSize = 12.sp)
+                        Text(HeikaLocale.t("输入 HKV- 邀请码解锁视频上传（≤200 MB，自动压制至 40 MB 内）。"), fontSize = 12.sp)
                         OutlinedTextField(
                             value = videoBetaCodeInput,
                             onValueChange = { videoBetaCodeInput = it.uppercase().take(32) },
@@ -1916,10 +2243,10 @@ fun PublishScreen(
                                 videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                             }
                         },
-                    ) { Text(if (state.videoBetaBusy) "校验中…" else "解锁并选择视频") }
+                    ) { Text(if (state.videoBetaBusy) HeikaLocale.t("校验中…") else HeikaLocale.t("解锁并选择视频")) }
                 },
                 dismissButton = {
-                    TextButton(enabled = !state.videoBetaBusy, onClick = { showVideoBetaDialog = false }) { Text("取消") }
+                    TextButton(enabled = !state.videoBetaBusy, onClick = { showVideoBetaDialog = false }) { Text(HeikaLocale.t("取消")) }
                 },
             )
         }
@@ -1927,8 +2254,8 @@ fun PublishScreen(
             val settingsItemIndex = if (!state.revisionMode && looksLikeToolPost(state)) 5 else 4
             HeikaAlertDialog(
                 onDismissRequest = viewModel::dismissBgmReminder,
-                title = { Text("要为图文配一首背景音乐吗？") },
-                text = { Text("图文作品还没有添加背景音乐，配一首 BGM 会让浏览更有氛围。", fontSize = 13.sp, lineHeight = 20.sp) },
+                title = { Text(HeikaLocale.t("要为图文配一首背景音乐吗？")) },
+                text = { Text(HeikaLocale.t("图文作品还没有添加背景音乐，配一首 BGM 会让浏览更有氛围。"), fontSize = 13.sp, lineHeight = 20.sp) },
                 confirmButton = {
                     Button(
                         onClick = {
@@ -1941,7 +2268,7 @@ fun PublishScreen(
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        Text("去添加配乐", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        Text(HeikaLocale.t("去添加配乐"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 },
                 dismissButton = {
@@ -1950,7 +2277,7 @@ fun PublishScreen(
                         shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     ) {
-                        Text("暂不添加，直接发布", fontSize = 13.sp, maxLines = 1, softWrap = false)
+                        Text(HeikaLocale.t("暂不添加，直接发布"), fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
                 },
             )
@@ -1958,14 +2285,25 @@ fun PublishScreen(
         if (state.showLeaveDialog) {
             HeikaAlertDialog(
                 onDismissRequest = viewModel::continueEditing,
-                title = { Text("暂时无法同步到服务器") },
-                text = { Text("当前内容和未完成图片已保存在此设备。可以离开后稍后继续，也可以留在页面重试同步。") },
-                confirmButton = { TextButton(onClick = { viewModel.leaveWithLocalCopy(onBack) }) { Text("保留本机副本并离开") } },
-                dismissButton = { TextButton(onClick = viewModel::continueEditing) { Text("继续编辑") } },
+                title = { Text(HeikaLocale.t("暂时无法同步到服务器")) },
+                text = { Text(HeikaLocale.t("当前内容和未完成图片已保存在此设备。可以离开后稍后继续，也可以留在页面重试同步。")) },
+                confirmButton = { TextButton(onClick = { viewModel.leaveWithLocalCopy(onBack) }) { Text(HeikaLocale.t("保留本机副本并离开")) } },
+                dismissButton = { TextButton(onClick = viewModel::continueEditing) { Text(HeikaLocale.t("继续编辑")) } },
             )
         }
     }
     if (state.publishing) NativePublishProgressDialog(state)
+    val previewItem = previewLivePhotoKey?.let { key -> state.images.firstOrNull { it.key == key } }
+    if (previewItem != null) {
+        PublishLivePhotoPreviewDialog(
+            item = previewItem,
+            onDismiss = { previewLivePhotoKey = null },
+            onManage = {
+                imageManagerKey = previewItem.key
+                sheet = "images"
+            },
+        )
+    }
 }
 
 /** 发布页卡片统一容器：浅色模式下区分页面底色与卡片，并加清晰描边避免“一坨”。 */
@@ -2003,7 +2341,7 @@ private fun PublishSheet(
                 modifier = Modifier.fillMaxWidth(),
                 trailing = {
                     HeikaGlassHeaderAction(
-                        text = "完成",
+                        text = HeikaLocale.t("完成"),
                         onClick = onClose,
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.sp,
@@ -2020,6 +2358,87 @@ private fun PublishSheet(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
                 ) { footer() }
             }
+        }
+    }
+}
+
+private data class PublishSettingEntry(
+    val title: String,
+    val summary: String,
+    val danger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun PublishGroupHeader(title: String) {
+    Text(
+        text = title,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 4.dp, bottom = 1.dp),
+    )
+}
+
+@Composable
+private fun PublishMediaOptionCard(
+    title: String,
+    badge: String,
+    badgeTextColor: Color,
+    badgeBgColor: Color,
+    badgeBorderColor: Color,
+    iconBgColor: Color,
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = 74.dp)
+            .publishCard(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+    ) {
+        Box(
+            Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(iconBgColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon()
+        }
+        Text(
+            text = title,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            style = LocalTextStyle.current.copy(
+                fontSize = 12.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+        )
+        Box(
+            modifier = Modifier
+                .height(17.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(badgeBgColor)
+                .border(0.6.dp, badgeBorderColor, RoundedCornerShape(999.dp))
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = badge,
+                color = badgeTextColor,
+                maxLines = 1,
+                softWrap = false,
+                style = LocalTextStyle.current.copy(
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                ),
+            )
         }
     }
 }
@@ -2051,8 +2470,8 @@ private fun PublishPreviewContent(state: PublishState, viewModel: PublishViewMod
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.category.ifBlank { "未选择分类" }}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        Text(state.title.ifBlank { "未填写标题" }, color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 29.sp)
+        Text(HeikaLocale.t("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.category.ifBlank { "未选择分类" }}"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+        Text(state.title.ifBlank { HeikaLocale.t("未填写标题") }, color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 29.sp)
         val orderedImages = state.images.sortedBy { if (it == state.images.firstOrNull()) 0 else 1 }
         if (orderedImages.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2078,7 +2497,7 @@ private fun PublishPreviewContent(state: PublishState, viewModel: PublishViewMod
                             }
                         } else if (image.kind == PendingMediaKind.VIDEO) {
                             Text(
-                                "视频",
+                                HeikaLocale.t("视频"),
                                 Modifier.align(Alignment.TopStart).padding(8.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(Color(0xB312141A))
@@ -2091,12 +2510,12 @@ private fun PublishPreviewContent(state: PublishState, viewModel: PublishViewMod
             }
         }
         if (state.body.isBlank()) {
-            Text("未填写正文", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(HeikaLocale.t("未填写正文"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         } else {
             HeikaMarkdown(source = state.body, baseSize = 14.sp, modifier = Modifier.fillMaxWidth())
         }
         if (state.linkedApps.isNotEmpty()) {
-            Text("关联应用", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            Text(HeikaLocale.t("关联应用"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 state.linkedApps.forEach { app ->
                     Row(
@@ -2109,13 +2528,13 @@ private fun PublishPreviewContent(state: PublishState, viewModel: PublishViewMod
                             Text(app.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             if (app.tagline.isNotBlank()) Text(app.tagline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (app.priceCoins > 0) Text("${app.priceCoins} 币", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                        if (app.priceCoins > 0) Text(HeikaLocale.t("${app.priceCoins} 币"), color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
                     }
                 }
             }
         }
         if (state.attachments.isNotEmpty()) {
-            Text("附件", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            Text(HeikaLocale.t("附件"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
             state.attachments.forEach { item ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -2141,17 +2560,17 @@ private fun PublishPreviewContent(state: PublishState, viewModel: PublishViewMod
                 }
             }
         }
-        Text("创作预览 · 提交后进入人工审核", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(bottom = 20.dp))
+        Text(HeikaLocale.t("创作预览 · 提交后进入人工审核"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, modifier = Modifier.padding(bottom = 20.dp))
     }
 }
 
 private fun aiContentTypeLabel(type: String): String = when (type) {
-    "agent" -> "Agent 智能体"
-    "skill" -> "Skills 技能"
-    "prompt" -> "Prompt 提示词"
-    "ai_tool" -> "AI 工具"
-    "tutorial" -> "案例实践"
-    else -> "AI 知识文章"
+    "agent" -> HeikaLocale.t("Agent 智能体")
+    "skill" -> HeikaLocale.t("Skills 技能")
+    "prompt" -> HeikaLocale.t("Prompt 提示词")
+    "ai_tool" -> HeikaLocale.t("AI 工具")
+    "tutorial" -> HeikaLocale.t("案例实践")
+    else -> HeikaLocale.t("AI 知识文章")
 }
 
 private fun looksLikeToolPost(state: PublishState): Boolean {
@@ -2173,22 +2592,22 @@ private fun NativePublishOutcomePage(
     val post = remember(outcome.post) { outcome.post?.let { runCatching { HeikaPost.from(it) }.getOrNull() } }
     val unknown = outcome.status == "UNKNOWN" || outcome.status == "CHECKING"
     val title = when (outcome.status) {
-        "PENDING_REVIEW" -> "已提交审核"
-        "PUBLISHED" -> "发布成功"
-        "REJECTED" -> "审核未通过"
-        "FAILED" -> "提交失败"
-        else -> "正在确认提交结果"
+        "PENDING_REVIEW" -> HeikaLocale.t("已提交审核")
+        "PUBLISHED" -> HeikaLocale.t("发布成功")
+        "REJECTED" -> HeikaLocale.t("审核未通过")
+        "FAILED" -> HeikaLocale.t("提交失败")
+        else -> HeikaLocale.t("正在确认提交结果")
     }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        BackHeader("发布结果", onBack = {
+        BackHeader(HeikaLocale.t("发布结果"), onBack = {
             when (outcome.status) {
                 "FAILED", "REJECTED" -> onEdit()
                 "PENDING_REVIEW", "PUBLISHED" -> onDone()
                 else -> {
-                    HeikaNoticeBus.show("提交结果确认中，已保留本机记录")
+                    HeikaNoticeBus.show(HeikaLocale.t("提交结果确认中，已保留本机记录"))
                     onDone()
                 }
             }
@@ -2211,22 +2630,22 @@ private fun NativePublishOutcomePage(
             unknown -> {
                 Button(onClick = onCheck, enabled = !outcome.checking, modifier = Modifier.fillMaxWidth()) {
                     if (outcome.checking) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                    else Text("查询提交结果")
+                    else Text(HeikaLocale.t("查询提交结果"))
                 }
-                OutlinedButton(onClick = onRetry, enabled = !outcome.checking, modifier = Modifier.fillMaxWidth()) { Text("安全重试（不会重复创建）") }
+                OutlinedButton(onClick = onRetry, enabled = !outcome.checking, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("安全重试（不会重复创建）")) }
             }
             outcome.status == "FAILED" -> {
-                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("重试提交") }
-                OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("返回编辑") }
+                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("重试提交")) }
+                OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("返回编辑")) }
             }
             outcome.status == "REJECTED" -> {
-                Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text("返回编辑") }
-                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+                Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("返回编辑")) }
+                OutlinedButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("完成")) }
             }
             else -> {
-                if (post != null) Button(onClick = { onViewPost(post) }, modifier = Modifier.fillMaxWidth()) { Text("查看作品") }
-                OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth()) { Text("再写一篇") }
-                TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+                if (post != null) Button(onClick = { onViewPost(post) }, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("查看作品")) }
+                OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("再写一篇")) }
+                TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(HeikaLocale.t("完成")) }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -2250,12 +2669,12 @@ private fun NativePublishProgressDialog(state: PublishState) {
         task?.stage?.contains("上传") == true || task?.stage?.contains("资源") == true -> 1
         else -> 2
     }
-    val stageLabels = listOf("内容检查", "资源处理", "作品提交")
+    val stageLabels = listOf(HeikaLocale.t("内容检查"), HeikaLocale.t("资源处理"), HeikaLocale.t("作品提交"))
     val completedSegments = if (percent == null) stage * 8 else (stage * 8 + percent * 8 / 100).coerceAtMost(23)
     val transferDetail = when {
         hasByteProgress -> "${friendlySize(task!!.sentBytes)} / ${friendlySize(task.totalBytes)}${if (task.speedBps > 0) " · ${friendlySize(task.speedBps)}/s" else ""}"
-        hasFileProgress -> "已完成 ${task!!.readyImages} / ${task.totalImages} 项资源"
-        else -> task?.stage ?: "正在检查内容"
+        hasFileProgress -> HeikaLocale.t("已完成 ${task!!.readyImages} / ${task.totalImages} 项资源")
+        else -> task?.stage ?: HeikaLocale.t("正在检查内容")
     }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = {},
@@ -2274,8 +2693,8 @@ private fun NativePublishProgressDialog(state: PublishState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Text("HEIKA · 发布内容", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
-                Text("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.title.ifBlank { "未命名作品" }}", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(HeikaLocale.t("HEIKA · 发布内容"), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+                Text(HeikaLocale.t("${if (state.channel == "ai") "AI 空间" else "社区作品"} · ${state.title.ifBlank { "未命名作品" }}"), color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text(stageLabels[stage], color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     repeat(24) { segment ->
@@ -2308,7 +2727,7 @@ private suspend fun probeMotionClip(context: Context, uri: Uri): Triple<String, 
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0)?.takeIf(String::isNotBlank) else null
         }
-    }.getOrNull() ?: "短片"
+    }.getOrNull() ?: HeikaLocale.t("短片")
     var durationMs = 0L
     var thumb: Bitmap? = null
     val mmr = MediaMetadataRetriever()
@@ -2336,7 +2755,7 @@ private suspend fun prepareImage(context: Context, uri: Uri): Triple<String, Str
     val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
     } ?: "heika-image.jpg"
-    val input = resolver.openInputStream(uri) ?: error("无法读取图片")
+    val input = resolver.openInputStream(uri) ?: error(HeikaLocale.t("无法读取图片"))
     val source = input.use { stream ->
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(32 * 1024)
@@ -2357,7 +2776,7 @@ private suspend fun prepareImage(context: Context, uri: Uri): Triple<String, Str
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2200) sample *= 2
-    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: error("图片解码失败")
+    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: error(HeikaLocale.t("图片解码失败"))
     var result = ByteArray(0)
     try {
         for (quality in listOf(90, 84, 78, 72, 66)) {
@@ -2382,10 +2801,10 @@ private fun readAttachment(context: Context, uri: Uri): Triple<String, String, B
             size = if (cursor.isNull(1)) 0L else cursor.getLong(1)
         }
     }
-    if (size > 30L * 1024 * 1024) throw IllegalStateException("「$name」超过单个 30 MB 的限制")
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("无法读取该文件")
-    if (bytes.isEmpty()) throw IllegalStateException("该文件是空的")
-    if (bytes.size > 30 * 1024 * 1024) throw IllegalStateException("「$name」超过单个 30 MB 的限制")
+    if (size > 30L * 1024 * 1024) throw IllegalStateException(HeikaLocale.t("「$name」超过单个 30 MB 的限制"))
+    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException(HeikaLocale.t("无法读取该文件"))
+    if (bytes.isEmpty()) throw IllegalStateException(HeikaLocale.t("该文件是空的"))
+    if (bytes.size > 30 * 1024 * 1024) throw IllegalStateException(HeikaLocale.t("「$name」超过单个 30 MB 的限制"))
     val rawMime = resolver.getType(uri)?.takeIf { it.contains("/") } ?: "application/octet-stream"
     var safeName = name.ifBlank { "附件" }
     if (!safeName.contains('.')) {
@@ -2404,12 +2823,12 @@ private fun friendlySize(bytes: Long): String = when {
 private fun routeLabel(state: PublishState): String {
     if (state.channel != "ai") return "社区精选 · ${state.category.ifBlank { "生活" }}"
     val label = when (state.contentType) {
-        "agent" -> "Agent 智能体"
-        "skill" -> "Skills 技能"
-        "prompt" -> "Prompt 提示词"
-        "ai_tool" -> "AI 工具"
-        "tutorial" -> "实战教程"
-        else -> "AI 知识文章"
+        "agent" -> HeikaLocale.t("Agent 智能体")
+        "skill" -> HeikaLocale.t("Skills 技能")
+        "prompt" -> HeikaLocale.t("Prompt 提示词")
+        "ai_tool" -> HeikaLocale.t("AI 工具")
+        "tutorial" -> HeikaLocale.t("实战教程")
+        else -> HeikaLocale.t("AI 知识文章")
     }
     return "AI 空间 · $label"
 }
